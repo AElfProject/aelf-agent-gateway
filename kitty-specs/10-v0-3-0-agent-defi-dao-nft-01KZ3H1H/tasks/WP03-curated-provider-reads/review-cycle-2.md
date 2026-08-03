@@ -9,10 +9,10 @@ reviewed_at: 2026-08-03T11:39:00Z
 reviewer_agent: codex-reviewer
 verdict: rejected
 wp_id: WP03
-review_artifact_override_at: "2026-08-03T11:45:00Z"
-review_artifact_override_actor: "codex-reviewer"
+review_artifact_override_at: "2026-08-03T11:45:32Z"
+review_artifact_override_actor: "operator"
 review_artifact_override_wp_id: "WP03"
-review_artifact_override_reason: "Independent re-review approved 46b74bc and 3f0031d after exact fractional fee normalization; 148 provider tests, 750 full tests, security and lint pass"
+review_artifact_override_reason: "Independent review approved commits 46b74bc and 3f0031d after exact 0.003 to 30 bps normalization; 148 provider tests, 750 full tests, security and lint pass"
 ---
 
 ## Finding

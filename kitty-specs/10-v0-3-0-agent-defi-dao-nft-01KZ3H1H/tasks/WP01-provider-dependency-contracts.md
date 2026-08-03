@@ -82,3 +82,5 @@ Pinned bundles import under Node 20; forbidden exports/call sites are absent; in
 - 2026-08-03T10:26:04Z – user – shell_pid=80051 – Moved to planned
 - 2026-08-03T10:26:56Z – codex – shell_pid=80051 – Started implementation via action command
 - 2026-08-03T10:30:10Z – codex – shell_pid=80051 – Ready for review cycle 2: production composition wired; bounded policies required; 733 tests green
+- 2026-08-03T10:30:28Z – codex – shell_pid=80051 – Started review via action command
+- 2026-08-03T10:31:21Z – user – shell_pid=80051 – Arbiter override after review cycle 2: both cycle-1 P1 findings are fixed and independently reverified; production composition and bounded write policy pass; 733 tests, build, lint, audit and secret scan green

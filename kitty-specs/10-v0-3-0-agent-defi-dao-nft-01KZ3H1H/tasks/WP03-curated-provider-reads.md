@@ -95,3 +95,11 @@ All reads have typed stable outputs, Trace-ID errors and independent degradation
 - 2026-08-03T11:13:55Z – codex – shell_pid=80051 – Started review via action command
 - 2026-08-03T11:16:13Z – codex – shell_pid=80051 – Moved to planned
 - 2026-08-03T11:16:36Z – codex – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T11:19:03Z – codex – shell_pid=80051 – Review fixes in 50b9f09; 750 tests pass; request binding and malformed classification covered; coverage branches 80.11%
+- 2026-08-03T11:19:08Z – codex – shell_pid=80051 – Started review via action command
+- 2026-08-03T11:19:24Z – user – shell_pid=80051 – Review cycle 2 passed after 50b9f09: request-bound Awaken quote/pair validation, malformed top-level response classification, 750 tests, security, lint, and 80.11% branch coverage all pass
+- 2026-08-03T11:38:55Z – user – shell_pid=80051 – Moved to planned
+- 2026-08-03T11:38:57Z – codex – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T11:40:16Z – codex – shell_pid=80051 – Ready for review: official fractional Awaken fee rates normalize to integer bps; 148 provider tests pass
+- 2026-08-03T11:40:18Z – codex – shell_pid=80051 – Started review via action command
+- 2026-08-03T11:45:33Z – user – shell_pid=80051 – Independent review approved commits 46b74bc and 3f0031d after exact 0.003 to 30 bps normalization; 148 provider tests, 750 full tests, security and lint pass

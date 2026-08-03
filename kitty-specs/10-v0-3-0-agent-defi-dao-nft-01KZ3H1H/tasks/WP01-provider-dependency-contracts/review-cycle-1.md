@@ -7,6 +7,10 @@ reviewed_at: '2026-08-03T10:26:03Z'
 reviewer_agent: unknown
 verdict: rejected
 wp_id: WP01
+review_artifact_override_at: "2026-08-03T10:31:20Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP01"
+review_artifact_override_reason: "Arbiter override after review cycle 2: both cycle-1 P1 findings are fixed and independently reverified; production composition and bounded write policy pass; 733 tests, build, lint, audit and secret scan green"
 ---
 
 # WP01 Review Cycle 1

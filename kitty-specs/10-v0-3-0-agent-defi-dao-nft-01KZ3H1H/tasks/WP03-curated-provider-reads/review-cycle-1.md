@@ -10,6 +10,10 @@ reviewed_at: 2026-08-03T11:18:00Z
 reviewer_agent: codex
 verdict: rejected
 wp_id: WP03
+review_artifact_override_at: "2026-08-03T11:19:23Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP03"
+review_artifact_override_reason: "Review cycle 2 passed after 50b9f09: request-bound Awaken quote/pair validation, malformed top-level response classification, 750 tests, security, lint, and 80.11% branch coverage all pass"
 ---
 
 ## Findings

@@ -9,6 +9,10 @@ reviewed_at: '2026-08-03T10:50:00Z'
 reviewer_agent: codex
 verdict: rejected
 wp_id: WP02
+review_artifact_override_at: "2026-08-03T10:54:01Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP02"
+review_artifact_override_reason: "Arbiter override after review cycle 2: both cycle-1 findings are fixed and independently reverified; prototype keys fail closed, lowercase digest canonicalization passes, 739 tests and live Postgres gates are green"
 ---
 
 # WP02 Review Cycle 1

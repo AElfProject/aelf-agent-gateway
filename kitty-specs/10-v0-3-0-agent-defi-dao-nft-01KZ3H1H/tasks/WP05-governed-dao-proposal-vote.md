@@ -19,7 +19,7 @@ subtasks:
 - T023
 - T024
 - T025
-agent: ''
+agent: "codex-reviewer"
 history: []
 agent_profile: implementer-ivan
 authoritative_surface: src/services/dao-write-service.ts
@@ -41,6 +41,7 @@ tags:
 - dao
 - proposal
 - vote
+shell_pid: "80051"
 ---
 
 ## Objective
@@ -66,3 +67,13 @@ pnpm test:security
 ## Definition of Done
 
 No free-form provider args reach OpenAPI; immutable summaries cover all chain effects; invalid/expired/cross-route sends fail before dispatch; one implementation commit exists.
+
+## Activity Log
+
+- 2026-08-03T11:30:10Z – codex – shell_pid=80051 – Assigned agent via action command
+- 2026-08-03T11:48:39Z – codex – shell_pid=80051 – Ready for review: typed proposal/vote prepare-send, owner/allowlist/expiry/context policy, provider snapshot validation, strict prepareId-only send; targeted 14 passed, contract 31 passed, security 34 passed, full 764 passed/5 skipped, build/lint/secret scan green; ruff diff-scoped check not applicable (no Python files).
+- 2026-08-03T11:49:32Z – codex – shell_pid=80051 – Started review via action command
+- 2026-08-03T11:59:47Z – user – shell_pid=80051 – Independent review found ABI-incompatible proposal inputs, synthetic unbound vote context, hidden approval effects and unbound expiry
+- 2026-08-03T11:59:50Z – codex – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T12:21:08Z – codex – shell_pid=80051 – ABI redesign commit ff3783f: discriminated proposal entrypoints, owner-bound vote context, int64 limits, typed summaries and expiry binding; targeted 20, full 770, contract/security pass
+- 2026-08-03T12:21:12Z – codex-reviewer – shell_pid=80051 – Started review via action command

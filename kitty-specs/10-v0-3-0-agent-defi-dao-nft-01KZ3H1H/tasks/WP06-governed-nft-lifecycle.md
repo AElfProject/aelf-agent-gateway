@@ -90,3 +90,4 @@ All five NFT write families create immutable typed intents; purchase prerequisit
 - 2026-08-03T12:09:22Z – codex – shell_pid=80051 – Started implementation via action command
 - 2026-08-03T12:17:28Z – codex – shell_pid=80051 – Cycle-2 fixes commit 467bee6: signed-int64 bounds and ABI-exact CreateInput with numeric chain, decimals and map envelope; targeted 17, full 767, contract/security/coverage pass
 - 2026-08-03T12:17:29Z – codex-reviewer – shell_pid=80051 – Started review via action command
+- 2026-08-03T12:27:17Z – user – shell_pid=80051 – Cycle-3 selected main-chain TokenAdapter CreateToken with explicit SEED allowance prerequisite; MultiToken Create remains item-only

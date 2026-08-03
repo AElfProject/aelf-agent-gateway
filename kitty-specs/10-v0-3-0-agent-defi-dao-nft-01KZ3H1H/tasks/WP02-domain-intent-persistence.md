@@ -84,3 +84,6 @@ One canonical model powers all three domains; SQLite/Postgres observable behavio
 - 2026-08-03T10:49:38Z – codex – shell_pid=80051 – Started review via action command
 - 2026-08-03T10:51:22Z – user – shell_pid=80051 – Moved to planned
 - 2026-08-03T10:51:41Z – codex – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T10:53:13Z – codex – shell_pid=80051 – Prototype-key rejection and lowercase digest fixes verified
+- 2026-08-03T10:53:17Z – codex – shell_pid=80051 – Started review via action command
+- 2026-08-03T10:54:02Z – user – shell_pid=80051 – Arbiter override after review cycle 2: both cycle-1 findings are fixed and independently reverified; prototype keys fail closed, lowercase digest canonicalization passes, 739 tests and live Postgres gates are green
