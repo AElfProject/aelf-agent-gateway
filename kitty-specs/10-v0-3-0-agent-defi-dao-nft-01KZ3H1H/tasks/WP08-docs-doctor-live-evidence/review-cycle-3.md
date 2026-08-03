@@ -1,3 +1,20 @@
+---
+affected_files:
+- src/db/migrate.ts
+- docs/v0.3.0-agent-capabilities-live-evidence.md
+cycle_number: 3
+mission_slug: 10-v0-3-0-agent-defi-dao-nft-01KZ3H1H
+reproduction_command: pnpm verify:release
+reviewed_at: '2026-08-03T21:38:44Z'
+reviewer_agent: codex
+verdict: rejected
+wp_id: WP08
+review_artifact_override_at: '2026-08-03T22:09:18Z'
+review_artifact_override_actor: reviewer
+review_artifact_override_wp_id: WP08
+review_artifact_override_reason: 'Cycle 4 independently closes the cycle-3 deadlock finding: the durable migration ledger, current-marker no-application-DDL path, real PostgreSQL conflicting-lock regression, and complete 18-gate release all pass without retry.'
+---
+
 # WP08 Review Cycle 3
 
 Verdict: **CHANGES REQUESTED**. The mandatory release gate is still nondeterministic under the operator-supplied shell-only PostgreSQL environment: the independent cycle-3 run stopped at gate 7/18 with a real PostgreSQL deadlock. The recorded complete-release `PASS` is therefore not a reproducible release result.
@@ -26,4 +43,3 @@ Acceptance for the next cycle:
 - The cycle-3 shared-file/cross-lane rationale is present in both implementation commit messages, the WP activity log, and the operator checklist.
 - Prior cycle-1 findings remain closed: the patched dependency graph passes policy without a new exception; missing/degraded workers and missing/malformed catalogs block domain send readiness; FR-020 provenance assertions exist; rollback states that standalone revoke is out-of-band rather than a Gateway route; both READMEs contain exactly 65 generated runtime operations; and the legacy 38-operation completion audit remains compatible.
 - Focused WP08 verification passed 4 files / 31 tests. `pnpm docs:api:check`, `pnpm verify:completion`, `pnpm secret:scan`, and `pnpm audit:dependencies` passed. The legacy completion audit passed 1 file / 5 tests. The dependency audit reports only the 2 existing policy-approved findings and no WP08 allowlist change.
-
