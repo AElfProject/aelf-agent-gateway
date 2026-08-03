@@ -117,11 +117,11 @@
 **Requirement refs**: FR-007, FR-008, FR-013, FR-015  
 **Independent Test**: Typed proposal/vote inputs bind exact contracts/methods/values/options/expiry and cross-route or expired sends fail before worker access.
 
-- [ ] T021 Define typed DAO proposal and vote policy/contracts (WP05)
-- [ ] T022 Implement proposal-create prepare/send (WP05)
-- [ ] T023 Implement vote prepare/send (WP05)
-- [ ] T024 Add DAO target/option/amount/expiry/idempotency tests (WP05)
-- [ ] T025 Add DAO black-box route tests and approval summaries (WP05)
+- [x] T021 Define typed DAO proposal and vote policy/contracts (WP05)
+- [x] T022 Implement proposal-create prepare/send (WP05)
+- [x] T023 Implement vote prepare/send (WP05)
+- [x] T024 Add DAO target/option/amount/expiry/idempotency tests (WP05)
+- [x] T025 Add DAO black-box route tests and approval summaries (WP05)
 
 ## WP06 - Governed NFT Lifecycle
 
