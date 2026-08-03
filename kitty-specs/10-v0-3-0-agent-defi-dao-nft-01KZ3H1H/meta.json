@@ -1,0 +1,16 @@
+{
+  "coordination_branch": "kitty/mission-10-v0-3-0-agent-defi-dao-nft-01KZ3H1H",
+  "created_at": "2026-08-03T09:59:53.306936+00:00",
+  "flattened": false,
+  "friendly_name": "10. EOA Agent DeFi, DAO, and NFT Capabilities",
+  "mission_id": "01KZ3H1HPTWF7HXCHAE9BAAK2F",
+  "mission_number": null,
+  "mission_slug": "10-v0-3-0-agent-defi-dao-nft-01KZ3H1H",
+  "mission_type": "software-dev",
+  "purpose_context": "NyxID-authenticated EOA owners need curated Awaken, TomorrowDAO, and eForest/NFT reads and governed writes without exposing wallet secrets or weakening prepare, approval, durable dispatch, and exactly-once guarantees.",
+  "purpose_tldr": "Add governed EOA DeFi, DAO, and NFT capabilities through pinned official aelf skills.",
+  "slug": "10-v0-3-0-agent-defi-dao-nft-01KZ3H1H",
+  "pr_bound": true,
+  "target_branch": "codex/10-v0-3-0-agent-defi-dao-nft",
+  "topology": "lanes_with_coord"
+}
