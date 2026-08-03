@@ -9,10 +9,10 @@ reviewed_at: '2026-08-03T21:38:44Z'
 reviewer_agent: codex
 verdict: rejected
 wp_id: WP08
-review_artifact_override_at: '2026-08-03T22:09:18Z'
-review_artifact_override_actor: reviewer
-review_artifact_override_wp_id: WP08
-review_artifact_override_reason: 'Cycle 4 independently closes the cycle-3 deadlock finding: the durable migration ledger, current-marker no-application-DDL path, real PostgreSQL conflicting-lock regression, and complete 18-gate release all pass without retry.'
+review_artifact_override_at: "2026-08-03T22:10:00Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP08"
+review_artifact_override_reason: "Cycle 4 arbiter override: review-cycle-3.md is retained as the historical rejected verdict; cycle 4 independently verifies the durable migration ledger, current-marker zero application DDL, all 39 missing-marker schema statements before 3 marker writes, zero marker writes on injected failure, real PostgreSQL conflicting-lock concurrency without retry, sanitized evidence, 65-operation docs, legacy 38 compatibility, dependency policy, and complete 18-gate release."
 ---
 
 # WP08 Review Cycle 3
