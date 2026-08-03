@@ -1,0 +1,49 @@
+{
+  "event_count": 28,
+  "last_event_id": "01KX37NM2MWZV1G1PR0WXZ9KZN",
+  "materialized_at": "2026-07-09T10:44:41.684758+00:00",
+  "mission_number": "8",
+  "mission_slug": "8-readonly-explorer-active-wallet-audit-export-01KX32BX",
+  "mission_type": "software-dev",
+  "summary": {
+    "approved": 0,
+    "blocked": 0,
+    "canceled": 0,
+    "claimed": 0,
+    "done": 4,
+    "for_review": 0,
+    "in_progress": 0,
+    "in_review": 0,
+    "planned": 0
+  },
+  "work_packages": {
+    "WP01": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX37NHFQ2PB8GYHF3B3ATXF9",
+      "last_transition_at": "2026-07-09T10:44:39.031471+00:00"
+    },
+    "WP02": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX37NJCNH7KVDT18NZF9Z98H",
+      "last_transition_at": "2026-07-09T10:44:39.957713+00:00"
+    },
+    "WP03": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX37NK7QB7RNYY5MJP0QSZNG",
+      "last_transition_at": "2026-07-09T10:44:40.823838+00:00"
+    },
+    "WP04": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX37NM2MWZV1G1PR0WXZ9KZN",
+      "last_transition_at": "2026-07-09T10:44:41.684758+00:00"
+    }
+  }
+}

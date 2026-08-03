@@ -1,0 +1,201 @@
+{
+  "mission_slug": "8-readonly-explorer-active-wallet-audit-export-01KX32BX",
+  "mission_number": "8",
+  "mission_type": "software-dev",
+  "overall_verdict": "pass",
+  "criteria": [
+    {
+      "criterion_id": "FR-001",
+      "description": "Active wallet switching must be owner-scoped metadata only.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/services/wallet-service.ts",
+        "src/routes/wallets.ts",
+        "tests/integration/wallet-balance.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "setAelfActiveWallet keeps one active wallet per owner, denies cross-owner access, records audit metadata, and does not call signer or broadcast paths."
+    },
+    {
+      "criterion_id": "FR-002",
+      "description": "Token list must be a read-only owner-scoped portfolio surface.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/services/portfolio-service.ts",
+        "src/routes/portfolio.ts",
+        "tests/integration/portfolio-readonly.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "getAelfTokenList returns sanitized fungible token holdings without creating tx intents, approvals, signer calls, or broadcasts."
+    },
+    {
+      "criterion_id": "FR-003",
+      "description": "AelfScan block detail must be exposed as read-only public chain data.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/adapters/aelfscan-adapter.ts",
+        "src/services/explorer-service.ts",
+        "src/routes/explorer.ts",
+        "tests/integration/explorer-readonly.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "getAelfscanBlockDetail validates block identifiers, maps provider failures to EXPLORER_UNAVAILABLE, redacts provider payloads, and never touches signer paths."
+    },
+    {
+      "criterion_id": "FR-004",
+      "description": "AelfScan statistics must be bounded and read-only.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/services/explorer-service.ts",
+        "src/schemas/explorer.ts",
+        "tests/integration/explorer-readonly.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "getAelfscanStatistics supports optional block ranges, rejects inverted or oversized ranges, and has no write-side effects."
+    },
+    {
+      "criterion_id": "FR-005",
+      "description": "AelfScan token and NFT detail must return sanitized public metadata.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/adapters/aelfscan-adapter.ts",
+        "src/services/explorer-service.ts",
+        "tests/integration/explorer-readonly.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "getAelfscanTokenDetail and getAelfscanNftDetail normalize public identifiers, redact raw provider material, and do not expose signing capabilities."
+    },
+    {
+      "criterion_id": "FR-006",
+      "description": "AelfScan contract event listing must be bounded and read-only.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/services/explorer-service.ts",
+        "src/routes/explorer.ts",
+        "tests/integration/explorer-readonly.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "listAelfscanContractEvents enforces limit and block-range bounds, writes LOW-risk audit metadata, redacts provider event data, and never invokes signer/broadcast code."
+    },
+    {
+      "criterion_id": "FR-007",
+      "description": "Admin audit export must be bounded, redacted, and admin-only.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/routes/admin.ts",
+        "src/services/audit-service.ts",
+        "tests/integration/admin-audit.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "exportAelfAuditEvents requires admin scope, supports JSONL/CSV with bounded filters, emits curated public fields only, and redacts unsafe error text."
+    },
+    {
+      "criterion_id": "FR-008",
+      "description": "Prepare and approval summaries must include public preview evidence only.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/services/transfer-service.ts",
+        "src/services/contract-write-service.ts",
+        "src/services/ca-operation-service.ts",
+        "src/ui/approval-page.ts",
+        "tests/integration/approval-ui.test.ts",
+        "tests/security/local-ui-boundary.test.ts",
+        "pnpm test",
+        "pnpm test:security"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "Preview evidence contains operation, chain, summary, payloadHash, risk and expiry, excludes raw signed transactions and secrets, and send schemas remain prepareId-only."
+    },
+    {
+      "criterion_id": "FR-009",
+      "description": "NyxID catalog must include Mission 8 operations and keep V2/raw operations forbidden.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/domain/nyxid-catalog-contract.ts",
+        "scripts/verify-nyxid-catalog.ts",
+        "tests/contract/openapi.test.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "pnpm test:contract",
+        "pnpm exec tsx scripts/verify-nyxid-catalog.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "Catalog verifier passed with 32 required operationIds including setAelfActiveWallet, getAelfTokenList, extended AelfScan routes and exportAelfAuditEvents; bridge/swap/DAO/raw/import/export/delete/unbounded IDs remain absent."
+    },
+    {
+      "criterion_id": "FR-010",
+      "description": "Docs, security review, completion audit and original-plan checker must be synchronized.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/security-review.md",
+        "docs/completion-audit.md",
+        "scripts/audit-original-plan.ts",
+        "pnpm exec tsx scripts/audit-original-plan.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "Docs and original-plan checker record Mission 8 low-risk completion while preserving hosted/live CA mutation, real mainnet write, mobile approval, public dashboard, bridge, swap, DAO and hardware/MPC work as operator-gated or future."
+    }
+  ],
+  "negative_invariants": [
+    {
+      "invariant_id": "NFR-001",
+      "description": "Mission 8 must not expose private keys, mnemonic material, wallet passwords, raw keystore data, signer internals, bearer values, delegation tokens, provider secrets, or raw signed transactions.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test:security",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: secret-scan: no forbidden fields or secret-looking values found\n\n RUN  v4.1.10 /Users/project-owner/workspace/aelf-wallet-gateway\n\n\n Test Files  7 passed (7)\n      Tests  21 passed (21)\n   Start at  18",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "Security suite includes local UI boundary, CA operation redaction, production readiness boundary, Credential Node boundary and wallet response redaction."
+    },
+    {
+      "invariant_id": "NFR-002",
+      "description": "NyxID must not advertise bridge, swap, DAO/governance, raw signer/import/export/delete, unbounded audit export, local UI, or mutable send operation IDs.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test:contract && pnpm exec tsx scripts/verify-nyxid-catalog.ts",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/project-owner/workspace/aelf-wallet-gateway\n\n\n Test Files  3 passed (3)\n      Tests  17 passed (17)\n   Start at  18:41:26\n   Duration  850ms (transform 615ms, setup 0ms, import 1.72",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "All send bodies remain prepareId-only with additionalProperties false."
+    },
+    {
+      "invariant_id": "NFR-003",
+      "description": "Mission 8 must not claim hosted NyxID success, live hosted/mainnet CA mutation, real mainnet write, bridge/swap/DAO execution, mobile approval, public dashboard, hardware wallet, MPC, or external signer daemon completion without operator evidence.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm exec tsx scripts/audit-original-plan.ts",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: completion-audit: all required evidence is present",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T10:37:00Z",
+      "notes": "Completion audit and security review keep high-risk live/funds and V2 capabilities explicit future/operator-gated work."
+    }
+  ]
+}

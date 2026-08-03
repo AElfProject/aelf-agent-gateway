@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "mission_slug": "5-production-persistence-operator-readiness-01KX1S4P",
+  "mission_id": "01KX1S4PZGR5QXK27K0JS56SEH",
+  "mission_branch": "kitty/mission-5-production-persistence-operator-readiness-01KX1S4P",
+  "target_branch": "feat/5-production-persistence-operator-readiness",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "src/db/client.ts",
+        "src/db/migrate.ts",
+        "src/db/postgres-client.ts",
+        "src/db/schema.ts",
+        "tests/integration/repository-contract.test.ts",
+        "tests/unit/postgres-config.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "src/adapters/portfolio-adapter.ts",
+        "src/domain/nyxid-catalog-contract.ts",
+        "src/routes/portfolio.ts",
+        "src/schemas/portfolio.ts",
+        "src/services/portfolio-service.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "tests/integration/portfolio-readonly.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "tests"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "src/routes/admin.ts",
+        "src/schemas/admin.ts",
+        "src/services/audit-service.ts",
+        "src/services/operator-readiness-service.ts",
+        "tests/contract/operator-readiness-openapi.test.ts",
+        "tests/integration/operator-readiness.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "tests"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "src/config/poller.ts",
+        "src/db/repositories/tx-intent-repository.ts",
+        "src/services/tx-poller-service.ts",
+        "src/workers/tx-poller.ts",
+        "tests/integration/tx-poller.test.ts"
+      ],
+      "predicted_surfaces": [],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "src/config/policy.ts",
+        "src/domain/advanced-approval-policy.ts",
+        "src/services/contract-write-service.ts",
+        "src/services/spend-history-service.ts",
+        "src/services/transfer-service.ts",
+        "tests/integration/contract-write-prepare-send.test.ts",
+        "tests/integration/transfer-prepare-send.test.ts",
+        "tests/unit/advanced-approval-policy.test.ts"
+      ],
+      "predicted_surfaces": [],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-f",
+      "wp_ids": [
+        "WP06"
+      ],
+      "write_scope": [
+        "docs/completion-audit.md",
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/security-review.md",
+        "scripts/audit-original-plan.ts",
+        "scripts/load-smoke.ts",
+        "scripts/secret-scan.ts",
+        "scripts/verify-nyxid-catalog.ts",
+        "tests/ops/load-smoke.test.ts",
+        "tests/security/production-readiness-boundary.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c",
+        "lane-d",
+        "lane-e"
+      ],
+      "parallel_group": 2
+    }
+  ],
+  "computed_at": "2026-07-08T21:25:17.474416+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}

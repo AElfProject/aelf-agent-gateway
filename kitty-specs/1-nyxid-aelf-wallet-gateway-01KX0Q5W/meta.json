@@ -1,0 +1,32 @@
+{
+  "accept_commit": "34d2a826073a00d1c2670c860b885537b4b806bc",
+  "acceptance_history": [
+    {
+      "accept_commit": "34d2a826073a00d1c2670c860b885537b4b806bc",
+      "acceptance_mode": "local",
+      "accepted_at": "2026-07-08T15:00:59.677868+00:00",
+      "accepted_by": "project-owner",
+      "accepted_from_commit": "0ecbdbf1802c96764fb92c8183ea24e6f4b7b49c"
+    }
+  ],
+  "acceptance_mode": "local",
+  "accepted_at": "2026-07-08T15:00:59.677868+00:00",
+  "accepted_by": "project-owner",
+  "accepted_from_commit": "0ecbdbf1802c96764fb92c8183ea24e6f4b7b49c",
+  "baseline_merge_commit": "99464d169d4d6cc71298a7e231c97a51138978fb",
+  "created_at": "2026-07-08T11:18:00.149594+00:00",
+  "flattened": false,
+  "friendly_name": "1.NyxID aelf Wallet Gateway",
+  "mission_id": "01KX0Q5WPMDMYA0ECA3BZ5Y789",
+  "mission_number": 1,
+  "mission_slug": "1-nyxid-aelf-wallet-gateway-01KX0Q5W",
+  "mission_type": "software-dev",
+  "pr_bound": true,
+  "purpose_context": "This mission implements the product and technical plan from NyxID+本地aelfWalletGateway方案.md: AI agents use NyxID MCP tools, NyxID routes through Credential Node to a localhost gateway, and the gateway owns wallet policy, approval, audit, and local signing boundaries for aelf wallet operations.",
+  "purpose_tldr": "Deliver a governed local aelf wallet gateway that lets AI agents operate through NyxID without exposing signing secrets.",
+  "slug": "1-nyxid-aelf-wallet-gateway-01KX0Q5W",
+  "target_branch": "feat/1-nyxid-aelf-wallet-gateway",
+  "topology": "coord",
+  "vcs": "git",
+  "vcs_locked_at": "2026-07-08T11:38:15.760358+00:00"
+}

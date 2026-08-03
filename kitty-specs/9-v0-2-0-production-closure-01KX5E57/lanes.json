@@ -1,0 +1,280 @@
+{
+  "version": 1,
+  "mission_slug": "9-v0-2-0-production-closure-01KX5E57",
+  "mission_id": "01KX5E5700XAN7XHTNVJCR8H8P",
+  "mission_branch": "kitty/mission-9-v0-2-0-production-closure-01KX5E57",
+  "target_branch": "codex/9-v0-2-0-production-closure",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "src/adapters/provider-worker-contract.ts",
+        "src/config/identity.ts",
+        "src/config/provider-worker.ts",
+        "src/config/write-mode.ts",
+        "src/services/production-closure-types.ts",
+        "tests/unit/production-runtime-config.test.ts",
+        "tests/unit/provider-worker-contract.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "src/db/client.ts",
+        "src/db/migrate.ts",
+        "src/db/repositories/approval-event-repository.ts",
+        "src/db/repositories/ca-auth-session-repository.ts",
+        "src/db/repositories/tx-dispatch-repository.ts",
+        "src/db/repositories/tx-intent-repository.ts",
+        "src/db/repositories/wallet-profile-repository.ts",
+        "src/db/repositories/wallet-provision-repository.ts",
+        "src/db/schema.ts",
+        "src/db/unit-of-work.ts",
+        "tests/integration/postgres-repository-contract.test.ts",
+        "tests/integration/repository-contract.test.ts",
+        "tests/unit/unit-of-work.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "src/adapters/aelf-node-adapter.ts",
+        "src/adapters/aelfscan-adapter.ts",
+        "src/adapters/contract-view-adapter.ts",
+        "src/adapters/portfolio-adapter.ts",
+        "src/adapters/provider-circuit-breaker.ts",
+        "src/config/provider-endpoints.ts",
+        "src/services/contract-view-service.ts",
+        "src/services/explorer-service.ts",
+        "src/services/portfolio-service.ts",
+        "tests/integration/contract-view.test.ts",
+        "tests/integration/explorer-readonly.test.ts",
+        "tests/integration/portfolio-readonly.test.ts",
+        "tests/provider-contract/read-providers.test.ts",
+        "tests/unit/aelf-node-adapter.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "src/domain/tx-dispatch.ts",
+        "src/services/approval-service.ts",
+        "src/services/ca-operation-service.ts",
+        "src/services/contract-write-service.ts",
+        "src/services/dispatch-service.ts",
+        "src/services/transfer-service.ts",
+        "src/workers/dispatch-reconciler.ts",
+        "tests/integration/approval-atomicity.test.ts",
+        "tests/integration/ca-operation-prepare-send.test.ts",
+        "tests/integration/contract-write-prepare-send.test.ts",
+        "tests/integration/dispatch-exactly-once.test.ts",
+        "tests/integration/transfer-prepare-send.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [
+        "lane-b"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "provider-worker/crypto.ts",
+        "provider-worker/index.ts",
+        "provider-worker/journal.ts",
+        "provider-worker/providers/eoa.ts",
+        "provider-worker/rpc.ts",
+        "provider-worker/server.ts",
+        "provider-worker/tsconfig.json",
+        "src/adapters/portkey-eoa-runtime-provider.ts",
+        "src/adapters/provider-worker-client.ts",
+        "src/workers/provider-worker-supervisor.ts",
+        "tests/provider-contract/eoa-worker.test.ts",
+        "tests/provider-contract/provider-worker.test.ts",
+        "tests/unit/worker-journal.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-a",
+        "lane-c"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-f",
+      "wp_ids": [
+        "WP06"
+      ],
+      "write_scope": [
+        "provider-worker/providers/ca.ts",
+        "src/adapters/portkey-ca-adapter.ts",
+        "src/adapters/wallet-type-signer.ts",
+        "src/domain/ca-auth-session.ts",
+        "src/domain/wallet-provision.ts",
+        "src/routes/ca-auth.ts",
+        "src/routes/wallets.ts",
+        "src/schemas/ca-auth.ts",
+        "src/schemas/wallet.ts",
+        "src/services/ca-auth-service.ts",
+        "src/services/wallet-provision-service.ts",
+        "src/services/wallet-service.ts",
+        "tests/integration/ca-auth-session.test.ts",
+        "tests/integration/ca-wallet-write-routing.test.ts",
+        "tests/integration/wallet-provisioning.test.ts",
+        "tests/security/ca-auth-secret-boundary.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c",
+        "lane-d"
+      ],
+      "parallel_group": 4
+    },
+    {
+      "lane_id": "lane-g",
+      "wp_ids": [
+        "WP07"
+      ],
+      "write_scope": [
+        "scripts/verify-nyxid-catalog.ts",
+        "src/app.ts",
+        "src/config/env.ts",
+        "src/config/policy.ts",
+        "src/domain/nyxid-catalog-contract.ts",
+        "src/plugins/auth.ts",
+        "src/routes/admin.ts",
+        "src/routes/chains.ts",
+        "src/routes/health.ts",
+        "src/schemas/ca-operations.ts",
+        "src/schemas/contract-write.ts",
+        "src/schemas/transfer.ts",
+        "src/server.ts",
+        "src/services/nyx-identity-service.ts",
+        "src/services/operator-readiness-service.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "tests/contract/openapi.test.ts",
+        "tests/integration/runtime-composition.test.ts",
+        "tests/security/nyxid-jwt-boundary.test.ts",
+        "tests/security/production-readiness-boundary.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-c",
+        "lane-d",
+        "lane-e",
+        "lane-f"
+      ],
+      "parallel_group": 5
+    },
+    {
+      "lane_id": "lane-h",
+      "wp_ids": [
+        "WP08"
+      ],
+      "write_scope": [
+        ".github/workflows/ci.yml",
+        "scripts/dependency-audit.ts",
+        "scripts/generate-api-docs.ts",
+        "scripts/release-gate.ts",
+        "tests/contract/readme-api-sync.test.ts",
+        "tests/failpoint/dispatch-crash-matrix.test.ts",
+        "tests/integration/postgres-multi-instance-dispatch.test.ts",
+        "tests/ops/release-gate.test.ts",
+        "tests/provider-contract/live-contract-gate.test.ts",
+        "vitest.config.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-g"
+      ],
+      "parallel_group": 6
+    },
+    {
+      "lane_id": "lane-i",
+      "wp_ids": [
+        "WP09"
+      ],
+      "write_scope": [
+        ".env.example",
+        "README.md",
+        "docs/completion-audit.md",
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/nyxid-credential-node-live-checklist.md",
+        "docs/project-review-2026-07-10.md",
+        "docs/security-review.md",
+        "docs/v0.2.0-live-pilot-checklist.md",
+        "docs/v0.2.0-release-evidence.md",
+        "scripts/audit-original-plan.ts",
+        "tests/contract/completion-audit.test.ts",
+        "tests/e2e-write-small-amount/manual-checklist.md"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "legacy-cleanup",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-h"
+      ],
+      "parallel_group": 7
+    }
+  ],
+  "computed_at": "2026-07-10T07:34:18.771676+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}

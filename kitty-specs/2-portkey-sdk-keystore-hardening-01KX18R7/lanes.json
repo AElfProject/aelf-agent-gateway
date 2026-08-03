@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "mission_slug": "2-portkey-sdk-keystore-hardening-01KX18R7",
+  "mission_id": "01KX18R7MVWTM4KTK9P2WCBA0J",
+  "mission_branch": "kitty/mission-2-portkey-sdk-keystore-hardening-01KX18R7",
+  "target_branch": "feat/2-portkey-sdk-keystore-hardening",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        ".env.example",
+        "package.json",
+        "pnpm-lock.yaml",
+        "src/config/env.ts",
+        "src/config/eoa-runtime.ts",
+        "src/config/policy.ts",
+        "src/routes/health.ts",
+        "tests/integration/health-chains.test.ts",
+        "tests/ops/graceful-degradation.test.ts",
+        "tests/unit/eoa-runtime-config.test.ts"
+      ],
+      "predicted_surfaces": [
+        "tests"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "src/adapters/portkey-eoa-adapter.ts",
+        "src/domain/secret-redaction.ts",
+        "tests/fixtures/db/raw-secret-payload.json",
+        "tests/integration/repositories.test.ts",
+        "tests/security/eoa-keystore-boundary.test.ts",
+        "tests/security/wallet-response-redaction.test.ts",
+        "tests/unit/portkey-eoa-adapter.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "src/adapters/portkey-eoa-runtime-provider.ts",
+        "tests/integration/wallet-balance.test.ts",
+        "tests/unit/portkey-eoa-runtime-provider.test.ts"
+      ],
+      "predicted_surfaces": [],
+      "depends_on_lanes": [
+        "lane-a",
+        "lane-b"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "src/app.ts",
+        "src/services/transfer-service.ts",
+        "tests/contract/openapi.test.ts",
+        "tests/integration/transfer-prepare-send.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "tests"
+      ],
+      "depends_on_lanes": [
+        "lane-c"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "docs/completion-audit.md",
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/security-review.md",
+        "scripts/audit-original-plan.ts",
+        "tests/e2e-readonly/smoke.test.ts",
+        "tests/e2e-write-small-amount/manual-checklist.md"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-a",
+        "lane-b",
+        "lane-c",
+        "lane-d"
+      ],
+      "parallel_group": 4
+    }
+  ],
+  "computed_at": "2026-07-08T16:37:42.581438+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}

@@ -1,0 +1,157 @@
+{
+  "mission_slug": "4-ca-guardian-and-contract-allowlist-write-flow-01KX1JG3",
+  "mission_number": "4",
+  "mission_type": "software-dev",
+  "overall_verdict": "pass",
+  "criteria": [
+    {
+      "criterion_id": "FR-001",
+      "description": "CA provider is default-disabled, configurable, and fails closed when disabled or unavailable.",
+      "proof_type": "automated_test",
+      "evidence": "tests/ops/graceful-degradation.test.ts; tests/integration/wallet-balance.test.ts",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "Verified by pnpm test and pnpm test:security during WP05 review."
+    },
+    {
+      "criterion_id": "FR-002",
+      "description": "CA wallet public profile returns and persists public metadata only.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/wallet-balance.test.ts; tests/security/wallet-response-redaction.test.ts",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "Secret-bearing CA provider payloads are rejected before response or persistence."
+    },
+    {
+      "criterion_id": "FR-003",
+      "description": "CA recover and guardian mutation remain forbidden agent-facing operations.",
+      "proof_type": "automated_test",
+      "evidence": "src/domain/nyxid-catalog-contract.ts; tests/contract/nyxid-catalog.test.ts; docs/security-review.md",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "Forbidden raw CA/recover/guardian operationIds remain absent from the catalog."
+    },
+    {
+      "criterion_id": "FR-004",
+      "description": "Contract view uses structured allowlist and remains read-only.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/contract-allowlist-flow.test.ts",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "View calls do not create tx intents or approval events and do not call write/signer paths."
+    },
+    {
+      "criterion_id": "FR-005",
+      "description": "Contract write uses structured allowlist including params schema and risk policy.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/contract-allowlist.test.ts; tests/integration/contract-write-prepare-send.test.ts",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "Invalid params fail before provider access, tx intent creation, or approval creation."
+    },
+    {
+      "criterion_id": "FR-006",
+      "description": "Contract write is split into prepareAelfContractWrite and sendAelfContractWrite.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/contract-write-prepare-send.test.ts; tests/contract/openapi.test.ts",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "OpenAPI and catalog validation enforce sendAelfContractWrite as prepareId-only."
+    },
+    {
+      "criterion_id": "FR-007",
+      "description": "Approve-like methods require caps and reject over-cap requests.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/contract-allowlist.test.ts; tests/integration/contract-write-prepare-send.test.ts",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "Missing cap and cap overflow paths fail closed."
+    },
+    {
+      "criterion_id": "FR-008",
+      "description": "Contract write reuses transfer approval/idempotency safety gates.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/contract-write-prepare-send.test.ts; tests/integration/transfer-prepare-send.test.ts",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "Pending, denied, expired, wrong-owner, payload mismatch, cross-operation prepareId, and duplicate send paths are covered."
+    },
+    {
+      "criterion_id": "FR-009",
+      "description": "CA and contract operations record audit and metrics-safe public metadata.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/wallet-balance.test.ts; tests/integration/contract-allowlist-flow.test.ts; tests/integration/contract-write-prepare-send.test.ts; tests/ops/metrics-logging.test.ts",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "Audit includes traceable public fields without secret material; metrics plugin remains covered."
+    },
+    {
+      "criterion_id": "FR-010",
+      "description": "NyxID catalog includes only approved Gateway operationIds and forbids raw capabilities.",
+      "proof_type": "automated_test",
+      "evidence": "tests/contract/nyxid-catalog.test.ts; scripts/verify-nyxid-catalog.ts",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "Verifier validated 19 required operationIds and no forbidden operationIds."
+    },
+    {
+      "criterion_id": "FR-011",
+      "description": "Operator docs, manual checklist, and security review are updated.",
+      "proof_type": "automated_test",
+      "evidence": "docs/nyxid-aelf-gateway-operator-guide.md; docs/nyxid-credential-node-live-checklist.md; docs/security-review.md; scripts/secret-scan.ts",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "Secret scan covers mission 4 docs/contracts and CA/guardian/raw signed tx patterns."
+    },
+    {
+      "criterion_id": "FR-012",
+      "description": "Completion audit advances mission 4 evidence and preserves remaining risks.",
+      "proof_type": "automated_test",
+      "evidence": "docs/completion-audit.md; scripts/audit-original-plan.ts",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:node-norris",
+      "verified_at": "2026-07-08T20:53:33Z",
+      "notes": "Audit checker passes and keeps hosted/live recover/guardian/mainnet write evidence operator-gated."
+    }
+  ],
+  "negative_invariants": [
+    {
+      "invariant_id": "NI-001",
+      "description": "No wallet signing credential, guardian secret, manager key, raw keystore, raw signed tx, bearer value, or NyxID delegation token is committed.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test:security",
+      "result": "confirmed_absent",
+      "evidence": "pnpm test:security",
+      "scope": "src tests docs scripts kitty-specs"
+    },
+    {
+      "invariant_id": "NI-002",
+      "description": "No raw CA recover, guardian mutation, raw contract call/send, backup/import/delete, or private material export operationId is exposed.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm exec tsx scripts/verify-nyxid-catalog.ts",
+      "result": "confirmed_absent",
+      "evidence": "pnpm exec tsx scripts/verify-nyxid-catalog.ts",
+      "scope": "src tests docs scripts"
+    },
+    {
+      "invariant_id": "NI-003",
+      "description": "sendAelfTransfer and sendAelfContractWrite remain prepareId-only.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test:contract",
+      "result": "confirmed_absent",
+      "evidence": "tests/contract/nyxid-catalog.test.ts; tests/contract/openapi.test.ts",
+      "scope": "src tests"
+    }
+  ]
+}

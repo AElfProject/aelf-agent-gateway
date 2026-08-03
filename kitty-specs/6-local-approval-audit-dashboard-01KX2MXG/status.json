@@ -1,0 +1,56 @@
+{
+  "event_count": 35,
+  "last_event_id": "01KX2SQDTS0ANM0M8QGFCKMYCH",
+  "materialized_at": "2026-07-09T06:41:00.761204+00:00",
+  "mission_number": "6",
+  "mission_slug": "6-local-approval-audit-dashboard-01KX2MXG",
+  "mission_type": "software-dev",
+  "summary": {
+    "approved": 0,
+    "blocked": 0,
+    "canceled": 0,
+    "claimed": 0,
+    "done": 5,
+    "for_review": 0,
+    "in_progress": 0,
+    "in_review": 0,
+    "planned": 0
+  },
+  "work_packages": {
+    "WP01": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX2SQAC9MFF47610GB9G29Q5",
+      "last_transition_at": "2026-07-09T06:40:57.225080+00:00"
+    },
+    "WP02": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX2SQB9VPYBDJGRMKE50R1PW",
+      "last_transition_at": "2026-07-09T06:40:58.171892+00:00"
+    },
+    "WP03": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX2SQC4ZH857VXPT8T9MJXQZ",
+      "last_transition_at": "2026-07-09T06:40:59.039581+00:00"
+    },
+    "WP04": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX2SQCZJ5YJJ4PP8XBGNGKY3",
+      "last_transition_at": "2026-07-09T06:40:59.890292+00:00"
+    },
+    "WP05": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX2SQDTS0ANM0M8QGFCKMYCH",
+      "last_transition_at": "2026-07-09T06:41:00.761204+00:00"
+    }
+  }
+}

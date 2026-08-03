@@ -1,0 +1,7 @@
+source_id,title,url,source_type,accessed_at,quality,notes
+SRC-001,AElfProject aelf-skills,https://github.com/AElfProject/aelf-skills,official_github,2026-07-09,primary,"Skill registry and routing reference for aelf agent skills."
+SRC-002,AElfProject aelf-skills routing matrix,https://github.com/AElfProject/aelf-skills/blob/main/docs/SKILL_ROUTING_MATRIX.md,official_github,2026-07-09,primary,"Routes CA register/recover/guardian work toward Portkey CA skill capabilities."
+SRC-003,Portkey Wallet CA Agent Skills,https://github.com/Portkey-Wallet/ca-agent-skills,official_github,2026-07-09,primary,"Documents broad CA wallet, guardian, recovery, transfer and contract call/send capabilities."
+SRC-004,AElfProject aelf-command,https://github.com/AElfProject/aelf-command,official_github,2026-07-09,primary,"Operator CLI with wallet/private-key/mnemonic/keystore command capabilities."
+SRC-005,Local Gateway source,src/services/contract-write-service.ts,local_source,2026-07-09,primary,"Existing prepare/approval/send pattern for high-risk contract writes."
+SRC-006,Original NyxID+aelf Gateway plan,/Users/project-owner/Downloads/NyxID+本地aelfWalletGateway方案.md,local_plan,2026-07-09,primary,"Product source of truth for V1 CA recover/guardian and high-risk non-goals."

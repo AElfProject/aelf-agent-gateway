@@ -1,0 +1,8 @@
+id,source_id,finding,decision_ref,confidence
+E001,S001,"Original plan lists active wallet, token list, AelfScan block/statistics/token/NFT/events, enterprise audit export and signed transaction preview as desired product surfaces.","D-active-wallet,D-token-list,D-extended-explorer,D-audit-export,D-preview","high"
+E002,S002,"Current completion audit marks MVP and Mission 7 complete but still lists mobile/public dashboard, eBridge/cross-chain, DEX, DAO/governance, hardware/MPC/signer daemon as deferred.","D-scope-boundary","high"
+E003,S003,"Existing repository and tests already cover owner-scoped wallet profile and active wallet changes, so Mission 8 can expose a safe route/service instead of adding storage.","D-active-wallet","high"
+E004,S004,"Existing portfolio service normalizes token/NFT holdings without signer side effects; token list can reuse this pattern while exposing a narrower operationId.","D-token-list","high"
+E005,S005,"Existing ExplorerService and AelfScanAdapter already use redacted rawDetails for search/address/transaction; extension should preserve this adapter seam.","D-extended-explorer","high"
+E006,S006,"Existing audit service/admin routes provide list/dashboard paths; export must be an explicit redacted projection, not a raw DB dump.","D-audit-export","high"
+E007,S007,"Existing transfer/contract/CA prepare flows already produce payloadHash and public summaries; preview can be derived from these without raw signed tx.","D-preview","medium"

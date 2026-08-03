@@ -1,0 +1,450 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { EncryptedDispatchJournal } from "../../provider-worker/journal.js";
+import {
+  EoaWorkerProvider,
+  type EoaWorkerSdk,
+  type PreparedSignedTransaction
+} from "../../provider-worker/providers/eoa.js";
+import {
+  createProviderWorkerRpcRouter,
+  sanitizeWorkerError
+} from "../../provider-worker/rpc.js";
+import type { FastifyInstance } from "fastify";
+import {
+  providerWorkerProtocolVersion,
+  type PreparedDispatchResult,
+  type ProviderWorkerRpc,
+  type WorkerMethod,
+  type WorkerRequestFor,
+  type WorkerResponseFor
+} from "../../src/adapters/provider-worker-contract.js";
+import type { PortkeyEoaProvider } from "../../src/adapters/portkey-eoa-adapter.js";
+import { buildApp } from "../../src/app.js";
+import {
+  closeDatabaseClient,
+  createSqliteRepositoryBundle,
+  type SqliteDatabase
+} from "../../src/db/client.js";
+import { bootstrapDatabase } from "../../src/db/migrate.js";
+import type { TxDispatch } from "../../src/db/repositories/tx-dispatch-repository.js";
+import type { DispatchFailpoint } from "../../src/services/dispatch-service.js";
+
+const gatewayToken = "dispatch-crash-matrix-token";
+const fixedNow = new Date("2030-01-01T00:00:00.000Z");
+
+const crashWindows = [
+  { point: "after-claim", databaseState: "CLAIMED", journalState: undefined },
+  { point: "after-worker-prepare", databaseState: "CLAIMED", journalState: "SIGNED" },
+  { point: "after-signed-persistence", databaseState: "SIGNED", journalState: "SIGNED" },
+  { point: "after-submit", databaseState: "SIGNED", journalState: "SUBMITTED" },
+  { point: "before-final-db-update", databaseState: "SIGNED", journalState: "SUBMITTED" }
+] as const satisfies readonly {
+  point: DispatchFailpoint;
+  databaseState: "CLAIMED" | "SIGNED";
+  journalState: "SIGNED" | "SUBMITTED" | undefined;
+}[];
+
+describe("durable dispatch crash matrix", () => {
+  it.each(crashWindows)(
+    "recovers $point with one signature and one business submission",
+    async ({ point, databaseState, journalState }) => {
+      const tempDir = await mkdtemp(join(tmpdir(), "gateway-dispatch-crash-"));
+      const dataDir = join(tempDir, "worker-journal");
+      const databasePath = join(tempDir, "gateway.sqlite");
+      const journalKey = randomBytes(32);
+      const sdk = new CrashMatrixEoaSdk();
+      const ownerNyxUserId = `nyx_crash_${point.replaceAll("-", "_")}`;
+      let runtime: CrashRuntime | undefined;
+
+      try {
+        let armed = true;
+        runtime = await openRuntime({
+          databasePath,
+          dataDir,
+          journalKey,
+          sdk,
+          ownerNyxUserId,
+          onFailpoint(current) {
+            if (armed && current === point) {
+              armed = false;
+              throw new Error(`SIMULATED_CRASH:${point}`);
+            }
+          }
+        });
+        const prepared = await createApprovedTransfer(runtime.app, ownerNyxUserId, point);
+        const crashed = await sendTransfer(runtime.app, ownerNyxUserId, prepared.prepareId);
+        expect(crashed.statusCode).toBe(500);
+
+        const beforeRestart = await readDispatch(runtime.db, ownerNyxUserId, prepared.prepareId);
+        expect(beforeRestart).toMatchObject({ state: databaseState });
+        const beforeWorker =
+          journalState === undefined
+            ? undefined
+            : await runtime.worker.getDispatch(beforeRestart.workerDispatchRef);
+        expect(beforeWorker?.state).toBe(journalState);
+
+        await closeRuntime(runtime);
+        runtime = await openRuntime({ databasePath, dataDir, journalKey, sdk, ownerNyxUserId });
+
+        const retry = await sendTransfer(runtime.app, ownerNyxUserId, prepared.prepareId);
+        expect(retry.statusCode).toBe(202);
+        expect(retry.json()).toMatchObject({
+          prepareId: prepared.prepareId,
+          status: "SEND_IN_PROGRESS"
+        });
+        const reconciliation = await runtime.app.extensionSeams.dispatchReconcilerWorker?.runOnce();
+        expect(reconciliation).toEqual([
+          expect.objectContaining({ prepareId: prepared.prepareId, outcome: "COMPLETED" })
+        ]);
+        const terminal = await sendTransfer(runtime.app, ownerNyxUserId, prepared.prepareId);
+        expect(terminal.statusCode).toBe(200);
+
+        const persisted = await readDispatch(runtime.db, ownerNyxUserId, prepared.prepareId);
+        const workerRecord = await runtime.worker.getDispatch(persisted.workerDispatchRef);
+        expect(persisted).toMatchObject({
+          state: "SUBMITTED",
+          txId: workerRecord.txId,
+          signedDigest: workerRecord.signedDigest
+        });
+        expect(workerRecord.state).toBe("SUBMITTED");
+        if (beforeWorker !== undefined) {
+          expect(workerRecord.txId).toBe(beforeWorker.txId);
+          expect(workerRecord.signedDigest).toBe(beforeWorker.signedDigest);
+        }
+        expect(terminal.json()).toMatchObject({ txId: workerRecord.txId, status: "SENT" });
+        expect(sdk.prepareCount).toBe(1);
+        expect(sdk.submitCalls).toBe(1);
+        expect(sdk.businessSubmissions).toEqual(new Set([workerRecord.txId]));
+      } finally {
+        await closeRuntime(runtime);
+        journalKey.fill(0);
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    },
+    30_000
+  );
+
+  it("marks an integrity mismatch UNKNOWN, removes it from automation, and degrades readiness", async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), "gateway-dispatch-unknown-"));
+    const dataDir = join(tempDir, "worker-journal");
+    const databasePath = join(tempDir, "gateway.sqlite");
+    const journalKey = randomBytes(32);
+    const sdk = new CrashMatrixEoaSdk();
+    const ownerNyxUserId = `nyx_unknown_${randomUUID()}`;
+    let runtime: CrashRuntime | undefined;
+
+    try {
+      let armed = true;
+      runtime = await openRuntime({
+        databasePath,
+        dataDir,
+        journalKey,
+        sdk,
+        ownerNyxUserId,
+        onFailpoint(point) {
+          if (armed && point === "after-signed-persistence") {
+            armed = false;
+            throw new Error("SIMULATED_CRASH:after-signed-persistence");
+          }
+        }
+      });
+      const prepared = await createApprovedTransfer(runtime.app, ownerNyxUserId, "unknown-readiness");
+      expect((await sendTransfer(runtime.app, ownerNyxUserId, prepared.prepareId)).statusCode).toBe(500);
+      await closeRuntime(runtime);
+
+      runtime = await openRuntime({
+        databasePath,
+        dataDir,
+        journalKey,
+        sdk,
+        ownerNyxUserId,
+        corruptGetDispatch: true,
+        reconcilerEnabled: true
+      });
+      const unknown = await readDispatch(runtime.db, ownerNyxUserId, prepared.prepareId);
+      expect(unknown).toMatchObject({ state: "UNKNOWN", lastErrorCode: "DISPATCH_INTEGRITY_ERROR" });
+      await expect(runtime.app.extensionSeams.dispatchReconcilerWorker?.runOnce()).resolves.toEqual([]);
+      const send = await sendTransfer(runtime.app, ownerNyxUserId, prepared.prepareId);
+      expect(send.statusCode).toBe(409);
+      expect(send.json().error).toMatchObject({ code: "DISPATCH_INTEGRITY_ERROR", retriable: false });
+
+      const readiness = await runtime.app.inject({
+        method: "GET",
+        url: "/admin/operator-readiness",
+        headers: authHeaders(ownerNyxUserId)
+      });
+      expect(readiness.statusCode).toBe(200);
+      expect(readiness.json()).toMatchObject({
+        status: "degraded",
+        dispatch: {
+          enabled: true,
+          configured: true,
+          reconcilerEnabled: true,
+          unknownCount: 1,
+          status: "degraded"
+        }
+      });
+      expect(sdk.prepareCount).toBe(1);
+      expect(sdk.submitCalls).toBe(0);
+      expect(sdk.businessSubmissions.size).toBe(0);
+    } finally {
+      await closeRuntime(runtime);
+      journalKey.fill(0);
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
+
+interface OpenRuntimeOptions {
+  databasePath: string;
+  dataDir: string;
+  journalKey: Uint8Array;
+  sdk: CrashMatrixEoaSdk;
+  ownerNyxUserId: string;
+  onFailpoint?: (point: DispatchFailpoint) => void | Promise<void>;
+  corruptGetDispatch?: boolean;
+  reconcilerEnabled?: boolean;
+}
+
+interface CrashRuntime {
+  app: FastifyInstance & {
+    extensionSeams: {
+      dispatchReconcilerWorker?: {
+        runOnce(): Promise<unknown>;
+      };
+    };
+  };
+  db: SqliteDatabase;
+  journal: EncryptedDispatchJournal;
+  worker: EoaWorkerProvider;
+}
+
+async function openRuntime(options: OpenRuntimeOptions): Promise<CrashRuntime> {
+  const db = await bootstrapDatabase({ filename: options.databasePath, busyTimeoutMs: 1_000 });
+  const journal = await EncryptedDispatchJournal.open({
+    dataDir: options.dataDir,
+    key: options.journalKey
+  });
+  const worker = new EoaWorkerProvider({
+    journal,
+    sdk: options.sdk,
+    now: () => fixedNow
+  });
+  const workerRpc = createInProcessWorkerRpc(worker, options.corruptGetDispatch ?? false);
+  const app = await buildApp({
+    config: {
+      host: "127.0.0.1",
+      port: 8_787,
+      logLevel: "silent",
+      nodeEnv: "test",
+      gatewayBearerToken: gatewayToken
+    },
+    identityConfig: {
+      mode: "trusted_headers",
+      adminSubjectIds: new Set([options.ownerNyxUserId])
+    },
+    database: db,
+    portkeyEoaProvider: createEoaProvider(),
+    providerWorkerClient: workerRpc,
+    dispatchServiceOptions: {
+      retryAfterSeconds: 1,
+      ...(options.onFailpoint === undefined ? {} : { onFailpoint: options.onFailpoint })
+    },
+    dispatchReconcilerConfig: {
+      enabled: options.reconcilerEnabled ?? false,
+      intervalMs: 60_000,
+      batchSize: 10
+    },
+    transferNow: () => fixedNow
+  });
+  await app.ready();
+  return { app: app as CrashRuntime["app"], db, journal, worker };
+}
+
+async function closeRuntime(runtime: CrashRuntime | undefined): Promise<void> {
+  if (runtime === undefined) {
+    return;
+  }
+  await runtime.app.close();
+  await runtime.journal.close();
+  await closeDatabaseClient(runtime.db);
+}
+
+function createInProcessWorkerRpc(worker: EoaWorkerProvider, corruptGetDispatch: boolean): ProviderWorkerRpc {
+  const router = createProviderWorkerRpcRouter(worker);
+  return {
+    request: (async <M extends WorkerMethod>(
+      request: WorkerRequestFor<M>
+    ): Promise<WorkerResponseFor<M>> => {
+      try {
+        let result = await router.handle(request as WorkerRequestFor<WorkerMethod>);
+        if (corruptGetDispatch && request.method === "getDispatch") {
+          result = {
+            ...(result as PreparedDispatchResult),
+            signedDigest: "0".repeat(64)
+          };
+        }
+        return {
+          version: providerWorkerProtocolVersion,
+          requestId: request.requestId,
+          ok: true,
+          result
+        } as WorkerResponseFor<M>;
+      } catch (error) {
+        return {
+          version: providerWorkerProtocolVersion,
+          requestId: request.requestId,
+          ok: false,
+          error: sanitizeWorkerError(error)
+        } as WorkerResponseFor<M>;
+      }
+    }) as ProviderWorkerRpc["request"]
+  };
+}
+
+function createEoaProvider(): PortkeyEoaProvider {
+  return {
+    async createWallet() {
+      return {
+        providerWalletId: "crash_matrix_wallet_ref",
+        baseAddress: "CRASHMATRIXBASE",
+        aelfAddress: "ELF_CRASHMATRIXBASE_AELF",
+        tdvvAddress: "ELF_CRASHMATRIXBASE_tDVV",
+        storageRef: "crash_matrix_wallet_ref"
+      };
+    },
+    async getBalance(input) {
+      return {
+        chainId: input.chainId,
+        address: input.address,
+        symbol: input.symbol,
+        rawAmount: "100000000000",
+        decimals: 8
+      };
+    }
+  };
+}
+
+async function createApprovedTransfer(app: FastifyInstance, ownerNyxUserId: string, seed: string) {
+  const headers = authHeaders(ownerNyxUserId);
+  const wallet = await app.inject({
+    method: "POST",
+    url: "/wallets",
+    headers,
+    payload: {
+      walletType: "EOA",
+      label: "Crash matrix wallet",
+      idempotencyKey: `crash-wallet-${seed}-${randomUUID()}`
+    }
+  });
+  expect(wallet.statusCode).toBe(201);
+  const prepared = await app.inject({
+    method: "POST",
+    url: "/transfers/prepare",
+    headers,
+    payload: {
+      fromWalletId: wallet.json().walletId,
+      to: "ELF_CRASHMATRIXDESTINATION_AELF",
+      symbol: "ELF",
+      amount: "0.01",
+      chainId: "AELF",
+      idempotencyKey: `crash-prepare-${seed}-${randomUUID()}`
+    }
+  });
+  expect(prepared.statusCode).toBe(200);
+  const body = prepared.json();
+  const approved = await app.inject({
+    method: "POST",
+    url: `/approvals/${body.approvalId}`,
+    headers,
+    payload: { decision: "APPROVE" }
+  });
+  expect(approved.statusCode).toBe(200);
+  return { prepareId: body.prepareId as string };
+}
+
+async function sendTransfer(app: FastifyInstance, ownerNyxUserId: string, prepareId: string) {
+  return await app.inject({
+    method: "POST",
+    url: "/transfers/send",
+    headers: authHeaders(ownerNyxUserId),
+    payload: { prepareId }
+  });
+}
+
+function authHeaders(ownerNyxUserId: string) {
+  return {
+    authorization: `Bearer ${gatewayToken}`,
+    "x-nyxid-user-id": ownerNyxUserId,
+    "x-nyxid-agent-id": "agent_dispatch_crash_matrix"
+  };
+}
+
+async function readDispatch(db: SqliteDatabase, ownerNyxUserId: string, prepareId: string): Promise<TxDispatch> {
+  const repository = createSqliteRepositoryBundle(db).txDispatchRepository;
+  const dispatch = await repository.getByOwner(ownerNyxUserId, prepareId);
+  if (dispatch === undefined) {
+    throw new Error(`Expected durable dispatch ${prepareId}`);
+  }
+  return dispatch;
+}
+
+class CrashMatrixEoaSdk implements EoaWorkerSdk {
+  prepareCount = 0;
+  submitCalls = 0;
+  readonly businessSubmissions = new Set<string>();
+
+  async createWallet() {
+    return { address: "CRASHMATRIXBASE" };
+  }
+
+  async recoverWallet() {
+    return undefined;
+  }
+
+  async getBalance() {
+    return { rawAmount: "100000000000", decimals: 8 };
+  }
+
+  async getTokenList() {
+    return { tokens: [] };
+  }
+
+  async getNfts() {
+    return { nfts: [] };
+  }
+
+  async estimateTransferFee() {
+    return { fee: { ELF: 1_000_000 } };
+  }
+
+  async viewContract() {
+    return {};
+  }
+
+  async prepareSignedTransaction(input: WorkerRequestFor<"prepareDispatch">["payload"]): Promise<PreparedSignedTransaction> {
+    this.prepareCount += 1;
+    return {
+      txId: digest(`tx:${input.prepareId}`),
+      signedTransaction: Buffer.from(`signed:${input.prepareId}:${input.payloadHash}`, "utf8")
+    };
+  }
+
+  async submitSignedTransaction(input: { signedTransaction: Buffer; txId: string }) {
+    this.submitCalls += 1;
+    const expectedDigest = digest(input.signedTransaction.toString("utf8").replace(/^signed:/u, "tx:").split(":").slice(0, 2).join(":"));
+    if (input.txId !== expectedDigest) {
+      throw new Error("Crash matrix SDK received mismatched signed bytes");
+    }
+    this.businessSubmissions.add(input.txId);
+    return { txId: input.txId };
+  }
+}
+
+function digest(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}

@@ -1,0 +1,63 @@
+{
+  "event_count": 59,
+  "last_event_id": "01KX2MF62V4M6ABSG6JAXAZHXV",
+  "materialized_at": "2026-07-09T05:09:07.803858+00:00",
+  "mission_number": "5",
+  "mission_slug": "5-production-persistence-operator-readiness-01KX1S4P",
+  "mission_type": "software-dev",
+  "summary": {
+    "approved": 0,
+    "blocked": 0,
+    "canceled": 0,
+    "claimed": 0,
+    "done": 6,
+    "for_review": 0,
+    "in_progress": 0,
+    "in_review": 0,
+    "planned": 0
+  },
+  "work_packages": {
+    "WP01": {
+      "actor": "merge",
+      "force_count": 2,
+      "lane": "done",
+      "last_event_id": "01KX2MF1PV0Q3HBCCMXW4GSPMR",
+      "last_transition_at": "2026-07-09T05:09:03.323625+00:00"
+    },
+    "WP02": {
+      "actor": "merge",
+      "force_count": 2,
+      "lane": "done",
+      "last_event_id": "01KX2MF3GMC9N7MCCW9Z845663",
+      "last_transition_at": "2026-07-09T05:09:05.172400+00:00"
+    },
+    "WP03": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX2MF4BVVWH0ABJ4D2HVQFTV",
+      "last_transition_at": "2026-07-09T05:09:06.043195+00:00"
+    },
+    "WP04": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX2MF2N1RQ4GHQZZCD0369P3",
+      "last_transition_at": "2026-07-09T05:09:04.289352+00:00"
+    },
+    "WP05": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX2MF57MHHREP28JS33Y2JV1",
+      "last_transition_at": "2026-07-09T05:09:06.932981+00:00"
+    },
+    "WP06": {
+      "actor": "merge",
+      "force_count": 1,
+      "lane": "done",
+      "last_event_id": "01KX2MF62V4M6ABSG6JAXAZHXV",
+      "last_transition_at": "2026-07-09T05:09:07.803858+00:00"
+    }
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "event_count": 28,
+  "last_event_id": "01KX3200FM0T81HWAYB1RH82ZN",
+  "materialized_at": "2026-07-09T09:05:30.612327+00:00",
+  "mission_number": "7",
+  "mission_slug": "7-ca-recover-guardian-governed-flow-01KX2T93",
+  "mission_type": "software-dev",
+  "summary": {
+    "approved": 0,
+    "blocked": 0,
+    "canceled": 0,
+    "claimed": 0,
+    "done": 4,
+    "for_review": 0,
+    "in_progress": 0,
+    "in_review": 0,
+    "planned": 0
+  },
+  "work_packages": {
+    "WP01": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX31ZXWS1TE8VDXWMXHD1VJ7",
+      "last_transition_at": "2026-07-09T09:05:27.961796+00:00"
+    },
+    "WP02": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX31ZYSSGJMNVTMPGNKHM649",
+      "last_transition_at": "2026-07-09T09:05:28.889693+00:00"
+    },
+    "WP03": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX31ZZN07BPZR7136PF4NC8N",
+      "last_transition_at": "2026-07-09T09:05:29.760946+00:00"
+    },
+    "WP04": {
+      "actor": "merge",
+      "force_count": 2,
+      "lane": "done",
+      "last_event_id": "01KX3200FM0T81HWAYB1RH82ZN",
+      "last_transition_at": "2026-07-09T09:05:30.612327+00:00"
+    }
+  }
+}

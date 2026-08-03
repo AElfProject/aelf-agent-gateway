@@ -1,0 +1,210 @@
+{
+  "mission_slug": "5-production-persistence-operator-readiness-01KX1S4P",
+  "mission_number": "5",
+  "mission_type": "software-dev",
+  "overall_verdict": "pass",
+  "criteria": [
+    {
+      "criterion_id": "FR-001",
+      "description": "Storage backend supports SQLite default and Postgres fail-closed configuration.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "pnpm test",
+        "pnpm lint",
+        "tests/unit/postgres-config.test.ts",
+        "tests/integration/repository-contract.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "SQLite remains default; Postgres requires connection string or host/database/user tuple and redacts secret values."
+    },
+    {
+      "criterion_id": "FR-002",
+      "description": "DB driver details remain isolated behind repository/client boundaries.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "pnpm test",
+        "src/db/client.ts",
+        "src/db/postgres-client.ts",
+        "tests/integration/repository-contract.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "Services use repository interfaces; repository contract tests cover SQLite and Postgres-compatible semantics."
+    },
+    {
+      "criterion_id": "FR-003",
+      "description": "Migration/bootstrap contract rejects secret-looking schema columns.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "pnpm test:security",
+        "src/db/migrate.ts",
+        "src/db/schema.ts",
+        "tests/unit/postgres-config.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "SQLite and Postgres schema definitions use the same forbidden secret-column guard."
+    },
+    {
+      "criterion_id": "FR-004",
+      "description": "Optional tx poller reconciles existing tx status only.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/integration/tx-poller.test.ts",
+        "tests/ops/load-smoke.test.ts",
+        "pnpm exec tsx scripts/load-smoke.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "Poller is default-off, bounded, idempotent, and has no signer/broadcast/approval dependency."
+    },
+    {
+      "criterion_id": "FR-005",
+      "description": "Admin-only operator readiness returns redacted production status.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/integration/operator-readiness.test.ts",
+        "tests/security/production-readiness-boundary.test.ts",
+        "docs/nyxid-aelf-gateway-operator-guide.md"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "Readiness covers storage, audit, approvals, poller, and catalog without exposing DSN or signer internals."
+    },
+    {
+      "criterion_id": "FR-006",
+      "description": "Audit events are repository-backed and support bounded admin filtering.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/integration/operator-readiness.test.ts",
+        "tests/integration/repository-contract.test.ts",
+        "src/services/audit-service.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "Admin audit list supports limit/offset/status/operation filters and redacts non-public identity/hash values."
+    },
+    {
+      "criterion_id": "FR-007",
+      "description": "Read-only portfolio endpoint/provider seam is safe for agent catalog exposure.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/integration/portfolio-readonly.test.ts",
+        "tests/security/production-readiness-boundary.test.ts",
+        "pnpm exec tsx scripts/verify-nyxid-catalog.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "getAelfPortfolio returns public holdings, creates no tx intent/approval, and rejects unsafe provider payloads."
+    },
+    {
+      "criterion_id": "FR-008",
+      "description": "Address book allow/deny policy is enforced before intent creation.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/unit/advanced-approval-policy.test.ts",
+        "tests/integration/transfer-prepare-send.test.ts",
+        "tests/integration/contract-write-prepare-send.test.ts",
+        "tests/ops/load-smoke.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "Deny list wins; allow-list miss blocks prepare without creating tx intents or approvals."
+    },
+    {
+      "criterion_id": "FR-009",
+      "description": "Daily/weekly spend caps and per-operation caps are enforced.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/unit/advanced-approval-policy.test.ts",
+        "tests/integration/repository-contract.test.ts",
+        "tests/integration/transfer-prepare-send.test.ts",
+        "tests/integration/contract-write-prepare-send.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "Spend windows use persisted tx intent raw amounts and UTC day/week boundaries."
+    },
+    {
+      "criterion_id": "FR-010",
+      "description": "Deterministic load/smoke tests cover read-only, policy denial, and poller idempotency.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "scripts/load-smoke.ts",
+        "tests/ops/load-smoke.test.ts",
+        "pnpm exec tsx scripts/load-smoke.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "Smoke runs local in-memory app only and requires no hosted NyxID, external Postgres, live funds, or signer credentials."
+    },
+    {
+      "criterion_id": "FR-011",
+      "description": "NyxID catalog exposes safe read-only portfolio and forbids admin/raw operation IDs.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/domain/nyxid-catalog-contract.ts",
+        "scripts/verify-nyxid-catalog.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "tests/security/production-readiness-boundary.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "Verifier validates 20 required operationIds including getAelfPortfolio and rejects raw/operator mutation IDs."
+    },
+    {
+      "criterion_id": "FR-012",
+      "description": "Operator docs, security review, completion audit, and original-plan checker are synchronized.",
+      "proof_type": "artifact_review",
+      "evidence": [
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/security-review.md",
+        "docs/completion-audit.md",
+        "scripts/audit-original-plan.ts",
+        "pnpm exec tsx scripts/audit-original-plan.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T04:47:00Z",
+      "notes": "Completion audit records Mission 5 evidence and leaves Mission 6/operator-gated work explicit."
+    }
+  ],
+  "negative_invariants": [
+    {
+      "invariant_id": "NFR-001",
+      "description": "No secret-bearing docs, fixtures, catalog evidence, or operator examples are committed.",
+      "verification_method": "custom_command",
+      "verification_command": "if [ -f tests/security/production-readiness-boundary.test.ts ]; then pnpm test:security; else cd .worktrees/5-production-persistence-operator-readiness-01KX1S4P-lane-f && pnpm test:security; fi",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: secret-scan: no forbidden fields or secret-looking values found\n\n RUN  v4.1.10 /Users/project-owner/workspace/aelf-wallet-gateway/.worktrees/5-production-persistence-operator-readiness-01KX1S4P-lane-f\n"
+    },
+    {
+      "invariant_id": "NFR-002",
+      "description": "Poller remains idempotent and non-broadcasting.",
+      "verification_method": "custom_command",
+      "verification_command": "if [ -f tests/ops/load-smoke.test.ts ]; then pnpm exec vitest run tests/integration/tx-poller.test.ts tests/ops/load-smoke.test.ts; else cd .worktrees/5-production-persistence-operator-readiness-01KX1S4P-lane-f && pnpm exec vitest run tests/integration/tx-poller.test.ts tests/ops/load-smoke.test.ts; fi",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/project-owner/workspace/aelf-wallet-gateway/.worktrees/5-production-persistence-operator-readiness-01KX1S4P-lane-f\n\n\n Test Files  2 passed (2)\n      Tests  5 passed (5)\n   Start at "
+    },
+    {
+      "invariant_id": "NFR-004",
+      "description": "Admin/operator mutation surfaces are not agent-facing catalog tools.",
+      "verification_method": "custom_command",
+      "verification_command": "if [ -f tests/ops/load-smoke.test.ts ]; then pnpm exec tsx scripts/verify-nyxid-catalog.ts; else cd .worktrees/5-production-persistence-operator-readiness-01KX1S4P-lane-f && pnpm exec tsx scripts/verify-nyxid-catalog.ts; fi",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: nyxid-catalog: validated 20 required operationIds including getAelfPortfolio; no forbidden operationIds found"
+    }
+  ]
+}

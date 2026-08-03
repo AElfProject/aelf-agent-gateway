@@ -1,0 +1,207 @@
+{
+  "mission_slug": "7-ca-recover-guardian-governed-flow-01KX2T93",
+  "mission_number": "7",
+  "mission_type": "software-dev",
+  "overall_verdict": "pass",
+  "criteria": [
+    {
+      "criterion_id": "FR-001",
+      "description": "CA recover must be disabled by default and enabled only through explicit operator policy.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/config/policy.ts",
+        "src/domain/ca-operation.ts",
+        "tests/unit/ca-operation-policy.test.ts",
+        "tests/integration/ca-operation-prepare-send.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "Recover prepare returns CA_RECOVERY_DISABLED while PORTKEY_CA_RECOVERY_ENABLED is false and does not call the provider seam."
+    },
+    {
+      "criterion_id": "FR-002",
+      "description": "Guardian mutation must be disabled by default and enabled only through explicit operator policy.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/config/policy.ts",
+        "src/domain/ca-operation.ts",
+        "tests/unit/ca-operation-policy.test.ts",
+        "tests/integration/ca-operation-prepare-send.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "Guardian mutation prepare returns CA_GUARDIAN_MUTATION_DISABLED while PORTKEY_CA_GUARDIAN_MUTATION_ENABLED is false."
+    },
+    {
+      "criterion_id": "FR-003",
+      "description": "CA recover must use a prepare, local approval, and prepareId-only send flow.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/services/ca-operation-service.ts",
+        "src/routes/ca-operations.ts",
+        "src/schemas/ca-operations.ts",
+        "tests/integration/ca-operation-prepare-send.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "Recover prepare creates CRITICAL tx intent and approval; send accepts only prepareId, requires approval, persists txId, and does not replay terminal intents."
+    },
+    {
+      "criterion_id": "FR-004",
+      "description": "Guardian add/update/remove must use a prepare, local approval, and prepareId-only send flow.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/services/ca-operation-service.ts",
+        "src/routes/ca-operations.ts",
+        "src/schemas/ca-operations.ts",
+        "tests/integration/ca-operation-prepare-send.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "Guardian mutation validates action and public guardian identity, requires approval, and blocks send-time payload replacement."
+    },
+    {
+      "criterion_id": "FR-005",
+      "description": "CA operation lifecycle must be persisted and auditable without raw provider payload.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/db/repositories/tx-intent-repository.ts",
+        "src/db/repositories/audit-event-repository.ts",
+        "src/services/audit-service.ts",
+        "tests/integration/repository-contract.test.ts",
+        "tests/integration/ca-operation-prepare-send.test.ts",
+        "tests/integration/audit-dashboard.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "SQLite/Postgres repository coverage stores public CA summary, payloadHash, approvalId, txId/status, operationId and traceId without raw request/response bodies."
+    },
+    {
+      "criterion_id": "FR-006",
+      "description": "Approval UI and admin audit UI must render CA recover/guardian summaries safely.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/services/approval-service.ts",
+        "src/ui/approval-page.ts",
+        "src/ui/audit-dashboard.ts",
+        "tests/integration/approval-ui.test.ts",
+        "tests/integration/audit-dashboard.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "CA approval pages show operation, chain, CA public metadata, action/target summary, risk, expiry, prepareId, approvalId and payloadHash through escaped/redacted rendering."
+    },
+    {
+      "criterion_id": "FR-007",
+      "description": "NyxID/OpenAPI catalog must expose only curated CA operation IDs and prepareId-only send schemas.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/domain/nyxid-catalog-contract.ts",
+        "scripts/verify-nyxid-catalog.ts",
+        "tests/contract/openapi.test.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "pnpm test:contract",
+        "pnpm exec tsx scripts/verify-nyxid-catalog.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "Catalog verifier passed with 24 required operationIds including prepareAelfCaRecover and sendAelfGuardianMutation; raw CA IDs and local UI tools remain absent."
+    },
+    {
+      "criterion_id": "FR-008",
+      "description": "CA provider execution results must be normalized to public data and secret-bearing provider output must fail closed.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/adapters/portkey-ca-adapter.ts",
+        "src/services/ca-operation-service.ts",
+        "tests/integration/ca-operation-prepare-send.test.ts",
+        "tests/security/ca-operation-redaction.test.ts",
+        "pnpm test:security"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "Provider responses containing manager keys, guardian secrets, verification codes, tokens, raw signed transactions, bearer values, or secret-looking data are rejected."
+    },
+    {
+      "criterion_id": "FR-009",
+      "description": "Existing wallet, transfer, contract write, approval, audit, and catalog behavior must remain backward compatible.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "pnpm test",
+        "pnpm build",
+        "pnpm lint",
+        "pnpm test:contract",
+        "pnpm test:security"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "Merged coord state passed 44 Vitest files with 205 passing tests and 1 skipped, plus build, lint, contract and security suites."
+    },
+    {
+      "criterion_id": "FR-010",
+      "description": "Operator docs, security review, completion audit, and original-plan checker must be synchronized with Mission 7 evidence.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/security-review.md",
+        "docs/completion-audit.md",
+        "scripts/audit-original-plan.ts",
+        "pnpm exec tsx scripts/audit-original-plan.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "Completion audit and operator docs record governed CA recover/guardian support while preserving hosted/mainnet live CA mutation as operator-gated evidence."
+    }
+  ],
+  "negative_invariants": [
+    {
+      "invariant_id": "NFR-001",
+      "description": "No private key, mnemonic, wallet password, raw keystore, manager key, guardian secret, verification code, provider token, bearer value, raw signed transaction, or raw provider payload appears in docs, tests, HTML, audit, logs, DB, OpenAPI examples, or Spec Kitty artifacts.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test:security",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0 on merged coord state: secret-scan: no forbidden fields or secret-looking values found; tests/security passed 7 files / 21 tests; health secret checks passed.",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "Security suite includes CA operation redaction, local UI boundary, Credential Node boundary, production readiness boundary and wallet response redaction."
+    },
+    {
+      "invariant_id": "NFR-002",
+      "description": "Raw Portkey CA recover, guardian mutation, forward-call, import, export, backup, or signer operation IDs must not be advertised to NyxID.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test:contract && pnpm exec tsx scripts/verify-nyxid-catalog.ts",
+      "result": "confirmed_absent",
+      "evidence": "Commands exited 0 on merged coord state: contract tests passed 3 files / 17 tests; nyxid-catalog validated 24 required operationIds and no forbidden operationIds or local UI tools.",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "Only Gateway-curated prepare/send CA operation IDs are exposed, and both CA send bodies remain prepareId-only."
+    },
+    {
+      "invariant_id": "NFR-003",
+      "description": "Mission 7 must not claim live hosted/mainnet CA mutation, hosted NyxID success, or real mainnet contract write success without operator-supplied sanitized evidence.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm exec tsx scripts/audit-original-plan.ts",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0 on merged coord state: completion-audit: all required evidence is present.",
+      "verified_by": "codex:gpt-5",
+      "verified_at": "2026-07-09T08:58:00Z",
+      "notes": "Docs explicitly keep hosted/mainnet CA mutation and real external evidence operator-gated."
+    }
+  ]
+}

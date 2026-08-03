@@ -1,0 +1,149 @@
+{
+  "mission_slug": "1-nyxid-aelf-wallet-gateway-01KX0Q5W",
+  "mission_number": "1",
+  "mission_type": "software-dev",
+  "overall_verdict": "pass",
+  "criteria": [
+    {
+      "criterion_id": "FR-001",
+      "description": "NyxID-discoverable aelf wallet Gateway service exposes the approved wallet and read/query tool set.",
+      "proof_type": "automated_test",
+      "evidence": "tests/contract/openapi.test.ts verifies stable OpenAPI operation IDs; tests/e2e-readonly/smoke.test.ts verifies /openapi.json discovery for createAelfWallet, getAelfBalance, searchAelfscan, and getAelfTransactionResult; docs/nyxid-aelf-gateway-operator-guide.md lists the NyxID service registration operations.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Discovery surface is ready for NyxID wrapping; hosted registration remains an operator/follow-up validation."
+    },
+    {
+      "criterion_id": "FR-002",
+      "description": "Credential Node or equivalent private routing can call a localhost/private Gateway without a public inbound port.",
+      "proof_type": "code_review",
+      "evidence": "docs/nyxid-aelf-gateway-operator-guide.md documents localhost Gateway startup, Credential Node routing, and secret injection; src/schemas/common.ts defaults GATEWAY_HOST to 127.0.0.1; tests/ops/graceful-degradation.test.ts covers provider/service unavailable behavior.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Live Credential Node catalog verification is documented as follow-up mission 2."
+    },
+    {
+      "criterion_id": "FR-003",
+      "description": "EOA wallet creation returns only public wallet metadata and aelf addresses to the agent.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/wallet-balance.test.ts and tests/security/wallet-response-redaction.test.ts assert wallet creation returns walletId, walletType, baseAddress, AELF/tDVV addresses, active, and secretExported:false without provider secrets; src/adapters/portkey-eoa-adapter.ts whitelists public metadata.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Real Portkey SDK signer/keystore hardening is follow-up mission 3."
+    },
+    {
+      "criterion_id": "FR-004",
+      "description": "Wallet list/get and chain discovery are scoped to the NyxID user and supported chains.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/wallet-balance.test.ts verifies owner-scoped wallet create/list/get; tests/integration/health-chains.test.ts verifies chain registry returns AELF and tDVV; tests/e2e-readonly/smoke.test.ts covers the same public route path.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Owner isolation is enforced by NyxID identity headers and repository owner lookups."
+    },
+    {
+      "criterion_id": "FR-005",
+      "description": "ELF balance queries return human amount, raw amount, and decimals.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/wallet-balance.test.ts asserts getAelfBalance output chainId, address, symbol, amount, rawAmount, and decimals; tests/unit/amount.test.ts covers decimal conversion without float paths.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "MVP symbol support is ELF only."
+    },
+    {
+      "criterion_id": "FR-006",
+      "description": "AelfScan/Explorer read-only search, address detail, and transaction detail do not invoke signer behavior.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/explorer-readonly.test.ts covers search, address detail, transaction detail, redaction, and signer-not-called assertions; tests/e2e-readonly/smoke.test.ts verifies readonly Explorer and transaction paths through buildApp.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Explorer routes are read-only by construction and audit LOW risk."
+    },
+    {
+      "criterion_id": "FR-007",
+      "description": "Transfers are split into prepare and send phases, with send accepting only prepareId.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/transfer-prepare-send.test.ts verifies prepare summaries, approval-required send behavior, approved send behavior, and duplicate send idempotency; src/schemas/transfer.ts makes send body strict with prepareId only; docs/security-review.md reviews sendAelfTransfer.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Manual tiny-amount checklist in tests/e2e-write-small-amount/manual-checklist.md gates real writes."
+    },
+    {
+      "criterion_id": "FR-008",
+      "description": "Prepare validates address, chain, token, amount, balance/fee estimate, limits, and risk policy before send.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/address.test.ts, tests/unit/amount.test.ts, tests/unit/risk-policy.test.ts, and tests/integration/transfer-prepare-send.test.ts cover invalid address/chain/symbol/amount, policy denial, fee estimate handling, and high-risk transfer gates.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Configurable production policy lives in src/config/policy.ts."
+    },
+    {
+      "criterion_id": "FR-009",
+      "description": "Human approval shows transfer summary, risk level, and expiry, and blocks denied/expired/mismatched intents.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/approval-state.test.ts and tests/integration/transfer-prepare-send.test.ts cover approval states, denied/expired/payload mismatch behavior, owner checks, risk level, and expiry metadata; src/services/approval-service.ts scopes approval decisions to the NyxID owner.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Web/mobile approval dashboard is documented as a follow-up mission."
+    },
+    {
+      "criterion_id": "FR-010",
+      "description": "Transaction result queries connect txId, chainId, status, and audit/intent evidence without rebroadcasting duplicates.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/transaction-result.test.ts covers getAelfTransactionResult status normalization and redaction; tests/integration/transfer-prepare-send.test.ts verifies approved send returns txId/status and duplicate send does not rebroadcast.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Long-running tx poller worker is documented as follow-up mission 5."
+    },
+    {
+      "criterion_id": "FR-011",
+      "description": "Business audit events cover who, what, when, wallet, risk, approval, tx, and trace metadata.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/admin-audit.test.ts verifies audit event exposure and admin access; tests/integration/transfer-prepare-send.test.ts covers write-operation audit linkage; tests/ops/metrics-logging.test.ts verifies operation/provider/policy metrics and redaction.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Audit UI is documented as follow-up mission 5."
+    },
+    {
+      "criterion_id": "FR-012",
+      "description": "Admin-only policy and audit boundary prevents ordinary agents from accessing privileged operations.",
+      "proof_type": "automated_test",
+      "evidence": "src/plugins/auth.ts enforces admin scopes; tests/integration/admin-audit.test.ts and tests/ops/metrics-logging.test.ts assert ordinary users are rejected for admin audit/metrics; src/config/policy.ts centralizes limits, chains, tokens, and allowlists.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Runtime policy mutation UI/API is not in MVP and remains a follow-up surface."
+    },
+    {
+      "criterion_id": "FR-013",
+      "description": "Forbidden secret export/import, backup/delete wallet, raw contract send, unlimited approve, CA recover, and guardian modification tools are absent or default-off.",
+      "proof_type": "automated_test",
+      "evidence": "tests/contract/openapi.test.ts asserts the allowed operation surface; tests/security/redaction.test.ts and tests/security/wallet-response-redaction.test.ts enforce redaction; scripts/secret-scan.ts passes; src/adapters/portkey-ca-adapter.ts and src/adapters/contract-write-adapter.ts are default-off seams with no agent-facing routes.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "docs/security-review.md explicitly reviews wallet secret exposure and forbidden tools."
+    },
+    {
+      "criterion_id": "FR-014",
+      "description": "V1/V2 extension paths exist for CA wallet, guardian, contract allowlists, portfolio, address book, mobile approval, cross-chain/eBridge, DEX, and hardware/MPC signer.",
+      "proof_type": "code_review",
+      "evidence": "docs/completion-audit.md and docs/security-review.md document numbered follow-up missions; src/adapters/portkey-ca-adapter.ts and src/adapters/contract-write-adapter.ts provide default-off seams; scripts/audit-original-plan.ts verifies follow-up mission evidence remains present.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-08T14:56:48Z",
+      "notes": "Incomplete production/V1/V2 scope is explicitly deferred rather than silently marked done."
+    }
+  ],
+  "negative_invariants": []
+}

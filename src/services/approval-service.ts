@@ -1,0 +1,197 @@
+import {
+  ApprovalStateError,
+  type ApprovalDecision
+} from "../domain/approval-state.js";
+import type {
+  ApprovalEvent,
+  ApprovalEventRepository
+} from "../db/repositories/approval-event-repository.js";
+import type { TxIntent, TxIntentRepository } from "../db/repositories/tx-intent-repository.js";
+import type { GatewayUnitOfWork } from "../db/unit-of-work.js";
+import { GatewayHttpError } from "../schemas/errors.js";
+import { toCaOperationIntentPublic, type CaOperationIntentPublic } from "./ca-operation-service.js";
+import { toContractWriteIntentPublic, type ContractWriteIntentPublic } from "./contract-write-service.js";
+import type { NyxIdentityContext } from "./nyx-identity-service.js";
+import { mapApprovalStateError, toTransferIntentPublic, type TransferIntentPublic } from "./transfer-service.js";
+import { mapAtomicPersistenceError } from "./dispatch-service.js";
+
+export interface ApprovalDecisionInput {
+  decision: ApprovalDecision;
+}
+
+export interface ApprovalSummary {
+  approvalId: string;
+  prepareId: string;
+  status: ApprovalEvent["status"];
+  expiresAt: string;
+  decidedAt?: string;
+  summary: ApprovalTransferIntentPublic | ContractWriteIntentPublic | CaOperationIntentPublic;
+  riskLevel: TxIntent["riskLevel"];
+  chainId: TxIntent["chainId"];
+  walletId: string;
+}
+
+export interface ApprovalTransferIntentPublic extends TransferIntentPublic {
+  memo?: string;
+}
+
+export interface ApprovalServiceOptions {
+  now?: () => Date;
+  approvalBaseUrl?: string;
+  unitOfWork?: GatewayUnitOfWork;
+}
+
+export class ApprovalService {
+  constructor(
+    private readonly txIntentRepository: TxIntentRepository,
+    private readonly approvalEventRepository: ApprovalEventRepository,
+    private readonly options: ApprovalServiceOptions = {}
+  ) {}
+
+  async getAelfApproval(identity: NyxIdentityContext, approvalId: string): Promise<ApprovalSummary> {
+    const ownerNyxUserId = requireOwner(identity);
+    const { approval, intent } = await this.getApprovalForOwner(ownerNyxUserId, approvalId);
+    const current = await this.expireIfNeeded(ownerNyxUserId, approval, intent);
+
+    return this.toApprovalSummary(current.approval, current.intent);
+  }
+
+  async decideAelfApproval(
+    identity: NyxIdentityContext,
+    approvalId: string,
+    input: ApprovalDecisionInput
+  ): Promise<ApprovalSummary> {
+    const ownerNyxUserId = requireOwner(identity);
+    const { approval, intent } = await this.getApprovalForOwner(ownerNyxUserId, approvalId);
+    const now = this.now();
+    try {
+      const transitioned = await this.requireUnitOfWork().decideApprovalAndIntent({
+        ownerNyxUserId,
+        approvalId: approval.id,
+        decision: input.decision,
+        decidedAt: now
+      });
+      if (transitioned.approval.status === "EXPIRED") {
+        throw mapApprovalStateError(new ApprovalStateError("APPROVAL_EXPIRED", "Approval is expired"));
+      }
+      return this.toApprovalSummary(transitioned.approval, transitioned.intent);
+    } catch (error) {
+      if (error instanceof GatewayHttpError) {
+        throw error;
+      }
+      throw mapAtomicPersistenceError(error);
+    }
+  }
+
+  private async getApprovalForOwner(
+    ownerNyxUserId: string,
+    approvalId: string
+  ): Promise<{ approval: ApprovalEvent; intent: TxIntent }> {
+    const approval = await this.approvalEventRepository.getById(approvalId.trim());
+    if (approval === undefined) {
+      throw new GatewayHttpError("Approval was not found", {
+        code: "APPROVAL_NOT_FOUND",
+        statusCode: 404,
+        retriable: false
+      });
+    }
+
+    const intent = await this.txIntentRepository.getByOwner(ownerNyxUserId, approval.txIntentId);
+    if (intent === undefined || approval.approverNyxUserId !== ownerNyxUserId) {
+      throw new GatewayHttpError("Approval was not found for NyxID owner", {
+        code: "APPROVAL_NOT_FOUND",
+        statusCode: 404,
+        retriable: false
+      });
+    }
+
+    return { approval, intent };
+  }
+
+  private async expireIfNeeded(
+    ownerNyxUserId: string,
+    approval: ApprovalEvent,
+    intent: TxIntent
+  ): Promise<{ approval: ApprovalEvent; intent: TxIntent }> {
+    if (approval.status !== "PENDING" || this.now().getTime() <= new Date(approval.expiresAt).getTime()) {
+      return { approval, intent };
+    }
+
+    try {
+      return await this.requireUnitOfWork().decideApprovalAndIntent({
+        ownerNyxUserId,
+        approvalId: approval.id,
+        decision: "EXPIRE",
+        decidedAt: this.now()
+      });
+    } catch (error) {
+      throw mapAtomicPersistenceError(error);
+    }
+  }
+
+  private toApprovalSummary(approval: ApprovalEvent, intent: TxIntent): ApprovalSummary {
+    const summary: ApprovalSummary = {
+      approvalId: approval.id,
+      prepareId: intent.id,
+      status: approval.status,
+      expiresAt: approval.expiresAt,
+      summary: toApprovalIntentPublic(intent, this.buildApprovalUrl(approval.id)),
+      riskLevel: intent.riskLevel,
+      chainId: intent.chainId,
+      walletId: intent.walletId
+    };
+    const decidedAt = approval.approvedAt ?? approval.deniedAt;
+    if (decidedAt !== null) {
+      summary.decidedAt = decidedAt;
+    }
+
+    return summary;
+  }
+
+  private buildApprovalUrl(approvalId: string): string {
+    const baseUrl = this.options.approvalBaseUrl?.replace(/\/+$/u, "") ?? "";
+    return `${baseUrl}/approvals/${approvalId}`;
+  }
+
+  private now(): Date {
+    return this.options.now?.() ?? new Date();
+  }
+
+  private requireUnitOfWork(): GatewayUnitOfWork {
+    if (this.options.unitOfWork === undefined) {
+      throw new Error("ApprovalService requires GatewayUnitOfWork");
+    }
+    return this.options.unitOfWork;
+  }
+}
+
+function toApprovalIntentPublic(
+  intent: TxIntent,
+  approvalUrl: string
+): ApprovalTransferIntentPublic | ContractWriteIntentPublic | CaOperationIntentPublic {
+  if (intent.operation === "CONTRACT_WRITE") {
+    return toContractWriteIntentPublic(intent, approvalUrl);
+  }
+  if (intent.operation === "CA_RECOVER" || intent.operation === "CA_GUARDIAN_MUTATION") {
+    return toCaOperationIntentPublic(intent, approvalUrl);
+  }
+
+  const publicIntent: ApprovalTransferIntentPublic = toTransferIntentPublic(intent, approvalUrl);
+  if (intent.memo !== null) {
+    publicIntent.memo = intent.memo;
+  }
+
+  return publicIntent;
+}
+
+function requireOwner(identity: NyxIdentityContext): string {
+  if (identity.userId === undefined) {
+    throw new GatewayHttpError("NyxID user identity is required", {
+      code: "UNAUTHORIZED",
+      statusCode: 401,
+      retriable: false
+    });
+  }
+
+  return identity.userId;
+}

@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    env:
+      GATEWAY_POSTGRES_TEST_DSN: postgresql://gateway:gateway@127.0.0.1:5432/gateway_test
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gateway
+          POSTGRES_PASSWORD: gateway
+          POSTGRES_DB: gateway_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gateway -d gateway_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan Git history for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+
+      - name: Enable pnpm
+        run: corepack enable
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Secret scan
+        run: pnpm secret:scan
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Build Gateway
+        run: pnpm build
+
+      - name: Build provider worker with Bun
+        run: pnpm worker:build
+
+      - name: Full test suite
+        run: pnpm test
+
+      - name: Contract tests
+        run: pnpm test:contract
+
+      - name: Security tests
+        run: pnpm test:security
+
+      - name: Provider contract tests
+        run: pnpm test:provider
+
+      - name: Compiled provider runtime contract
+        run: pnpm test:provider-runtime
+
+      - name: Exact NyxID catalog
+        run: pnpm verify:catalog
+
+      - name: Generated API documentation sync
+        run: pnpm docs:api:check
+
+      - name: Completion audit
+        run: pnpm verify:completion
+
+      - name: Deterministic load smoke
+        run: pnpm smoke:load
+
+      - name: Coverage thresholds
+        run: pnpm test:coverage
+
+      - name: Mandatory live Postgres tests
+        run: pnpm test:postgres
+
+      - name: Dependency audit policy
+        run: pnpm audit:dependencies

@@ -1,0 +1,82 @@
+schema_version: 1
+mission_id: 01KX32BXN2NE61JMJKA99S4AW2
+mission_slug: 8-readonly-explorer-active-wallet-audit-export-01KX32BX
+mission_number:
+friendly_name: 8 readonly explorer active wallet audit export
+mission_type: software-dev
+target_branch: feat/5-production-persistence-operator-readiness
+created_at: '2026-07-09T10:41:57.699768+00:00'
+created_by:
+  kind: runtime
+  id: spec-kitty-generator
+  display: Spec Kitty Generator
+provenance:
+  kind: runtime_post_completion
+  invoked_at: '2026-07-09T10:41:57.699768+00:00'
+  policy_resolved_from:
+    enabled: <default>
+    timing: <default>
+    failure_policy: <default>
+    write_record: <default>
+    generate_proposals: <default>
+    apply_proposals: <default>
+    permissions.write_record: <default>
+    permissions.inspect_mission_artifacts: <default>
+    permissions.propose_glossary_changes: <default>
+    permissions.propose_drg_changes: <default>
+    permissions.propose_doctrine_changes: <default>
+    permissions.apply_low_risk_changes: <default>
+    permissions.apply_structural_changes: <default>
+    precedence: <default>
+    generator: <default>
+policy_source:
+  enabled: <default>
+  timing: <default>
+  failure_policy: <default>
+  write_record: <default>
+  generate_proposals: <default>
+  apply_proposals: <default>
+  permissions.write_record: <default>
+  permissions.inspect_mission_artifacts: <default>
+  permissions.propose_glossary_changes: <default>
+  permissions.propose_drg_changes: <default>
+  permissions.propose_doctrine_changes: <default>
+  permissions.apply_low_risk_changes: <default>
+  permissions.apply_structural_changes: <default>
+  precedence: <default>
+  generator: <default>
+findings_status: ran_no_findings
+helped: []
+not_helpful: []
+gaps: []
+proposals: []
+evidence_refs:
+- id: e-001
+  kind: file
+  path: kitty-specs/8-readonly-explorer-active-wallet-audit-export-01KX32BX/meta.json
+- id: e-002
+  kind: file
+  path: kitty-specs/8-readonly-explorer-active-wallet-audit-export-01KX32BX/spec.md
+- id: e-003
+  kind: file
+  path: kitty-specs/8-readonly-explorer-active-wallet-audit-export-01KX32BX/plan.md
+- id: e-004
+  kind: file
+  path: kitty-specs/8-readonly-explorer-active-wallet-audit-export-01KX32BX/tasks.md
+- id: e-005
+  kind: file
+  path: kitty-specs/8-readonly-explorer-active-wallet-audit-export-01KX32BX/tasks/WP01-active-wallet-token-list.md
+- id: e-006
+  kind: file
+  path: kitty-specs/8-readonly-explorer-active-wallet-audit-export-01KX32BX/tasks/WP02-extended-aelfscan-readonly.md
+- id: e-007
+  kind: file
+  path: kitty-specs/8-readonly-explorer-active-wallet-audit-export-01KX32BX/tasks/WP03-audit-export-preview.md
+- id: e-008
+  kind: file
+  path: kitty-specs/8-readonly-explorer-active-wallet-audit-export-01KX32BX/tasks/WP04-catalog-docs-completion-audit.md
+- id: e-009
+  kind: file
+  path: kitty-specs/8-readonly-explorer-active-wallet-audit-export-01KX32BX/status.events.jsonl
+generator_version: '1.0'
+provenance_history: []

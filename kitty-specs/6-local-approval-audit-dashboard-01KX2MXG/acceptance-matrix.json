@@ -1,0 +1,203 @@
+{
+  "mission_slug": "6-local-approval-audit-dashboard-01KX2MXG",
+  "mission_number": "6",
+  "mission_type": "software-dev",
+  "overall_verdict": "pass",
+  "criteria": [
+    {
+      "criterion_id": "FR-001",
+      "description": "Local approval detail HTML page renders public approval summary, risk, expiry, and approve/deny controls.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/integration/approval-ui.test.ts",
+        "tests/security/local-ui-boundary.test.ts",
+        "src/routes/approvals.ts",
+        "src/ui/approval-page.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "GET /approvals/{approvalId} keeps JSON by default and renders escaped HTML only for explicit text/html accept."
+    },
+    {
+      "criterion_id": "FR-002",
+      "description": "Approval page supports approve and deny human actions using the existing approval state machine.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/integration/approval-ui.test.ts",
+        "tests/integration/transfer-prepare-send.test.ts",
+        "tests/integration/contract-write-prepare-send.test.ts",
+        "src/services/approval-service.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "POST-only form decisions update approval state without signer or broadcast calls; expired/terminal transitions fail closed."
+    },
+    {
+      "criterion_id": "FR-003",
+      "description": "Approval page supports transfer and contract write summaries with immutable payload evidence.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/integration/approval-ui.test.ts",
+        "src/services/approval-service.ts",
+        "src/ui/approval-page.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "Transfer HTML shows public amount/fee/memo evidence; contract write HTML shows contract, method, params hash, payload hash, prepareId, and approvalId."
+    },
+    {
+      "criterion_id": "FR-004",
+      "description": "Admin-only audit dashboard HTML page renders bounded audit rows with original-plan fields.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/integration/audit-dashboard.test.ts",
+        "tests/security/local-ui-boundary.test.ts",
+        "src/routes/admin.ts",
+        "src/ui/audit-dashboard.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "Dashboard requires admin scope and renders time, user, agent/session, operation, wallet, chain, amount, risk, approval, txId, status, and traceId."
+    },
+    {
+      "criterion_id": "FR-005",
+      "description": "Audit dashboard supports bounded pagination and filtering.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/integration/audit-dashboard.test.ts",
+        "src/routes/admin.ts",
+        "src/services/audit-service.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "limit, offset, status, operationId, and walletId are validated; malformed and unknown query keys fail closed."
+    },
+    {
+      "criterion_id": "FR-006",
+      "description": "UI routes do not become agent-facing NyxID tools.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/contract/openapi.test.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "src/domain/nyxid-catalog-contract.ts",
+        "scripts/verify-nyxid-catalog.ts",
+        "pnpm test:contract",
+        "pnpm exec tsx scripts/verify-nyxid-catalog.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "Verifier passed with 20 required operationIds and no forbidden operationIds or local UI tools found."
+    },
+    {
+      "criterion_id": "FR-007",
+      "description": "UI rendering is escaped and secret-safe.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/security/local-ui-boundary.test.ts",
+        "tests/integration/approval-ui.test.ts",
+        "tests/integration/audit-dashboard.test.ts",
+        "src/ui/html.ts",
+        "pnpm test:security"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "Secret-looking audit/provider text and script-like values are escaped or redacted before HTML output."
+    },
+    {
+      "criterion_id": "FR-008",
+      "description": "UI responses include local/private defensive security headers.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/unit/html-rendering.test.ts",
+        "tests/integration/approval-ui.test.ts",
+        "tests/integration/audit-dashboard.test.ts",
+        "tests/security/local-ui-boundary.test.ts",
+        "pnpm test"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "HTML responses assert CSP, no-store cache, nosniff, no-referrer, and no external asset references."
+    },
+    {
+      "criterion_id": "FR-009",
+      "description": "Existing JSON approval and admin APIs remain backward compatible.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/integration/approval-ui.test.ts",
+        "tests/integration/transfer-prepare-send.test.ts",
+        "tests/integration/contract-write-prepare-send.test.ts",
+        "tests/integration/admin-audit.test.ts",
+        "pnpm test",
+        "pnpm test:contract"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "JSON approval route remains default unless text/html is explicitly accepted; admin JSON audit endpoint still publishes listAelfAuditEvents."
+    },
+    {
+      "criterion_id": "FR-010",
+      "description": "Operator docs, security review, completion audit, and original-plan checker are updated with Mission 6 evidence.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/security-review.md",
+        "docs/completion-audit.md",
+        "scripts/audit-original-plan.ts",
+        "pnpm exec tsx scripts/audit-original-plan.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "Completion audit now marks local web approval and local admin audit UI complete while mobile push/public dashboard remain future/operator-gated."
+    }
+  ],
+  "negative_invariants": [
+    {
+      "invariant_id": "NFR-001",
+      "description": "No private key, mnemonic, wallet password, bearer value, delegation token, DSN password, raw keystore, raw signed transaction, manager key, guardian secret, or raw provider payload appears in HTML, docs, tests, audit, logs, or Spec Kitty artifacts.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test:security",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: secret-scan: no forbidden fields or secret-looking values found\n\n RUN  v4.1.10 /Users/project-owner/workspace/aelf-wallet-gateway\n\n\n Test Files  5 passed (5)\n      Tests  17 passed (17)\n   Start at  14",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "Secret scan reported no forbidden fields or secret-looking values."
+    },
+    {
+      "invariant_id": "NFR-002",
+      "description": "Local UI does not require external internet assets or CDN.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test -- tests/integration/approval-ui.test.ts tests/integration/audit-dashboard.test.ts tests/security/local-ui-boundary.test.ts",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/project-owner/workspace/aelf-wallet-gateway\n\n\n Test Files  37 passed (37)\n      Tests  167 passed | 1 skipped (168)\n   Start at  14:39:11\n   Duration  3.24s (transform 2.11s, setup ",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "Tests assert rendered HTML does not include external http(s) href/src assets."
+    },
+    {
+      "invariant_id": "NFR-003",
+      "description": "Mission 6 does not claim mobile push approval, hosted NyxID transaction approval, or public/operator SaaS dashboard completion.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm exec tsx scripts/audit-original-plan.ts",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: completion-audit: all required evidence is present",
+      "verified_by": "codex:gpt-5:reviewer-renata",
+      "verified_at": "2026-07-09T06:34:30Z",
+      "notes": "Those surfaces remain explicitly documented as future/operator-gated."
+    }
+  ]
+}

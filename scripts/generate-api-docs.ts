@@ -1,0 +1,104 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  nyxIdRequiredCatalogOperations,
+  validateNyxIdCatalogContract
+} from "../src/domain/nyxid-catalog-contract.js";
+import { buildCatalogVerifierApp } from "./verify-nyxid-catalog.js";
+
+const beginMarker = "<!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->";
+const endMarker = "<!-- END GENERATED:NYXID_OPENAPI_CATALOG -->";
+const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
+const defaultReadmePath = resolve(repositoryRoot, "README.md");
+
+interface RuntimeOpenApiOperation {
+  operationId?: unknown;
+}
+
+interface RuntimeOpenApiDocument {
+  paths?: Record<string, Record<string, RuntimeOpenApiOperation>>;
+}
+
+export async function generateRuntimeApiSection(): Promise<string> {
+  const app = await buildCatalogVerifierApp();
+  try {
+    await app.ready();
+    const response = await app.inject({ method: "GET", url: "/openapi.json" });
+    if (response.statusCode !== 200) {
+      throw new Error(`Runtime OpenAPI returned HTTP ${response.statusCode}`);
+    }
+    const document = response.json<RuntimeOpenApiDocument>();
+    const validation = validateNyxIdCatalogContract(document);
+    if (!validation.valid) {
+      throw new Error("Runtime OpenAPI does not satisfy the exact NyxID catalog contract");
+    }
+
+    const rows = nyxIdRequiredCatalogOperations.map((operation) => {
+      const runtimeOperation = document.paths?.[operation.path]?.[operation.method];
+      if (runtimeOperation?.operationId !== operation.operationId) {
+        throw new Error(
+          `Runtime OpenAPI operation mismatch for ${operation.method.toUpperCase()} ${operation.path}`
+        );
+      }
+      return `| ${operation.method.toUpperCase()} | \`${operation.path}\` | \`${operation.operationId}\` |`;
+    });
+
+    return [
+      beginMarker,
+      `### NyxID Exact Catalog (${rows.length})`,
+      "",
+      "| Method | Path | operationId |",
+      "| --- | --- | --- |",
+      ...rows,
+      endMarker
+    ].join("\n");
+  } finally {
+    await app.close();
+  }
+}
+
+export function extractGeneratedApiSection(markdown: string): string {
+  const start = markdown.indexOf(beginMarker);
+  const end = markdown.indexOf(endMarker, start + beginMarker.length);
+  if (start < 0 || end < 0) {
+    throw new Error("README is missing the generated NyxID OpenAPI catalog markers");
+  }
+  if (markdown.indexOf(beginMarker, start + beginMarker.length) >= 0) {
+    throw new Error("README contains duplicate generated NyxID OpenAPI catalog markers");
+  }
+  return markdown.slice(start, end + endMarker.length);
+}
+
+export function assertApiDocsSynchronized(markdown: string, generated: string): void {
+  if (extractGeneratedApiSection(markdown) !== generated) {
+    throw new Error("README NyxID OpenAPI catalog is out of sync; run pnpm exec tsx scripts/generate-api-docs.ts");
+  }
+}
+
+export function replaceGeneratedApiSection(markdown: string, generated: string): string {
+  const existing = extractGeneratedApiSection(markdown);
+  return markdown.replace(existing, generated);
+}
+
+async function main(): Promise<void> {
+  try {
+    const generated = await generateRuntimeApiSection();
+    const markdown = await readFile(defaultReadmePath, "utf8");
+    if (process.argv.includes("--check")) {
+      assertApiDocsSynchronized(markdown, generated);
+      console.log(`api-docs: README matches ${nyxIdRequiredCatalogOperations.length} runtime operations`);
+      return;
+    }
+    const updated = replaceGeneratedApiSection(markdown, generated);
+    await writeFile(defaultReadmePath, updated, "utf8");
+    console.log(`api-docs: updated README with ${nyxIdRequiredCatalogOperations.length} runtime operations`);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : "API documentation generation failed");
+    process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  void main();
+}

@@ -1,0 +1,47 @@
+title = "aelf Wallet Gateway Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documented local-only bearer placeholder"
+targetRules = ["curl-auth-header"]
+condition = "AND"
+regexTarget = "line"
+paths = [
+  '''^README\.md$''',
+  '''^kitty-specs/1-nyxid-aelf-wallet-gateway-[^/]+/quickstart\.md$'''
+]
+regexes = ['''Authorization:\s*Bearer\s+local-dev-token''']
+
+[[allowlists]]
+description = "Intentional fixed-length redaction fixture"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^tests/security/eoa-keystore-boundary\.test\.ts$''']
+regexes = ['''secretLookingHex\s*=''']
+
+[[allowlists]]
+description = "Intentional credential-boundary negative fixture"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^tests/security/credential-node-boundary\.test\.ts$''']
+regexes = ['''nyx_(?:nreg|node)_12345678''', '''authorization:\s*Bearer\s+abcdefghi''']
+
+[[allowlists]]
+description = "Intentional CA proof protocol fixture"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^tests/unit/provider-worker-contract\.test\.ts$''']
+regexes = ['''verificationCode:\s*"TEST_ONLY_CODE"''', '''idempotencyKey:\s*"proof_01KX5E57"''']
+
+[[allowlists]]
+description = "Deterministic wallet idempotency fixtures"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''^tests/integration/wallet-balance\.test\.ts$''']
+regexes = ['''idempotencyKey:\s*"alice-(?:primary|first|second)-wallet-001"''']

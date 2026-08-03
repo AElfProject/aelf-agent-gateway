@@ -1,0 +1,19 @@
+{
+  "baseline_merge_commit": "098612ca839ccca7693f66171df1b7766e0aae9c",
+  "coordination_branch": "kitty/mission-9-v0-2-0-production-closure-01KX5E57",
+  "created_at": "2026-07-10T07:16:32.896960+00:00",
+  "flattened": false,
+  "friendly_name": "9.v0.2.0生产闭环与安全加固",
+  "mission_id": "01KX5E5700XAN7XHTNVJCR8H8P",
+  "mission_number": 9,
+  "mission_slug": "9-v0-2-0-production-closure-01KX5E57",
+  "mission_type": "software-dev",
+  "pr_bound": true,
+  "purpose_context": "NyxID users and agents must be able to use the curated wallet, explorer, contract, and CA surfaces without exposing signing secrets. The release must eliminate duplicate broadcasts, make approval and dispatch persistence atomic, verify NyxID identity cryptographically, route AELF and tDVV independently, integrate official providers through an isolated local worker, and preserve prepare -> human approval -> send(prepareId only) as the write invariant.",
+  "purpose_tldr": "Deliver a production-pilot-ready NyxID aelf Wallet Gateway with exactly-once writes and complete providers.",
+  "slug": "9-v0-2-0-production-closure-01KX5E57",
+  "target_branch": "codex/9-v0-2-0-production-closure",
+  "topology": "coord",
+  "vcs": "git",
+  "vcs_locked_at": "2026-07-10T07:40:23.294122+00:00"
+}

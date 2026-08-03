@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "exceptions": [
+    {
+      "advisoryId": "GHSA-848j-6mx2-7j84",
+      "package": "elliptic",
+      "version": "6.6.1",
+      "severity": "low",
+      "rationale": "The pinned official aelf provider SDK graph still resolves elliptic 6.6.1; npm has not published the advisory's stated patched version, and this exception covers no other package or version.",
+      "owner": "gateway-security",
+      "expiresOn": "2026-09-30"
+    },
+    {
+      "advisoryId": "GHSA-frvp-7c67-39w9",
+      "package": "@hono/node-server",
+      "version": "1.19.14",
+      "severity": "moderate",
+      "rationale": "The latest MCP SDK requires @hono/node-server 1.x while the fix is 2.x; the advisory affects Windows serve-static path handling, which is not exposed by the macOS/Linux Gateway pilot runtime.",
+      "owner": "gateway-security",
+      "expiresOn": "2026-09-30"
+    }
+  ]
+}

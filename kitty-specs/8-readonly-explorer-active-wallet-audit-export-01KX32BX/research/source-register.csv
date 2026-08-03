@@ -1,0 +1,8 @@
+id,type,path_or_url,description,quality
+S001,source_plan,/Users/project-owner/Downloads/NyxID+本地aelfWalletGateway方案.md,"Original product and technical plan for NyxID aelf Wallet Gateway.","primary"
+S002,repo_doc,docs/completion-audit.md,"Current implementation audit and remaining deferred surfaces.","primary"
+S003,code,src/db/repositories/wallet-profile-repository.ts,"Existing wallet profile repository semantics for owner-scoped wallet state.","primary"
+S004,code,src/services/portfolio-service.ts,"Existing read-only token/NFT normalization service.","primary"
+S005,code,src/services/explorer-service.ts,"Existing AelfScan read-only service and redaction patterns.","primary"
+S006,code,src/services/audit-service.ts,"Existing audit listing and redaction boundary.","primary"
+S007,code,src/services/transfer-service.ts;src/services/contract-write-service.ts;src/services/ca-operation-service.ts,"Existing prepared write intent summaries and payloadHash evidence.","primary"

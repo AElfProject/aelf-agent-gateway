@@ -1,0 +1,71 @@
+schema_version: 1.0.0
+mission: software-dev
+profile: comprehensive
+answers:
+  project_intent: >-
+    Build NyxID aelf Wallet Gateway: a local, governed aelf wallet operation
+    gateway that lets AI agents create/query/use wallets through NyxID while
+    keeping private keys, mnemonics, keystore passwords, signer logic, and
+    upstream credentials out of NyxID and out of prompts.
+  languages_frameworks: >-
+    TypeScript on Node.js 20+ with a Fastify REST/OpenAPI service. Prefer
+    long-term maintained open-source packages and wrap NyxID, Portkey, aelf node,
+    and AelfScan dependencies behind narrow adapters.
+  testing_requirements: >-
+    Use test-first development for security-sensitive logic. Required coverage
+    includes contract tests for OpenAPI operation IDs, unit tests for amount
+    conversion, address validation, risk policy, idempotency, approval state,
+    error mapping and secret redaction, plus integration tests for wallet,
+    read-only explorer, and transfer prepare/send behavior.
+  quality_gates: >-
+    All changes must pass relevant typecheck, build, tests, contract validation,
+    and security scans before handoff. Every Work Package must have at least one
+    implementation commit and an independent review. Implementation must remain
+    faithful to spec, plan, tasks, and source方案 requirements.
+  review_policy: >-
+    Reviews prioritize security, behavioral regressions, missing tests,
+    unauthorized write paths, secret exposure, and drift from Spec Kitty
+    artifacts. Findings must cite concrete files and lines. High-risk wallet
+    paths require explicit reviewer approval before acceptance.
+  performance_targets: >-
+    Local health, chain list, and wallet list should respond quickly; remote
+    provider calls should fail gracefully with traceable errors. Policy lookup
+    should remain linear or constant at MVP scale.
+  deployment_constraints: >-
+    Gateway defaults to localhost/private network. NyxID access should route via
+    Credential Node where possible. No direct push to protected main/master; use
+    PR-bound feature branches and Spec Kitty merge gates.
+  documentation_policy: >-
+    Behavior-changing work must update OpenAPI, quickstart/operator docs,
+    completion audit, and security review evidence in the same mission. Public
+    agent-facing docs must not include real secrets.
+  risk_boundaries: >-
+    Wallet private key, mnemonic, keystore password, raw keystore, Authorization
+    header, NyxID delegation token, and signer internals must never appear in
+    API responses, logs, audit records, OpenAPI examples, DB records, or prompts.
+    All chain writes must pass prepare -> human approval -> send, and send may
+    accept only the immutable prepareId.
+  amendment_process: >-
+    Governance changes are made through Spec Kitty charter updates and committed
+    separately. Mission scope changes require updated spec/plan/tasks before
+    implementation continues.
+  exception_policy: >-
+    Exceptions require explicit rationale in the relevant Spec Kitty artifact,
+    reviewer acknowledgement, and a follow-up mission when the exception leaves
+    product requirements incomplete.
+selected_paradigms:
+  - domain-driven-design
+selected_directives:
+  - DIRECTIVE_001
+  - DIRECTIVE_003
+  - DIRECTIVE_010
+  - DIRECTIVE_030
+  - DIRECTIVE_034
+  - DIRECTIVE_036
+  - DIRECTIVE_037
+  - DIRECTIVE_045
+available_tools:
+  - git
+  - node
+  - pnpm
+  - spec-kitty

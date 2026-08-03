@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "mission_slug": "3-credential-node-live-integration-01KX1E8S",
+  "mission_id": "01KX1E8SWB147PE7R6MNBETCJG",
+  "mission_branch": "kitty/mission-3-credential-node-live-integration-01KX1E8S",
+  "target_branch": "feat/3-credential-node-live-integration",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "scripts/verify-nyxid-catalog.ts",
+        "src/domain/nyxid-catalog-contract.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "tests/contract/openapi.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "src/config/nyxid-credential-node.ts",
+        "tests/integration/credential-node-routing.test.ts",
+        "tests/support/credential-node-harness.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "tests"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "scripts/secret-scan.ts",
+        "src/domain/secret-redaction.ts",
+        "tests/security/credential-node-boundary.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-b"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/nyxid-credential-node-live-checklist.md",
+        "docs/security-review.md"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-a",
+        "lane-b",
+        "lane-c"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "docs/completion-audit.md",
+        "scripts/audit-original-plan.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-a",
+        "lane-b",
+        "lane-c",
+        "lane-d"
+      ],
+      "parallel_group": 4
+    }
+  ],
+  "computed_at": "2026-07-08T18:14:40.308750+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}

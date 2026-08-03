@@ -1,0 +1,56 @@
+{
+  "event_count": 35,
+  "last_event_id": "01KX1DZDVFKHZYDED1N30JDDBF",
+  "materialized_at": "2026-07-08T17:56:25.583923+00:00",
+  "mission_number": "2",
+  "mission_slug": "2-portkey-sdk-keystore-hardening-01KX18R7",
+  "mission_type": "software-dev",
+  "summary": {
+    "approved": 0,
+    "blocked": 0,
+    "canceled": 0,
+    "claimed": 0,
+    "done": 5,
+    "for_review": 0,
+    "in_progress": 0,
+    "in_review": 0,
+    "planned": 0
+  },
+  "work_packages": {
+    "WP01": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX1DZAHYAW9H7ZRY7KC56QHV",
+      "last_transition_at": "2026-07-08T17:56:22.206254+00:00"
+    },
+    "WP02": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX1DZBDW0NHZJ5C0PHZM90BV",
+      "last_transition_at": "2026-07-08T17:56:23.100274+00:00"
+    },
+    "WP03": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX1DZC7QASRGK5AMHJ862TV0",
+      "last_transition_at": "2026-07-08T17:56:23.927344+00:00"
+    },
+    "WP04": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX1DZD1MCDY3K2JNMJDJJF15",
+      "last_transition_at": "2026-07-08T17:56:24.756505+00:00"
+    },
+    "WP05": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX1DZDVFKHZYDED1N30JDDBF",
+      "last_transition_at": "2026-07-08T17:56:25.583923+00:00"
+    }
+  }
+}

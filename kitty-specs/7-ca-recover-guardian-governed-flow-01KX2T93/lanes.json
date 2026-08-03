@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "mission_slug": "7-ca-recover-guardian-governed-flow-01KX2T93",
+  "mission_id": "01KX2T932BR9DE6BJ4QZRGV882",
+  "mission_branch": "kitty/mission-7-ca-recover-guardian-governed-flow-01KX2T93",
+  "target_branch": "feat/5-production-persistence-operator-readiness",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "src/config/policy.ts",
+        "src/db/postgres-client.ts",
+        "src/db/repositories/tx-intent-repository.ts",
+        "src/db/schema.ts",
+        "src/domain/ca-operation.ts",
+        "tests/integration/repository-contract.test.ts",
+        "tests/unit/ca-operation-policy.test.ts"
+      ],
+      "predicted_surfaces": [
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "src/adapters/portkey-ca-adapter.ts",
+        "src/app.ts",
+        "src/routes/ca-operations.ts",
+        "src/schemas/ca-operations.ts",
+        "src/services/ca-operation-service.ts",
+        "tests/integration/ca-operation-prepare-send.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "tests"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "scripts/verify-nyxid-catalog.ts",
+        "src/domain/nyxid-catalog-contract.ts",
+        "src/services/approval-service.ts",
+        "src/services/audit-service.ts",
+        "src/ui/approval-page.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "tests/contract/openapi.test.ts",
+        "tests/integration/approval-ui.test.ts",
+        "tests/security/ca-operation-redaction.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "dashboard"
+      ],
+      "depends_on_lanes": [
+        "lane-b"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "docs/completion-audit.md",
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/security-review.md",
+        "scripts/audit-original-plan.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-c"
+      ],
+      "parallel_group": 3
+    }
+  ],
+  "computed_at": "2026-07-09T07:04:36.377691+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}

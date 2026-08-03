@@ -1,0 +1,7 @@
+evidence_id,source_id,claim,decision_impact
+EV-001,SRC-001,"aelf skills separate wallet, chain, NFT, contract and CA capabilities.","Treat CA recover/guardian as specialized high-risk CA domain, not a generic contract write."
+EV-002,SRC-002,"CA register/recover/guardian routing points to Portkey CA skill capability.","Do not expose raw CA operation IDs directly through NyxID Gateway catalog."
+EV-003,SRC-003,"Portkey CA skill includes recovery, guardian management, transfer and contract call/send surfaces.","Gateway must wrap CA operations with policy, approval, audit and secret redaction."
+EV-004,SRC-004,"aelf-command includes wallet private key, mnemonic and keystore oriented commands.","CLI remains operator/dev tooling; not appropriate as agent-facing API."
+EV-005,SRC-005,"ContractWriteService already has prepare, payloadHash, approval event and prepareId-only send.","Reuse this architecture for CA recover/guardian."
+EV-006,SRC-006,"Original plan defers default CA recover and requires human local approval for high-risk writes.","Mission 7 can implement governed provider seam while live mutation evidence remains manual/operator-gated."

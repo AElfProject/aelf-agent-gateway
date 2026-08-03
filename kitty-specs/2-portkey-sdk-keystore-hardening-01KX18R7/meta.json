@@ -1,0 +1,33 @@
+{
+  "accept_commit": "18a7c9d52d333e4531c09b9064cbf8fe70de883e",
+  "acceptance_history": [
+    {
+      "accept_commit": "18a7c9d52d333e4531c09b9064cbf8fe70de883e",
+      "acceptance_mode": "local",
+      "accepted_at": "2026-07-08T17:54:55.093777+00:00",
+      "accepted_by": "project-owner",
+      "accepted_from_commit": "9a09957817bb822b673743330df9165e3a493843"
+    }
+  ],
+  "acceptance_mode": "local",
+  "accepted_at": "2026-07-08T17:54:55.093777+00:00",
+  "accepted_by": "project-owner",
+  "accepted_from_commit": "9a09957817bb822b673743330df9165e3a493843",
+  "baseline_merge_commit": "d2442366b81949e06ea98f0a5d5682d7ec99c670",
+  "coordination_branch": "kitty/mission-2-portkey-sdk-keystore-hardening-01KX18R7",
+  "created_at": "2026-07-08T16:25:06.972553+00:00",
+  "flattened": false,
+  "friendly_name": "2.Portkey SDK Keystore Hardening",
+  "mission_id": "01KX18R7MVWTM4KTK9P2WCBA0J",
+  "mission_number": 2,
+  "mission_slug": "2-portkey-sdk-keystore-hardening-01KX18R7",
+  "mission_type": "software-dev",
+  "pr_bound": true,
+  "purpose_context": "The first mission completed the governed local/mock gateway path. The original NyxID+aelf Wallet Gateway plan still requires a production-capable Portkey EOA signer and local keystore hardening so AI agents can create wallets and send approved transfers without ever seeing private keys, mnemonics, wallet passwords, raw keystore data, or signer internals.",
+  "purpose_tldr": "Wire the gateway to real Portkey EOA SDK boundaries while keeping wallet secrets local and non-observable.",
+  "slug": "2-portkey-sdk-keystore-hardening-01KX18R7",
+  "target_branch": "feat/2-portkey-sdk-keystore-hardening",
+  "topology": "coord",
+  "vcs": "git",
+  "vcs_locked_at": "2026-07-08T16:42:05.918895+00:00"
+}

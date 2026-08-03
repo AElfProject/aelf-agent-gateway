@@ -1,0 +1,157 @@
+{
+  "mission_slug": "3-credential-node-live-integration-01KX1E8S",
+  "mission_number": "3",
+  "mission_type": "software-dev",
+  "overall_verdict": "pass",
+  "criteria": [
+    {
+      "criterion_id": "FR-001",
+      "description": "NyxID custom service registration contract covers endpoint URL, OpenAPI URL, bearer auth, via-node routing, and safe placeholders.",
+      "proof_type": "manual_review",
+      "evidence": [
+        "kitty-specs/3-credential-node-live-integration-01KX1E8S/contracts/nyxid-credential-node-contract.md",
+        "docs/nyxid-aelf-gateway-operator-guide.md section 5.4",
+        "docs/nyxid-credential-node-live-checklist.md section 5",
+        "pnpm secret:scan"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:default:reviewer",
+      "verified_at": "2026-07-08T19:00:01Z",
+      "notes": "Command templates use placeholders only; exact NyxID CLI flags remain operator-confirmed against installed help."
+    },
+    {
+      "criterion_id": "FR-002",
+      "description": "Credential Node routing configuration contract covers node registration, node id, local Gateway URL, credential injection, and daemon lifecycle.",
+      "proof_type": "manual_review",
+      "evidence": [
+        "docs/nyxid-aelf-gateway-operator-guide.md section 5.2-5.4",
+        "docs/nyxid-credential-node-live-checklist.md sections 3-5",
+        "src/config/nyxid-credential-node.ts",
+        "tests/integration/credential-node-routing.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:default:reviewer",
+      "verified_at": "2026-07-08T19:00:01Z",
+      "notes": "Routing contract is deterministic locally; real hosted node credentials remain operator-managed outside the repository."
+    },
+    {
+      "criterion_id": "FR-003",
+      "description": "Local deterministic routing harness simulates node-routed localhost Gateway access with Gateway bearer injection.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "tests/support/credential-node-harness.ts",
+        "tests/integration/credential-node-routing.test.ts",
+        "pnpm test -- tests/integration/credential-node-routing.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:default:reviewer",
+      "verified_at": "2026-07-08T19:00:01Z",
+      "notes": "Harness proves successful local forwarding, missing auth, Gateway unavailable, and bad path behavior without real NyxID state."
+    },
+    {
+      "criterion_id": "FR-004",
+      "description": "NyxID catalog visible operationIds match the approved Gateway safe OpenAPI surface.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/domain/nyxid-catalog-contract.ts",
+        "scripts/verify-nyxid-catalog.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "pnpm test:contract",
+        "pnpm exec tsx scripts/verify-nyxid-catalog.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:default:reviewer",
+      "verified_at": "2026-07-08T19:00:01Z",
+      "notes": "Verifier passed with 16 required operationIds and no forbidden operationIds."
+    },
+    {
+      "criterion_id": "FR-005",
+      "description": "Credential Node injects only the Gateway bearer credential and never wallet signing material.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/config/nyxid-credential-node.ts",
+        "tests/security/credential-node-boundary.test.ts",
+        "tests/integration/credential-node-routing.test.ts",
+        "pnpm test:security"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:default:reviewer",
+      "verified_at": "2026-07-08T19:00:01Z",
+      "notes": "Profile validation rejects wallet-signing credential names and serialized evidence omits bearer/delegation values."
+    },
+    {
+      "criterion_id": "FR-006",
+      "description": "Live NyxID hosted verification checklist and sanitized evidence template are present and operator-gated.",
+      "proof_type": "manual_review",
+      "evidence": [
+        "docs/nyxid-credential-node-live-checklist.md",
+        "kitty-specs/3-credential-node-live-integration-01KX1E8S/contracts/nyxid-credential-node-contract.md Live Evidence Template",
+        "pnpm secret:scan"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:default:reviewer",
+      "verified_at": "2026-07-08T19:00:01Z",
+      "notes": "Hosted validation is explicitly manual/operator-gated; no real hosted success is claimed in repository artifacts."
+    },
+    {
+      "criterion_id": "FR-007",
+      "description": "Operator troubleshooting covers node offline, Gateway unavailable, auth missing, catalog drift, and public bind risk.",
+      "proof_type": "manual_review",
+      "evidence": [
+        "docs/nyxid-aelf-gateway-operator-guide.md section 9",
+        "docs/nyxid-credential-node-live-checklist.md section 9",
+        "tests/integration/credential-node-routing.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:default:reviewer",
+      "verified_at": "2026-07-08T19:00:01Z",
+      "notes": "Troubleshooting docs include safe rollback and traceId/evidence expectations without secret values."
+    },
+    {
+      "criterion_id": "FR-008",
+      "description": "Completion audit and security review advance Credential Node from deferred to contract-ready/manual-live-verifiable without hosted-live overclaiming.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "docs/completion-audit.md",
+        "docs/security-review.md",
+        "scripts/audit-original-plan.ts",
+        "pnpm exec tsx scripts/audit-original-plan.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:default:reviewer",
+      "verified_at": "2026-07-08T19:00:01Z",
+      "notes": "Completion status is contract-ready/manual-live-verifiable; hosted evidence remains pending until sanitized operator proof exists."
+    },
+    {
+      "criterion_id": "FR-009",
+      "description": "Agent-facing Gateway tool set is not expanded beyond the approved safe operationIds.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/domain/nyxid-catalog-contract.ts",
+        "tests/contract/openapi.test.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "pnpm test:contract"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:default:reviewer",
+      "verified_at": "2026-07-08T19:00:01Z",
+      "notes": "No raw signer, backup/import/delete, arbitrary contract, CA recover, or guardian mutation tool appears in the catalog."
+    },
+    {
+      "criterion_id": "FR-010",
+      "description": "Gateway local/private network deployment invariant is preserved for Credential Node mode.",
+      "proof_type": "automated_test",
+      "evidence": [
+        "src/config/nyxid-credential-node.ts",
+        "tests/integration/credential-node-routing.test.ts",
+        "docs/nyxid-aelf-gateway-operator-guide.md section 5.1",
+        "docs/nyxid-credential-node-live-checklist.md preflight"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5:default:reviewer",
+      "verified_at": "2026-07-08T19:00:01Z",
+      "notes": "Public Gateway binding fails closed unless an explicit operator override is configured and documented."
+    }
+  ],
+  "negative_invariants": []
+}

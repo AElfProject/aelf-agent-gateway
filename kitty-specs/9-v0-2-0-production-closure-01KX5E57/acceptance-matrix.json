@@ -1,0 +1,249 @@
+{
+  "mission_slug": "9-v0-2-0-production-closure-01KX5E57",
+  "mission_number": "9",
+  "mission_type": "software-dev",
+  "overall_verdict": "pass",
+  "criteria": [
+    {
+      "criterion_id": "FR-001",
+      "description": "Package and release documentation identify version 0.2.0.",
+      "proof_type": "code_review",
+      "evidence": "package.json, README.md and docs/v0.2.0-release-evidence.md consistently identify 0.2.0.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "WP09 documentation review passed."
+    },
+    {
+      "criterion_id": "FR-002",
+      "description": "The existing 33 operations retain compatible paths and successful response semantics.",
+      "proof_type": "automated_test",
+      "evidence": "tests/contract/openapi.test.ts and the 83-file release suite passed on revision 273cd35.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Only the five approved 0.2.0 operations were added."
+    },
+    {
+      "criterion_id": "FR-003",
+      "description": "The exact NyxID catalog contains 38 approved operationIds.",
+      "proof_type": "automated_test",
+      "evidence": "pnpm verify:catalog and tests/contract/nyxid-catalog.test.ts passed with 38/38 operations.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Unknown, duplicate and forbidden IDs fail closed."
+    },
+    {
+      "criterion_id": "FR-004",
+      "description": "Wallet creation is owner-scoped and idempotent across concurrency and restart.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/wallet-provisioning.test.ts and repository contract tests passed.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "One key and payload create at most one provider wallet/profile."
+    },
+    {
+      "criterion_id": "FR-005",
+      "description": "Wallet provisioning exposes bounded public states and owner-isolated polling.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/wallet-provisioning.test.ts and wallet redaction tests passed for 201/202/polling paths.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Storage references and provider secrets remain private."
+    },
+    {
+      "criterion_id": "FR-006",
+      "description": "Intent and approval creation or attachment are atomic.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/approval-atomicity.test.ts and repository contract tests passed injected rollback cases.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Transfer, contract and CA write records commit together."
+    },
+    {
+      "criterion_id": "FR-007",
+      "description": "Approval decision and intent transition are atomic.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/approval-atomicity.test.ts passed failure and concurrent transition cases.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "No partially approved intent state was observed."
+    },
+    {
+      "criterion_id": "FR-008",
+      "description": "Every send flow obtains a durable exclusive claim before signing.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/dispatch-exactly-once.test.ts and the 100-request load case produced one dispatch.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Two-instance PostgreSQL claim tests also passed."
+    },
+    {
+      "criterion_id": "FR-009",
+      "description": "Encrypted signed bytes and deterministic txId are journaled before submission.",
+      "proof_type": "automated_test",
+      "evidence": "tests/failpoint/dispatch-crash-matrix.test.ts and tests/unit/worker-journal.test.ts passed sign/journal/submit recovery.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Recovery retained one txId and signed digest."
+    },
+    {
+      "criterion_id": "FR-010",
+      "description": "Dispatch retry cannot create a second signed transaction.",
+      "proof_type": "automated_test",
+      "evidence": "Dispatch exactly-once, crash matrix and worker journal tests rejected payload drift and reused journaled bytes.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Duplicate on-chain effect remains zero in automated evidence."
+    },
+    {
+      "criterion_id": "FR-011",
+      "description": "All send requests remain prepareId-only and support SEND_IN_PROGRESS.",
+      "proof_type": "automated_test",
+      "evidence": "tests/contract/openapi.test.ts and dispatch integration tests passed strict-body and concurrent response assertions.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "No mutable transaction fields are accepted at send time."
+    },
+    {
+      "criterion_id": "FR-012",
+      "description": "A repository-owned long-running provider worker exposes a narrow RPC contract.",
+      "proof_type": "automated_test",
+      "evidence": "Provider worker build, RPC, runtime config and supervisor tests passed in the release gate.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "The runtime no longer depends on an untracked bridge executable."
+    },
+    {
+      "criterion_id": "FR-013",
+      "description": "EOA capabilities use the pinned official Portkey EOA package behind the worker.",
+      "proof_type": "automated_test",
+      "evidence": "tests/provider-contract/eoa-worker.test.ts, SDK edge tests and provider runtime smoke passed with @portkey/eoa-agent-skills@1.2.6.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Create, balance, fee, transfer and contract write are covered."
+    },
+    {
+      "criterion_id": "FR-014",
+      "description": "CA capabilities use the pinned official Portkey CA package and wallet-type routing.",
+      "proof_type": "automated_test",
+      "evidence": "tests/provider-contract/ca-worker.test.ts and tests/integration/ca-wallet-write-routing.test.ts passed with @portkey/ca-agent-skills@2.3.0.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "CA paths do not invoke the EOA signer."
+    },
+    {
+      "criterion_id": "FR-015",
+      "description": "CA authorization sessions bind owner, target, purpose and expiry.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/ca-auth-session.test.ts passed start, challenge, proof, status, replay and isolation cases.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Only a matching READY session authorizes a CA write."
+    },
+    {
+      "criterion_id": "FR-016",
+      "description": "Verification codes and guardian proofs never cross Gateway-owned public or persistence boundaries.",
+      "proof_type": "automated_test",
+      "evidence": "tests/security/ca-auth-secret-boundary.test.ts, repository checks and secret scan passed.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "The fields are transient and write-only."
+    },
+    {
+      "criterion_id": "FR-017",
+      "description": "Portfolio, token and contract view routes have concrete providers.",
+      "proof_type": "automated_test",
+      "evidence": "tests/provider-contract/read-providers.test.ts and read-provider lifecycle tests passed configured healthy-provider cases.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Timeout and circuit-breaker behavior is covered."
+    },
+    {
+      "criterion_id": "FR-018",
+      "description": "AELF and tDVV use distinct configured node routes.",
+      "proof_type": "automated_test",
+      "evidence": "Strict routing provider contract and production runtime configuration tests passed per-chain URL assertions.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Silent same-URL fallback is rejected in production."
+    },
+    {
+      "criterion_id": "FR-019",
+      "description": "Explorer routes use the pinned AelfScan provider through normalization.",
+      "proof_type": "automated_test",
+      "evidence": "AelfScan provider contract, explorer integration and runtime SDK smoke tests passed with @aelfscan/agent-skills@0.2.2.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Live external reads remain an explicit pilot gate."
+    },
+    {
+      "criterion_id": "FR-020",
+      "description": "Production auth verifies NyxID JWT signature, issuer, audience, expiry and delegation scope.",
+      "proof_type": "automated_test",
+      "evidence": "tests/security/nyxid-jwt-boundary.test.ts and identity unit tests passed the invalid-token matrix.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Hosted NyxID proof remains blocked and is not claimed."
+    },
+    {
+      "criterion_id": "FR-021",
+      "description": "Admin authorization uses verified NyxID subjects from a local allowlist.",
+      "proof_type": "automated_test",
+      "evidence": "NyxID JWT boundary and admin integration tests passed forged role/scope header denial.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Only a verified allowlisted sub grants admin."
+    },
+    {
+      "criterion_id": "FR-022",
+      "description": "Production exposes an emergency write-disable mode.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/production-runtime-config.test.ts and foundation edge tests passed write-disable fail-closed cases.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Reads and readiness remain available while mutations stop."
+    },
+    {
+      "criterion_id": "FR-023",
+      "description": "Operator readiness reports dependency capability status separately.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/operator-readiness.test.ts and tests/contract/operator-readiness-openapi.test.ts passed redacted capability status checks.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "A missing dependency cannot produce blanket ready."
+    },
+    {
+      "criterion_id": "FR-024",
+      "description": "Release and operator documentation match shipped 0.2.0 behavior and remaining live gates.",
+      "proof_type": "automated_test",
+      "evidence": "API docs sync, completion audit, secret scan and tests/contract/completion-audit.test.ts passed; realistic false-pass evidence is rejected.",
+      "pass_fail": "pass",
+      "verified_by": "codex",
+      "verified_at": "2026-07-13T11:30:00Z",
+      "notes": "Current external pilot evidence remains honestly blocked."
+    }
+  ],
+  "negative_invariants": []
+}

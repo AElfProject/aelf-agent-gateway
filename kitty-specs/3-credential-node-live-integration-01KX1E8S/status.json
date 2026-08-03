@@ -1,0 +1,56 @@
+{
+  "event_count": 45,
+  "last_event_id": "01KX1J0YQ78PMS0AJEA7GZGF87",
+  "materialized_at": "2026-07-08T19:07:09.927485+00:00",
+  "mission_number": "3",
+  "mission_slug": "3-credential-node-live-integration-01KX1E8S",
+  "mission_type": "software-dev",
+  "summary": {
+    "approved": 0,
+    "blocked": 0,
+    "canceled": 0,
+    "claimed": 0,
+    "done": 5,
+    "for_review": 0,
+    "in_progress": 0,
+    "in_review": 0,
+    "planned": 0
+  },
+  "work_packages": {
+    "WP01": {
+      "actor": "merge",
+      "force_count": 1,
+      "lane": "done",
+      "last_event_id": "01KX1J0VEBN1QBT250QVDEPX70",
+      "last_transition_at": "2026-07-08T19:07:06.571758+00:00"
+    },
+    "WP02": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX1J0WAC9X6XDDBYWTZ72FKZ",
+      "last_transition_at": "2026-07-08T19:07:07.468565+00:00"
+    },
+    "WP03": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX1J0X3VEG23Y644KQ1ZG058",
+      "last_transition_at": "2026-07-08T19:07:08.283364+00:00"
+    },
+    "WP04": {
+      "actor": "merge",
+      "force_count": 1,
+      "lane": "done",
+      "last_event_id": "01KX1J0XXP219N2AP77Z3XV6PH",
+      "last_transition_at": "2026-07-08T19:07:09.110189+00:00"
+    },
+    "WP05": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KX1J0YQ78PMS0AJEA7GZGF87",
+      "last_transition_at": "2026-07-08T19:07:09.927485+00:00"
+    }
+  }
+}

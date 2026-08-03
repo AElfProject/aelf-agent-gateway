@@ -1,0 +1,12 @@
+project:
+  uuid: 96580835-5779-4961-aec7-98087b2576fd
+  slug: aelf-wallet-gateway
+  node_id: f66b62eb3204
+  build_id: c884d0b7-7bbf-5575-a9fd-a2e8ca8a65ff
+vcs:
+  type: git
+agents:
+  available:
+  - codex
+  auto_commit: true
+  lint_on_edit: false
