@@ -2,208 +2,408 @@
   "mission_slug": "10-v0-3-0-agent-defi-dao-nft-01KZ3H1H",
   "mission_number": "10",
   "mission_type": "software-dev",
-  "overall_verdict": "pending",
+  "overall_verdict": "pass",
   "criteria": [
     {
       "criterion_id": "FR-001",
-      "description": "Verify FR-001 is satisfied",
+      "description": "The reviewed Awaken, TomorrowDAO, and eForest packages and lockfile entries are exactly pinned.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "pnpm-workspace.yaml",
+        "tests/provider-contract/domain-provider-bundles.test.ts",
+        "pnpm audit:dependencies",
+        "pnpm verify:release"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Exact provider pins and patched transitive overrides passed build, runtime import, and dependency policy checks."
     },
     {
       "criterion_id": "FR-002",
-      "description": "Verify FR-002 is satisfied",
+      "description": "Narrow anti-corruption adapters expose curated provider reads without generic, signer, CLI, or wallet-context APIs.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/adapters/awaken-adapter.ts",
+        "src/adapters/tomorrowdao-adapter.ts",
+        "src/adapters/eforest-adapter.ts",
+        "tests/provider-contract/domain-provider-bundles.test.ts",
+        "tests/security/domain-provider-architecture.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Architecture and exact-export tests reject provider-native write and generic dispatch surfaces."
     },
     {
       "criterion_id": "FR-003",
-      "description": "Verify FR-003 is satisfied",
+      "description": "Awaken quote, pair, and liquidity-position reads are typed, bounded, and normalized.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/awaken-read-service.ts",
+        "src/routes/awaken-read.ts",
+        "tests/provider-contract/domain-read-providers.test.ts",
+        "tests/integration/domain-read-routes.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Malformed, oversized, timed-out, and secret-bearing provider responses fail closed."
     },
     {
       "criterion_id": "FR-004",
-      "description": "Verify FR-004 is satisfied",
+      "description": "Awaken exact-input swap prepare/send binds route, amount, minimum output, slippage, deadline, contracts, provider version, and digest.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/awaken-write-service.ts",
+        "src/routes/awaken-write.ts",
+        "tests/unit/awaken-swap-policy.test.ts",
+        "tests/integration/awaken-prepare-send.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Send never re-quotes or accepts mutable transaction fields."
     },
     {
       "criterion_id": "FR-005",
-      "description": "Verify FR-005 is satisfied",
+      "description": "Awaken allowance changes are exact or capped prerequisites bound to one requested swap.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/awaken-write-service.ts",
+        "tests/unit/awaken-swap-policy.test.ts",
+        "tests/integration/awaken-prepare-send.test.ts",
+        "tests/contract/nyxid-catalog.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Independent and unlimited approval operation IDs remain absent."
     },
     {
       "criterion_id": "FR-006",
-      "description": "Verify FR-006 is satisfied",
+      "description": "TomorrowDAO proposal list, detail, context, and discussion reads fail closed when required provider context is unavailable.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/dao-read-service.ts",
+        "src/routes/dao-read.ts",
+        "tests/provider-contract/domain-read-providers.test.ts",
+        "tests/integration/domain-read-routes.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Public reads do not imply proposer or voter authority."
     },
     {
       "criterion_id": "FR-007",
-      "description": "Verify FR-007 is satisfied",
+      "description": "TomorrowDAO proposal creation uses typed immutable proposal and target parameters.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/dao-write-service.ts",
+        "src/routes/dao-write.ts",
+        "tests/unit/dao-operation-policy.test.ts",
+        "tests/integration/dao-prepare-send.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Exact ABI decoding, target allowlisting, identity binding, and expiry are verified before dispatch."
     },
     {
       "criterion_id": "FR-008",
-      "description": "Verify FR-008 is satisfied",
+      "description": "TomorrowDAO vote prepare/send binds proposal, DAO, option, amount, token context, owner, and expiry.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/dao-write-service.ts",
+        "provider-worker/providers/domain-contract-planner.ts",
+        "tests/unit/dao-operation-policy.test.ts",
+        "tests/integration/dao-prepare-send.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Stale, mismatched, or insufficient vote context is rejected before signing."
     },
     {
       "criterion_id": "FR-009",
-      "description": "Verify FR-009 is satisfied",
+      "description": "eForest collection, item, market, and quote reads are curated and bounded.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/explorer-service.ts",
+        "src/routes/nft-read.ts",
+        "tests/provider-contract/domain-read-providers.test.ts",
+        "tests/integration/domain-read-routes.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Generic eForest dispatch and unbounded provider payloads remain unavailable."
     },
     {
       "criterion_id": "FR-010",
-      "description": "Verify FR-010 is satisfied",
+      "description": "NFT collection and item creation bind typed supply, identity, metadata, royalty, chain, and cost fields.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/nft-write-service.ts",
+        "src/routes/nft-write.ts",
+        "tests/unit/nft-operation-policy.test.ts",
+        "tests/integration/nft-prepare-send.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Collection creation uses an explicit SEED allowance prerequisite; item creation uses the exact MultiToken input."
     },
     {
       "criterion_id": "FR-011",
-      "description": "Verify FR-011 is satisfied",
+      "description": "NFT list, buy-now, and transfer prepare/send bind exact token, quantity, price, participant, market, payment, and ABI values.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/nft-write-service.ts",
+        "provider-worker/providers/domain-contract-planner.ts",
+        "tests/unit/nft-operation-policy.test.ts",
+        "tests/integration/nft-prepare-send.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Decimal precision and no-fill purchase outcomes are handled without generic actions."
     },
     {
       "criterion_id": "FR-012",
-      "description": "Verify FR-012 is satisfied",
+      "description": "Every new prepare route is owner-scoped, idempotent, and atomically creates intent plus approval.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/domain/domain-intent.ts",
+        "src/db/unit-of-work.ts",
+        "tests/integration/domain-intent-persistence.test.ts",
+        "tests/integration/repository-contract.test.ts",
+        "tests/integration/postgres-repository-contract.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "SQLite and real PostgreSQL parity, conflict, rollback, and migration ledger behavior passed."
     },
     {
       "criterion_id": "FR-013",
-      "description": "Verify FR-013 is satisfied",
+      "description": "Every new send route is prepareId-only and reuses exactly-once durable dispatch.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/dispatch-service.ts",
+        "tests/integration/domain-dispatch-exactly-once.test.ts",
+        "tests/integration/postgres-multi-instance-dispatch.test.ts",
+        "tests/contract/openapi.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Concurrency, crash recovery, and two-instance PostgreSQL tests retain one signed digest and transaction ID."
     },
     {
       "criterion_id": "FR-014",
-      "description": "Verify FR-014 is satisfied",
+      "description": "Agent-facing routes never invoke provider helpers that combine signing and broadcasting.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "provider-worker/providers/domain-contract-planner.ts",
+        "tests/security/domain-provider-architecture.test.ts",
+        "tests/provider-contract/domain-worker-planner.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "All domain writes cross the closed worker RPC and encrypted journal boundary."
     },
     {
       "criterion_id": "FR-015",
-      "description": "Verify FR-015 is satisfied",
+      "description": "Expired quotes, simulations, and intents fail before signing and cannot be silently refreshed at send time.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/awaken-write-service.ts",
+        "src/services/dao-write-service.ts",
+        "src/services/nft-write-service.ts",
+        "tests/integration/awaken-prepare-send.test.ts",
+        "tests/integration/dao-prepare-send.test.ts",
+        "tests/integration/nft-prepare-send.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Stable re-prepare errors are returned without invoking worker dispatch."
     },
     {
       "criterion_id": "FR-016",
-      "description": "Verify FR-016 is satisfied",
+      "description": "Per-domain feature flags, chain contracts, allowlists, caps, deadlines, timeouts, and circuit breakers fail closed.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/config/domain-providers.ts",
+        ".env.example",
+        "tests/unit/domain-provider-config.test.ts",
+        "tests/integration/domain-read-routes.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "All domain writes and AELF mainnet writes are disabled by default."
     },
     {
       "criterion_id": "FR-017",
-      "description": "Verify FR-017 is satisfied",
+      "description": "NyxID and bilingual generated documentation expose exactly 65 approved curated operations.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/domain/nyxid-catalog-contract.ts",
+        "README.md",
+        "README_EN.md",
+        "scripts/generate-api-docs.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "tests/contract/readme-api-sync.test.ts",
+        "pnpm docs:api:check"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Mutation tests reject missing, duplicate, forbidden, provider-native, and mutable-send operations."
     },
     {
       "criterion_id": "FR-018",
-      "description": "Verify FR-018 is satisfied",
+      "description": "Readiness and the read-only doctor report read, prepare, and send independently for every new provider.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/services/operator-readiness-service.ts",
+        "scripts/domain-provider-doctor.ts",
+        "tests/ops/domain-provider-doctor.test.ts",
+        "tests/integration/operator-readiness.test.ts"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "A missing or degraded worker cannot produce send PASS; the doctor issues GET requests only."
     },
     {
       "criterion_id": "FR-019",
-      "description": "Verify FR-019 is satisfied",
+      "description": "The original 38 operations and v0.2 behavior remain compatible.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "src/domain/nyxid-catalog-contract.ts",
+        "scripts/audit-original-plan.ts",
+        "tests/contract/completion-audit.test.ts",
+        "pnpm verify:completion",
+        "pnpm verify:release"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "The legacy 38-operation alias and completion audit remain unchanged while runtime v0.3 exposes 65 operations."
     },
     {
       "criterion_id": "FR-020",
-      "description": "Verify FR-020 is satisfied",
+      "description": "Local and tDVV evidence is sanitized and does not fabricate unavailable DAO or NFT fixtures.",
       "proof_type": "automated_test",
-      "evidence": null,
-      "pass_fail": "pending",
-      "verified_by": null,
-      "verified_at": null,
-      "notes": "TODO: replace with a real acceptance criterion"
+      "evidence": [
+        "docs/v0.3.0-agent-capabilities-live-evidence.md",
+        "docs/v0.3.0-agent-capabilities-live-checklist.md",
+        "tests/contract/readme-api-sync.test.ts",
+        "tests/ops/domain-provider-doctor.test.ts",
+        "pnpm secret:scan",
+        "pnpm verify:release"
+      ],
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Evidence records exact provenance and uses PASS, BLOCKED_EXTERNAL, or NOT_RUN; no live write was claimed."
     }
   ],
-  "negative_invariants": []
+  "negative_invariants": [
+    {
+      "invariant_id": "NFR-001",
+      "description": "No duplicate signer preparation, transaction ID, or on-chain business effect is produced by concurrent or recovered domain sends.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test -- tests/integration/domain-dispatch-exactly-once.test.ts tests/integration/postgres-multi-instance-dispatch.test.ts",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:15:18\n   Duration  14.27s (transform 6",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "North-star duplicate_onchain_effect_total remains zero in automated evidence."
+    },
+    {
+      "invariant_id": "NFR-002",
+      "description": "No private key, mnemonic, wallet password, keystore, auth token, provider credential, personal path, or raw signed transaction enters tracked public surfaces.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm secret:scan && pnpm test:security",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: secret-scan: no forbidden fields or secret-looking values found\nsecret-scan: no forbidden fields or secret-looking values found\n\n RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test ",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Gateway DB/API/log/audit and public documentation retain the signer boundary."
+    },
+    {
+      "invariant_id": "NFR-003",
+      "description": "No send can alter the prepared provider snapshot, target contract, ABI input, price bound, expiry, or canonical payload hash.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test -- tests/provider-contract/domain-worker-planner.test.ts tests/integration/domain-dispatch-exactly-once.test.ts",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:15:36\n   Duration  12.15s (transform 6",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Worker independently decodes and validates closed operation inputs."
+    },
+    {
+      "invariant_id": "NFR-004",
+      "description": "No provider timeout, malformed response, or circuit-open state cascades into an unrelated provider or write fallback.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test -- tests/provider-contract/domain-read-providers.test.ts tests/integration/domain-read-routes.test.ts",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:15:49\n   Duration  12.82s (transform 7",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "No generic provider fallback exists."
+    },
+    {
+      "invariant_id": "NFR-005",
+      "description": "No release is accepted below the configured global and sensitive-module coverage thresholds.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test:coverage",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n      Coverage enabled with v8\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:16:02\n ",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Coverage was part of the successful 18-gate release."
+    },
+    {
+      "invariant_id": "NFR-006",
+      "description": "No public token amount is accepted through an imprecise JavaScript-number path or scientific notation.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test -- tests/unit/awaken-swap-policy.test.ts tests/unit/nft-operation-policy.test.ts",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:16:18\n   Duration  12.82s (transform 7",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "ABI atomic values are derived without lossy number conversion."
+    },
+    {
+      "invariant_id": "NFR-007",
+      "description": "No cross-owner or forged-header request reaches a provider, prepare, approval, or send operation.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test:security",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: secret-scan: no forbidden fields or secret-looking values found\n\n RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  9 passed (9)\n      Tests  34 passed (34)\n   Start at  06:",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Admin and domain routes retain verified-subject authorization."
+    },
+    {
+      "invariant_id": "NFR-008",
+      "description": "No default or public example configuration can broadcast Awaken, DAO, or NFT writes on AELF mainnet.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm test -- tests/unit/domain-provider-config.test.ts tests/security/production-readiness-boundary.test.ts",
+      "result": "confirmed_absent",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:16:35\n   Duration  12.86s (transform 7",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-03T22:12:57Z",
+      "notes": "Mainnet writes require explicit per-domain and global write enablement."
+    }
+  ]
 }
