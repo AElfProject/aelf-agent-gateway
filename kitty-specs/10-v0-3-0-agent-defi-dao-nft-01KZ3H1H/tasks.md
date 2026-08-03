@@ -89,11 +89,11 @@
 **Requirement refs**: FR-003, FR-006, FR-009, FR-018  
 **Independent Test**: The 13 new read operations return normalized bounded values, reject unknown/secret data and degrade independently on timeout or missing configuration.
 
-- [ ] T011 Implement Awaken read adapter and normalization (WP03)
-- [ ] T012 Implement TomorrowDAO read adapter and normalization (WP03)
-- [ ] T013 Implement eForest read adapter and normalization (WP03)
-- [ ] T014 Add curated read schemas/services/routes with owner isolation (WP03)
-- [ ] T015 Add timeout/circuit-breaker/provider-contract/read route tests (WP03)
+- [x] T011 Implement Awaken read adapter and normalization (WP03)
+- [x] T012 Implement TomorrowDAO read adapter and normalization (WP03)
+- [x] T013 Implement eForest read adapter and normalization (WP03)
+- [x] T014 Add curated read schemas/services/routes with owner isolation (WP03)
+- [x] T015 Add timeout/circuit-breaker/provider-contract/read route tests (WP03)
 
 ## WP04 - Governed Awaken Swap
 
