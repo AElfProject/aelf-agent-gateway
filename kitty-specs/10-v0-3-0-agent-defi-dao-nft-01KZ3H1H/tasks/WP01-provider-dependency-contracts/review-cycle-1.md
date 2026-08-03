@@ -1,3 +1,14 @@
+---
+affected_files: []
+cycle_number: 1
+mission_slug: 10-v0-3-0-agent-defi-dao-nft-01KZ3H1H
+reproduction_command:
+reviewed_at: '2026-08-03T10:26:03Z'
+reviewer_agent: unknown
+verdict: rejected
+wp_id: WP01
+---
+
 # WP01 Review Cycle 1
 
 Reviewer profile: `reviewer-renata`  
