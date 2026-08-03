@@ -16,6 +16,8 @@ Logical extension of the existing intent record. 现有 intent 的逻辑扩展�
 | `kind` | exact enum | `AWAKEN_SWAP`, `DAO_PROPOSAL_CREATE`, `DAO_VOTE`, `NFT_COLLECTION_CREATE`, `NFT_ITEM_CREATE`, `NFT_LIST`, `NFT_BUY`, `NFT_TRANSFER` |
 | `chainId` | `AELF` or `tDVV` | Write readiness is per kind and chain |
 | `idempotencyKey` | bounded string | Unique with owner + kind; payload mismatch conflicts |
+| `workflowId` | opaque ID or null | Links a prerequisite intent to a later target intent without sharing dispatch |
+| `workflowStage` | enum or null | `PREREQUISITE` or `TARGET` for allowance-dependent flows |
 | `payload` | discriminated typed JSON | Canonically serialized; no generic contract args at API boundary |
 | `payloadHash` | SHA-256 hex | Covers payload and provider snapshot digest |
 | `summary` | public typed JSON | Human-readable amounts, recipients, bounds, fees and warnings |
@@ -87,8 +89,9 @@ Discriminator for list/buy/transfer plus NFT symbol, integer quantity, seller/bu
 2. `ProviderSnapshot.chainId == DomainIntent.chainId == ContractPlan.chainId`.
 3. Send is legal only when approval is approved, snapshot is unexpired, hashes match, and dispatch is exclusively claimed.
 4. A ContractPlan cannot contain a contract, method, recipient, token, quantity, amount or deadline absent from the approved summary.
-5. One `prepareId` maps to one payload hash, one plan hash, one signed digest and one txId.
-6. Secret or raw signed material is invalid in every Gateway-owned JSON value.
+5. A prerequisite and target use different prepare IDs, approvals and dispatches; the target can be prepared only after the prerequisite is confirmed.
+6. One `prepareId` maps to one payload hash, one plan hash, one signed digest and one txId.
+7. Secret or raw signed material is invalid in every Gateway-owned JSON value.
 
 ## Migration / 迁移
 
