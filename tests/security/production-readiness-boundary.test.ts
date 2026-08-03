@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -42,6 +42,33 @@ describe("production readiness security boundary", () => {
           "wallet password field"
         ])
       );
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("flags personal workspace paths in mission artifacts while allowing documented placeholders", async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), "mission-privacy-scan-"));
+    try {
+      const missionDir = join(tempDir, "kitty-specs", "example-mission");
+      await mkdir(missionDir, { recursive: true });
+      await writeFile(
+        join(missionDir, "evidence.md"),
+        [
+          "workspace: /Users/local-developer/workspace/aelf-agent-gateway",
+          "placeholder: /Users/project-owner/workspace/aelf-agent-gateway"
+        ].join("\n")
+      );
+
+      const findings = await scanSecretLeaks({ rootDir: tempDir });
+
+      expect(findings).toEqual([
+        expect.objectContaining({
+          file: "kitty-specs/example-mission/evidence.md",
+          line: 1,
+          reason: "personal filesystem path"
+        })
+      ]);
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }

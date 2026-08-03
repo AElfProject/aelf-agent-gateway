@@ -8,16 +8,16 @@ generated_at: '2026-08-03T18:07:09.990912+00:00'
 analyzer_agent: unknown
 input_artifacts:
   spec.md:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/spec.md
+    path: <repo>/kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/spec.md
     sha256: 1ed6989f9f2d9dbed105b1fe991ed0483d7a7cc2358d9c6ec7f9ecdf05896f29
   plan.md:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/plan.md
+    path: <repo>/kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/plan.md
     sha256: 0cf518b89782c8fb377c6335cf979e97e3b107868dd43e4dbdf69db64d9c9231
   tasks.md:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/tasks.md
+    path: <repo>/kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/tasks.md
     sha256: 1373e1b6b95248e059b35cf716d7c7b67e66e0fec7c012a265fdb9de155b2a23
   charter:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/.kittify/charter/charter.md
+    path: <repo>/.kittify/charter/charter.md
     sha256: 76111e5a6c266778ac96ae56b7a21408edaf9e00352f52242463c8b5ec7010e3
 verdict: ready
 issue_counts:

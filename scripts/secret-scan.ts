@@ -1,4 +1,4 @@
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { extname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -44,6 +44,8 @@ const defaultIncludePaths = [
   "tests/fixtures"
 ] as const;
 
+const privacyIncludePaths = ["kitty-specs"] as const;
+
 const allowedNegativeFixtures = new Set(["tests/fixtures/db/raw-secret-payload.json"]);
 
 const textExtensions = new Set([".env", ".example", ".json", ".yaml", ".yml", ".md", ".txt", ".log"]);
@@ -70,20 +72,39 @@ const forbiddenLinePatterns: ReadonlyArray<{ pattern: RegExp; reason: string }> 
   { pattern: /\b(?:0x)?[a-f0-9]{64}\b/iu, reason: "raw 32-byte hex secret candidate" }
 ];
 
+const forbiddenPrivacyPatterns: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
+  {
+    pattern: /\/Users\/(?!project-owner\/|username\/|example\/|operator\/)[^/\s"'`]+\/[^\s"'`]*/u,
+    reason: "personal filesystem path"
+  }
+];
+
 export async function scanSecretLeaks(options: SecretScanOptions = {}): Promise<SecretScanFinding[]> {
   const rootDir = resolve(options.rootDir ?? process.cwd());
   const includePaths = options.includePaths ?? defaultIncludePaths;
   const files = await collectFiles(rootDir, includePaths);
   const findings: SecretScanFinding[] = [];
+  const scannedFiles = new Set<string>();
 
   for (const file of files) {
     const relativeFile = normalizePath(relative(rootDir, file));
+    scannedFiles.add(relativeFile);
     if (allowedNegativeFixtures.has(relativeFile)) {
       continue;
     }
 
     const content = await readFile(file, "utf8");
     findings.push(...scanText(relativeFile, content));
+  }
+
+  if (options.includePaths === undefined) {
+    const privacyFiles = await collectFiles(rootDir, privacyIncludePaths);
+    for (const file of privacyFiles) {
+      const relativeFile = normalizePath(relative(rootDir, file));
+      if (scannedFiles.has(relativeFile)) continue;
+      const content = await readFile(file, "utf8");
+      findings.push(...scanText(relativeFile, content, forbiddenPrivacyPatterns));
+    }
   }
 
   return findings;
@@ -106,8 +127,11 @@ async function collectPath(path: string, files: string[]): Promise<void> {
   try {
     entries = await readdir(path, { withFileTypes: true });
   } catch {
-    if (isTextFile(path)) {
-      files.push(path);
+    try {
+      const pathStat = await stat(path);
+      if (pathStat.isFile() && isTextFile(path)) files.push(path);
+    } catch {
+      return;
     }
     return;
   }
@@ -127,12 +151,19 @@ async function collectPath(path: string, files: string[]): Promise<void> {
   }
 }
 
-function scanText(file: string, content: string): SecretScanFinding[] {
+function scanText(
+  file: string,
+  content: string,
+  patterns: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
+    ...forbiddenLinePatterns,
+    ...forbiddenPrivacyPatterns
+  ]
+): SecretScanFinding[] {
   const findings: SecretScanFinding[] = [];
   const lines = content.split(/\r?\n/u);
 
   lines.forEach((line, index) => {
-    for (const { pattern, reason } of forbiddenLinePatterns) {
+    for (const { pattern, reason } of patterns) {
       if (pattern.test(line)) {
         findings.push({ file, line: index + 1, reason });
       }

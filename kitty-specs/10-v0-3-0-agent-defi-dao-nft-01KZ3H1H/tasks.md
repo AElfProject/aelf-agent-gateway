@@ -129,7 +129,7 @@
 **Dependencies**: WP02, WP03  
 **Prompt**: `tasks/WP06-governed-nft-lifecycle.md`  
 **Requirement refs**: FR-010, FR-011, FR-013, FR-015  
-**Independent Test**: Collection/item creation, listing, purchase and transfer create typed immutable intents; purchase allowance is explicit and all value/recipient/expiry checks are enforced.
+**Independent Test**: Collection/item creation, listing, purchase and transfer create typed immutable intents; `NFT_LIST_APPROVE`, single-item `BatchBuyNow`, `NFT_BUY_NO_FILL`, explicit allowances, and all value/recipient/expiry checks are enforced.
 
 - [x] T026 Define typed NFT create/list/buy/transfer policy/contracts (WP06)
 - [x] T027 Implement collection/item create prepare/send (WP06)
@@ -159,11 +159,11 @@
 **Requirement refs**: FR-020  
 **Independent Test**: Generated bilingual catalog equals runtime OpenAPI; doctor is read-only; release evidence records actual PASS/BLOCKED_EXTERNAL results with zero secret findings.
 
-- [ ] T036 Update bilingual README and generated API list (WP08)
-- [ ] T037 Update operator/security/configuration/rollback docs (WP08)
-- [ ] T038 Add sanitized provider doctor and live fixture checklist (WP08)
-- [ ] T039 Run full automated release matrix and dependency audit (WP08)
-- [ ] T040 Run permitted live reads/writes and record PASS/BLOCKED_EXTERNAL evidence (WP08)
+- [x] T036 Update bilingual README and generated API list (WP08)
+- [x] T037 Update operator/security/configuration/rollback docs (WP08)
+- [x] T038 Add sanitized provider doctor and live fixture checklist (WP08)
+- [x] T039 Run full automated release matrix and dependency audit (WP08)
+- [x] T040 Run permitted live reads/writes and record PASS/BLOCKED_EXTERNAL evidence (WP08)
 
 ## Dependency Summary
 
