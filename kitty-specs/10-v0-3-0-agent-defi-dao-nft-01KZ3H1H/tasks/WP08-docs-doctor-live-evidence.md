@@ -15,7 +15,7 @@ subtasks:
 - T038
 - T039
 - T040
-agent: "codex:gpt-5.6-sol:curator-carla:implementer"
+agent: "codex:gpt-5.6-sol:implementer-ivan:implementer"
 history: []
 agent_profile: reviewer-renata
 authoritative_surface: docs/v0.3.0-agent-capabilities-live-evidence.md
@@ -75,3 +75,7 @@ Another machine can follow the docs and doctor; runtime/docs/catalog agree; evid
 
 - 2026-08-03T20:10:36Z – codex:gpt-5.6-sol:curator-carla:implementer – shell_pid=80051 – Assigned agent via action command
 - 2026-08-03T20:37:23Z – codex:gpt-5.6-sol:curator-carla:implementer – shell_pid=80051 – Ready for review: read-only domain doctor, bilingual generated 65-operation docs, focused tests, sanitized PostgreSQL/live evidence, and an explicit external dependency-audit blocker
+- 2026-08-03T20:39:14Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=80051 – Started review via action command
+- 2026-08-03T20:47:47Z – user – shell_pid=80051 – Moved to planned
+- 2026-08-03T20:49:31Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T21:05:51Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Cross-lane coordination: package.json exposes the WP08 doctor; scripts/generate-api-docs.ts must select the v0.3 65-operation source while preserving the legacy alias; pnpm-workspace.yaml and pnpm-lock.yaml carry exact transitive security fixes required for a clean release audit, with no audit exceptions.
