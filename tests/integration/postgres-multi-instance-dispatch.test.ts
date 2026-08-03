@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../../src/app.js";
+import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
 import {
   providerWorkerProtocolVersion,
   type PrepareDispatchRequest,
@@ -14,13 +15,21 @@ import {
 import type { PortkeyEoaProvider } from "../../src/adapters/portkey-eoa-adapter.js";
 import type { RepositoryBundle, StorageBackendConfig } from "../../src/db/client.js";
 import { migratePostgresDatabase } from "../../src/db/migrate.js";
+import { createProviderSnapshot } from "../../src/domain/domain-intent.js";
 import {
   createPostgresClient,
   createPostgresRepositoryBundle,
   type PostgresQueryClient
 } from "../../src/db/postgres-client.js";
+import { DomainIntentService } from "../../src/services/domain-intent-service.js";
 
 const gatewayToken = "postgres-multi-instance-token";
+const domainOwnerBase = "A".repeat(48);
+const domainOwnerAddress = `ELF_${domainOwnerBase}_AELF`;
+const domainCollectionContract = `ELF_${"C".repeat(48)}_AELF`;
+const domainMultiTokenContract = `ELF_${"T".repeat(48)}_AELF`;
+const domainMarketContract = `ELF_${"M".repeat(48)}_AELF`;
+const domainExpiresAt = "2030-01-01T00:01:00.000Z";
 const livePostgresDsn = readLivePostgresDsn();
 const describeLivePostgres = livePostgresDsn === undefined ? describe.skip : describe;
 
@@ -155,6 +164,126 @@ describeLivePostgres("live Postgres multi-instance dispatch", () => {
     },
     60_000
   );
+
+  it(
+    "coalesces 100 domain sends into one transaction across two Gateway instances",
+    async () => {
+      const prepareId = `prep_pg_domain_${randomUUID()}`;
+      const approvalId = `appr_pg_domain_${randomUUID()}`;
+      const walletId = `wallet_pg_domain_${randomUUID()}`;
+      const workflowId = `workflow_pg_domain_${randomUUID()}`;
+      const createdAt = new Date("2030-01-01T00:00:00.000Z");
+      await bundles[0].walletRepository.create({
+        id: walletId,
+        ownerNyxUserId,
+        walletType: "EOA",
+        baseAddress: domainOwnerBase,
+        aelfAddress: domainOwnerAddress,
+        tdvvAddress: `ELF_${domainOwnerBase}_tDVV`,
+        storageRef: "postgres_domain_wallet_ref",
+        active: true,
+        createdAt
+      });
+      const domainIntents = new DomainIntentService(bundles[0].unitOfWork, {
+        now: () => createdAt,
+        createId: (prefix) => prefix === "prep" ? prepareId : approvalId
+      });
+      const prepared = await domainIntents.prepare({
+        ownerNyxUserId,
+        walletId,
+        chainId: "AELF",
+        fromAddress: domainOwnerAddress,
+        toAddress: domainMultiTokenContract,
+        kind: "NFT_COLLECTION_CREATE_APPROVE",
+        idempotencyKey: `pg-domain-${randomUUID()}`,
+        workflowId,
+        workflowStage: "PREREQUISITE",
+        payload: {
+          symbol: "SEED-1",
+          spender: domainCollectionContract,
+          amount: "1",
+          tokenContract: domainMultiTokenContract,
+          issueChainId: "tDVV"
+        },
+        summary: {
+          action: "APPROVE_NFT_COLLECTION_SEED",
+          workflowId,
+          walletId,
+          owner: domainOwnerAddress,
+          executionChainId: "AELF",
+          seedSymbol: "SEED-1",
+          requiredAllowance: "1",
+          spender: domainCollectionContract,
+          tokenAdapterContract: domainCollectionContract,
+          tokenContract: domainMultiTokenContract,
+          issueChainId: "tDVV",
+          targetRequestDigest: "d".repeat(64),
+          deadline: domainExpiresAt
+        },
+        providerSnapshot: createProviderSnapshot({
+          provider: "eforest",
+          packageVersion: "0.4.3",
+          chainId: "AELF",
+          contracts: {
+            collection: domainCollectionContract,
+            multiToken: domainMultiTokenContract,
+            market: domainMarketContract
+          },
+          observedAt: createdAt.toISOString(),
+          expiresAt: domainExpiresAt,
+          simulation: {
+            method: "Approve",
+            seedSymbol: "SEED-1",
+            requiredAllowance: "1",
+            tokenContract: domainMultiTokenContract,
+            spender: domainCollectionContract,
+            executionChainId: "AELF",
+            issueChainId: "tDVV",
+            targetRequestDigest: "d".repeat(64)
+          }
+        }),
+        riskLevel: "HIGH",
+        expiresAt: domainExpiresAt
+      });
+      await bundles[0].unitOfWork.decideApprovalAndIntent({
+        ownerNyxUserId,
+        approvalId: prepared.approval.id,
+        decision: "APPROVE",
+        decidedAt: createdAt
+      });
+
+      worker.pausePreparation();
+      const sends = Array.from({ length: 100 }, async (_, index) =>
+        await apps[index % 2]!.inject({
+          method: "POST",
+          url: "/nfts/collections/send",
+          headers: authHeaders(ownerNyxUserId),
+          payload: { prepareId }
+        })
+      );
+      await worker.waitForPreparation();
+      worker.resumePreparation();
+      const responses = await Promise.all(sends);
+
+      expect(responses.filter((response) => response.statusCode === 200)).toHaveLength(1);
+      expect(responses.filter((response) => response.statusCode === 202)).toHaveLength(99);
+      expect(worker.prepareCount).toBe(1);
+      expect(worker.submitCount).toBe(1);
+      expect(worker.lastOperation).toBe("NFT_COLLECTION_CREATE_APPROVE");
+      const persisted = await clients[0].query<{ count: string; tx_id: string; signed_digest: string }>(
+        "SELECT COUNT(*)::text AS count, MIN(tx_id) AS tx_id, MIN(signed_digest) AS signed_digest FROM tx_dispatches WHERE owner_nyx_user_id = $1 AND prepare_id = $2",
+        [ownerNyxUserId, prepareId]
+      );
+      expect(persisted.rows).toEqual([
+        expect.objectContaining({
+          count: "1",
+          tx_id: worker.txIdFor(prepareId),
+          signed_digest: digest(`postgres:signed:${prepareId}`)
+        })
+      ]);
+    },
+    60_000
+  );
 });
 
 function readLivePostgresDsn(): string | undefined {
@@ -186,10 +315,38 @@ async function openGateway(repositoryBundle: RepositoryBundle, worker: ProviderW
     repositoryBundle,
     portkeyEoaProvider: createEoaProvider(),
     providerWorkerClient: worker,
+    domainProviderConfig: domainProviderConfigForPostgres(),
     transferNow: () => new Date("2030-01-01T00:00:00.000Z")
   });
   await app.ready();
   return app;
+}
+
+function domainProviderConfigForPostgres() {
+  const config = loadDomainProviderConfig({});
+  return {
+    ...config,
+    eforest: {
+      ...config.eforest,
+      enabled: true,
+      apiBaseUrl: "http://provider.test/",
+      cmsBaseUrl: "http://cms.test/",
+      maxSupply: "1000",
+      maxPaymentBySymbol: { ELF: "1000" },
+      allowedSymbolPrefixes: ["SEED"],
+      chains: {
+        AELF: {
+          writeEnabled: true,
+          contracts: {
+            collection: domainCollectionContract,
+            multiToken: domainMultiTokenContract,
+            market: domainMarketContract
+          }
+        },
+        tDVV: { writeEnabled: false }
+      }
+    }
+  };
 }
 
 function createEoaProvider(): PortkeyEoaProvider {
@@ -227,6 +384,7 @@ class SharedDispatchWorker {
   readonly rpc: ProviderWorkerRpc;
   prepareCount = 0;
   submitCount = 0;
+  lastOperation: PrepareDispatchRequest["operation"] | undefined;
   private readonly records = new Map<string, PreparedDispatchResult>();
   private preparationStarted: (() => void) | undefined;
   private preparationStartedPromise = Promise.resolve();
@@ -288,6 +446,7 @@ class SharedDispatchWorker {
       return existing;
     }
     this.prepareCount += 1;
+    this.lastOperation = input.operation;
     const prepared: PreparedDispatchResult = {
       dispatchRef: input.dispatchRef,
       prepareId: input.prepareId,

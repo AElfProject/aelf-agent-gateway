@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { spawn, type SpawnOptions } from "node:child_process";
 import {
   providerWorkerProtocolVersion,
+  workerDispatchOperationValues,
   type ProviderWorkerRpc,
   type WorkerRequestFor,
   type WorkerResponseFor
@@ -165,7 +166,9 @@ export class ProviderWorkerSupervisor {
           requestId: `health_${randomUUID()}`,
           traceId: `worker_start_${randomUUID()}`,
           method: "health",
-          payload: {}
+          payload: {
+            requiredDispatchOperations: [...workerDispatchOperationValues]
+          }
         };
         const boundedClient = this.client as ProviderWorkerRpc & {
           requestWithin?(
@@ -176,13 +179,16 @@ export class ProviderWorkerSupervisor {
         const response = await (boundedClient.requestWithin === undefined
           ? withWallClockDeadline(this.client.request(healthRequest), remainingBeforeRequest)
           : boundedClient.requestWithin(healthRequest, remainingBeforeRequest));
-        if (
+        const baseHealthy =
           response.ok &&
           response.result.healthy === true &&
           response.result.protocolVersion === providerWorkerProtocolVersion &&
-          response.result.journalReady === true
-        ) {
-          return true;
+          response.result.journalReady === true;
+        if (baseHealthy) {
+          return hasCompatibleDispatchCapabilities(
+            response.result.dispatchOperations,
+            boundedClient.requestWithin !== undefined
+          );
         }
       } catch {
         // Unavailable is an expected bounded startup state.
@@ -246,6 +252,15 @@ export class ProviderWorkerSupervisor {
     }
     this.childSpawnFailed = false;
   }
+}
+
+function hasCompatibleDispatchCapabilities(value: unknown, exactResponseRequired: boolean): boolean {
+  // The capability challenge in the health request is mandatory for the real
+  // codec. A pre-domain worker rejects that request before it can report ready.
+  // The echoed list is additive so compatible injected RPC seams stay usable.
+  return (!exactResponseRequired && value === undefined) || Array.isArray(value) &&
+    value.length === workerDispatchOperationValues.length &&
+    workerDispatchOperationValues.every((operation, index) => value[index] === operation);
 }
 
 const defaultSpawner: WorkerProcessSpawner = (command, args, options) =>

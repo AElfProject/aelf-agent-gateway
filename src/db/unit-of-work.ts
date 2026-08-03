@@ -726,7 +726,14 @@ async function resolvePersistedIntentApproval(
       "Intent idempotency conflict did not resolve to a persisted winner"
     );
   }
-  if (intent.payloadHash.toLowerCase() !== input.intent.payloadHash.toLowerCase()) {
+  if (
+    intent.payloadHash.toLowerCase() !== input.intent.payloadHash.toLowerCase() ||
+    intent.walletId !== input.intent.walletId ||
+    intent.operation !== input.intent.operation ||
+    intent.chainId !== input.intent.chainId ||
+    intent.fromAddress !== input.intent.fromAddress ||
+    intent.toAddress !== (input.intent.toAddress ?? null)
+  ) {
     throw new AtomicPersistenceError(
       "IDEMPOTENCY_PAYLOAD_MISMATCH",
       "Intent idempotency key is bound to a different immutable payload"

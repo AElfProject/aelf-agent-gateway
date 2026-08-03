@@ -1,3 +1,14 @@
+---
+affected_files: []
+cycle_number: 2
+mission_slug: 10-v0-3-0-agent-defi-dao-nft-01KZ3H1H
+reproduction_command:
+reviewed_at: '2026-08-03T21:14:30Z'
+reviewer_agent: unknown
+verdict: rejected
+wp_id: WP08
+---
+
 # WP08 Review Cycle 2
 
 Verdict: **CHANGES REQUESTED**. The mandatory release gate does not pass with the operator-supplied PostgreSQL environment, the recorded 18/18 `PASS` is therefore not reproducible, and the new evidence contract test tracks local identity/DSN components that the WP explicitly promises to omit.

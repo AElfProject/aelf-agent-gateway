@@ -8,6 +8,12 @@ import {
   type CaOperationPublicPayload,
   type CaOperationType
 } from "../../domain/ca-operation.js";
+import {
+  assertPersistedDomainIntentMetadata,
+  domainIntentKinds,
+  type DomainIntentKind,
+  type DomainWorkflowStage
+} from "../../domain/domain-intent.js";
 import type { SqliteDatabase } from "../client.js";
 import {
   txIntents,
@@ -20,7 +26,16 @@ import {
   type TxOperation
 } from "../schema.js";
 
-export type TxIntent = TxIntentRow;
+type DomainIntentColumn =
+  | "domainKind"
+  | "workflowId"
+  | "workflowStage"
+  | "domainPayloadJson"
+  | "providerSnapshotJson"
+  | "summaryJson";
+
+export type TxIntent = Omit<TxIntentRow, DomainIntentColumn> &
+  Partial<Pick<TxIntentRow, DomainIntentColumn>>;
 export type TxPollableStatus = Extract<TxIntentStatus, "SENT" | "TX_PENDING">;
 export type TxIntentWalletMetadata = CaWalletOperationMetadataInput;
 
@@ -41,6 +56,12 @@ export interface CreateTxIntentInput {
   status: TxIntentStatus;
   riskLevel: RiskLevel;
   estimatedFeeJson?: string | null;
+  domainKind?: DomainIntentKind | null;
+  workflowId?: string | null;
+  workflowStage?: DomainWorkflowStage | null;
+  domainPayloadJson?: string | null;
+  providerSnapshotJson?: string | null;
+  summaryJson?: string | null;
   approvalId?: string | null;
   expiresAt: Date | string;
   txId?: string | null;
@@ -89,6 +110,10 @@ export interface TxIntentRepository {
   createOrIgnore(input: CreateTxIntentInput): Promise<TxIntent | undefined>;
   getByOwner(ownerNyxUserId: string, intentId: string): Promise<TxIntent | undefined>;
   findByIdempotencyKey(ownerNyxUserId: string, idempotencyKey: string): Promise<TxIntent | undefined>;
+  findNftCollectionTargetByWorkflow?(
+    ownerNyxUserId: string,
+    workflowId: string
+  ): Promise<TxIntent | undefined>;
   listPollable(input: ListPollableTxIntentsInput): Promise<TxIntent[]>;
   attachApproval(ownerNyxUserId: string, intentId: string, approvalId: string, updatedAt?: Date | string): Promise<TxIntent | undefined>;
   updateStatus(ownerNyxUserId: string, intentId: string, input: UpdateTxIntentStatusInput): Promise<TxIntent | undefined>;
@@ -148,6 +173,19 @@ export function createTxIntentRepository(db: SqliteDatabase): TxIntentRepository
         .select()
         .from(txIntents)
         .where(and(eq(txIntents.ownerNyxUserId, ownerNyxUserId), eq(txIntents.idempotencyKey, idempotencyKey)))
+        .get();
+    },
+
+    async findNftCollectionTargetByWorkflow(ownerNyxUserId, workflowId) {
+      return await db.orm
+        .select()
+        .from(txIntents)
+        .where(and(
+          eq(txIntents.ownerNyxUserId, ownerNyxUserId),
+          eq(txIntents.workflowId, workflowId),
+          eq(txIntents.operation, "NFT_COLLECTION_CREATE"),
+          eq(txIntents.workflowStage, "TARGET")
+        ))
         .get();
     },
 
@@ -240,6 +278,11 @@ export function assertCreateTxIntentInput(input: CreateTxIntentInput, wallet?: T
   assertSha256Hash("payload_hash", input.payloadHash);
   if (isCaOperation(input.operation)) {
     assertCaTxIntentInput(input, wallet);
+  }
+  if (isDomainOperation(input.operation)) {
+    assertDomainTxIntentInput(input);
+  } else {
+    assertNoDomainMetadata(input);
   }
 }
 
@@ -425,6 +468,63 @@ function isCaOperation(operation: TxOperation): operation is CaOperationType {
   return caOperationTypes.includes(operation as CaOperationType);
 }
 
+function isDomainOperation(operation: TxOperation): operation is DomainIntentKind {
+  return domainIntentKinds.includes(operation as DomainIntentKind);
+}
+
+function assertDomainTxIntentInput(input: CreateTxIntentInput): void {
+  if (
+    input.domainKind === undefined ||
+    input.domainKind === null ||
+    input.workflowStage === undefined ||
+    input.workflowStage === null ||
+    input.domainPayloadJson === undefined ||
+    input.domainPayloadJson === null ||
+    input.providerSnapshotJson === undefined ||
+    input.providerSnapshotJson === null ||
+    input.summaryJson === undefined ||
+    input.summaryJson === null
+  ) {
+    throw new Error("Domain tx intent requires complete canonical domain metadata");
+  }
+  if (input.domainKind !== input.operation) {
+    throw new Error("Domain tx intent operation must match domainKind");
+  }
+  if (input.humanAmount !== undefined && input.humanAmount !== null) {
+    throw new Error("Domain tx intent must not persist humanAmount");
+  }
+  if (input.rawAmount !== undefined && input.rawAmount !== null) {
+    throw new Error("Domain tx intent must not persist rawAmount");
+  }
+  if (input.memo !== undefined && input.memo !== null) {
+    throw new Error("Domain tx intent must not persist public payload in memo");
+  }
+  assertPersistedDomainIntentMetadata({
+    domainKind: input.domainKind,
+    chainId: input.chainId,
+    workflowId: input.workflowId ?? null,
+    workflowStage: input.workflowStage,
+    domainPayloadJson: input.domainPayloadJson,
+    providerSnapshotJson: input.providerSnapshotJson,
+    summaryJson: input.summaryJson,
+    payloadHash: input.payloadHash
+  });
+}
+
+function assertNoDomainMetadata(input: CreateTxIntentInput): void {
+  const fields = [
+    input.domainKind,
+    input.workflowId,
+    input.workflowStage,
+    input.domainPayloadJson,
+    input.providerSnapshotJson,
+    input.summaryJson
+  ];
+  if (fields.some((value) => value !== undefined && value !== null)) {
+    throw new Error("Legacy tx intent operations must not persist domain metadata");
+  }
+}
+
 function toTxIntentRow(input: CreateTxIntentInput): NewTxIntentRow {
   const createdAt = toIsoString(input.createdAt ?? new Date());
 
@@ -445,6 +545,12 @@ function toTxIntentRow(input: CreateTxIntentInput): NewTxIntentRow {
     status: input.status,
     riskLevel: input.riskLevel,
     estimatedFeeJson: input.estimatedFeeJson ?? null,
+    domainKind: input.domainKind ?? null,
+    workflowId: input.workflowId ?? null,
+    workflowStage: input.workflowStage ?? null,
+    domainPayloadJson: input.domainPayloadJson ?? null,
+    providerSnapshotJson: input.providerSnapshotJson ?? null,
+    summaryJson: input.summaryJson ?? null,
     approvalId: input.approvalId ?? null,
     expiresAt: toIsoString(input.expiresAt),
     txId: input.txId ?? null,

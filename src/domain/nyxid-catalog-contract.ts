@@ -26,11 +26,12 @@ export interface NyxIdCatalogValidationResult {
   unsafeSendAelfContractWriteReasons: string[];
   unsafeSendAelfCaRecoverReasons: string[];
   unsafeSendAelfGuardianMutationReasons: string[];
+  unsafeDomainSendReasons: string[];
 }
 
 const httpMethods = new Set<HttpMethod>(["delete", "get", "patch", "post", "put"]);
 
-export const nyxIdRequiredCatalogOperations = [
+export const nyxIdV030RequiredCatalogOperations = [
   { method: "get", path: "/health", operationId: "getAelfGatewayHealth" },
   { method: "get", path: "/chains", operationId: "getAelfChains" },
   { method: "post", path: "/wallets", operationId: "createAelfWallet" },
@@ -80,10 +81,40 @@ export const nyxIdRequiredCatalogOperations = [
   { method: "get", path: "/admin/audit-events", operationId: "listAelfAuditEvents" },
   { method: "get", path: "/admin/audit-events/export", operationId: "exportAelfAuditEvents" },
   { method: "get", path: "/admin/metrics", operationId: "listAelfGatewayMetrics" },
-  { method: "get", path: "/admin/operator-readiness", operationId: "getAelfOperatorReadiness" }
+  { method: "get", path: "/admin/operator-readiness", operationId: "getAelfOperatorReadiness" },
+  { method: "get", path: "/defi/awaken/quotes", operationId: "getAelfAwakenSwapQuote" },
+  { method: "get", path: "/defi/awaken/pairs", operationId: "getAelfAwakenPair" },
+  { method: "get", path: "/wallets/{walletId}/defi/awaken/positions", operationId: "getAelfAwakenLiquidityPositions" },
+  { method: "post", path: "/defi/awaken/swaps/prepare", operationId: "prepareAelfAwakenSwap" },
+  { method: "post", path: "/defi/awaken/swaps/send", operationId: "sendAelfAwakenSwap" },
+  { method: "get", path: "/dao/network/proposals", operationId: "listAelfDaoNetworkProposals" },
+  { method: "get", path: "/dao/network/proposals/{proposalId}", operationId: "getAelfDaoNetworkProposal" },
+  { method: "get", path: "/dao/proposals/{proposalId}/context", operationId: "getAelfDaoProposalContext" },
+  { method: "get", path: "/dao/proposals/{proposalId}/discussions", operationId: "listAelfDaoProposalDiscussions" },
+  { method: "post", path: "/dao/proposals/prepare", operationId: "prepareAelfDaoProposal" },
+  { method: "post", path: "/dao/proposals/send", operationId: "sendAelfDaoProposal" },
+  { method: "post", path: "/dao/votes/prepare", operationId: "prepareAelfDaoVote" },
+  { method: "post", path: "/dao/votes/send", operationId: "sendAelfDaoVote" },
+  { method: "get", path: "/nfts/collections/{symbol}", operationId: "getAelfNftCollection" },
+  { method: "get", path: "/nfts/items/{symbol}", operationId: "getAelfNftItem" },
+  { method: "get", path: "/nfts/items/{symbol}/market", operationId: "getAelfNftMarketDetail" },
+  { method: "get", path: "/nfts/items/{symbol}/quote", operationId: "getAelfNftPriceQuote" },
+  { method: "post", path: "/nfts/collections/prepare", operationId: "prepareAelfNftCollectionCreate" },
+  { method: "post", path: "/nfts/collections/send", operationId: "sendAelfNftCollectionCreate" },
+  { method: "post", path: "/nfts/items/prepare", operationId: "prepareAelfNftItemCreate" },
+  { method: "post", path: "/nfts/items/send", operationId: "sendAelfNftItemCreate" },
+  { method: "post", path: "/nfts/listings/prepare", operationId: "prepareAelfNftListing" },
+  { method: "post", path: "/nfts/listings/send", operationId: "sendAelfNftListing" },
+  { method: "post", path: "/nfts/purchases/prepare", operationId: "prepareAelfNftPurchase" },
+  { method: "post", path: "/nfts/purchases/send", operationId: "sendAelfNftPurchase" },
+  { method: "post", path: "/nfts/transfers/prepare", operationId: "prepareAelfNftTransfer" },
+  { method: "post", path: "/nfts/transfers/send", operationId: "sendAelfNftTransfer" }
 ] as const satisfies readonly NyxIdCatalogOperation[];
 
-export const nyxIdRequiredOperationIds = nyxIdRequiredCatalogOperations.map(
+/** Backward-compatible v0.2 documentation catalog. Runtime validation uses the v0.3 catalog below. */
+export const nyxIdRequiredCatalogOperations = nyxIdV030RequiredCatalogOperations.slice(0, 38);
+
+export const nyxIdRequiredOperationIds = nyxIdV030RequiredCatalogOperations.map(
   (operation) => operation.operationId
 );
 
@@ -182,6 +213,9 @@ export function validateNyxIdCatalogContract(document: unknown): NyxIdCatalogVal
     path: "/ca/guardians/send",
     operationId: "sendAelfGuardianMutation"
   });
+  const unsafeDomainSendReasons = domainSendOperations.flatMap((operation) =>
+    validatePrepareIdOnlyBody(document, operation)
+  );
 
   return {
     valid:
@@ -192,7 +226,8 @@ export function validateNyxIdCatalogContract(document: unknown): NyxIdCatalogVal
       unsafeSendAelfTransferReasons.length === 0 &&
       unsafeSendAelfContractWriteReasons.length === 0 &&
       unsafeSendAelfCaRecoverReasons.length === 0 &&
-      unsafeSendAelfGuardianMutationReasons.length === 0,
+      unsafeSendAelfGuardianMutationReasons.length === 0 &&
+      unsafeDomainSendReasons.length === 0,
     generatedOperationIds,
     missingRequiredOperationIds,
     unexpectedOperationIds,
@@ -201,9 +236,18 @@ export function validateNyxIdCatalogContract(document: unknown): NyxIdCatalogVal
     unsafeSendAelfTransferReasons,
     unsafeSendAelfContractWriteReasons,
     unsafeSendAelfCaRecoverReasons,
-    unsafeSendAelfGuardianMutationReasons
+    unsafeSendAelfGuardianMutationReasons,
+    unsafeDomainSendReasons
   };
 }
+
+const domainSendOperations = nyxIdV030RequiredCatalogOperations.filter(
+  (operation) =>
+    operation.method === "post" &&
+    (operation.operationId.startsWith("sendAelfAwaken") ||
+      operation.operationId.startsWith("sendAelfDao") ||
+      operation.operationId.startsWith("sendAelfNft"))
+);
 
 export function extractOpenApiOperationIds(document: unknown): string[] {
   const paths = readPaths(document);

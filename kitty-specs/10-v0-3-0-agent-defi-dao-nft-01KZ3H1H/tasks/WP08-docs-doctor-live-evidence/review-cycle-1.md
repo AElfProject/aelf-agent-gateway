@@ -1,3 +1,14 @@
+---
+affected_files: []
+cycle_number: 1
+mission_slug: 10-v0-3-0-agent-defi-dao-nft-01KZ3H1H
+reproduction_command:
+reviewed_at: '2026-08-03T20:47:46Z'
+reviewer_agent: unknown
+verdict: rejected
+wp_id: WP08
+---
+
 # WP08 Review Cycle 1
 
 Verdict: **CHANGES REQUESTED**. The current dependency policy violation is a release blocker, and the doctor can report per-domain `send=PASS` while worker readiness is blocked. FR-020 evidence provenance and WP ownership gates are also incomplete.

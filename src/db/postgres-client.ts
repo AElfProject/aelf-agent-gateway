@@ -1108,11 +1108,13 @@ async function insertPostgresTxIntent(
     `INSERT INTO tx_intents (
       id, owner_nyx_user_id, wallet_id, operation, chain_id, from_address, to_address,
       symbol, human_amount, raw_amount, memo, payload_hash, idempotency_key, status,
-      risk_level, estimated_fee_json, approval_id, expires_at, tx_id, error_code,
-      error_message, created_at, updated_at
+      risk_level, estimated_fee_json, domain_kind, workflow_id, workflow_stage,
+      domain_payload_json, provider_snapshot_json, summary_json, approval_id, expires_at,
+      tx_id, error_code, error_message, created_at, updated_at
     ) VALUES (
       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-      $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23
+      $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
+      $25, $26, $27, $28, $29
     )
     ${ignoreUniqueConflict ? "ON CONFLICT DO NOTHING" : ""}
     RETURNING id`,
@@ -1133,6 +1135,12 @@ async function insertPostgresTxIntent(
       input.status,
       input.riskLevel,
       input.estimatedFeeJson ?? null,
+      input.domainKind ?? null,
+      input.workflowId ?? null,
+      input.workflowStage ?? null,
+      input.domainPayloadJson ?? null,
+      input.providerSnapshotJson ?? null,
+      input.summaryJson ?? null,
       input.approvalId ?? null,
       toIsoString(input.expiresAt),
       input.txId ?? null,
@@ -1474,6 +1482,12 @@ function txIntentSelectSql(): string {
     status,
     risk_level AS "riskLevel",
     estimated_fee_json AS "estimatedFeeJson",
+    domain_kind AS "domainKind",
+    workflow_id AS "workflowId",
+    workflow_stage AS "workflowStage",
+    domain_payload_json AS "domainPayloadJson",
+    provider_snapshot_json AS "providerSnapshotJson",
+    summary_json AS "summaryJson",
     approval_id AS "approvalId",
     expires_at AS "expiresAt",
     tx_id AS "txId",

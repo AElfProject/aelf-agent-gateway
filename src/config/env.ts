@@ -3,6 +3,7 @@ import { loadProviderWorkerConfig, type ProviderWorkerConfig } from "../config/p
 import { loadGatewayWriteMode, type GatewayWriteMode } from "../config/write-mode.js";
 import { loadGatewayConfig, type GatewayConfig } from "../schemas/common.js";
 import { loadEoaRuntimeConfig, type EoaRuntimeConfig } from "./eoa-runtime.js";
+import { loadDomainProviderConfig, type DomainProviderConfig } from "./domain-providers.js";
 import { loadGatewayPolicyConfig, type GatewayPolicyConfig } from "./policy.js";
 
 export interface RuntimeConfig {
@@ -11,6 +12,7 @@ export interface RuntimeConfig {
   eoa: EoaRuntimeConfig;
   identity: NyxIdIdentityConfig;
   providerWorker: ProviderWorkerConfig;
+  domainProviders: DomainProviderConfig;
   writeMode: GatewayWriteMode;
 }
 
@@ -23,6 +25,7 @@ export function loadRuntimeConfig(input: Record<string, string | undefined> = pr
 
   const identity = loadNyxIdIdentityConfig(input);
   const providerWorker = loadProviderWorkerConfig(input);
+  const domainProviders = loadDomainProviderConfig(input);
   const writeMode = loadGatewayWriteMode(input);
 
   return {
@@ -31,6 +34,7 @@ export function loadRuntimeConfig(input: Record<string, string | undefined> = pr
     eoa,
     identity,
     providerWorker,
+    domainProviders,
     writeMode
   };
 }

@@ -24,6 +24,7 @@ import {
 } from "../../src/adapters/provider-worker-contract.js";
 import type { PortkeyEoaProvider } from "../../src/adapters/portkey-eoa-adapter.js";
 import { buildApp } from "../../src/app.js";
+import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
 import {
   closeDatabaseClient,
   createSqliteRepositoryBundle,
@@ -31,10 +32,18 @@ import {
 } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
 import type { TxDispatch } from "../../src/db/repositories/tx-dispatch-repository.js";
+import { createProviderSnapshot } from "../../src/domain/domain-intent.js";
 import type { DispatchFailpoint } from "../../src/services/dispatch-service.js";
+import { DomainIntentService } from "../../src/services/domain-intent-service.js";
 
 const gatewayToken = "dispatch-crash-matrix-token";
 const fixedNow = new Date("2030-01-01T00:00:00.000Z");
+const domainExpiresAt = "2030-01-01T00:01:00.000Z";
+const domainOwnerBase = "A".repeat(48);
+const domainOwnerAddress = `ELF_${domainOwnerBase}_AELF`;
+const domainCollectionContract = `ELF_${"C".repeat(48)}_AELF`;
+const domainMultiTokenContract = `ELF_${"T".repeat(48)}_AELF`;
+const domainMarketContract = `ELF_${"M".repeat(48)}_AELF`;
 
 const crashWindows = [
   { point: "after-claim", databaseState: "CLAIMED", journalState: undefined },
@@ -116,6 +125,77 @@ describe("durable dispatch crash matrix", () => {
           expect(workerRecord.signedDigest).toBe(beforeWorker.signedDigest);
         }
         expect(terminal.json()).toMatchObject({ txId: workerRecord.txId, status: "SENT" });
+        expect(sdk.prepareCount).toBe(1);
+        expect(sdk.submitCalls).toBe(1);
+        expect(sdk.businessSubmissions).toEqual(new Set([workerRecord.txId]));
+      } finally {
+        await closeRuntime(runtime);
+        journalKey.fill(0);
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    },
+    30_000
+  );
+
+  it.each(crashWindows)(
+    "recovers domain dispatch $point without re-signing or re-submitting",
+    async ({ point, databaseState, journalState }) => {
+      const tempDir = await mkdtemp(join(tmpdir(), "gateway-domain-crash-"));
+      const dataDir = join(tempDir, "worker-journal");
+      const databasePath = join(tempDir, "gateway.sqlite");
+      const journalKey = randomBytes(32);
+      const sdk = new CrashMatrixEoaSdk();
+      const ownerNyxUserId = `nyx_domain_crash_${point.replaceAll("-", "_")}`;
+      let runtime: CrashRuntime | undefined;
+
+      try {
+        let armed = true;
+        runtime = await openRuntime({
+          databasePath,
+          dataDir,
+          journalKey,
+          sdk,
+          ownerNyxUserId,
+          onFailpoint(current) {
+            if (armed && current === point) {
+              armed = false;
+              throw new Error(`SIMULATED_DOMAIN_CRASH:${point}`);
+            }
+          }
+        });
+        const prepareId = await createApprovedDomainIntent(runtime.db, ownerNyxUserId, point);
+        const crashed = await sendNftCollection(runtime.app, ownerNyxUserId, prepareId);
+        expect(crashed.statusCode, crashed.body).toBe(500);
+
+        const beforeRestart = await readDispatch(runtime.db, ownerNyxUserId, prepareId);
+        expect(beforeRestart).toMatchObject({
+          operation: "NFT_COLLECTION_CREATE_APPROVE",
+          state: databaseState
+        });
+        const beforeWorker =
+          journalState === undefined
+            ? undefined
+            : await runtime.worker.getDispatch(beforeRestart.workerDispatchRef);
+        expect(beforeWorker?.state).toBe(journalState);
+
+        await closeRuntime(runtime);
+        runtime = await openRuntime({ databasePath, dataDir, journalKey, sdk, ownerNyxUserId });
+        const retry = await sendNftCollection(runtime.app, ownerNyxUserId, prepareId);
+        expect(retry.statusCode).toBe(202);
+        await expect(runtime.app.extensionSeams.dispatchReconcilerWorker?.runOnce()).resolves.toEqual([
+          expect.objectContaining({ prepareId, outcome: "COMPLETED" })
+        ]);
+        const terminal = await sendNftCollection(runtime.app, ownerNyxUserId, prepareId);
+        expect(terminal.statusCode).toBe(200);
+
+        const persisted = await readDispatch(runtime.db, ownerNyxUserId, prepareId);
+        const workerRecord = await runtime.worker.getDispatch(persisted.workerDispatchRef);
+        expect(persisted).toMatchObject({
+          operation: "NFT_COLLECTION_CREATE_APPROVE",
+          state: "SUBMITTED",
+          txId: workerRecord.txId,
+          signedDigest: workerRecord.signedDigest
+        });
         expect(sdk.prepareCount).toBe(1);
         expect(sdk.submitCalls).toBe(1);
         expect(sdk.businessSubmissions).toEqual(new Set([workerRecord.txId]));
@@ -250,6 +330,7 @@ async function openRuntime(options: OpenRuntimeOptions): Promise<CrashRuntime> {
     database: db,
     portkeyEoaProvider: createEoaProvider(),
     providerWorkerClient: workerRpc,
+    domainProviderConfig: domainProviderConfigForCrashMatrix(),
     dispatchServiceOptions: {
       retryAfterSeconds: 1,
       ...(options.onFailpoint === undefined ? {} : { onFailpoint: options.onFailpoint })
@@ -263,6 +344,33 @@ async function openRuntime(options: OpenRuntimeOptions): Promise<CrashRuntime> {
   });
   await app.ready();
   return { app: app as CrashRuntime["app"], db, journal, worker };
+}
+
+function domainProviderConfigForCrashMatrix() {
+  const config = loadDomainProviderConfig({});
+  return {
+    ...config,
+    eforest: {
+      ...config.eforest,
+      enabled: true,
+      apiBaseUrl: "http://provider.test/",
+      cmsBaseUrl: "http://cms.test/",
+      maxSupply: "1000",
+      maxPaymentBySymbol: { ELF: "1000" },
+      allowedSymbolPrefixes: ["SEED"],
+      chains: {
+        AELF: {
+          writeEnabled: true,
+          contracts: {
+            collection: domainCollectionContract,
+            multiToken: domainMultiTokenContract,
+            market: domainMarketContract
+          }
+        },
+        tDVV: { writeEnabled: false }
+      }
+    }
+  };
 }
 
 async function closeRuntime(runtime: CrashRuntime | undefined): Promise<void> {
@@ -371,6 +479,105 @@ async function sendTransfer(app: FastifyInstance, ownerNyxUserId: string, prepar
   return await app.inject({
     method: "POST",
     url: "/transfers/send",
+    headers: authHeaders(ownerNyxUserId),
+    payload: { prepareId }
+  });
+}
+
+async function createApprovedDomainIntent(
+  db: SqliteDatabase,
+  ownerNyxUserId: string,
+  seed: string
+): Promise<string> {
+  const bundle = createSqliteRepositoryBundle(db);
+  const prepareId = `prep_domain_crash_${seed}`;
+  const approvalId = `appr_domain_crash_${seed}`;
+  const walletId = `wallet_domain_crash_${seed}`;
+  await bundle.walletRepository.create({
+    id: walletId,
+    ownerNyxUserId,
+    walletType: "EOA",
+    baseAddress: domainOwnerBase,
+    aelfAddress: domainOwnerAddress,
+    tdvvAddress: `ELF_${domainOwnerBase}_tDVV`,
+    storageRef: `domain_crash_wallet_ref_${seed}`,
+    active: true,
+    createdAt: fixedNow
+  });
+  const service = new DomainIntentService(bundle.unitOfWork, {
+    now: () => fixedNow,
+    createId: (prefix) => prefix === "prep" ? prepareId : approvalId
+  });
+  const prepared = await service.prepare({
+    ownerNyxUserId,
+    walletId,
+    chainId: "AELF",
+    fromAddress: domainOwnerAddress,
+    toAddress: domainMultiTokenContract,
+    kind: "NFT_COLLECTION_CREATE_APPROVE",
+    idempotencyKey: `domain-crash-idempotency-${seed}`,
+    workflowId: `domain-crash-workflow-${seed}`,
+    workflowStage: "PREREQUISITE",
+    payload: {
+      symbol: "SEED-1",
+      spender: domainCollectionContract,
+      amount: "1",
+      tokenContract: domainMultiTokenContract,
+      issueChainId: "tDVV"
+    },
+    summary: {
+      action: "APPROVE_NFT_COLLECTION_SEED",
+      workflowId: `domain-crash-workflow-${seed}`,
+      walletId,
+      owner: domainOwnerAddress,
+      executionChainId: "AELF",
+      seedSymbol: "SEED-1",
+      requiredAllowance: "1",
+      spender: domainCollectionContract,
+      tokenAdapterContract: domainCollectionContract,
+      tokenContract: domainMultiTokenContract,
+      issueChainId: "tDVV",
+      targetRequestDigest: "d".repeat(64),
+      deadline: domainExpiresAt
+    },
+    providerSnapshot: createProviderSnapshot({
+      provider: "eforest",
+      packageVersion: "0.4.3",
+      chainId: "AELF",
+      contracts: {
+        collection: domainCollectionContract,
+        multiToken: domainMultiTokenContract,
+        market: domainMarketContract
+      },
+      observedAt: fixedNow.toISOString(),
+      expiresAt: domainExpiresAt,
+      simulation: {
+        method: "Approve",
+        seedSymbol: "SEED-1",
+        requiredAllowance: "1",
+        tokenContract: domainMultiTokenContract,
+        spender: domainCollectionContract,
+        executionChainId: "AELF",
+        issueChainId: "tDVV",
+        targetRequestDigest: "d".repeat(64)
+      }
+    }),
+    riskLevel: "HIGH",
+    expiresAt: domainExpiresAt
+  });
+  await bundle.unitOfWork.decideApprovalAndIntent({
+    ownerNyxUserId,
+    approvalId: prepared.approval.id,
+    decision: "APPROVE",
+    decidedAt: fixedNow
+  });
+  return prepareId;
+}
+
+async function sendNftCollection(app: FastifyInstance, ownerNyxUserId: string, prepareId: string) {
+  return await app.inject({
+    method: "POST",
+    url: "/nfts/collections/send",
     headers: authHeaders(ownerNyxUserId),
     payload: { prepareId }
   });

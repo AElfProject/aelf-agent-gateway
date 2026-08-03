@@ -77,6 +77,28 @@ const operatorChainReadinessSchema = {
   additionalProperties: false
 } as const;
 
+const operatorDomainPhaseReadinessSchema = {
+  type: "object",
+  required: ["configured", "status"],
+  properties: {
+    configured: { type: "boolean" },
+    status: { type: "string", enum: ["ready", "degraded", "disabled"] }
+  },
+  additionalProperties: false
+} as const;
+
+const operatorDomainProviderReadinessSchema = {
+  type: "object",
+  required: ["enabled", "read", "prepare", "send"],
+  properties: {
+    enabled: { type: "boolean" },
+    read: operatorDomainPhaseReadinessSchema,
+    prepare: operatorDomainPhaseReadinessSchema,
+    send: operatorDomainPhaseReadinessSchema
+  },
+  additionalProperties: false
+} as const;
+
 export const operatorReadinessResponseSchema = {
   type: "object",
   required: [
@@ -96,7 +118,8 @@ export const operatorReadinessResponseSchema = {
     "nodes",
     "aelfscan",
     "identity",
-    "dispatch"
+    "dispatch",
+    "domainProviders"
   ],
   properties: {
     ok: { type: "boolean", const: true },
@@ -198,6 +221,16 @@ export const operatorReadinessResponseSchema = {
         unknownCount: { type: "integer", minimum: 0 },
         errorCode: { type: "string", enum: ["DISPATCH_READINESS_UNAVAILABLE"] },
         status: { type: "string", enum: ["ready", "degraded", "disabled"] }
+      },
+      additionalProperties: false
+    },
+    domainProviders: {
+      type: "object",
+      required: ["awaken", "tomorrowDao", "eforest"],
+      properties: {
+        awaken: operatorDomainProviderReadinessSchema,
+        tomorrowDao: operatorDomainProviderReadinessSchema,
+        eforest: operatorDomainProviderReadinessSchema
       },
       additionalProperties: false
     },

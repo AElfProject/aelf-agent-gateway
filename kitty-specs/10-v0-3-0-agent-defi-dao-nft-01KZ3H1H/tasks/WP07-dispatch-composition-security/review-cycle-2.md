@@ -1,11 +1,11 @@
 ---
 affected_files:
-  - provider-worker/providers/domain-contract-planner.ts
-  - tests/provider-contract/domain-worker-planner.test.ts
+  - path: provider-worker/providers/domain-contract-planner.ts
+  - path: tests/provider-contract/domain-worker-planner.test.ts
 cycle_number: 2
 mission_slug: 10-v0-3-0-agent-defi-dao-nft-01KZ3H1H
 reproduction_command: pnpm exec vitest run tests/provider-contract/domain-worker-planner.test.ts tests/integration/dao-prepare-send.test.ts
-reviewed_at: 2026-08-03T19:50:04Z
+reviewed_at: '2026-08-03T19:50:04Z'
 reviewer_agent: codex-independent-reviewer
 verdict: rejected
 wp_id: WP07

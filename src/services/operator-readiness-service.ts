@@ -75,7 +75,23 @@ export interface OperatorRuntimeReadiness {
     status: OperatorCapabilityStatus;
     errorCode?: "DISPATCH_READINESS_UNAVAILABLE";
   };
+  domainProviders?: OperatorDomainProviderReadiness;
 }
+
+export interface OperatorDomainPhaseReadiness {
+  configured: boolean;
+  status: OperatorCapabilityStatus;
+}
+
+export type OperatorDomainProviderReadiness = Record<
+  "awaken" | "tomorrowDao" | "eforest",
+  {
+    enabled: boolean;
+    read: OperatorDomainPhaseReadiness;
+    prepare: OperatorDomainPhaseReadiness;
+    send: OperatorDomainPhaseReadiness;
+  }
+>;
 
 export interface OperatorChainReadiness {
   configured: boolean;
@@ -290,6 +306,11 @@ function calculateOverallStatus(
     runtime.identity.status,
     runtime.dispatch.status
   ];
+  if (runtime.domainProviders !== undefined) {
+    for (const provider of Object.values(runtime.domainProviders)) {
+      requiredStatuses.push(provider.read.status, provider.prepare.status, provider.send.status);
+    }
+  }
   if (
     runtime.writeMode.status === "disabled" ||
     requiredStatuses.includes("degraded") ||

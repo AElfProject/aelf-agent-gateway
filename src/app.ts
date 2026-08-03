@@ -1,6 +1,11 @@
 import fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import { ContractViewAdapter, type ContractViewProvider } from "./adapters/contract-view-adapter.js";
 import { ContractWriteAdapter, type ContractWriteProvider } from "./adapters/contract-write-adapter.js";
+import { AwakenAdapter, type AwakenNetworkConfig } from "./adapters/awaken-adapter.js";
+import { DomainChainReadAdapter } from "./adapters/domain-chain-read-adapter.js";
+import { EforestAdapter, type EforestReadSdk } from "./adapters/eforest-adapter.js";
+import { EforestRuntimeSdk } from "./adapters/eforest-runtime-sdk.js";
+import { TomorrowDaoAdapter } from "./adapters/tomorrowdao-adapter.js";
 import {
   createHttpAelfNodeAdapterFromEnv,
   type AelfNodeAdapter,
@@ -24,6 +29,10 @@ import {
 } from "./adapters/provider-worker-client.js";
 import type { ProviderWorkerRpc } from "./adapters/provider-worker-contract.js";
 import { loadEoaRuntimeConfig, type EoaRuntimeConfig } from "./config/eoa-runtime.js";
+import {
+  loadDomainProviderConfig,
+  type DomainProviderConfig
+} from "./config/domain-providers.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "./config/env.js";
 import {
   assertNyxIdIdentityRuntimeAllowed,
@@ -33,6 +42,11 @@ import {
 import { loadGatewayPolicyConfig, pinoRedactionPaths, type GatewayPolicyConfig } from "./config/policy.js";
 import { defaultTxPollerConfig, loadTxPollerConfig, type TxPollerConfig } from "./config/poller.js";
 import { loadGatewayWriteMode, type GatewayWriteMode } from "./config/write-mode.js";
+import {
+  loadReadProviderEndpointConfig,
+  resolveAelfNodeRpcUrl,
+  type ReadProviderEndpointConfig
+} from "./config/provider-endpoints.js";
 import {
   createSqliteRepositoryBundle,
   type RepositoryBundle,
@@ -59,6 +73,8 @@ import { registerOpenApiPlugin } from "./plugins/openapi.js";
 import { registerTracePlugin } from "./plugins/trace.js";
 import { registerWriteModePlugin } from "./plugins/write-mode.js";
 import { registerAdminRoutes } from "./routes/admin.js";
+import { registerAwakenReadRoutes } from "./routes/awaken-read.js";
+import { registerAwakenWriteRoutes } from "./routes/awaken-write.js";
 import { registerApprovalRoutes } from "./routes/approvals.js";
 import { registerBalanceRoutes } from "./routes/balances.js";
 import { registerCaAuthRoutes } from "./routes/ca-auth.js";
@@ -66,13 +82,17 @@ import { registerCaOperationRoutes } from "./routes/ca-operations.js";
 import { registerChainRoutes } from "./routes/chains.js";
 import { registerContractViewRoutes } from "./routes/contract-view.js";
 import { registerContractWriteRoutes } from "./routes/contract-write.js";
+import { registerDaoReadRoutes } from "./routes/dao-read.js";
+import { registerDaoWriteRoutes } from "./routes/dao-write.js";
 import { registerExplorerRoutes } from "./routes/explorer.js";
 import { registerHealthRoutes } from "./routes/health.js";
+import { registerNftReadRoutes } from "./routes/nft-read.js";
+import { registerNftWriteRoutes } from "./routes/nft-write.js";
 import { registerPortfolioRoutes } from "./routes/portfolio.js";
 import { registerTransactionRoutes } from "./routes/transactions.js";
 import { registerTransferRoutes } from "./routes/transfers.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
-import type { GatewayConfig } from "./schemas/common.js";
+import type { ChainId, GatewayConfig } from "./schemas/common.js";
 import {
   createRepositoryAuditService,
   createInMemoryAuditService,
@@ -81,9 +101,14 @@ import {
   type AuditService
 } from "./services/audit-service.js";
 import { BalanceService } from "./services/balance-service.js";
+import { AwakenReadService } from "./services/awaken-read-service.js";
+import { AwakenWriteService } from "./services/awaken-write-service.js";
 import { CaAuthService, type CaAuthServiceOptions } from "./services/ca-auth-service.js";
 import { createChainQueryService } from "./services/chain-query-service.js";
 import { ContractViewService } from "./services/contract-view-service.js";
+import { DaoReadService } from "./services/dao-read-service.js";
+import { DaoWriteService } from "./services/dao-write-service.js";
+import { DomainIntentService } from "./services/domain-intent-service.js";
 import { createExplorerService } from "./services/explorer-service.js";
 import { PortfolioService } from "./services/portfolio-service.js";
 import { ApprovalService } from "./services/approval-service.js";
@@ -106,6 +131,13 @@ import {
   type OperatorRuntimeReadiness
 } from "./services/operator-readiness-service.js";
 import { NyxIdentityService } from "./services/nyx-identity-service.js";
+import { NftReadService } from "./services/nft-read-service.js";
+import {
+  NftWriteService,
+  type NftMarketExecutionDetail,
+  type NftPriceExecutionQuote,
+  type NftWriteReader
+} from "./services/nft-write-service.js";
 import { TxPollerService } from "./services/tx-poller-service.js";
 import { SpendHistoryService } from "./services/spend-history-service.js";
 import { WalletService } from "./services/wallet-service.js";
@@ -168,6 +200,13 @@ export interface BuildAppOptions {
   contractViewProvider?: ContractViewProvider;
   contractWriteProvider?: ContractWriteProvider;
   contractWriteSender?: AelfContractWriteSender;
+  domainProviderConfig?: DomainProviderConfig;
+  readProviderEndpointConfig?: ReadProviderEndpointConfig;
+  awakenAdapter?: AwakenAdapter;
+  tomorrowDaoAdapter?: TomorrowDaoAdapter;
+  eforestAdapter?: EforestAdapter;
+  domainChainReadAdapter?: DomainChainReadAdapter;
+  eforestReadSdk?: EforestReadSdk;
   portfolioProvider?: PortfolioProvider;
   aelfscanAdapter?: AelfScanAdapter;
   aelfNodeAdapter?: AelfNodeAdapter;
@@ -266,6 +305,30 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     options.contractViewProvider ??
     (isContractViewProvider(eoaProvider) ? eoaProvider : undefined);
   const contractViewAdapter = new ContractViewAdapter(contractViewProvider);
+  const domainProviderConfig =
+    options.domainProviderConfig ?? runtimeConfig?.domainProviders ?? loadDomainProviderConfig(process.env);
+  const readProviderEndpointConfig =
+    options.readProviderEndpointConfig ?? loadReadProviderEndpointConfig(process.env);
+  const domainChainReadAdapter =
+    options.domainChainReadAdapter ??
+    new DomainChainReadAdapter({
+      contractView: contractViewAdapter,
+      config: domainProviderConfig,
+      rpcUrls: collectDomainRpcUrls(readProviderEndpointConfig)
+    });
+  const awakenAdapter =
+    options.awakenAdapter ??
+    createAwakenAdapter(domainProviderConfig, readProviderEndpointConfig, domainChainReadAdapter);
+  const tomorrowDaoAdapter =
+    options.tomorrowDaoAdapter ?? createTomorrowDaoAdapter(domainProviderConfig);
+  const eforestReadSdk =
+    options.eforestReadSdk ??
+    new EforestRuntimeSdk({
+      chainReader: domainChainReadAdapter,
+      quoteTtlMs: domainProviderConfig.eforest.quoteTtlMs
+    });
+  const eforestAdapter =
+    options.eforestAdapter ?? createEforestAdapter(domainProviderConfig, eforestReadSdk);
   const portfolioProvider =
     options.portfolioProvider ??
     (isPortfolioProvider(eoaProvider) ? eoaProvider : createUnavailablePortfolioProvider());
@@ -275,7 +338,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     contractViewAdapter,
     portfolioProvider,
     aelfscanAdapter,
-    aelfNodeAdapter
+    aelfNodeAdapter,
+    awakenAdapter,
+    tomorrowDaoAdapter,
+    eforestAdapter
   });
   const portkeyCaAdapter = new PortkeyCaAdapter(policy, options.portkeyCaProvider);
   const extensionSeams: GatewayExtensionSeams = {
@@ -338,6 +404,38 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       ...options.dispatchServiceOptions
     }
   );
+  const domainIntentService = new DomainIntentService(gatewayUnitOfWork);
+  const awakenReadService = new AwakenReadService(awakenAdapter, walletRepository);
+  const awakenWriteService = new AwakenWriteService({
+    config: domainProviderConfig.awaken,
+    walletRepository,
+    txIntentRepository,
+    domainIntentService,
+    routeReader: awakenAdapter,
+    allowanceReader: domainChainReadAdapter,
+    sender: dispatchService
+  });
+  const daoReadService = new DaoReadService(tomorrowDaoAdapter, walletRepository);
+  const daoWriteService = new DaoWriteService({
+    config: domainProviderConfig.tomorrowDao,
+    domainIntentService,
+    txIntentRepository,
+    walletRepository,
+    contextReader: domainChainReadAdapter,
+    proposalCodec: domainChainReadAdapter,
+    voteSimulationReader: domainChainReadAdapter,
+    sender: dispatchService
+  });
+  const nftReadService = new NftReadService(eforestAdapter);
+  const nftWriteService = new NftWriteService({
+    config: domainProviderConfig.eforest,
+    walletRepository,
+    txIntentRepository,
+    domainIntentService,
+    reader: createNftWriteReader(eforestAdapter),
+    allowanceReader: domainChainReadAdapter,
+    sender: dispatchService
+  });
   const transferOptions = buildTransferOptions(
     options,
     eoaProvider,
@@ -425,7 +523,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         aelfNodeAdapter,
         aelfscanAdapter,
         identityService,
-        dispatchReconcilerWorker
+        dispatchReconcilerWorker,
+        domainProviderConfig
       })
   });
   app.addHook("onReady", async () => {
@@ -489,6 +588,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await registerCaAuthRoutes(app, caAuthService);
   await registerBalanceRoutes(app, balanceService);
   await registerPortfolioRoutes(app, portfolioService);
+  await registerAwakenReadRoutes(app, awakenReadService);
+  await registerAwakenWriteRoutes(app, awakenWriteService);
+  await registerDaoReadRoutes(app, daoReadService);
+  await registerDaoWriteRoutes(app, daoWriteService);
+  await registerNftReadRoutes(app, nftReadService);
+  await registerNftWriteRoutes(app, nftWriteService);
   await registerContractViewRoutes(app, contractViewService);
   await registerTransferRoutes(app, transferService);
   await registerContractWriteRoutes(app, contractWriteService);
@@ -512,6 +617,9 @@ function collectInternallyOwnedReadProviders(
     portfolioProvider: PortfolioProvider;
     aelfscanAdapter: AelfScanAdapter;
     aelfNodeAdapter: AelfNodeAdapter;
+    awakenAdapter: AwakenAdapter;
+    tomorrowDaoAdapter: TomorrowDaoAdapter;
+    eforestAdapter: EforestAdapter;
   }
 ): DisposableReadProvider[] {
   const ownedCandidates: unknown[] = [];
@@ -527,11 +635,129 @@ function collectInternallyOwnedReadProviders(
   if (options.aelfNodeAdapter === undefined) {
     ownedCandidates.push(providers.aelfNodeAdapter);
   }
+  if (options.awakenAdapter === undefined) {
+    ownedCandidates.push(providers.awakenAdapter);
+  }
+  if (options.tomorrowDaoAdapter === undefined) {
+    ownedCandidates.push(providers.tomorrowDaoAdapter);
+  }
+  if (options.eforestAdapter === undefined) {
+    ownedCandidates.push(providers.eforestAdapter);
+  }
   return ownedCandidates.filter(isDisposableReadProvider);
 }
 
 function isDisposableReadProvider(value: unknown): value is DisposableReadProvider {
   return typeof (value as { dispose?: unknown } | undefined)?.dispose === "function";
+}
+
+function collectDomainRpcUrls(
+  endpoints: ReadProviderEndpointConfig
+): Partial<Record<ChainId, string>> {
+  const rpcUrls: Partial<Record<ChainId, string>> = {};
+  for (const chainId of ["AELF", "tDVV"] as const) {
+    const rpcUrl = resolveAelfNodeRpcUrl(endpoints.node, chainId);
+    if (rpcUrl !== undefined) rpcUrls[chainId] = rpcUrl;
+  }
+  return rpcUrls;
+}
+
+function createAwakenAdapter(
+  config: DomainProviderConfig,
+  endpoints: ReadProviderEndpointConfig,
+  chainReader: DomainChainReadAdapter
+): AwakenAdapter {
+  const disabledEndpoint = "http://provider-disabled.invalid/";
+  const networks = Object.fromEntries(
+    (["AELF", "tDVV"] as const).map((chainId) => {
+      const contracts = config.awaken.chains[chainId].contracts;
+      const network: AwakenNetworkConfig = {
+        chainId,
+        rpcUrl: resolveAelfNodeRpcUrl(endpoints.node, chainId) ?? disabledEndpoint,
+        apiBaseUrl: config.awaken.apiBaseUrl ?? disabledEndpoint,
+        tokenContract: contracts?.token ?? "UNCONFIGURED_TOKEN_CONTRACT",
+        swapHookContract: contracts?.swapHook ?? "UNCONFIGURED_SWAP_HOOK_CONTRACT",
+        router: {},
+        factory: {}
+      };
+      return [chainId, network] as const;
+    })
+  ) as Record<"AELF" | "tDVV", AwakenNetworkConfig>;
+  return new AwakenAdapter({
+    networks,
+    viewInvoker: chainReader.createAwakenViewInvoker(),
+    timeoutMs: config.awaken.timeoutMs,
+    circuitFailureThreshold: config.awaken.circuitFailureThreshold,
+    circuitOpenMs: config.awaken.circuitOpenMs
+  });
+}
+
+function createTomorrowDaoAdapter(config: DomainProviderConfig): TomorrowDaoAdapter {
+  return new TomorrowDaoAdapter({
+    apiBaseUrl: config.tomorrowDao.apiBaseUrl ?? "http://provider-disabled.invalid/",
+    timeoutMs: config.tomorrowDao.timeoutMs,
+    circuitFailureThreshold: config.tomorrowDao.circuitFailureThreshold,
+    circuitOpenMs: config.tomorrowDao.circuitOpenMs
+  });
+}
+
+function createEforestAdapter(
+  config: DomainProviderConfig,
+  sdk: EforestReadSdk
+): EforestAdapter {
+  return new EforestAdapter({
+    apiBaseUrl: config.eforest.apiBaseUrl ?? "http://provider-disabled.invalid/",
+    sdk,
+    timeoutMs: config.eforest.timeoutMs,
+    circuitFailureThreshold: config.eforest.circuitFailureThreshold,
+    circuitOpenMs: config.eforest.circuitOpenMs
+  });
+}
+
+function createNftWriteReader(adapter: EforestAdapter): NftWriteReader {
+  return {
+    getItem: async (input) => await adapter.getItem(input),
+    getMarketDetail: async (input) => requireNftMarketExecutionDetail(await adapter.getMarketDetail(input)),
+    getPriceQuote: async (input) => requireNftPriceExecutionQuote(await adapter.getPriceQuote(input)),
+    getActiveListingAllowance: async (input) => await adapter.getActiveListingAllowance(input),
+    getTotalOfferAmount: async (input) => await adapter.getTotalOfferAmount(input)
+  };
+}
+
+function requireNftMarketExecutionDetail(
+  value: Awaited<ReturnType<EforestAdapter["getMarketDetail"]>>
+): NftMarketExecutionDetail {
+  if (
+    value.startTime === undefined ||
+    value.nftDecimals === undefined ||
+    value.paymentDecimals === undefined
+  ) {
+    throw new Error("eForest listing is missing execution-bound decimals or start time");
+  }
+  return {
+    ...value,
+    startTime: value.startTime,
+    nftDecimals: value.nftDecimals,
+    paymentDecimals: value.paymentDecimals
+  };
+}
+
+function requireNftPriceExecutionQuote(
+  value: Awaited<ReturnType<EforestAdapter["getPriceQuote"]>>
+): NftPriceExecutionQuote {
+  if (
+    value.startTime === undefined ||
+    value.nftDecimals === undefined ||
+    value.paymentDecimals === undefined
+  ) {
+    throw new Error("eForest quote is missing execution-bound decimals or start time");
+  }
+  return {
+    ...value,
+    startTime: value.startTime,
+    nftDecimals: value.nftDecimals,
+    paymentDecimals: value.paymentDecimals
+  };
 }
 
 interface OperatorRuntimeReadinessInput {
@@ -547,6 +773,7 @@ interface OperatorRuntimeReadinessInput {
   aelfscanAdapter: AelfScanAdapter;
   identityService: NyxIdentityService;
   dispatchReconcilerWorker: DispatchReconcilerWorker;
+  domainProviderConfig: DomainProviderConfig;
 }
 
 async function readOperatorRuntimeReadiness(
@@ -556,7 +783,7 @@ async function readOperatorRuntimeReadiness(
   const workerConfigured = input.providerWorkerClient !== undefined;
   const workerHealthy =
     workerConfigured &&
-    (input.providerWorkerSupervisor?.snapshot().healthy ?? true);
+    input.providerWorkerSupervisor?.snapshot().healthy === true;
   const workerStatus = workerEnabled
     ? workerHealthy
       ? "ready"
@@ -615,6 +842,75 @@ async function readOperatorRuntimeReadiness(
           ? "ready"
           : "degraded"
         : "disabled"
+    },
+    domainProviders: readDomainProviderReadiness(
+      input.domainProviderConfig,
+      input.writeMode,
+      workerHealthy
+    )
+  };
+}
+
+function readDomainProviderReadiness(
+  config: DomainProviderConfig,
+  writeMode: GatewayWriteMode,
+  workerHealthy: boolean
+): NonNullable<OperatorRuntimeReadiness["domainProviders"]> {
+  return {
+    awaken: domainProviderReadiness(
+      config.awaken.enabled,
+      config.awaken.apiBaseUrl !== undefined,
+      Object.values(config.awaken.chains).some(
+        (chain) => chain.writeEnabled && chain.contracts !== undefined
+      ),
+      writeMode,
+      workerHealthy
+    ),
+    tomorrowDao: domainProviderReadiness(
+      config.tomorrowDao.enabled,
+      config.tomorrowDao.apiBaseUrl !== undefined,
+      config.tomorrowDao.authBaseUrl !== undefined &&
+        Object.values(config.tomorrowDao.chains).some(
+          (chain) => chain.writeEnabled && chain.contracts !== undefined
+        ),
+      writeMode,
+      workerHealthy
+    ),
+    eforest: domainProviderReadiness(
+      config.eforest.enabled,
+      config.eforest.apiBaseUrl !== undefined,
+      config.eforest.cmsBaseUrl !== undefined &&
+        Object.values(config.eforest.chains).some(
+          (chain) => chain.writeEnabled && chain.contracts !== undefined
+        ),
+      writeMode,
+      workerHealthy
+    )
+  };
+}
+
+function domainProviderReadiness(
+  enabled: boolean,
+  readConfigured: boolean,
+  prepareConfigured: boolean,
+  writeMode: GatewayWriteMode,
+  workerHealthy: boolean
+): NonNullable<OperatorRuntimeReadiness["domainProviders"]>["awaken"] {
+  const prepareEnabled = enabled && prepareConfigured;
+  const sendEnabled = prepareEnabled && writeMode === "enabled";
+  return {
+    enabled,
+    read: {
+      configured: readConfigured,
+      status: enabled ? (readConfigured ? "ready" : "degraded") : "disabled"
+    },
+    prepare: {
+      configured: prepareConfigured,
+      status: prepareEnabled ? "ready" : "disabled"
+    },
+    send: {
+      configured: sendEnabled && workerHealthy,
+      status: sendEnabled ? (workerHealthy ? "ready" : "degraded") : "disabled"
     }
   };
 }

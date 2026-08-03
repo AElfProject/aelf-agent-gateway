@@ -1,12 +1,10 @@
 ---
-affected_files:
-- src/db/migrate.ts
-- docs/v0.3.0-agent-capabilities-live-evidence.md
+affected_files: []
 cycle_number: 3
 mission_slug: 10-v0-3-0-agent-defi-dao-nft-01KZ3H1H
-reproduction_command: pnpm verify:release
-reviewed_at: '2026-08-03T21:38:44Z'
-reviewer_agent: codex
+reproduction_command:
+reviewed_at: '2026-08-03T21:38:13Z'
+reviewer_agent: unknown
 verdict: rejected
 wp_id: WP08
 review_artifact_override_at: "2026-08-03T22:10:00Z"
@@ -43,3 +41,4 @@ Acceptance for the next cycle:
 - The cycle-3 shared-file/cross-lane rationale is present in both implementation commit messages, the WP activity log, and the operator checklist.
 - Prior cycle-1 findings remain closed: the patched dependency graph passes policy without a new exception; missing/degraded workers and missing/malformed catalogs block domain send readiness; FR-020 provenance assertions exist; rollback states that standalone revoke is out-of-band rather than a Gateway route; both READMEs contain exactly 65 generated runtime operations; and the legacy 38-operation completion audit remains compatible.
 - Focused WP08 verification passed 4 files / 31 tests. `pnpm docs:api:check`, `pnpm verify:completion`, `pnpm secret:scan`, and `pnpm audit:dependencies` passed. The legacy completion audit passed 1 file / 5 tests. The dependency audit reports only the 2 existing policy-approved findings and no WP08 allowlist change.
+

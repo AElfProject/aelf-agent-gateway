@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   parseWorkerRequest,
   parseWorkerResponse,
+  workerDispatchOperationValues,
   workerMethodValues
 } from "../../src/adapters/provider-worker-contract.js";
 import {
@@ -45,13 +46,17 @@ const healthResult = {
   healthy: true,
   protocolVersion: 1,
   journalReady: true,
-  methods: [...workerMethodValues]
+  methods: [...workerMethodValues],
+  dispatchOperations: [...workerDispatchOperationValues]
 } as const;
 
 const healthExpectation = { requestId, method: "health" } as const;
 
 const nonDispatchPayloadFixtures = [
-  { method: "health", payload: {} },
+  {
+    method: "health",
+    payload: { requiredDispatchOperations: [...workerDispatchOperationValues] }
+  },
   {
     method: "provisionWallet",
     payload: {
@@ -285,6 +290,48 @@ describe("provider worker RPC contract", () => {
       "submitDispatch",
       "getDispatch"
     ]);
+    expect(workerDispatchOperationValues).toEqual([
+      "TRANSFER",
+      "CONTRACT_WRITE",
+      "CA_RECOVER",
+      "CA_GUARDIAN_MUTATION",
+      "AWAKEN_SWAP_APPROVE",
+      "AWAKEN_SWAP",
+      "DAO_PROPOSAL_CREATE",
+      "DAO_VOTE",
+      "NFT_COLLECTION_CREATE_APPROVE",
+      "NFT_COLLECTION_CREATE",
+      "NFT_ITEM_CREATE",
+      "NFT_LIST_APPROVE",
+      "NFT_LIST",
+      "NFT_BUY_APPROVE",
+      "NFT_BUY",
+      "NFT_TRANSFER"
+    ]);
+  });
+
+  it("rejects stale or reordered domain dispatch capability lists", () => {
+    const stale = workerDispatchOperationValues.filter((operation) => operation !== "NFT_TRANSFER");
+    expect(() =>
+      parseWorkerRequest({
+        version: 1,
+        requestId,
+        traceId,
+        method: "health",
+        payload: { requiredDispatchOperations: stale }
+      })
+    ).toThrow(/requiredDispatchOperations/u);
+    expect(() =>
+      parseWorkerResponse(
+        {
+          version: 1,
+          requestId,
+          ok: true,
+          result: { ...healthResult, dispatchOperations: [...workerDispatchOperationValues].reverse() }
+        },
+        healthExpectation
+      )
+    ).toThrow(/dispatchOperations/u);
   });
 
   it("accepts a versioned request and rejects unknown methods", () => {

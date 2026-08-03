@@ -64,6 +64,60 @@ describe("storage backend configuration", () => {
     expect(redactPostgresConnectionString(connectionString)).not.toContain("TEST_ONLY_DSN_PASSWORD");
   });
 
+  it("accepts an empty-host Postgres URI when its query selects an absolute Unix socket directory", () => {
+    const connectionString =
+      "postgresql://GENERIC_USER@/GENERIC_DATABASE?host=%2FGENERIC_SOCKET_DIRECTORY&port=64321";
+    const config = loadStorageBackendConfig({
+      GATEWAY_STORAGE_BACKEND: "postgres",
+      GATEWAY_POSTGRES_CONNECTION_STRING: connectionString
+    });
+
+    expect(config.postgres).toMatchObject({
+      connectionString,
+      sslMode: "prefer"
+    });
+    expect(JSON.stringify(toSafeStorageBackendDiagnostics(config))).not.toContain("GENERIC_USER");
+  });
+
+  it.each([
+    {
+      connectionString: "postgresql://GENERIC_USER@/GENERIC_DATABASE",
+      expectedError: "must include a host or an absolute Unix socket host query"
+    },
+    {
+      connectionString: "postgresql://GENERIC_USER@/GENERIC_DATABASE?host=GENERIC_SOCKET_DIRECTORY",
+      expectedError: "must include a host or an absolute Unix socket host query"
+    },
+    {
+      connectionString: "postgresql://GENERIC_USER@/?host=%2FGENERIC_SOCKET_DIRECTORY",
+      expectedError: "must include a database name"
+    },
+    {
+      connectionString: "https://GENERIC_USER@/GENERIC_DATABASE?host=%2FGENERIC_SOCKET_DIRECTORY",
+      expectedError: "must use postgres:// or postgresql://"
+    }
+  ])("rejects invalid Unix-socket connection form without echoing it: $expectedError", ({
+    connectionString,
+    expectedError
+  }) => {
+    expect(() =>
+      loadStorageBackendConfig({
+        GATEWAY_STORAGE_BACKEND: "postgres",
+        GATEWAY_POSTGRES_CONNECTION_STRING: connectionString
+      })
+    ).toThrow(expectedError);
+
+    try {
+      loadStorageBackendConfig({
+        GATEWAY_STORAGE_BACKEND: "postgres",
+        GATEWAY_POSTGRES_CONNECTION_STRING: connectionString
+      });
+    } catch (error) {
+      expect((error as Error).message).not.toContain(connectionString);
+      expect((error as Error).message).not.toContain("GENERIC_USER");
+    }
+  });
+
   it("accepts Postgres host tuple mode without requiring DSN exposure", () => {
     const config = loadStorageBackendConfig({
       GATEWAY_STORAGE_BACKEND: "postgres",

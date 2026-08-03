@@ -95,6 +95,17 @@ export class TxPollerService {
     }
 
     if (result.status === "CONFIRMED") {
+      if (intent.operation === "NFT_BUY" && !hasSuccessfulBatchBuyNowResult(result.rawDetails)) {
+        await this.updateIntent(intent, {
+          status: "FAILED",
+          txId: result.txId,
+          errorCode: "NFT_BUY_NO_FILL",
+          errorMessage: "NFT purchase was mined without a complete fill"
+        });
+        summary.failed += 1;
+        summary.updated += 1;
+        return;
+      }
       await this.updateIntent(intent, {
         status: "CONFIRMED",
         txId: result.txId,
@@ -160,4 +171,125 @@ function safeErrorMessage(value: string | undefined): string | null {
   }
 
   return value.trim().length === 0 ? null : "aelf transaction failed";
+}
+
+function hasSuccessfulBatchBuyNowResult(rawDetails: Record<string, unknown>): boolean {
+  const result = unwrapResultRecord(rawDetails);
+  const logs = result.Logs ?? result.logs;
+  if (!Array.isArray(logs)) {
+    return false;
+  }
+  const matches = logs.filter((value) => {
+    const log = asRecord(value);
+    return log?.Name === "BatchBuyNowResult" || log?.name === "BatchBuyNowResult";
+  });
+  if (matches.length !== 1) {
+    return false;
+  }
+  const log = asRecord(matches[0]);
+  const encoded = log?.NonIndexed ?? log?.nonIndexed;
+  if (typeof encoded !== "string" || !isCanonicalBase64(encoded)) {
+    return false;
+  }
+  try {
+    return decodeBatchBuyNowSuccess(Buffer.from(encoded, "base64"));
+  } catch {
+    return false;
+  }
+}
+
+function unwrapResultRecord(value: Record<string, unknown>): Record<string, unknown> {
+  let current = value;
+  for (let depth = 0; depth < 3; depth += 1) {
+    const nested = asRecord(current.data ?? current.Data ?? current.result ?? current.Result);
+    if (nested === undefined) {
+      break;
+    }
+    current = nested;
+  }
+  return current;
+}
+
+function decodeBatchBuyNowSuccess(bytes: Uint8Array): boolean {
+  let offset = 0;
+  let success: boolean | undefined;
+  while (offset < bytes.length) {
+    const key = readVarint(bytes, offset);
+    offset = key.offset;
+    const field = Number(key.value >> 3n);
+    const wireType = Number(key.value & 7n);
+    if (field < 1) {
+      throw new Error("Invalid protobuf field");
+    }
+    if (field === 2) {
+      if (wireType !== 0 || success !== undefined) {
+        throw new Error("Invalid BatchBuyNowResult success field");
+      }
+      const value = readVarint(bytes, offset);
+      if (value.value !== 0n && value.value !== 1n) {
+        throw new Error("Invalid BatchBuyNowResult boolean");
+      }
+      success = value.value === 1n;
+      offset = value.offset;
+      continue;
+    }
+    offset = skipProtobufField(bytes, offset, wireType);
+  }
+  return success === true;
+}
+
+function readVarint(bytes: Uint8Array, start: number): { value: bigint; offset: number } {
+  let value = 0n;
+  for (let index = 0; index < 10; index += 1) {
+    const offset = start + index;
+    const byte = bytes[offset];
+    if (byte === undefined) {
+      throw new Error("Truncated protobuf varint");
+    }
+    value |= BigInt(byte & 0x7f) << BigInt(index * 7);
+    if ((byte & 0x80) === 0) {
+      return { value, offset: offset + 1 };
+    }
+  }
+  throw new Error("Oversized protobuf varint");
+}
+
+function skipProtobufField(bytes: Uint8Array, offset: number, wireType: number): number {
+  if (wireType === 0) {
+    return readVarint(bytes, offset).offset;
+  }
+  if (wireType === 1) {
+    return requireOffset(bytes, offset + 8);
+  }
+  if (wireType === 2) {
+    const length = readVarint(bytes, offset);
+    if (length.value > BigInt(bytes.length)) {
+      throw new Error("Oversized protobuf field");
+    }
+    return requireOffset(bytes, length.offset + Number(length.value));
+  }
+  if (wireType === 5) {
+    return requireOffset(bytes, offset + 4);
+  }
+  throw new Error("Unsupported protobuf wire type");
+}
+
+function requireOffset(bytes: Uint8Array, offset: number): number {
+  if (offset > bytes.length) {
+    throw new Error("Truncated protobuf field");
+  }
+  return offset;
+}
+
+function isCanonicalBase64(value: string): boolean {
+  return value.length > 0 &&
+    value.length % 4 === 0 &&
+    /^[A-Za-z0-9+/]+={0,2}$/u.test(value) &&
+    Buffer.from(value, "base64").toString("base64") === value;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
 }

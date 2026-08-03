@@ -15,6 +15,7 @@ export const releaseGates: readonly ReleaseGate[] = [
   gate("lint", "lint"),
   gate("build", "build"),
   gate("worker-build", "worker:build"),
+  gate("domain-provider-doctor", "doctor:domain-providers"),
   gate("full-test", "test"),
   gate("contract-test", "test:contract"),
   gate("security-test", "test:security"),

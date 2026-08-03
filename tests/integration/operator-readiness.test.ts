@@ -2,6 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildApp } from "../../src/app.js";
 import type { RepositoryBundle, StorageBackendDiagnostics } from "../../src/db/client.js";
 import { bootstrapRepositoryBundle } from "../../src/db/migrate.js";
+import { ProviderWorkerClient } from "../../src/adapters/provider-worker-client.js";
+import { workerMethodValues } from "../../src/adapters/provider-worker-contract.js";
+import { ProviderWorkerSupervisor } from "../../src/workers/provider-worker-supervisor.js";
 
 const gatewayToken = "test-gateway-token";
 const authHeader = { authorization: `Bearer ${gatewayToken}` };
@@ -140,7 +143,7 @@ describe("HTTP integration boundary: operator readiness", () => {
       },
       catalog: {
         status: "ready",
-        requiredOperationIds: expect.any(Number),
+        requiredOperationIds: 65,
         forbiddenOperationIdsPresent: 0,
         operatorOperationIds: ["getAelfOperatorReadiness"],
         operatorOperationsInRequiredCatalog: ["getAelfOperatorReadiness"]
@@ -192,6 +195,11 @@ describe("HTTP integration boundary: operator readiness", () => {
         configured: false,
         reconcilerEnabled: false,
         status: "degraded"
+      },
+      domainProviders: {
+        awaken: disabledDomainProviderReadiness,
+        tomorrowDao: disabledDomainProviderReadiness,
+        eforest: disabledDomainProviderReadiness
       }
     });
     expect(body.audit.recentSuccess).toBe(body.audit.recentSuccessCount);
@@ -274,7 +282,78 @@ describe("HTTP integration boundary: operator readiness", () => {
       expect(serialized).not.toContain(forbiddenValue);
     }
   });
+
+  it("fails readiness closed for an old worker without exact domain dispatch capabilities", async () => {
+    await app.close();
+    const oldWorker = new ProviderWorkerClient({
+      exchange: async (frame) => {
+        const request = JSON.parse(frame) as { requestId: string };
+        return JSON.stringify({
+          version: 1,
+          requestId: request.requestId,
+          ok: true,
+          result: {
+            healthy: true,
+            protocolVersion: 1,
+            journalReady: true,
+            methods: [...workerMethodValues]
+          }
+        });
+      }
+    });
+    const supervisor = new ProviderWorkerSupervisor({
+      mode: "external",
+      command: "unused",
+      args: [],
+      workingDirectory: process.cwd(),
+      socketPath: "/tmp/unused-old-worker.sock",
+      dataDir: "/tmp/unused-old-worker-data",
+      journalKeySource: "env:TEST_OLD_WORKER_KEY",
+      startupTimeoutMs: 100,
+      requestTimeoutMs: 100
+    }, oldWorker, { retryIntervalMs: 1 });
+    app = await buildApp({
+      config: {
+        host: "127.0.0.1",
+        port: 8787,
+        logLevel: "silent",
+        nodeEnv: "test",
+        gatewayBearerToken: gatewayToken
+      },
+      repositoryBundle,
+      providerWorkerClient: oldWorker,
+      providerWorkerSupervisor: supervisor,
+      dispatchReconcilerConfig: { enabled: false, intervalMs: 60_000, batchSize: 10 }
+    });
+    await app.ready();
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/admin/operator-readiness",
+      headers: { ...adminHeaders, "x-trace-id": "trace-old-worker-readiness" }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      status: "degraded",
+      worker: {
+        mode: "external",
+        enabled: true,
+        configured: true,
+        healthy: false,
+        status: "degraded"
+      },
+      dispatch: { status: "degraded" }
+    });
+  });
 });
+
+const disabledDomainProviderReadiness = {
+  enabled: false,
+  read: { configured: false, status: "disabled" },
+  prepare: { configured: false, status: "disabled" },
+  send: { configured: false, status: "disabled" }
+} as const;
 
 async function buildOperatorApp(
   repositoryBundle: RepositoryBundle,

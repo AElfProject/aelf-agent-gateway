@@ -1,11 +1,11 @@
 ---
 affected_files:
-  - src/services/dao-write-service.ts
-  - tests/integration/dao-prepare-send.test.ts
+  - path: src/services/dao-write-service.ts
+  - path: tests/integration/dao-prepare-send.test.ts
 cycle_number: 3
 mission_slug: 10-v0-3-0-agent-defi-dao-nft-01KZ3H1H
 reproduction_command: pnpm exec vitest run tests/unit/dao-operation-policy.test.ts tests/integration/dao-prepare-send.test.ts
-reviewed_at: 2026-08-03T12:57:37Z
+reviewed_at: '2026-08-03T12:57:37Z'
 reviewer_agent: codex-reviewer
 verdict: rejected
 wp_id: WP05

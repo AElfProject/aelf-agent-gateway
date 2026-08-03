@@ -1,13 +1,13 @@
 ---
 affected_files:
-  - src/domain/nft-operation.ts
-  - src/services/nft-write-service.ts
-  - tests/provider-contract/nft-create-token-codec.test.ts
-  - tests/integration/nft-prepare-send.test.ts
+  - path: src/domain/nft-operation.ts
+  - path: src/services/nft-write-service.ts
+  - path: tests/provider-contract/nft-create-token-codec.test.ts
+  - path: tests/integration/nft-prepare-send.test.ts
 cycle_number: 4
 mission_slug: 10-v0-3-0-agent-defi-dao-nft-01KZ3H1H
 reproduction_command: pnpm exec vitest run tests/unit/domain-intent.test.ts tests/unit/nft-operation-policy.test.ts tests/integration/nft-prepare-send.test.ts tests/provider-contract/nft-create-token-codec.test.ts
-reviewed_at: 2026-08-03T13:01:00Z
+reviewed_at: '2026-08-03T13:01:00Z'
 reviewer_agent: codex-reviewer
 verdict: rejected
 wp_id: WP06

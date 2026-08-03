@@ -7,6 +7,7 @@ import {
   publicError,
   sanitizeWorkerError
 } from "../../provider-worker/rpc.js";
+import { workerDispatchOperationValues } from "../../src/adapters/provider-worker-contract.js";
 
 describe("provider worker RPC routing", () => {
   it("rejects unsupported handlers and sanitizes every public error family", async () => {
@@ -32,10 +33,13 @@ describe("provider worker RPC routing", () => {
     const ca = fakeCa();
     const router = createProviderWorkerRpcRouter(eoa as never, ca as never);
 
-    await expect(router.handle(request("health", {}))).resolves.toMatchObject({
+    await expect(
+      router.handle(request("health", { requiredDispatchOperations: [...workerDispatchOperationValues] }))
+    ).resolves.toMatchObject({
       healthy: true,
       journalReady: true,
-      protocolVersion: 1
+      protocolVersion: 1,
+      dispatchOperations: [...workerDispatchOperationValues]
     });
     await expect(router.handle(request("provisionWallet", { walletType: "EOA" }))).resolves.toEqual({ owner: "eoa" });
     await expect(router.handle(request("provisionWallet", { walletType: "CA" }))).resolves.toEqual({ owner: "ca" });

@@ -2,7 +2,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  nyxIdRequiredCatalogOperations,
+  nyxIdV030RequiredCatalogOperations,
   validateNyxIdCatalogContract
 } from "../src/domain/nyxid-catalog-contract.js";
 import { buildCatalogVerifierApp } from "./verify-nyxid-catalog.js";
@@ -37,7 +37,7 @@ export async function generateRuntimeApiSection(): Promise<string> {
       throw new Error("Runtime OpenAPI does not satisfy the exact NyxID catalog contract");
     }
 
-    const rows = nyxIdRequiredCatalogOperations.map((operation) => {
+    const rows = nyxIdV030RequiredCatalogOperations.map((operation) => {
       const runtimeOperation = document.paths?.[operation.path]?.[operation.method];
       if (runtimeOperation?.operationId !== operation.operationId) {
         throw new Error(
@@ -95,7 +95,7 @@ async function main(): Promise<void> {
         assertApiDocsSynchronized(readme.markdown, generated);
       }
       console.log(
-        `api-docs: ${readmes.length} README files match ${nyxIdRequiredCatalogOperations.length} runtime operations`
+        `api-docs: ${readmes.length} README files match ${nyxIdV030RequiredCatalogOperations.length} runtime operations`
       );
       return;
     }
@@ -106,7 +106,7 @@ async function main(): Promise<void> {
       })
     );
     console.log(
-      `api-docs: updated ${readmes.length} README files with ${nyxIdRequiredCatalogOperations.length} runtime operations`
+      `api-docs: updated ${readmes.length} README files with ${nyxIdV030RequiredCatalogOperations.length} runtime operations`
     );
   } catch (error) {
     console.error(error instanceof Error ? error.message : "API documentation generation failed");

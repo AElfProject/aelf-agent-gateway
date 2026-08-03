@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, isAbsolute, resolve } from "node:path";
 import { drizzle, type SqliteRemoteDatabase } from "drizzle-orm/sqlite-proxy";
 import { open, type Database } from "sqlite";
 import sqlite3 from "sqlite3";
@@ -420,20 +420,69 @@ function validateDatabaseConfig(config: DatabaseConfig): void {
 }
 
 function validatePostgresConnectionString(value: string, errors: string[]): void {
+  const parsed = parsePostgresConnectionStringForValidation(value);
+  if (parsed === undefined) {
+    errors.push("GATEWAY_POSTGRES_CONNECTION_STRING must be a valid URL");
+    return;
+  }
+
+  if (parsed.url.protocol !== "postgres:" && parsed.url.protocol !== "postgresql:") {
+    errors.push("GATEWAY_POSTGRES_CONNECTION_STRING must use postgres:// or postgresql://");
+  }
+  if (parsed.emptyHostname && !hasAbsoluteUnixSocketHostQuery(parsed.url)) {
+    errors.push("GATEWAY_POSTGRES_CONNECTION_STRING must include a host or an absolute Unix socket host query");
+  }
+  if (!parsed.emptyHostname && parsed.url.hostname.trim().length === 0) {
+    errors.push("GATEWAY_POSTGRES_CONNECTION_STRING must include a host");
+  }
+  if (parsed.url.pathname.replaceAll("/", "").trim().length === 0) {
+    errors.push("GATEWAY_POSTGRES_CONNECTION_STRING must include a database name");
+  }
+}
+
+interface ParsedPostgresConnectionString {
+  url: URL;
+  emptyHostname: boolean;
+}
+
+function parsePostgresConnectionStringForValidation(value: string): ParsedPostgresConnectionString | undefined {
   try {
     const url = new URL(value);
-    if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
-      errors.push("GATEWAY_POSTGRES_CONNECTION_STRING must use postgres:// or postgresql://");
-    }
-    if (url.hostname.trim().length === 0) {
-      errors.push("GATEWAY_POSTGRES_CONNECTION_STRING must include a host");
-    }
-    if (url.pathname.replaceAll("/", "").trim().length === 0) {
-      errors.push("GATEWAY_POSTGRES_CONNECTION_STRING must include a database name");
-    }
+    return { url, emptyHostname: url.hostname.trim().length === 0 };
   } catch {
-    errors.push("GATEWAY_POSTGRES_CONNECTION_STRING must be a valid URL");
+    const normalized = normalizeEmptyHostnameConnectionString(value);
+    if (normalized === undefined) {
+      return undefined;
+    }
+
+    try {
+      return { url: new URL(normalized), emptyHostname: true };
+    } catch {
+      return undefined;
+    }
   }
+}
+
+function normalizeEmptyHostnameConnectionString(value: string): string | undefined {
+  const match = /^([a-z][a-z0-9+.-]*:\/\/)([^/?#]*)(\/[^?#]*)(\?[^#]*)?(#.*)?$/iu.exec(value);
+  if (match === null) {
+    return undefined;
+  }
+
+  const [, scheme, authority, pathname, search = "", hash = ""] = match;
+  if (scheme === undefined || authority === undefined || pathname === undefined) {
+    return undefined;
+  }
+  if (authority.length > 0 && !authority.endsWith("@")) {
+    return undefined;
+  }
+
+  return `${scheme}${authority}postgres-socket.invalid${pathname}${search}${hash}`;
+}
+
+function hasAbsoluteUnixSocketHostQuery(url: URL): boolean {
+  const socketHosts = url.searchParams.getAll("host");
+  return socketHosts.length === 1 && socketHosts[0] !== undefined && isAbsolute(socketHosts[0]);
 }
 
 function requirePostgresTupleValue(name: string, value: string | undefined, errors: string[]): void {

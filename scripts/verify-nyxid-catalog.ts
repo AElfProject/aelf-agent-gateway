@@ -16,7 +16,10 @@ const catalogBoundarySampleOperationIds = [
   "getAelfscanBlockDetail",
   "exportAelfAuditEvents",
   "prepareAelfCaRecover",
-  "sendAelfGuardianMutation"
+  "sendAelfGuardianMutation",
+  "prepareAelfAwakenSwap",
+  "sendAelfDaoVote",
+  "sendAelfNftPurchase"
 ] as const;
 
 export const catalogVerifierGatewayConfig: GatewayConfig = {
@@ -110,6 +113,9 @@ export function formatValidationFailures(result: ReturnType<typeof validateNyxId
     lines.push(`nyxid-catalog: ${reason}`);
   }
   for (const reason of result.unsafeSendAelfGuardianMutationReasons) {
+    lines.push(`nyxid-catalog: ${reason}`);
+  }
+  for (const reason of result.unsafeDomainSendReasons) {
     lines.push(`nyxid-catalog: ${reason}`);
   }
 

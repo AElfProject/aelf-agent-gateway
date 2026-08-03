@@ -8,6 +8,8 @@ import {
   createPostgresRepositoryBundle,
   type PostgresQueryClient
 } from "../../src/db/postgres-client.js";
+import { createProviderSnapshot } from "../../src/domain/domain-intent.js";
+import { DomainIntentService } from "../../src/services/domain-intent-service.js";
 
 const livePostgresDsn = process.env.GATEWAY_POSTGRES_TEST_DSN;
 const describeLivePostgres = livePostgresDsn === undefined || livePostgresDsn.trim() === "" ? describe.skip : describe;
@@ -54,6 +56,48 @@ describeLivePostgres("live Postgres atomic repository contract", () => {
       await Promise.all(bundles.map(async (bundle) => await bundle.close()));
     }
   });
+
+  it(
+    "uses only the current ledger while application DDL is blocked",
+    async () => {
+      let releaseApplicationLock: () => void = () => undefined;
+      let confirmApplicationLock: () => void = () => undefined;
+      const applicationLockReleased = new Promise<void>((resolve) => {
+        releaseApplicationLock = resolve;
+      });
+      const applicationLockConfirmed = new Promise<void>((resolve) => {
+        confirmApplicationLock = resolve;
+      });
+      const blockingTransaction = clients[0].transaction(async (client) => {
+        await client.query("LOCK TABLE tx_intents IN ACCESS EXCLUSIVE MODE");
+        confirmApplicationLock();
+        await applicationLockReleased;
+      });
+
+      await applicationLockConfirmed;
+      const concurrentMigrations = Promise.all([
+        migratePostgresDatabase(clients[1]),
+        migratePostgresDatabase(clients[1]),
+        migratePostgresDatabase(clients[1])
+      ]);
+      let timeoutFailure: unknown;
+
+      try {
+        await completeWithin(concurrentMigrations, 1_000);
+      } catch (error) {
+        timeoutFailure = error;
+      } finally {
+        releaseApplicationLock();
+        await blockingTransaction;
+        await concurrentMigrations;
+      }
+
+      if (timeoutFailure !== undefined) {
+        throw timeoutFailure;
+      }
+    },
+    10_000
+  );
 
   it(
     "allows exactly one dispatch claim and one idempotent provision across two pools",
@@ -150,6 +194,73 @@ describeLivePostgres("live Postgres atomic repository contract", () => {
   );
 
   it(
+    "persists one canonical domain intent across independent pools",
+    async () => {
+      const walletId = `wlt_${randomUUID()}`;
+      const wallet = await bundles[0].walletRepository.create({
+        id: walletId,
+        ownerNyxUserId,
+        walletType: "EOA",
+        baseAddress: `BASE_${walletId}`,
+        aelfAddress: `ELF_BASE_${walletId}_AELF`,
+        tdvvAddress: `ELF_BASE_${walletId}_tDVV`,
+        storageRef: `wallet-store://${ownerNyxUserId}/${walletId}`,
+        active: false
+      });
+      const ids = [`prep_${randomUUID()}`, `appr_${randomUUID()}`, `prep_${randomUUID()}`, `appr_${randomUUID()}`];
+      const createId = () => ids.shift() ?? "unexpected-domain-id";
+      const firstService = new DomainIntentService(bundles[0].unitOfWork, { createId });
+      const secondService = new DomainIntentService(bundles[1].unitOfWork, { createId });
+      const input = {
+        ownerNyxUserId,
+        walletId,
+        chainId: "AELF" as const,
+        fromAddress: wallet.aelfAddress ?? "",
+        toAddress: "ELF_VOTE_AELF",
+        kind: "DAO_VOTE" as const,
+        idempotencyKey: `domain-intent-${randomUUID()}`,
+        workflowId: `dao-vote-${randomUUID()}`,
+        workflowStage: "TARGET" as const,
+        payload: {
+          daoId: "dao-live-postgres",
+          proposalId: "proposal-live-postgres",
+          votingItemId: "voting-item-live-postgres",
+          option: "APPROVE",
+          voteAmount: "9007199254740993",
+          voteContract: "ELF_VOTE_AELF",
+          votingToken: "ELF",
+          expiry: "2030-01-01T00:30:00.000Z"
+        },
+        summary: { action: "Vote APPROVE", amount: "9007199254740993 ELF" },
+        providerSnapshot: createProviderSnapshot({
+          provider: "tomorrowdao",
+          packageVersion: "0.2.0",
+          chainId: "AELF",
+          contracts: { dao: "ELF_DAO_AELF", vote: "ELF_VOTE_AELF" },
+          observedAt: "2030-01-01T00:00:00.000Z",
+          expiresAt: "2030-01-01T00:10:00.000Z",
+          simulation: { succeeded: true }
+        }),
+        riskLevel: "MEDIUM" as const,
+        expiresAt: "2030-01-01T01:00:00.000Z",
+        createdAt: "2030-01-01T00:00:00.000Z"
+      };
+
+      const winner = await firstService.prepare(input);
+      await expect(secondService.prepare(input)).resolves.toEqual(winner);
+      await expect(bundles[1].txIntentRepository.getByOwner(ownerNyxUserId, winner.intent.id)).resolves.toMatchObject({
+        domainKind: "DAO_VOTE",
+        workflowStage: "TARGET",
+        domainPayloadJson: winner.intent.domainPayloadJson,
+        providerSnapshotJson: winner.intent.providerSnapshotJson,
+        summaryJson: winner.intent.summaryJson,
+        payloadHash: winner.intent.payloadHash
+      });
+    },
+    30_000
+  );
+
+  it(
     "rolls back a partially written intent/approval pair after an injected boundary failure",
     async () => {
       const firstBundle = bundles[0];
@@ -214,4 +325,23 @@ describeLivePostgres("live Postgres atomic repository contract", () => {
 
 function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
+}
+
+async function completeWithin<Result>(promise: Promise<Result>, timeoutMs: number): Promise<Result> {
+  return await new Promise<Result>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      reject(new Error(`Current-ledger migration exceeded ${timeoutMs}ms while application DDL was blocked`));
+    }, timeoutMs);
+
+    void promise.then(
+      (result) => {
+        clearTimeout(timeout);
+        resolve(result);
+      },
+      (error: unknown) => {
+        clearTimeout(timeout);
+        reject(error);
+      }
+    );
+  });
 }

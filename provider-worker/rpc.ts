@@ -1,5 +1,7 @@
 import {
   workerMethodValues,
+  workerDispatchOperationValues,
+  providerWorkerProtocolVersion,
   workerPublicErrorCatalog,
   type WorkerMethod,
   type WorkerPublicError,
@@ -52,9 +54,10 @@ export function createProviderWorkerRpcRouter(
   return new ProviderWorkerRpcRouter({
     health: async () => ({
       healthy: ca?.isHealthy() ?? true,
-      protocolVersion: 1,
+      protocolVersion: providerWorkerProtocolVersion,
       journalReady: ca?.isHealthy() ?? true,
-      methods: [...workerMethodValues]
+      methods: [...workerMethodValues],
+      dispatchOperations: [...workerDispatchOperationValues]
     }),
     provisionWallet: async (payload) =>
       payload.walletType === "CA"

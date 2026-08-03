@@ -4,7 +4,7 @@
 
 This guide operates `aelf-agent-gateway` as the local/private signing boundary behind NyxID. NyxID exposes typed MCP tools from the Gateway OpenAPI document, while the Gateway keeps private keys, mnemonic material, wallet password values, raw keystore data, signer internals, and upstream credentials on the local host or private network.
 
-Mission 9 / v0.2.0 adds production JWT verification, a repository-owned Bun EOA/CA worker over an owner-only Unix socket, wallet provisioning, CA authorization sessions, concrete read providers, strict dual-chain routing, transactional persistence, and durable exactly-once dispatch. SQLite remains a development option; the production release gate uses real Postgres. Raw Portkey CA forward calls, raw CA recover/guardian tools, raw contract send, operator mutation/configuration, swap/bridge, DAO/governance writes, mobile push approval, public dashboards, and unlimited approve remain forbidden or future/operator-gated capabilities.
+Mission 9 / v0.2.0 adds production JWT verification, a repository-owned Bun EOA/CA worker over an owner-only Unix socket, wallet provisioning, CA authorization sessions, concrete read providers, strict dual-chain routing, transactional persistence, and durable exactly-once dispatch. Mission 10 / v0.3.0 adds curated Awaken, TomorrowDAO, and eForest reads plus default-off governed writes through the same prepare/approval/send boundary. SQLite remains a development option; the production release gate uses real Postgres. Raw Portkey CA forward calls, raw CA recover/guardian tools, raw contract send, provider-native generic dispatch, bridge, mobile push approval, public dashboards, and unlimited approve remain forbidden or operator-gated capabilities.
 
 ## 1. Install And Verify
 
@@ -23,6 +23,7 @@ pnpm verify:catalog
 pnpm verify:completion
 pnpm smoke:load
 pnpm audit:dependencies
+pnpm doctor:domain-providers
 GATEWAY_POSTGRES_TEST_DSN=postgresql://... pnpm verify:release
 ```
 
@@ -66,13 +67,13 @@ Real mode must be selected explicitly and must use local absolute paths controll
 ```bash
 EOA_PROVIDER_MODE=real
 PORTKEY_EOA_NETWORK=mainnet
-PORTKEY_EOA_WALLET_DIR=/Users/operator/.aelf-agent-gateway/portkey-eoa
-PORTKEY_EOA_WALLET_CONTEXT_PATH=/Users/operator/.aelf-agent-gateway/portkey-eoa/context.json
+PORTKEY_EOA_WALLET_DIR=/srv/aelf-agent-gateway/portkey-eoa
+PORTKEY_EOA_WALLET_CONTEXT_PATH=/srv/aelf-agent-gateway/portkey-eoa/context.json
 PORTKEY_EOA_WALLET_PASSWORD_SOURCE=env:AELF_EOA_SECRET
 PORTKEY_WORKER_MODE=managed
 PORTKEY_WORKER_COMMAND=bun
-PORTKEY_WORKER_SOCKET_PATH=/Users/operator/.aelf-agent-gateway/run/provider-worker.sock
-PORTKEY_WORKER_DATA_DIR=/Users/operator/.aelf-agent-gateway/worker
+PORTKEY_WORKER_SOCKET_PATH=/run/aelf-agent-gateway/provider-worker.sock
+PORTKEY_WORKER_DATA_DIR=/srv/aelf-agent-gateway/worker
 PORTKEY_WORKER_JOURNAL_KEY_SOURCE=env:AELF_WORKER_JOURNAL_KEY
 ```
 
@@ -83,12 +84,10 @@ Real mode uses the repository-owned long-running Bun worker in `provider-worker/
 Recommended local permissions:
 
 ```bash
-mkdir -p /Users/operator/.aelf-agent-gateway/portkey-eoa
-chmod 700 /Users/operator/.aelf-agent-gateway/portkey-eoa
-touch /Users/operator/.aelf-agent-gateway/portkey-eoa/context.json
-chmod 600 /Users/operator/.aelf-agent-gateway/portkey-eoa/context.json
-mkdir -p /Users/operator/.aelf-agent-gateway/run /Users/operator/.aelf-agent-gateway/worker
-chmod 700 /Users/operator/.aelf-agent-gateway/run /Users/operator/.aelf-agent-gateway/worker
+mkdir -p /srv/aelf-agent-gateway/portkey-eoa /srv/aelf-agent-gateway/worker /run/aelf-agent-gateway
+chmod 700 /srv/aelf-agent-gateway/portkey-eoa /srv/aelf-agent-gateway/worker /run/aelf-agent-gateway
+touch /srv/aelf-agent-gateway/portkey-eoa/context.json
+chmod 600 /srv/aelf-agent-gateway/portkey-eoa/context.json
 ```
 
 The worker journal encrypts transient signed transaction bytes and CA challenge/proof state needed for crash recovery. It is not an export API: journal contents never enter Gateway DB, logs, audit, HTTP responses, or worker responses. Production real mode should also set Gateway bearer authentication through the approved local secret store. Keep the Gateway bound to `127.0.0.1` or a private interface.
@@ -198,9 +197,9 @@ listAelfGatewayMetrics
 getAelfOperatorReadiness
 ```
 
-The list above is the exact 38-operation allowlist. Validate it with `pnpm verify:catalog`; registration must fail on a missing, duplicate, unexpected, or forbidden operationId.
+The list above is the legacy v0.2 38-operation baseline. The current v0.3 contract is the exact generated 65-operation list in `README.md` and `README_EN.md`; validate it with `pnpm verify:catalog` and `pnpm docs:api:check`. Registration must fail on a missing, duplicate, unexpected, or forbidden operationId.
 
-Forbidden operations must remain absent: wallet backup/import/delete through the agent, private key export, mnemonic display, raw arbitrary transfer, raw contract call/send, raw portfolio/write portfolio, raw Portkey CA forward call, raw CA recover/guardian mutation operation IDs, unbounded audit export, unlimited approve, bridge/swap/DAO operation IDs, `runAelfTxPoller`, `configureAelfPolicy`, and `configureAelfStorage`.
+Forbidden operations must remain absent: wallet backup/import/delete through the agent, private key export, mnemonic display, raw arbitrary transfer, raw contract call/send, raw portfolio/write portfolio, raw Portkey CA forward call, raw CA recover/guardian mutation operation IDs, unbounded audit export, unlimited approve, bridge operations, provider-native generic swap/DAO/NFT dispatch, `runAelfTxPoller`, `configureAelfPolicy`, and `configureAelfStorage`. Only the curated v0.3.0 Gateway operation IDs in the generated 65-operation catalog are permitted.
 
 ## 5. Credential Node Routing
 
@@ -611,7 +610,7 @@ curl -fsS http://127.0.0.1:8787/admin/operator-readiness \
   -H "X-NyxID-Scopes: audit:read gateway:admin"
 ```
 
-Expected response includes redacted storage, audit, approvals, poller, worker, dispatch, and catalog status. `getAelfOperatorReadiness` is one of the exact 38 OpenAPI operations and remains admin-only.
+Expected response includes redacted storage, audit, approvals, poller, worker, dispatch, and catalog status. `getAelfOperatorReadiness` is one of the exact 65 OpenAPI operations and remains admin-only.
 
 ### Local Admin Audit Dashboard
 
@@ -803,7 +802,127 @@ pnpm verify:catalog
 pnpm verify:completion
 pnpm smoke:load
 pnpm audit:dependencies
+pnpm doctor:domain-providers
 GATEWAY_POSTGRES_TEST_DSN=postgresql://... pnpm verify:release
 ```
 
 Manual tiny-amount write verification is documented in `tests/e2e-write-small-amount/manual-checklist.md`; the complete status/evidence contract is in `docs/v0.2.0-live-pilot-checklist.md` and `docs/v0.2.0-release-evidence.md`. Live writes must not run in automated CI without a separately approved controlled environment.
+
+## 13. v0.3.0 Domain Providers / v0.3.0 Domain Provider 运维
+
+### 13.1 Safe Enablement Order / 安全启用顺序
+
+Configure and validate one domain at a time. Keep `GATEWAY_WRITE_MODE=disabled`, every `*_WRITE_ENABLED_*` flag false, and the provider worker disabled while establishing read readiness. Provider URLs must be absolute HTTP(S) endpoints without embedded credentials, query strings, or fragments. Use exact package pins and build the curated bundles before startup.
+
+每次只配置和验证一个 domain。建立 read readiness 时保持 `GATEWAY_WRITE_MODE=disabled`、所有 `*_WRITE_ENABLED_*` 为 false，并关闭 provider worker。Provider URL 必须是绝对 HTTP(S) endpoint，不能嵌入 credential、query string 或 fragment。启动前必须使用 exact package pin 并构建 curated bundle。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm build:provider-skills
+
+AWAKEN_PROVIDER_ENABLED=true
+AWAKEN_API_BASE_URL=https://reviewed-awaken-endpoint.example
+
+TOMORROWDAO_PROVIDER_ENABLED=true
+TOMORROWDAO_API_BASE_URL=https://reviewed-dao-endpoint.example
+
+EFOREST_PROVIDER_ENABLED=true
+EFOREST_API_BASE_URL=https://reviewed-nft-endpoint.example
+```
+
+Do not copy example hostnames into production. Obtain the current endpoints and exact AELF/tDVV contract addresses from the provider operator, verify them out-of-band, and record only sanitized identifiers in evidence.
+
+不要把示例 hostname 复制到 production。当前 endpoint 与 exact AELF/tDVV contract address 必须由 provider operator 提供并通过带外方式核验；evidence 只能记录脱敏 identifier。
+
+### 13.2 Per-Domain Configuration / 各 Domain 配置
+
+| Domain | Read requirements | Prepare requirements | Send requirements |
+| --- | --- | --- | --- |
+| Awaken | `AWAKEN_PROVIDER_ENABLED`, `AWAKEN_API_BASE_URL`, dedicated chain RPC | per-chain token/swap-hook contracts, `AWAKEN_ALLOWANCE_MODE=exact`, positive `AWAKEN_MAX_AMOUNT_BY_SYMBOL_JSON`, bounded slippage/TTL | global write mode, per-chain write flag, healthy isolated worker, approved funded fixture |
+| TomorrowDAO | provider API; some owner-scoped context may additionally require provider-side authentication | API/auth endpoints, per-chain DAO/proposal/vote contracts, proposal target allowlist, positive vote cap | global write mode, per-chain write flag, healthy worker, real proposer/voter authority and active proposal fixture |
+| eForest | API endpoint and an existing public collection/item symbol | CMS endpoint, per-chain collection/multi-token/market contracts, positive supply/payment caps, allowed symbol prefixes | global write mode, per-chain write flag, healthy worker, real creator/owner rights and disposable market assets |
+
+| Domain | Read 前提 | Prepare 前提 | Send 前提 |
+| --- | --- | --- | --- |
+| Awaken | `AWAKEN_PROVIDER_ENABLED`、`AWAKEN_API_BASE_URL`、独立 chain RPC | per-chain token/swap-hook contract、`AWAKEN_ALLOWANCE_MODE=exact`、正数 amount cap、受限 slippage/TTL | 全局/per-chain write flag、健康的隔离 worker、经批准的受资助 fixture |
+| TomorrowDAO | provider API；部分 owner-scoped context 还需要 provider-side authentication | API/auth endpoint、per-chain DAO/proposal/vote contract、proposal target allowlist、正数 vote cap | 全局/per-chain write flag、健康 worker、真实 proposer/voter 权限和 active proposal fixture |
+| eForest | API endpoint 与已存在的 public collection/item symbol | CMS endpoint、per-chain collection/multi-token/market contract、正数 supply/payment cap、允许的 symbol prefix | 全局/per-chain write flag、健康 worker、真实 creator/owner 权限和可承受损失的 market asset |
+
+Every domain also supports explicit timeout, circuit-failure threshold, and circuit-open duration settings with the `AWAKEN_PROVIDER_*`, `TOMORROWDAO_PROVIDER_*`, and `EFOREST_PROVIDER_*` prefixes. Never enable a write merely because a read is healthy. The admin readiness response and doctor report `read`, `prepare`, and `send` independently.
+
+每个 domain 还通过 `AWAKEN_PROVIDER_*`、`TOMORROWDAO_PROVIDER_*` 与 `EFOREST_PROVIDER_*` 配置 timeout、circuit failure threshold 和 circuit open duration。Read 健康不代表可以启用 write；admin readiness 与 doctor 会分别报告 `read`、`prepare`、`send`。
+
+### 13.3 Read-Only Doctor / 只读 Doctor
+
+The doctor never builds bundles, starts the Gateway, migrates storage, or invokes a business write. Build first, then run the local static check. An optional live check issues exactly three GET requests; it does not query a transaction route or create an intent.
+
+Doctor 不会构建 bundle、启动 Gateway、迁移 storage 或调用业务 write。先构建，再运行本地 static check。可选 live check 恰好发出三个 GET；不会查询 transaction route，也不会创建 intent。
+
+```bash
+pnpm build:provider-skills
+pnpm doctor:domain-providers
+
+DOMAIN_PROVIDER_DOCTOR_BASE_URL=http://127.0.0.1:8787 \
+DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN="$LOCAL_ADMIN_TOKEN" \
+pnpm doctor:domain-providers
+```
+
+- `PASS`: the named static contract or configured live readiness check actually passed.
+- `BLOCKED_EXTERNAL`: the check cannot pass until the printed external/configuration prerequisite is supplied.
+- `NOT_RUN`: the capability or live target was not explicitly enabled; this is not evidence of readiness.
+
+- `PASS`：对应 static contract 或已配置 live readiness check 实际通过。
+- `BLOCKED_EXTERNAL`：必须先满足输出中的 external/configuration prerequisite。
+- `NOT_RUN`：capability 或 live target 未显式启用；不能作为 readiness 证据。
+
+The doctor consumes `DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN` only in an HTTP header. Never paste its value, a DSN, local filesystem path, provider credential, wallet material, or raw response into evidence.
+
+Doctor 只在 HTTP header 中使用 `DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN`。不得把其值、DSN、本地 filesystem path、provider credential、wallet material 或 raw response 粘贴到 evidence。
+
+### 13.4 Awaken Exact Allowance Workflow / Awaken Exact Allowance 流程
+
+1. Run quote/pair reads and verify chain, token symbols, amount, route, fee, slippage, expiry, and configured contracts.
+2. Call swap prepare with a unique owner-scoped `idempotencyKey`. If current allowance is insufficient, the response is `operation=AWAKEN_SWAP_APPROVE`, `stage=PREREQUISITE`. The approved amount is exact and cannot exceed the configured symbol cap.
+3. A human compares the immutable preview and payload hash, approves the prerequisite, and sends only its `prepareId`.
+4. Wait for confirmed on-chain allowance. Re-run swap prepare with a new idempotency key plus `prerequisitePrepareId`. The Gateway rejects missing, unconfirmed, mismatched, or expired prerequisites and does not silently increase allowance.
+5. Review and approve the `operation=AWAKEN_SWAP`, `stage=TARGET` preview. Send only that target `prepareId`. Expired quotes require a new prepare; send never re-quotes.
+
+1. 先运行 quote/pair read，核对 chain、token symbol、amount、route、fee、slippage、expiry 与已配置 contract。
+2. 使用 owner-scoped 唯一 `idempotencyKey` 调用 swap prepare。Allowance 不足时返回 `operation=AWAKEN_SWAP_APPROVE`、`stage=PREREQUISITE`；approval amount 必须 exact 且不超过配置 cap。
+3. 人工核对 immutable preview 与 payload hash，审批 prerequisite，并只发送其 `prepareId`。
+4. 等待 allowance 链上确认，再使用新的 idempotency key 与 `prerequisitePrepareId` 重新 prepare swap。缺失、未确认、不匹配或过期的 prerequisite 都会 fail closed，Gateway 不会静默扩大 allowance。
+5. 核对并审批 `operation=AWAKEN_SWAP`、`stage=TARGET` preview，只发送 target `prepareId`。Quote 过期必须重新 prepare；send 不会重新 quote。
+
+### 13.5 tDVV Fixtures And Evidence / tDVV Fixture 与证据
+
+Use the bilingual checklist in `docs/v0.3.0-agent-capabilities-live-checklist.md`. A write is permitted only when an operator explicitly configures the target, validates ownership/authority, sets a positive cap, and confirms the maximum loss. The repository does not grant DAO/NFT permissions and does not ship funded fixtures.
+
+使用 `docs/v0.3.0-agent-capabilities-live-checklist.md` 双语 checklist。只有 operator 显式配置 target、验证 ownership/authority、设置正数 cap 并确认最大损失后才允许 write。仓库不会授予 DAO/NFT 权限，也不提供受资助 fixture。
+
+- Awaken requires a funded tDVV EOA, fee balance, supported input/output pair, verified contracts, and a deliberately tiny amount below the configured cap.
+- DAO proposal requires real proposer authority and an allowlisted harmless target; vote requires an active proposal, eligible voter, known voting power/balance, and a bounded amount.
+- NFT create requires a valid seed/creator right; list/transfer requires actual ownership; buy requires an active listing, payment balance/allowance, and an explicit loss cap.
+
+- Awaken 需要受资助 tDVV EOA、fee balance、支持的 pair、已核验 contract 与低于配置 cap 的极小 amount。
+- DAO proposal 需要真实 proposer 权限与 harmless allowlisted target；vote 需要 active proposal、eligible voter、已知 voting power/balance 与 bounded amount。
+- NFT create 需要有效 seed/creator right；list/transfer 需要真实 ownership；buy 需要 active listing、payment balance/allowance 与显式 loss cap。
+
+If any item is unavailable, record `BLOCKED_EXTERNAL` and the exact prerequisite. Use `NOT_RUN` when an authorized check was intentionally not attempted. Never turn missing rights into `PASS`, invent an ID/symbol, or run mainnet to fill a tDVV evidence gap.
+
+任何一项缺失都必须记录 `BLOCKED_EXTERNAL` 与 exact prerequisite。已授权但有意未尝试的 check 使用 `NOT_RUN`。不得把缺失权限写成 `PASS`、伪造 ID/symbol，或用 mainnet action 填补 tDVV evidence 空缺。
+
+### 13.6 Rollback / 回滚
+
+1. Set `GATEWAY_WRITE_MODE=disabled` and every domain per-chain write flag false. Verify new prepare/send calls fail closed.
+2. Stop accepting approvals. Drain confirmed dispatches; treat `UNKNOWN` as an incident and never create a replacement prepare to guess the outcome.
+3. Stop the isolated worker, then stop the Gateway. Preserve the database, encrypted journal, audit records, and Trace IDs.
+4. Restore the last reviewed provider endpoints/contracts/caps, or leave the provider disabled. Restart in read-only mode and rerun the doctor plus operator readiness.
+5. Deny or let outstanding unapproved preparations expire. Do not delete wallet, intent, dispatch, or evidence records.
+6. On-chain approvals already confirmed survive service rollback. v0.3 has no standalone allowance-revoke operation in the 65-operation Gateway catalog. If revocation is required, an operator must perform it out of band with a separately approved wallet/tool and monitor that external transaction; do not represent it as a Gateway prepare/send action.
+
+1. 设置 `GATEWAY_WRITE_MODE=disabled`，并关闭所有 domain per-chain write flag；确认新的 prepare/send fail closed。
+2. 停止接受 approval。完成已确认 dispatch；`UNKNOWN` 必须按 incident 处理，不能创建替代 prepare 猜测结果。
+3. 先停止隔离 worker，再停止 Gateway；保留 database、encrypted journal、audit record 与 Trace ID。
+4. 恢复最近一次 reviewed endpoint/contract/cap，或保持 provider disabled；以 read-only mode 重启并重新运行 doctor 与 operator readiness。
+5. Deny 未审批 preparation 或等待其过期；不得删除 wallet、intent、dispatch 或 evidence record。
+6. 已在链上确认的 approval 不会因 service rollback 消失。v0.3 的 65-operation Gateway catalog 不提供 standalone allowance-revoke operation。需要撤销时，operator 必须使用另行批准的 wallet/tool 在带外完成并监控该 external transaction；不得将其表述为 Gateway prepare/send action。

@@ -1,24 +1,10 @@
 {
-  "accept_commit": "e431de527bd6a5586860608ca53feac99138f8f8",
-  "acceptance_history": [
-    {
-      "accept_commit": "e431de527bd6a5586860608ca53feac99138f8f8",
-      "acceptance_mode": "pr",
-      "accepted_at": "2026-08-03T22:18:37.239962+00:00",
-      "accepted_by": "codex",
-      "accepted_from_commit": "221849841b68156490723b9ae3aecbaf824068a8"
-    }
-  ],
-  "acceptance_mode": "pr",
-  "accepted_at": "2026-08-03T22:18:37.239962+00:00",
-  "accepted_by": "codex",
-  "accepted_from_commit": "221849841b68156490723b9ae3aecbaf824068a8",
   "coordination_branch": "kitty/mission-10-v0-3-0-agent-defi-dao-nft-01KZ3H1H",
   "created_at": "2026-08-03T09:59:53.306936+00:00",
   "flattened": false,
   "friendly_name": "10. EOA Agent DeFi, DAO, and NFT Capabilities",
   "mission_id": "01KZ3H1HPTWF7HXCHAE9BAAK2F",
-  "mission_number": null,
+  "mission_number": 10,
   "mission_slug": "10-v0-3-0-agent-defi-dao-nft-01KZ3H1H",
   "mission_type": "software-dev",
   "pr_bound": true,

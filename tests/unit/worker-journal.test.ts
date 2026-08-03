@@ -62,6 +62,31 @@ describe("encrypted worker dispatch journal", () => {
     expect(restored.record.state).toBe("SIGNED");
   });
 
+  it("persists and restores a closed domain dispatch operation", async () => {
+    const journal = await openJournal(key);
+    const preparation = {
+      ...createPreparationInput(),
+      dispatchRef: "dispatch_journal_nft_transfer",
+      prepareId: "prep_journal_nft_transfer",
+      operation: "NFT_TRANSFER" as const
+    };
+    const claim = await journal.claimPreparation(preparation);
+    expect(claim.outcome).toBe("CLAIMED");
+    if (claim.outcome !== "CLAIMED") throw new Error("Expected domain journal claim");
+    await journal.persistSigned({
+      ...createSignedInput(signedTransaction),
+      ...preparation
+    }, claim.claimToken);
+
+    await expect(journal.getPublic(preparation.dispatchRef)).resolves.toMatchObject({
+      state: "SIGNED"
+    });
+    await expect(journal.claimPreparation(preparation)).resolves.toMatchObject({ outcome: "EXISTING" });
+    await expect(
+      journal.claimPreparation({ ...preparation, operation: "AWAKEN_SWAP" })
+    ).rejects.toMatchObject({ code: "DISPATCH_INTEGRITY_ERROR" });
+  });
+
   it("permanently binds a dispatchRef and refuses replacement bytes or identity", async () => {
     const journal = await openJournal(key);
     await claimAndPersist(journal, signedTransaction);

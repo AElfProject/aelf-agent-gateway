@@ -2,11 +2,21 @@ import { createHash } from "node:crypto";
 import type { PreparedDispatchResult, SubmittedDispatchResult } from "../adapters/provider-worker-contract.js";
 import type { TxDispatch } from "../db/repositories/tx-dispatch-repository.js";
 import type { TxDispatchOperation } from "../db/schema.js";
+import { txDispatchOperations } from "../db/schema.js";
 import {
   assertCaOperationPublicPayload,
   computeCaOperationPayloadHash,
   type CaOperationPublicPayload
 } from "./ca-operation.js";
+import {
+  assertPersistedDomainIntentMetadata,
+  canonicalizePublicJson,
+  domainIntentKinds,
+  type DomainIntentKind,
+  type DomainWorkflowStage,
+  type ProviderSnapshot,
+  type PublicJsonObject
+} from "./domain-intent.js";
 
 export type DispatchFailpoint =
   | "after-claim"
@@ -28,6 +38,12 @@ export interface DispatchIntentSnapshot {
   rawAmount: string | null;
   memo: string | null;
   payloadHash: string;
+  domainKind?: DomainIntentKind | null;
+  workflowId?: string | null;
+  workflowStage?: DomainWorkflowStage | null;
+  domainPayloadJson?: string | null;
+  providerSnapshotJson?: string | null;
+  summaryJson?: string | null;
 }
 
 export class DispatchIntegrityError extends Error {
@@ -141,6 +157,48 @@ export function buildImmutableDispatchPayload(intent: DispatchIntentSnapshot): R
     return payload;
   }
 
+  if (domainIntentKinds.includes(intent.operation as DomainIntentKind)) {
+    if (
+      intent.domainKind !== intent.operation ||
+      intent.workflowStage === null ||
+      intent.workflowStage === undefined ||
+      intent.domainPayloadJson === null ||
+      intent.domainPayloadJson === undefined ||
+      intent.providerSnapshotJson === null ||
+      intent.providerSnapshotJson === undefined ||
+      intent.summaryJson === null ||
+      intent.summaryJson === undefined
+    ) {
+      throw new DispatchIntegrityError("Domain dispatch payload is incomplete");
+    }
+    try {
+      const metadata = assertPersistedDomainIntentMetadata({
+        domainKind: intent.domainKind,
+        chainId: intent.chainId,
+        workflowId: intent.workflowId ?? null,
+        workflowStage: intent.workflowStage,
+        domainPayloadJson: intent.domainPayloadJson,
+        providerSnapshotJson: intent.providerSnapshotJson,
+        summaryJson: intent.summaryJson,
+        payloadHash: intent.payloadHash
+      });
+      return {
+        domainKind: metadata.domainKind,
+        chainId: metadata.chainId,
+        workflowId: metadata.workflowId,
+        workflowStage: metadata.workflowStage,
+        domainPayload: parsePublicObject(metadata.domainPayloadJson, "domain payload"),
+        providerSnapshot: parsePublicObject(metadata.providerSnapshotJson, "provider snapshot"),
+        summary: parsePublicObject(metadata.summaryJson, "domain summary")
+      };
+    } catch (error) {
+      if (error instanceof DispatchIntegrityError) {
+        throw error;
+      }
+      throw new DispatchIntegrityError("Stored domain dispatch payload is invalid");
+    }
+  }
+
   throw new DispatchIntegrityError("Intent operation is not dispatchable");
 }
 
@@ -190,6 +248,20 @@ function computeImmutablePayloadHash(operation: string, payload: Readonly<Record
     return computeCaOperationPayloadHash(payload as unknown as CaOperationPublicPayload);
   }
 
+  if (domainIntentKinds.includes(operation as DomainIntentKind)) {
+    return createHash("sha256")
+      .update(canonicalizePublicJson({
+        kind: payload.domainKind,
+        chainId: payload.chainId,
+        workflowId: payload.workflowId,
+        workflowStage: payload.workflowStage,
+        payload: payload.domainPayload,
+        summary: payload.summary,
+        providerSnapshot: payload.providerSnapshot
+      }))
+      .digest("hex");
+  }
+
   throw new DispatchIntegrityError("Intent operation is not dispatchable");
 }
 
@@ -212,6 +284,12 @@ function parseRecord(value: string, context: string): Record<string, unknown> {
   } catch {
     throw new DispatchIntegrityError(`Stored ${context} is invalid`);
   }
+}
+
+function parsePublicObject(value: string, context: string): PublicJsonObject {
+  const record = parseRecord(value, context);
+  canonicalizePublicJson(record);
+  return record as PublicJsonObject;
 }
 
 function hashStableValue(value: unknown): string {
@@ -238,5 +316,5 @@ function isDigest(value: string | null): value is string {
 }
 
 export function isDispatchOperation(value: string): value is TxDispatchOperation {
-  return value === "TRANSFER" || value === "CONTRACT_WRITE" || value === "CA_RECOVER" || value === "CA_GUARDIAN_MUTATION";
+  return txDispatchOperations.includes(value as TxDispatchOperation);
 }

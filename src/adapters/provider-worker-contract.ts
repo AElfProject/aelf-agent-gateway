@@ -26,11 +26,29 @@ export const workerMethodValues = [
 export type WorkerMethod = (typeof workerMethodValues)[number];
 export type WorkerWalletType = "EOA" | "CA";
 export type WorkerChainId = "AELF" | "tDVV";
-export type WorkerDispatchOperation =
-  | "TRANSFER"
-  | "CONTRACT_WRITE"
-  | "CA_RECOVER"
-  | "CA_GUARDIAN_MUTATION";
+export const domainWorkerDispatchOperationValues = [
+  "AWAKEN_SWAP_APPROVE",
+  "AWAKEN_SWAP",
+  "DAO_PROPOSAL_CREATE",
+  "DAO_VOTE",
+  "NFT_COLLECTION_CREATE_APPROVE",
+  "NFT_COLLECTION_CREATE",
+  "NFT_ITEM_CREATE",
+  "NFT_LIST_APPROVE",
+  "NFT_LIST",
+  "NFT_BUY_APPROVE",
+  "NFT_BUY",
+  "NFT_TRANSFER"
+] as const;
+export const workerDispatchOperationValues = [
+  "TRANSFER",
+  "CONTRACT_WRITE",
+  "CA_RECOVER",
+  "CA_GUARDIAN_MUTATION",
+  ...domainWorkerDispatchOperationValues
+] as const;
+export type DomainWorkerDispatchOperation = (typeof domainWorkerDispatchOperationValues)[number];
+export type WorkerDispatchOperation = (typeof workerDispatchOperationValues)[number];
 
 export interface WorkerRequest<T = unknown> {
   version: typeof providerWorkerProtocolVersion;
@@ -193,13 +211,21 @@ const provisionResultContract: DeclarativeObjectContract = {
 
 const workerContractRegistry = {
   health: {
-    parsePayload: createObjectParser("health payload", { required: {} }),
+    parsePayload: createObjectParser("health payload", {
+      required: {},
+      optional: {
+        requiredDispatchOperations: parseWorkerDispatchOperationListField
+      }
+    }),
     parseResult: createObjectParser("health result", {
       required: {
         healthy: parseBooleanField,
         protocolVersion: parseProtocolVersionField,
         journalReady: parseBooleanField,
         methods: parseWorkerMethodListField
+      },
+      optional: {
+        dispatchOperations: parseWorkerDispatchOperationListField
       }
     })
   },
@@ -710,6 +736,20 @@ function parseWorkerMethodListField(value: unknown, context: string): readonly W
   return [...workerMethodValues];
 }
 
+function parseWorkerDispatchOperationListField(
+  value: unknown,
+  context: string
+): readonly WorkerDispatchOperation[] {
+  if (
+    !Array.isArray(value) ||
+    value.length !== workerDispatchOperationValues.length ||
+    workerDispatchOperationValues.some((operation, index) => value[index] !== operation)
+  ) {
+    throw new Error(`Invalid ${context}: dispatchOperations must match the closed worker dispatch set`);
+  }
+  return [...workerDispatchOperationValues];
+}
+
 function parseWalletTypeField(value: unknown, context: string): WorkerWalletType {
   return readWorkerWalletType(value, context);
 }
@@ -984,13 +1024,8 @@ function readWorkerChainId(value: unknown, context: string): WorkerChainId {
 }
 
 function readDispatchOperation(value: unknown): WorkerDispatchOperation {
-  if (
-    value !== "TRANSFER" &&
-    value !== "CONTRACT_WRITE" &&
-    value !== "CA_RECOVER" &&
-    value !== "CA_GUARDIAN_MUTATION"
-  ) {
+  if (!workerDispatchOperationValues.includes(value as WorkerDispatchOperation)) {
     throw new Error("Invalid PrepareDispatchRequest: operation is not supported");
   }
-  return value;
+  return value as WorkerDispatchOperation;
 }

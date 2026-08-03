@@ -28,6 +28,12 @@ import {
   type CaGuardianMutationPublicPayload,
   type CaRecoverPublicPayload
 } from "../../src/domain/ca-operation.js";
+import {
+  buildDomainIntentMetadata,
+  createProviderSnapshot,
+  type BuildDomainIntentMetadataInput
+} from "../../src/domain/domain-intent.js";
+import { DomainIntentService } from "../../src/services/domain-intent-service.js";
 
 describe("repository bundle contract", () => {
   let tempDir: string;
@@ -211,6 +217,25 @@ describe("in-memory Postgres repository contract", () => {
 
 });
 
+describe("Postgres migration ledger contract", () => {
+  it("does not execute application DDL after the current migration marker is durable", async () => {
+    const executedSql: string[] = [];
+    const client = createInMemoryPostgresClient(executedSql);
+
+    try {
+      await migratePostgresDatabase(client);
+      executedSql.length = 0;
+
+      await migratePostgresDatabase(client);
+
+      expect(executedSql.some((statement) => statement.includes("SELECT id FROM schema_migrations"))).toBe(true);
+      expect(executedSql.filter(isApplicationDdlStatement)).toEqual([]);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
 describe("Postgres schema contract", () => {
   it("defines migration SQL for every persisted repository table without secret-looking columns", () => {
     const sql = postgresSchemaMigrationStatements.join("\n");
@@ -261,7 +286,7 @@ describe("Postgres schema contract", () => {
 });
 
 describe("SQLite additive migration contract", () => {
-  it("preserves legacy wallet rows and records both ledgers across idempotent reruns", async () => {
+  it("preserves legacy rows and records the domain-intent ledger across idempotent reruns", async () => {
     const tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-legacy-migration-"));
     const db = await createDatabaseClient({
       filename: join(tempDir, "legacy.sqlite"),
@@ -305,6 +330,58 @@ describe("SQLite additive migration contract", () => {
           "2029-01-01T00:00:00.000Z"
         ]
       );
+      await db.exec(`CREATE TABLE tx_intents (
+        id TEXT PRIMARY KEY,
+        owner_nyx_user_id TEXT NOT NULL,
+        wallet_id TEXT NOT NULL REFERENCES wallet_profiles(id) ON DELETE RESTRICT,
+        operation TEXT NOT NULL CHECK (operation IN ('TRANSFER', 'CONTRACT_WRITE', 'APPROVE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION')),
+        chain_id TEXT NOT NULL CHECK (chain_id IN ('AELF', 'tDVV')),
+        from_address TEXT NOT NULL,
+        to_address TEXT,
+        symbol TEXT,
+        human_amount TEXT,
+        raw_amount TEXT,
+        memo TEXT,
+        payload_hash TEXT NOT NULL,
+        idempotency_key TEXT,
+        status TEXT NOT NULL,
+        risk_level TEXT NOT NULL,
+        estimated_fee_json TEXT,
+        approval_id TEXT,
+        expires_at TEXT NOT NULL,
+        tx_id TEXT,
+        error_code TEXT,
+        error_message TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`);
+      await db.run(
+        `INSERT INTO tx_intents (
+          id, owner_nyx_user_id, wallet_id, operation, chain_id, from_address, to_address,
+          symbol, human_amount, raw_amount, memo, payload_hash, idempotency_key, status,
+          risk_level, expires_at, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          "prep_legacy",
+          "nyx_legacy",
+          "wlt_legacy",
+          "TRANSFER",
+          "AELF",
+          "ELF_BASE_LEGACY_AELF",
+          "ELF_DESTINATION_AELF",
+          "ELF",
+          "1",
+          "100000000",
+          "legacy",
+          sha256("legacy-payload"),
+          "idem_legacy",
+          "PENDING_APPROVAL",
+          "LOW",
+          "2030-01-01T01:00:00.000Z",
+          "2030-01-01T00:00:00.000Z",
+          "2030-01-01T00:00:00.000Z"
+        ]
+      );
 
       await migrateDatabase(db);
       await migrateDatabase(db);
@@ -315,6 +392,23 @@ describe("SQLite additive migration contract", () => {
           "wlt_legacy"
         )
       ).resolves.toEqual({ id: "wlt_legacy", ownerNyxUserId: "nyx_legacy" });
+      await expect(
+        db.get<{
+          id: string;
+          operation: string;
+          domainKind: string | null;
+          domainPayloadJson: string | null;
+        }>(
+          `SELECT id, operation, domain_kind AS domainKind, domain_payload_json AS domainPayloadJson
+             FROM tx_intents WHERE id = ?`,
+          "prep_legacy"
+        )
+      ).resolves.toEqual({
+        id: "prep_legacy",
+        operation: "TRANSFER",
+        domainKind: null,
+        domainPayloadJson: null
+      });
       const tables = await db.all<Array<{ name: string }>>(
         `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN (?, ?, ?) ORDER BY name`,
         ["wallet_provisions", "ca_auth_sessions", "tx_dispatches"]
@@ -329,7 +423,8 @@ describe("SQLite additive migration contract", () => {
       );
       expect(ledgers.map((ledger) => ledger.id)).toEqual([
         "0001_wp03_persistence_repositories",
-        "0002_wp02_atomic_persistence_unit_of_work"
+        "0002_wp02_atomic_persistence_unit_of_work",
+        "0003_v030_domain_intent_metadata"
       ]);
     } finally {
       await closeDatabaseClient(db);
@@ -342,10 +437,11 @@ const livePostgresDsn = process.env.GATEWAY_POSTGRES_TEST_DSN;
 const describeLivePostgres = livePostgresDsn === undefined || livePostgresDsn.trim() === "" ? describe.skip : describe;
 
 describeLivePostgres("live Postgres repository contract", () => {
-  let bundle: RepositoryBundle;
+  let bundle: RepositoryBundle | undefined;
   let seed: string;
 
   beforeEach(async () => {
+    bundle = undefined;
     seed = `postgres_${Date.now()}`;
     bundle = await bootstrapRepositoryBundle({
       env: {
@@ -357,7 +453,13 @@ describeLivePostgres("live Postgres repository contract", () => {
   });
 
   afterEach(async () => {
-    await bundle.close();
+    const initializedBundle = bundle;
+    bundle = undefined;
+    if (initializedBundle === undefined) {
+      return;
+    }
+
+    await initializedBundle.close();
     const client = createPostgresClient({
       connectionString: livePostgresDsn as string,
       sslMode: "prefer",
@@ -381,6 +483,11 @@ describeLivePostgres("live Postgres repository contract", () => {
   });
 
   it("passes the same repository contract when an operator supplies a test DSN", async () => {
+    expect(bundle).toBeDefined();
+    if (bundle === undefined) {
+      throw new Error("Live Postgres repository bundle was not initialized");
+    }
+
     await expectCoreRepositorySemantics(bundle, seed);
     expect(bundle.backend).toBe("postgres");
     expect(JSON.stringify(bundle.diagnostics)).not.toContain(livePostgresDsn as string);
@@ -458,6 +565,54 @@ async function expectCoreRepositorySemantics(bundle: RepositoryBundle, seed: str
       }
     })
   ).rejects.toMatchObject({ code: "IDEMPOTENCY_PAYLOAD_MISMATCH" } satisfies Partial<AtomicPersistenceError>);
+  await expect(
+    bundle.unitOfWork.createIntentWithApproval({
+      intent: {
+        ...atomicIntent,
+        id: `${losingIntentId}_wallet_mismatch`,
+        walletId: wallet.id,
+        fromAddress: wallet.aelfAddress ?? `ELF_${wallet.baseAddress}_AELF`
+      },
+      approval: {
+        id: `${losingApprovalId}_wallet_mismatch`,
+        txIntentId: `${losingIntentId}_wallet_mismatch`,
+        approverNyxUserId: atomicIntent.ownerNyxUserId,
+        channel: "LOCAL",
+        status: "PENDING",
+        expiresAt: atomicIntent.expiresAt,
+        createdAt: atomicIntent.createdAt
+      }
+    })
+  ).rejects.toMatchObject({ code: "IDEMPOTENCY_PAYLOAD_MISMATCH" } satisfies Partial<AtomicPersistenceError>);
+
+  const domainFixture = domainIntentFixture(seed);
+  const domainIds = [`prep_${seed}_domain`, `appr_${seed}_domain`, `prep_${seed}_domain_retry`, `appr_${seed}_domain_retry`];
+  const domainService = new DomainIntentService(bundle.unitOfWork, {
+    createId: () => domainIds.shift() ?? "unexpected-domain-id"
+  });
+  const domainPrepareInput = {
+    ownerNyxUserId: secondaryWallet.ownerNyxUserId,
+    walletId: secondaryWallet.id,
+    chainId: domainFixture.input.chainId,
+    fromAddress: secondaryWallet.aelfAddress ?? `ELF_${secondaryWallet.baseAddress}_AELF`,
+    toAddress: "ELF_DAO_AELF",
+    kind: domainFixture.input.kind,
+    idempotencyKey: `idem_${seed}_domain`,
+    workflowId: domainFixture.input.workflowId,
+    workflowStage: domainFixture.input.workflowStage,
+    payload: domainFixture.input.payload,
+    summary: domainFixture.input.summary,
+    providerSnapshot: domainFixture.input.providerSnapshot,
+    riskLevel: "MEDIUM" as const,
+    expiresAt: "2030-01-01T01:00:00.000Z",
+    createdAt: "2030-01-01T00:00:00.000Z"
+  };
+  const domainWinner = await domainService.prepare(domainPrepareInput);
+  expect(domainWinner.intent).toMatchObject(domainFixture.metadata);
+  await expect(
+    bundle.txIntentRepository.getByOwner(domainPrepareInput.ownerNyxUserId, domainWinner.intent.id)
+  ).resolves.toEqual(domainWinner.intent);
+  await expect(domainService.prepare(domainPrepareInput)).resolves.toEqual(domainWinner);
 
   const intent = await bundle.txIntentRepository.create({
     ...intentInput(`prep_${seed}_1`, secondaryWallet),
@@ -1047,8 +1202,8 @@ async function expectAtomicPersistenceSemantics(
   await expect(bundle.txDispatchRepository.getByOwner(caIntent.ownerNyxUserId, caIntent.id)).resolves.toBeUndefined();
   const claimed = await bundle.unitOfWork.consumeCaSessionAndClaimDispatch(claimInput);
   await expect(
-    bundle.txDispatchRepository.listRecoverable({ states: ["CLAIMED"], limit: 1 })
-  ).resolves.toMatchObject([{ prepareId: caIntent.id, state: "CLAIMED" }]);
+    bundle.txDispatchRepository.listRecoverable({ states: ["CLAIMED"], limit: 100 })
+  ).resolves.toContainEqual(expect.objectContaining({ prepareId: caIntent.id, state: "CLAIMED" }));
   await expect(bundle.unitOfWork.consumeCaSessionAndClaimDispatch(claimInput)).resolves.toEqual({
     ...claimed,
     outcome: "EXISTING"
@@ -1303,6 +1458,42 @@ function intentInput(id: string, wallet: WalletProfile) {
   };
 }
 
+function domainIntentFixture(seed: string) {
+  const input = {
+    kind: "DAO_VOTE",
+    chainId: "AELF",
+    workflowId: `workflow_${seed}_dao_vote`,
+    workflowStage: "TARGET",
+    payload: {
+      daoId: `dao_${seed}`,
+      proposalId: `proposal_${seed}`,
+      votingItemId: `voting_item_${seed}`,
+      option: "APPROVE",
+      voteAmount: "9007199254740993",
+      voteContract: "ELF_VOTE_AELF",
+      votingToken: "ELF",
+      expiry: "2030-01-01T00:30:00.000Z"
+    },
+    summary: {
+      action: "Vote APPROVE",
+      amount: "9007199254740993 ELF"
+    },
+    providerSnapshot: createProviderSnapshot({
+      provider: "tomorrowdao",
+      packageVersion: "0.2.0",
+      chainId: "AELF",
+      contracts: {
+        dao: "ELF_DAO_AELF",
+        vote: "ELF_VOTE_AELF"
+      },
+      observedAt: "2030-01-01T00:00:00.000Z",
+      expiresAt: "2030-01-01T00:10:00.000Z",
+      simulation: { succeeded: true }
+    })
+  } satisfies BuildDomainIntentMetadataInput;
+  return { input, metadata: buildDomainIntentMetadata(input) };
+}
+
 function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
@@ -1323,7 +1514,7 @@ interface MemoryPool {
   end(): Promise<void>;
 }
 
-function createInMemoryPostgresClient(): PostgresQueryClient {
+function createInMemoryPostgresClient(executedSql: string[] = []): PostgresQueryClient {
   const memoryDb = newDb({ autoCreateForeignKeyIndices: true });
   memoryDb.public.registerFunction({
     name: "length",
@@ -1331,11 +1522,19 @@ function createInMemoryPostgresClient(): PostgresQueryClient {
     returns: DataType.integer,
     implementation: (value: string) => value.length
   });
+  memoryDb.public.registerFunction({
+    name: "pg_advisory_xact_lock",
+    args: [DataType.integer, DataType.integer],
+    returns: DataType.integer,
+    implementation: () => 1
+  });
   const adapters = memoryDb.adapters.createPg();
   const pool = new adapters.Pool() as MemoryPool;
+  const successfulIdempotentDdl = new Set<string>();
 
   return {
     async query<Row>(text: string, values: readonly unknown[] = []) {
+      executedSql.push(text.trim());
       const result = await pool.query(text, values);
       return { rows: result.rows as Row[], rowCount: result.rowCount ?? null };
     },
@@ -1344,7 +1543,13 @@ function createInMemoryPostgresClient(): PostgresQueryClient {
       const client = await pool.connect();
       const txClient: PostgresQueryClient = {
         async query<Row>(text: string, values: readonly unknown[] = []) {
+          const normalizedSql = text.trim();
+          executedSql.push(normalizedSql);
+          if (isRepeatPgMemIdempotentDdl(normalizedSql, successfulIdempotentDdl)) {
+            return { rows: [], rowCount: 0 };
+          }
           const result = await client.query(text, values);
+          rememberPgMemIdempotentDdl(normalizedSql, successfulIdempotentDdl);
           return { rows: result.rows as Row[], rowCount: result.rowCount ?? null };
         },
         async transaction<NestedResult>(nestedCallback: (client: PostgresQueryClient) => Promise<NestedResult>) {
@@ -1372,4 +1577,25 @@ function createInMemoryPostgresClient(): PostgresQueryClient {
       await pool.end();
     }
   };
+}
+
+function isApplicationDdlStatement(statement: string): boolean {
+  return (
+    /^\s*(?:(?:ALTER|DROP)\s+TABLE|CREATE\s+(?:UNIQUE\s+)?(?:INDEX|TABLE))\b/iu.test(statement) &&
+    !statement.includes("schema_migrations")
+  );
+}
+
+function isRepeatPgMemIdempotentDdl(statement: string, successfulStatements: ReadonlySet<string>): boolean {
+  return isPgMemIdempotentDdl(statement) && successfulStatements.has(statement);
+}
+
+function rememberPgMemIdempotentDdl(statement: string, successfulStatements: Set<string>): void {
+  if (isPgMemIdempotentDdl(statement)) {
+    successfulStatements.add(statement);
+  }
+}
+
+function isPgMemIdempotentDdl(statement: string): boolean {
+  return /^\s*CREATE\s+(?:INDEX|TABLE)\s+IF\s+NOT\s+EXISTS\b/iu.test(statement);
 }

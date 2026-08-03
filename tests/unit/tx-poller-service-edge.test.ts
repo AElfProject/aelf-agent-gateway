@@ -90,7 +90,69 @@ describe("TxPollerService edge contract", () => {
       expect.objectContaining({ errorMessage: null })
     );
   });
+
+  it("confirms NFT_BUY only from one successful BatchBuyNowResult event", async () => {
+    const buy = { ...intent("intent_nft_buy", "d".repeat(64)), operation: "NFT_BUY" } as TxIntent;
+    const repository = repositoryFixture([buy]);
+    const adapter = transactionResultAdapter(batchBuyNowDetails(true));
+
+    const summary = await new TxPollerService(repository, adapter).runOnce();
+
+    expect(summary).toMatchObject({ confirmed: 1, failed: 0, updated: 1 });
+    expect(repository.updateStatus).toHaveBeenCalledWith(
+      buy.ownerNyxUserId,
+      buy.id,
+      expect.objectContaining({ status: "CONFIRMED", errorCode: null })
+    );
+  });
+
+  it.each([
+    ["false", batchBuyNowDetails(false)],
+    ["missing", {}],
+    ["empty", { Logs: [{ Name: "BatchBuyNowResult", NonIndexed: "" }] }],
+    ["malformed", { Logs: [{ Name: "BatchBuyNowResult", NonIndexed: "not-base64" }] }],
+    ["multiple", { Logs: [batchBuyNowLog(true), batchBuyNowLog(true)] }]
+  ])("fails a mined NFT_BUY with stable no-fill for a %s result", async (_case, rawDetails) => {
+    const buy = { ...intent("intent_nft_no_fill", "e".repeat(64)), operation: "NFT_BUY" } as TxIntent;
+    const repository = repositoryFixture([buy]);
+
+    const summary = await new TxPollerService(repository, transactionResultAdapter(rawDetails)).runOnce();
+
+    expect(summary).toMatchObject({ confirmed: 0, failed: 1, updated: 1 });
+    expect(repository.updateStatus).toHaveBeenCalledWith(
+      buy.ownerNyxUserId,
+      buy.id,
+      expect.objectContaining({
+        status: "FAILED",
+        errorCode: "NFT_BUY_NO_FILL",
+        errorMessage: "NFT purchase was mined without a complete fill"
+      })
+    );
+  });
 });
+
+function transactionResultAdapter(rawDetails: Record<string, unknown>): AelfNodeAdapter {
+  return {
+    getTransactionResult: vi.fn(async ({ chainId, txId }) => ({
+      chainId,
+      txId,
+      status: "CONFIRMED" as const,
+      rawDetails
+    }))
+  };
+}
+
+function batchBuyNowDetails(success: boolean): Record<string, unknown> {
+  return { Logs: [batchBuyNowLog(success)] };
+}
+
+function batchBuyNowLog(success: boolean): Record<string, unknown> {
+  const symbol = Buffer.from("FOREST-1", "utf8");
+  const bytes = success
+    ? Buffer.concat([Buffer.from([0x0a, symbol.length]), symbol, Buffer.from([0x10, 0x01])])
+    : Buffer.concat([Buffer.from([0x0a, symbol.length]), symbol]);
+  return { Name: "BatchBuyNowResult", NonIndexed: bytes.toString("base64") };
+}
 
 function repositoryFixture(intents: TxIntent[]): TxIntentRepository & {
   listPollable: ReturnType<typeof vi.fn>;

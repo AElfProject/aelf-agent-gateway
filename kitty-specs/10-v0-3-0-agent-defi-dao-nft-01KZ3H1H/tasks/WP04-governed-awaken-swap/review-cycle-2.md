@@ -1,13 +1,13 @@
 ---
 affected_files:
-  - src/domain/awaken-swap.ts
-  - src/services/awaken-write-service.ts
-  - tests/unit/awaken-swap-policy.test.ts
-  - tests/integration/awaken-prepare-send.test.ts
+  - path: src/domain/awaken-swap.ts
+  - path: src/services/awaken-write-service.ts
+  - path: tests/unit/awaken-swap-policy.test.ts
+  - path: tests/integration/awaken-prepare-send.test.ts
 cycle_number: 2
 mission_slug: 10-v0-3-0-agent-defi-dao-nft-01KZ3H1H
 reproduction_command: pnpm exec vitest run tests/unit/awaken-swap-policy.test.ts tests/integration/awaken-prepare-send.test.ts
-reviewed_at: 2026-08-03T12:13:33Z
+reviewed_at: '2026-08-03T12:13:33Z'
 reviewer_agent: codex-wp07-preflight
 verdict: rejected
 wp_id: WP04

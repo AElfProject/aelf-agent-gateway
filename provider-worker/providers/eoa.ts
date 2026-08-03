@@ -14,6 +14,10 @@ import {
   WorkerJournalError
 } from "../journal.js";
 import { WorkerRpcError } from "../rpc.js";
+import {
+  isDomainOperation,
+  planDomainContractOperation
+} from "./domain-contract-planner.js";
 
 export interface PreparedSignedTransaction {
   txId: string;
@@ -862,6 +866,14 @@ async function resolveContractOperation(
       ),
       methodName: requirePublicText(payload.methodName, "method name"),
       params: requireRecord(payload.params)
+    };
+  }
+  if (isDomainOperation(input.operation)) {
+    const planned = planDomainContractOperation(input);
+    return {
+      contractAddress: stripAelfAddress(planned.contractAddress),
+      methodName: planned.methodName,
+      params: planned.params as Record<string, unknown>
     };
   }
   throw new WorkerRpcError("METHOD_NOT_SUPPORTED", false);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  nyxIdRequiredCatalogOperations,
+  nyxIdV030RequiredCatalogOperations,
   validateNyxIdCatalogContract
 } from "../../src/domain/nyxid-catalog-contract.js";
 import {
@@ -13,14 +13,14 @@ describe("NyxID catalog contract validation", () => {
   it("accepts a catalog containing the approved Gateway operationIds and safe send body", () => {
     const result = validateNyxIdCatalogContract(buildCatalogDocument());
 
-    expect(nyxIdRequiredCatalogOperations).toHaveLength(38);
+    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(65);
 
-    expect(nyxIdRequiredCatalogOperations).toContainEqual({
+    expect(nyxIdV030RequiredCatalogOperations).toContainEqual({
       method: "get",
       path: "/wallets/{walletId}/portfolio",
       operationId: "getAelfPortfolio"
     });
-    expect(nyxIdRequiredCatalogOperations).toEqual(
+    expect(nyxIdV030RequiredCatalogOperations).toEqual(
       expect.arrayContaining([
         { method: "post", path: "/wallets/{walletId}/active", operationId: "setAelfActiveWallet" },
         { method: "get", path: "/wallets/{walletId}/tokens", operationId: "getAelfTokenList" },
@@ -45,9 +45,10 @@ describe("NyxID catalog contract validation", () => {
       unsafeSendAelfTransferReasons: [],
       unsafeSendAelfContractWriteReasons: [],
       unsafeSendAelfCaRecoverReasons: [],
-      unsafeSendAelfGuardianMutationReasons: []
+      unsafeSendAelfGuardianMutationReasons: [],
+      unsafeDomainSendReasons: []
     });
-    expect(nyxIdRequiredCatalogOperations).toEqual(
+    expect(nyxIdV030RequiredCatalogOperations).toEqual(
       expect.arrayContaining([
         { method: "post", path: "/ca/recover/prepare", operationId: "prepareAelfCaRecover" },
         { method: "post", path: "/ca/recover/send", operationId: "sendAelfCaRecover" },
@@ -209,6 +210,21 @@ describe("NyxID catalog contract validation", () => {
     ]);
   });
 
+  it("fails loudly when a domain send accepts mutable transaction fields", () => {
+    const document = buildCatalogDocument();
+    const schema = readSendSchema(document, "/nfts/purchases/send");
+    schema.properties.contract = { type: "string" };
+    schema.required.push("contract");
+
+    const result = validateNyxIdCatalogContract(document);
+
+    expect(result.valid).toBe(false);
+    expect(result.unsafeDomainSendReasons).toEqual([
+      "sendAelfNftPurchase fields are [contract, prepareId]",
+      "sendAelfNftPurchase required fields are [contract, prepareId]"
+    ]);
+  });
+
   it("builds the scriptable verifier app in local-safe test mode", async () => {
     expect(catalogVerifierGatewayConfig.nodeEnv).toBe("test");
 
@@ -231,7 +247,13 @@ describe("NyxID catalog contract validation", () => {
     document.paths["/unexpected"] = { get: { operationId: "unexpectedAelfCapability" } };
     document.paths["/forbidden"] = { post: { operationId: "importAelfWallet" } };
     document.paths["/duplicate"] = { get: { operationId: "getAelfGatewayHealth" } };
-    for (const path of ["/transfers/send", "/contracts/write/send", "/ca/recover/send", "/ca/guardians/send"]) {
+    for (const path of [
+      "/transfers/send",
+      "/contracts/write/send",
+      "/ca/recover/send",
+      "/ca/guardians/send",
+      "/defi/awaken/swaps/send"
+    ]) {
       const schema = readSendSchema(document, path);
       schema.properties.extra = { type: "string" };
     }
@@ -245,7 +267,8 @@ describe("NyxID catalog contract validation", () => {
         expect.stringContaining("sendAelfTransfer fields"),
         expect.stringContaining("sendAelfContractWrite fields"),
         expect.stringContaining("sendAelfCaRecover fields"),
-        expect.stringContaining("sendAelfGuardianMutation fields")
+        expect.stringContaining("sendAelfGuardianMutation fields"),
+        expect.stringContaining("sendAelfAwakenSwap fields")
       ])
     );
     expect(formatValidationFailures(validateNyxIdCatalogContract(buildCatalogDocument()))).toEqual([]);
@@ -264,7 +287,7 @@ function buildCatalogDocument(): {
     paths: {}
   };
 
-  for (const operation of nyxIdRequiredCatalogOperations) {
+  for (const operation of nyxIdV030RequiredCatalogOperations) {
     const pathItem = document.paths[operation.path] ?? {};
     document.paths[operation.path] = pathItem;
     pathItem[operation.method] =
@@ -298,7 +321,10 @@ function isPrepareIdOnlySendOperation(operationId: string): boolean {
     "sendAelfContractWrite",
     "sendAelfCaRecover",
     "sendAelfGuardianMutation"
-  ].includes(operationId);
+  ].includes(operationId) ||
+    operationId.startsWith("sendAelfAwaken") ||
+    operationId.startsWith("sendAelfDao") ||
+    operationId.startsWith("sendAelfNft");
 }
 
 function readSendSchema(document: ReturnType<typeof buildCatalogDocument>, path: string): {

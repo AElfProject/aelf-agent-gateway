@@ -7,6 +7,7 @@ import {
   workerMethodValues,
   type ProviderWorkerRpc
 } from "../../src/adapters/provider-worker-contract.js";
+import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
 import type { RuntimeConfig } from "../../src/config/env.js";
 import { NyxIdentityService } from "../../src/services/nyx-identity-service.js";
 
@@ -270,6 +271,7 @@ function productionLikeRuntimeConfig(): RuntimeConfig {
       startupTimeoutMs: 1_000,
       requestTimeoutMs: 1_000
     },
+    domainProviders: loadDomainProviderConfig({}),
     writeMode: "enabled"
   };
 }

@@ -1,0 +1,308 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  formatDomainProviderDoctorReport,
+  hasBlockingDoctorCheck,
+  runDomainProviderDoctor,
+  type DomainProviderDoctorIo
+} from "../../scripts/domain-provider-doctor.js";
+import { nyxIdV030RequiredCatalogOperations } from "../../src/domain/nyxid-catalog-contract.js";
+
+const providerPackageJson = JSON.stringify({
+  dependencies: {
+    "@awaken-finance/agent-kit": "1.2.4",
+    "@tomorrowdao/agent-skills": "0.2.0",
+    "@eforest-finance/agent-skills": "0.4.3"
+  }
+});
+
+const bundleExports: Record<string, Record<string, unknown>> = {
+  "awaken-agent-kit.mjs": functions([
+    "getAwakenLiquidityPositions",
+    "getAwakenPair",
+    "getAwakenSwapQuote"
+  ]),
+  "tomorrowdao-agent-skills.mjs": functions([
+    "getTomorrowDaoProposalContext",
+    "getTomorrowDaoNetworkProposal",
+    "listTomorrowDaoNetworkProposals",
+    "listTomorrowDaoProposalDiscussions"
+  ]),
+  "eforest-agent-skills.mjs": functions([
+    "getForestSchema",
+    "getReadonlyForestNetworkConfig",
+    "validateForestSchema"
+  ])
+};
+
+describe("domain provider doctor read-only boundary", () => {
+  it("checks pins, bundle imports, GET-only runtime contracts, worker, catalog, and every domain phase", async () => {
+    const requests: Array<{ url: URL; method: string; authorization?: string }> = [];
+    const io = passingIo(async (url, init) => {
+      requests.push({
+        url,
+        method: init.method,
+        ...(init.authorization === undefined ? {} : { authorization: init.authorization })
+      });
+      if (url.pathname === "/health") {
+        return { ok: true };
+      }
+      if (url.pathname === "/openapi.json") {
+        return openApiFixture();
+      }
+      return readinessFixture();
+    });
+    const env = configuredEnvironment();
+
+    const report = await runDomainProviderDoctor({
+      env,
+      io,
+      now: () => new Date("2026-08-04T00:00:00.000Z")
+    });
+
+    expect(report.readOnly).toBe(true);
+    expect(report.generatedAt).toBe("2026-08-04T00:00:00.000Z");
+    expect(report.checks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "dependency-pins", status: "PASS" }),
+        expect.objectContaining({ id: "bundle-imports", status: "PASS" }),
+        expect.objectContaining({ id: "endpoint-config", status: "PASS" }),
+        expect.objectContaining({ id: "catalog-contract", status: "PASS" }),
+        expect.objectContaining({ id: "gateway-read-endpoints", status: "PASS" }),
+        expect.objectContaining({ id: "worker-readiness", status: "PASS" })
+      ])
+    );
+    for (const domain of Object.values(report.domains)) {
+      expect(domain.read.status).toBe("PASS");
+      expect(domain.prepare.status).toBe("PASS");
+      expect(domain.send.status).toBe("PASS");
+    }
+    expect(hasBlockingDoctorCheck(report)).toBe(false);
+    expect(requests.map(({ url, method }) => `${method} ${url.pathname}`)).toEqual([
+      "GET /health",
+      "GET /openapi.json",
+      "GET /admin/operator-readiness"
+    ]);
+    expect(requests.every(({ authorization }) => authorization === "Bearer local-doctor-token")).toBe(true);
+
+    const output = formatDomainProviderDoctorReport(report);
+    expect(output).toContain("read-only=true");
+    expect(output).toContain("catalog-contract: PASS");
+    expect(output).not.toContain("local-doctor-token");
+    expect(output).not.toContain("/Users/");
+    expect(JSON.stringify(report)).not.toContain("local-doctor-token");
+  });
+
+  it("reports disabled/unconfigured live checks as NOT_RUN without creating requests", async () => {
+    const requestJson = vi.fn<DomainProviderDoctorIo["requestJson"]>();
+    const report = await runDomainProviderDoctor({
+      env: {
+        NODE_ENV: "test",
+        GATEWAY_WRITE_MODE: "disabled",
+        PORTKEY_WORKER_MODE: "disabled"
+      },
+      io: passingIo(requestJson)
+    });
+
+    expect(requestJson).not.toHaveBeenCalled();
+    expect(report.checks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "gateway-read-endpoints", status: "NOT_RUN" }),
+        expect.objectContaining({ id: "worker-readiness", status: "NOT_RUN" })
+      ])
+    );
+    for (const domain of Object.values(report.domains)) {
+      expect(domain).toMatchObject({
+        read: { status: "NOT_RUN" },
+        prepare: { status: "NOT_RUN" },
+        send: { status: "NOT_RUN" }
+      });
+    }
+    expect(hasBlockingDoctorCheck(report)).toBe(false);
+  });
+
+  it("fails closed with sanitized prerequisites for dependency, bundle, URL, and runtime drift", async () => {
+    const io = passingIo(async (url) => {
+      if (url.pathname === "/openapi.json") {
+        const drifted = openApiFixture();
+        delete drifted.paths["/nfts/transfers/send"];
+        return drifted;
+      }
+      if (url.pathname === "/admin/operator-readiness") {
+        const readiness = readinessFixture();
+        readiness.worker = { mode: "managed", status: "degraded", healthy: false };
+        readiness.domainProviders.eforest.send = { configured: false, status: "degraded" };
+        return readiness;
+      }
+      return { ok: true };
+    }, {
+      packageJson: providerPackageJson.replace('"1.2.4"', '"latest"'),
+      missingBundle: "eforest-agent-skills.mjs"
+    });
+
+    const report = await runDomainProviderDoctor({ env: configuredEnvironment(), io });
+    const output = formatDomainProviderDoctorReport(report);
+
+    expect(hasBlockingDoctorCheck(report)).toBe(true);
+    expect(report.checks).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "dependency-pins", status: "BLOCKED_EXTERNAL" }),
+        expect.objectContaining({ id: "bundle-imports", status: "BLOCKED_EXTERNAL" }),
+        expect.objectContaining({ id: "catalog-contract", status: "BLOCKED_EXTERNAL" }),
+        expect.objectContaining({ id: "worker-readiness", status: "BLOCKED_EXTERNAL" })
+      ])
+    );
+    expect(report.domains.eforest.send).toMatchObject({
+      status: "BLOCKED_EXTERNAL",
+      prerequisite: expect.stringContaining("worker")
+    });
+    expect(Object.values(report.domains).map((domain) => domain.send.status)).toEqual([
+      "BLOCKED_EXTERNAL",
+      "BLOCKED_EXTERNAL",
+      "BLOCKED_EXTERNAL"
+    ]);
+    expect(output).not.toContain("https://gateway.internal.example");
+    expect(output).not.toContain("local-doctor-token");
+    expect(output).not.toMatch(/private[_-]?key|mnemonic|raw signed/iu);
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["degraded", { mode: "managed", status: "degraded", healthy: false }]
+  ])("blocks every runtime send when worker readiness is %s", async (_case, worker) => {
+    const io = passingIo(async (url) => {
+      if (url.pathname === "/openapi.json") {
+        return openApiFixture();
+      }
+      if (url.pathname === "/admin/operator-readiness") {
+        return { ...readinessFixture(), worker };
+      }
+      return { ok: true };
+    });
+
+    const report = await runDomainProviderDoctor({ env: configuredEnvironment(), io });
+
+    expect(report.checks).toContainEqual(expect.objectContaining({
+      id: "worker-readiness",
+      status: "BLOCKED_EXTERNAL"
+    }));
+    for (const domain of Object.values(report.domains)) {
+      expect(domain.send).toMatchObject({
+        status: "BLOCKED_EXTERNAL",
+        prerequisite: expect.stringContaining("worker")
+      });
+    }
+  });
+
+  it.each([
+    ["missing", undefined],
+    ["non-object", "ready"],
+    ["missing forbidden count", { status: "ready", requiredOperationIds: 65 }]
+  ])("blocks a runtime catalog readiness payload that is %s", async (_case, catalog) => {
+    const io = passingIo(async (url) => {
+      if (url.pathname === "/openapi.json") {
+        return openApiFixture();
+      }
+      if (url.pathname === "/admin/operator-readiness") {
+        return { ...readinessFixture(), catalog };
+      }
+      return { ok: true };
+    });
+
+    const report = await runDomainProviderDoctor({ env: configuredEnvironment(), io });
+    const catalogCheck = report.checks.find((check) => check.id === "catalog-contract");
+
+    expect(catalogCheck).toMatchObject({
+      status: "BLOCKED_EXTERNAL",
+      prerequisite: expect.stringContaining("runtime/catalog")
+    });
+    expect(catalogCheck?.detail).not.toContain("readiness match");
+  });
+});
+
+function passingIo(
+  requestJson: DomainProviderDoctorIo["requestJson"],
+  options: { packageJson?: string; missingBundle?: string } = {}
+): DomainProviderDoctorIo {
+  return {
+    readTextFile: vi.fn(async () => options.packageJson ?? providerPackageJson),
+    importModule: vi.fn(async (path) => {
+      const file = path.split("/").at(-1) ?? "";
+      if (file === options.missingBundle) {
+        throw new Error("bundle unavailable at a private build path");
+      }
+      return bundleExports[file] ?? {};
+    }),
+    requestJson: vi.fn(requestJson)
+  };
+}
+
+function configuredEnvironment(): Record<string, string> {
+  return {
+    NODE_ENV: "test",
+    GATEWAY_WRITE_MODE: "enabled",
+    PORTKEY_WORKER_MODE: "managed",
+    DOMAIN_PROVIDER_DOCTOR_BASE_URL: "https://gateway.internal.example",
+    DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN: "local-doctor-token",
+    AWAKEN_PROVIDER_ENABLED: "true",
+    AWAKEN_API_BASE_URL: "https://awaken.example",
+    TOMORROWDAO_PROVIDER_ENABLED: "true",
+    TOMORROWDAO_API_BASE_URL: "https://dao.example",
+    EFOREST_PROVIDER_ENABLED: "true",
+    EFOREST_API_BASE_URL: "https://eforest.example"
+  };
+}
+
+function readinessFixture() {
+  const readyDomain = {
+    enabled: true,
+    read: { configured: true, status: "ready" },
+    prepare: { configured: true, status: "ready" },
+    send: { configured: true, status: "ready" }
+  };
+  return {
+    ok: true,
+    worker: { mode: "managed", status: "ready", healthy: true },
+    catalog: {
+      status: "ready",
+      requiredOperationIds: 65,
+      requiredOperationCount: 65,
+      forbiddenOperationIdsPresent: 0
+    },
+    domainProviders: {
+      awaken: structuredClone(readyDomain),
+      tomorrowDao: structuredClone(readyDomain),
+      eforest: structuredClone(readyDomain)
+    }
+  };
+}
+
+function openApiFixture(): { paths: Record<string, Record<string, unknown>> } {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const operation of nyxIdV030RequiredCatalogOperations) {
+    paths[operation.path] ??= {};
+    paths[operation.path]![operation.method] = {
+      operationId: operation.operationId,
+      ...(operation.operationId.startsWith("sendAelf")
+        ? {
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["prepareId"],
+                    properties: { prepareId: { type: "string" } }
+                  }
+                }
+              }
+            }
+          }
+        : {})
+    };
+  }
+  return { paths };
+}
+
+function functions(names: readonly string[]): Record<string, unknown> {
+  return Object.fromEntries(names.map((name) => [name, () => undefined]));
+}

@@ -6,7 +6,7 @@ aelf Agent Gateway is a local or private-network query and execution gateway for
 
 Security boundary: private keys, mnemonics, wallet passwords, raw keystores, raw signed transactions, and signer internals never enter NyxID and are never returned by agent-facing APIs, logs, or audit exports.
 
-> Release status: version 0.2.0 includes an isolated provider worker, EOA/CA provisioning, CA guardian authorization, and durable exactly-once dispatch. Repository and two-instance single-dispatch tests pass against PostgreSQL 16.14. Hosted NyxID plus the tDVV EOA prepare/approve/send/duplicate-send flow has live evidence. A dedicated `wallet:write` scope, live CA validation, a controlled AELF transfer, and a 48-hour observation window remain release blockers. See the [release evidence](docs/v0.2.0-release-evidence.md).
+> Release status: the v0.3.0 runtime/catalog now has 65 curated operations, including Gateway-owned read/prepare/send boundaries for Awaken, TomorrowDAO, and eForest. Automated evidence does not grant external rights. Without a funded tDVV wallet, DAO proposer/voter authority, or NFT creator/owner/market assets, live evidence is explicitly `BLOCKED_EXTERNAL` or `NOT_RUN`; fixtures are never invented. See the [v0.2.0 release evidence](docs/v0.2.0-release-evidence.md) and [v0.3.0 capability evidence](docs/v0.3.0-agent-capabilities-live-evidence.md).
 
 ## Architecture
 
@@ -16,7 +16,7 @@ AI Agent
   -> NyxID Credential Node (localhost/private routing)
   -> aelf-agent-gateway
        -> 0600 Unix socket -> isolated Portkey EOA/CA worker
-       -> aelf node / AelfScan provider
+       -> aelf node / AelfScan / Awaken / TomorrowDAO / eForest providers
        -> SQLite or Postgres
        -> local approval and audit UI
 ```
@@ -32,7 +32,7 @@ prepare -> human approval -> send(prepareId only) -> transaction polling
 | Capability | Status | Notes |
 | --- | --- | --- |
 | Fastify REST API, OpenAPI 3.1, Swagger UI | Implemented | `/openapi.json`, `/docs` |
-| NyxID operation catalog | Implemented | Exact allowlist of 38 operationIds; unknown tools fail closed |
+| NyxID operation catalog | Implemented | Exact allowlist of 65 operationIds; the original 38 operationIds remain compatible; unknown tools fail closed |
 | Bearer auth, NyxID JWT/delegation, owner isolation | Implemented | Production verifies signature, issuer, audience, scope, and expiry |
 | SQLite persistence | Implemented | Default: `data/aelf-agent-gateway.sqlite` |
 | Postgres persistence | Tested with a real database | Repository contract and two-instance single-dispatch tests pass |
@@ -43,6 +43,9 @@ prepare -> human approval -> send(prepareId only) -> transaction polling
 | Portfolio and token list | Concrete provider | Timeout and circuit breaker included |
 | Contract view/write allowlist | Concrete provider, default off | Writes require an exact allowlist and approval |
 | Portkey CA create/auth/write | Local worker, default off | Uses `@portkey/ca-agent-skills@2.3.0`; live CA validation is pending |
+| Awaken reads and swaps | Implemented, writes default off | Curated reads from `@awaken-finance/agent-kit@1.2.4`; insufficient allowance creates an exact/capped approval prerequisite before the swap is prepared again |
+| TomorrowDAO reads, proposals, and votes | Implemented, writes default off | Curated reads from `@tomorrowdao/agent-skills@0.2.0`; live writes require real DAO authority, a proposal fixture, and explicit contracts/caps |
+| eForest NFT read/create/list/buy/transfer | Implemented, writes default off | Curated schemas/read boundary from `@eforest-finance/agent-skills@0.4.3`; live writes require creator/owner rights and real marketplace assets |
 | Durable dispatch | Implemented | Atomic claim and encrypted signed-transaction journal |
 | Local approval and admin audit UI/export | Implemented | Protected by bearer auth and owner/admin identity |
 | Secret scan, redaction, and CI gates | Implemented | Build, contract, security, provider, coverage, Postgres, dependency, and load gates |
@@ -178,12 +181,26 @@ pnpm run doctor:nyxid-remote
 
 The doctor performs redacted checks for login, Credential Node routing, the 38/38 catalog, JWT/JWKS, worker, real EOA, Postgres, AELF/tDVV, AelfScan, dispatch reconciliation, and transaction polling. It does not create wallets, approve requests, sign, or send transactions. See the [NyxID Remote Machine Acceptance Guide](docs/nyxid-remote-acceptance.md) for setup, MCP configuration, read checks, the tDVV write acceptance flow, and troubleshooting.
 
+The v0.3.0 domain-provider doctor is a separate, strictly read-only check. It reads dependency pins, imports already-built read-only bundles, and validates endpoint/configuration plus the 65-operation contract. Only when `DOMAIN_PROVIDER_DOCTOR_BASE_URL` is explicitly set does it issue `GET /health`, `GET /openapi.json`, and `GET /admin/operator-readiness`. It never starts the Gateway, migrates a database, creates a wallet/intent/approval/transaction, or invokes prepare/send. The admin token is used only as a request header and is never printed.
+
+```bash
+pnpm build:provider-skills
+pnpm doctor:domain-providers
+
+# Optional GET-only readiness against a running private Gateway; inject the token locally.
+DOMAIN_PROVIDER_DOCTOR_BASE_URL=http://127.0.0.1:8787 \
+DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN="$LOCAL_ADMIN_TOKEN" \
+pnpm doctor:domain-providers
+```
+
+Every domain reports `read`, `prepare`, and `send` separately. `NOT_RUN` means the feature or live target was not explicitly enabled; `BLOCKED_EXTERNAL` means the printed prerequisite must be satisfied first. See the [v0.3.0 live checklist](docs/v0.3.0-agent-capabilities-live-checklist.md) for fixtures and rollback.
+
 ## OpenAPI / MCP Operations
 
 The section below is generated from the runtime OpenAPI document and the exact catalog contract. NyxID turns each `operationId` into a typed MCP tool. CI rejects drift in either language README.
 
 <!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->
-### NyxID Exact Catalog (38)
+### NyxID Exact Catalog (65)
 
 | Method | Path | operationId |
 | --- | --- | --- |
@@ -225,9 +242,36 @@ The section below is generated from the runtime OpenAPI document and the exact c
 | GET | `/admin/audit-events/export` | `exportAelfAuditEvents` |
 | GET | `/admin/metrics` | `listAelfGatewayMetrics` |
 | GET | `/admin/operator-readiness` | `getAelfOperatorReadiness` |
+| GET | `/defi/awaken/quotes` | `getAelfAwakenSwapQuote` |
+| GET | `/defi/awaken/pairs` | `getAelfAwakenPair` |
+| GET | `/wallets/{walletId}/defi/awaken/positions` | `getAelfAwakenLiquidityPositions` |
+| POST | `/defi/awaken/swaps/prepare` | `prepareAelfAwakenSwap` |
+| POST | `/defi/awaken/swaps/send` | `sendAelfAwakenSwap` |
+| GET | `/dao/network/proposals` | `listAelfDaoNetworkProposals` |
+| GET | `/dao/network/proposals/{proposalId}` | `getAelfDaoNetworkProposal` |
+| GET | `/dao/proposals/{proposalId}/context` | `getAelfDaoProposalContext` |
+| GET | `/dao/proposals/{proposalId}/discussions` | `listAelfDaoProposalDiscussions` |
+| POST | `/dao/proposals/prepare` | `prepareAelfDaoProposal` |
+| POST | `/dao/proposals/send` | `sendAelfDaoProposal` |
+| POST | `/dao/votes/prepare` | `prepareAelfDaoVote` |
+| POST | `/dao/votes/send` | `sendAelfDaoVote` |
+| GET | `/nfts/collections/{symbol}` | `getAelfNftCollection` |
+| GET | `/nfts/items/{symbol}` | `getAelfNftItem` |
+| GET | `/nfts/items/{symbol}/market` | `getAelfNftMarketDetail` |
+| GET | `/nfts/items/{symbol}/quote` | `getAelfNftPriceQuote` |
+| POST | `/nfts/collections/prepare` | `prepareAelfNftCollectionCreate` |
+| POST | `/nfts/collections/send` | `sendAelfNftCollectionCreate` |
+| POST | `/nfts/items/prepare` | `prepareAelfNftItemCreate` |
+| POST | `/nfts/items/send` | `sendAelfNftItemCreate` |
+| POST | `/nfts/listings/prepare` | `prepareAelfNftListing` |
+| POST | `/nfts/listings/send` | `sendAelfNftListing` |
+| POST | `/nfts/purchases/prepare` | `prepareAelfNftPurchase` |
+| POST | `/nfts/purchases/send` | `sendAelfNftPurchase` |
+| POST | `/nfts/transfers/prepare` | `prepareAelfNftTransfer` |
+| POST | `/nfts/transfers/send` | `sendAelfNftTransfer` |
 <!-- END GENERATED:NYXID_OPENAPI_CATALOG -->
 
-All four agent-facing `send` operations accept only `prepareId` and reject additional properties. `POST /wallets` and all four `*/prepare` operations require `idempotencyKey`. A synchronous EOA create returns `201`; an asynchronous or CA create returns `202 provisioning`. Concurrent sends for one `prepareId` return `202 SEND_IN_PROGRESS` without signing again. CA writes additionally require a `READY` authorization session bound to the same `prepareId`. Verification codes and guardian proofs are write-only, single-request inputs and never enter the Gateway database, logs, audit events, or worker responses.
+Every agent-facing `send` operation accepts only `prepareId` and rejects additional properties. Every write passes through immutable prepare, same-owner human approval, and durable send; an agent cannot replace route, contract, amount, recipient, or provider payload at send time. Concurrent sends for one `prepareId` return `202 SEND_IN_PROGRESS` without signing again. CA writes additionally require a `READY` authorization session bound to the same prepare target. Verification codes and guardian proofs are write-only, single-request inputs and never enter the Gateway database, logs, audit events, or worker responses.
 
 Pinned provider versions:
 
@@ -235,6 +279,11 @@ Pinned provider versions:
 - `@portkey/ca-agent-skills@2.3.0`
 - `@blockchain-forever/aelf-node-skill@0.1.3`
 - `@aelfscan/agent-skills@0.2.2`
+- `@awaken-finance/agent-kit@1.2.4`
+- `@tomorrowdao/agent-skills@0.2.0`
+- `@eforest-finance/agent-skills@0.4.3`
+
+The legacy `nyxIdRequiredCatalogOperations` alias intentionally retains the first 38 v0.2 operations. Runtime validation and the generated list above use the v0.3 65-operation contract.
 
 ### Local-Only Routes
 
@@ -280,6 +329,17 @@ Pinned provider versions:
 | `CONTRACT_ALLOWLIST_JSON` | Structured contract/method/parameter allowlist |
 | `GATEWAY_ADVANCED_APPROVAL_POLICY_JSON` | Daily/weekly limits, address book, and related policy |
 | `TX_POLLER_ENABLED` | Transaction reconciliation worker; default `false` |
+| `AWAKEN_PROVIDER_ENABLED` / `AWAKEN_API_BASE_URL` | Awaken read flag and reviewed API endpoint |
+| `AWAKEN_WRITE_ENABLED_AELF` / `AWAKEN_WRITE_ENABLED_TDVV` | Per-chain swap write flags; default `false` |
+| `AWAKEN_*_TOKEN_CONTRACT` / `AWAKEN_*_SWAP_HOOK_CONTRACT` | Exact per-chain contracts, required when writes are enabled |
+| `AWAKEN_ALLOWANCE_MODE` / `AWAKEN_MAX_AMOUNT_BY_SYMBOL_JSON` / `AWAKEN_MAX_SLIPPAGE_BPS` | Exact-only allowance and bounded amount/slippage policy |
+| `TOMORROWDAO_PROVIDER_ENABLED` / `TOMORROWDAO_API_BASE_URL` / `TOMORROWDAO_AUTH_BASE_URL` | DAO read/write endpoints; auth endpoint is required for writes |
+| `TOMORROWDAO_WRITE_ENABLED_*` / `TOMORROWDAO_*_DAO_CONTRACT` / `*_PROPOSAL_CONTRACT` / `*_VOTE_CONTRACT` | Per-chain DAO writes and exact contracts |
+| `TOMORROWDAO_PROPOSAL_TARGET_ALLOWLIST` / `TOMORROWDAO_MAX_VOTE_AMOUNT` | Proposal target allowlist and vote cap |
+| `EFOREST_PROVIDER_ENABLED` / `EFOREST_API_BASE_URL` / `EFOREST_CMS_BASE_URL` | NFT read/API/CMS endpoints; CMS is required for writes |
+| `EFOREST_WRITE_ENABLED_*` / `EFOREST_*_COLLECTION_CONTRACT` / `*_MULTITOKEN_CONTRACT` / `*_MARKET_CONTRACT` | Per-chain NFT writes and exact contracts |
+| `EFOREST_MAX_SUPPLY` / `EFOREST_MAX_PAYMENT_BY_SYMBOL_JSON` / `EFOREST_ALLOWED_SYMBOL_PREFIXES` | Collection supply, purchase cap, and permitted symbol prefixes |
+| `DOMAIN_PROVIDER_DOCTOR_BASE_URL` / `DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN` | Optional GET-only live target/token; the doctor never prints the token |
 
 See the [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md) for complete production configuration, Postgres, Credential Node, startup, readiness, and rollback procedures.
 
@@ -287,11 +347,12 @@ See the [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md) for complete
 
 - Agent-facing private-key, mnemonic, keystore export, wallet backup/import/delete.
 - Arbitrary raw contract sends, raw CA forwarding, or unlimited token approvals.
-- Cross-chain/eBridge, Awaken DEX, or DAO/governance writes.
+- Generic provider-native/MCP dispatch, unbounded allowance, or DEX/DAO/NFT writes outside Gateway prepare/approval/send.
 - Mobile push approval or a public/operator SaaS dashboard.
 - Hardware wallets, MPC, or an external signer daemon.
 - Live CA mutation, a controlled AELF mainnet transfer, and the 48-hour observation gate remain pending.
 - Mainnet CA and contract writes are not version 0.2.0 pilot requirements.
+- DAO/NFT live writes remain `BLOCKED_EXTERNAL` without real proposer/voter/creator/owner rights and disposable test assets; a mainnet action is not a substitute.
 
 ## Verification
 
@@ -307,6 +368,7 @@ pnpm verify:catalog
 pnpm verify:completion
 pnpm smoke:load
 pnpm audit:dependencies
+pnpm doctor:domain-providers
 GATEWAY_POSTGRES_TEST_DSN=postgresql://... pnpm verify:release
 ```
 
@@ -321,6 +383,8 @@ Automated coverage includes schemas, negative JWT cases, owner isolation, redact
 - [NyxID Remote Machine Acceptance](docs/nyxid-remote-acceptance.md)
 - [v0.2.0 Live Pilot Checklist](docs/v0.2.0-live-pilot-checklist.md)
 - [v0.2.0 Release Evidence](docs/v0.2.0-release-evidence.md)
+- [v0.3.0 Agent Capabilities Live Checklist](docs/v0.3.0-agent-capabilities-live-checklist.md)
+- [v0.3.0 Agent Capabilities Live Evidence](docs/v0.3.0-agent-capabilities-live-evidence.md)
 - [Project Review 2026-07-10](docs/project-review-2026-07-10.md)
 - [Open-Source Readiness Review 2026-08-03](docs/open-source-readiness-review-2026-08-03.md)
 - [NyxID](https://github.com/ChronoAIProject/NyxID)

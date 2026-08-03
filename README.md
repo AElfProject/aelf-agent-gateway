@@ -6,7 +6,7 @@
 
 核心安全原则：private key、mnemonic、wallet password、raw keystore、raw signed transaction 和 signer internals 不进入 NyxID，不出现在 agent-facing API、日志或审计导出中。
 
-> 当前交付状态：0.2.0 已在仓库内提供隔离 provider worker、EOA/CA provisioning、CA guardian auth、durable exactly-once dispatch，并通过真实 PostgreSQL 16.14 的 repository 与双实例 single-dispatch 测试。hosted NyxID + tDVV EOA prepare/approve/send/duplicate-send 已完成 live proof；dedicated `wallet:write` scope、CA live、受控 AELF 小额资金和连续 48 小时观察仍为 release blocker，详见 [发布证据](docs/v0.2.0-release-evidence.md)。
+> 当前交付状态：v0.3.0 runtime/catalog 已扩展到 65 个 curated operation，包含 Awaken、TomorrowDAO 与 eForest 的 Gateway-owned read/prepare/send 边界。自动化证据不等于外部权限：缺少受资助 tDVV wallet、DAO proposer/voter 权限或 NFT creator/owner/market asset 时，live evidence 明确标为 `BLOCKED_EXTERNAL` 或 `NOT_RUN`，不会伪造 fixture。v0.2.0 hosted NyxID + tDVV EOA 证据仍见[发布证据](docs/v0.2.0-release-evidence.md)，v0.3.0 状态见[能力证据](docs/v0.3.0-agent-capabilities-live-evidence.md)。
 
 ## 架构
 
@@ -16,7 +16,7 @@ AI Agent
   -> NyxID Credential Node (localhost/private routing)
   -> aelf-agent-gateway
        -> 0600 Unix socket -> isolated Portkey EOA/CA worker
-       -> aelf node / AelfScan provider
+       -> aelf node / AelfScan / Awaken / TomorrowDAO / eForest providers
        -> SQLite or Postgres
        -> local approval and audit UI
 ```
@@ -32,7 +32,7 @@ prepare -> human approval -> send(prepareId only) -> transaction polling
 | 能力 | 当前状态 | 说明 |
 | --- | --- | --- |
 | Fastify REST API、OpenAPI 3.1、Swagger UI | 已实现 | `/openapi.json`、`/docs` |
-| NyxID operation catalog | 已实现 | 38 个 operationId exact allowlist；未知工具 fail closed |
+| NyxID operation catalog | 已实现 | 65 个 operationId exact allowlist；保留原 38 个 operationId 兼容性；未知工具 fail closed |
 | Bearer auth、NyxID JWT/delegation、owner isolation | 已实现 | production 强制验签 signature、issuer、audience、scope、expiry；伪造 headers 不授予身份或 admin |
 | SQLite persistence | 已实现 | 默认 `data/aelf-agent-gateway.sqlite` |
 | Postgres persistence | 已实现并通过真实 DB 测试 | PostgreSQL 16.14 repository contract 与两个 Gateway 实例 single-dispatch 通过；release gate 禁止 skip |
@@ -43,6 +43,9 @@ prepare -> human approval -> send(prepareId only) -> transaction polling
 | Portfolio/token list | concrete provider 已装配 | Portkey asset API adapter 带 timeout 与 circuit breaker；外部服务不可用时 fail closed |
 | Contract view/write allowlist | concrete provider 已装配，default-off | 使用独立 chain RPC；write 需要 exact allowlist、审批和 durable dispatch |
 | Portkey CA create/auth/write | 已接入本地 worker，default-off | 使用 `@portkey/ca-agent-skills@2.3.0`；registration/recovery 仍需 live 环境验收 |
+| Awaken read/swap | 已实现，write default-off | `@awaken-finance/agent-kit@1.2.4` curated reads；allowance 不足时先生成 exact/capped approval prerequisite，再重新 prepare swap |
+| TomorrowDAO read/proposal/vote | 已实现，write default-off | `@tomorrowdao/agent-skills@0.2.0` curated reads；live write 需要真实 DAO 权限、proposal fixture 与显式 contract/cap 配置 |
+| eForest NFT read/create/list/buy/transfer | 已实现，write default-off | `@eforest-finance/agent-skills@0.4.3` curated schema/read boundary；live write 需要 creator/owner 权限和真实 marketplace asset |
 | Durable dispatch | 已实现 | 原子 claim；加密 signed transaction journal；并发/restart 不重复签名 |
 | Local approval UI、admin audit dashboard/export | 已实现 | 受 Bearer 和 owner/admin scope 保护 |
 | Secret scanning、redaction、CI | 已实现 | release gate 包含 build/lint/full/contract/security/provider/coverage/Postgres/dependency/load checks |
@@ -176,12 +179,26 @@ bash scripts/nyxid-remote-doctor.sh
 
 doctor 会脱敏检查登录、Credential Node route、38/38 catalog、JWT/JWKS、worker、real EOA、Postgres、AELF/tDVV、AelfScan、dispatch reconciler 与 poller，不会创建钱包、审批、签名或发送交易。安装、MCP 配置、read checks、tDVV EOA prepare -> approve -> send -> duplicate-send 验收和故障处理见 [NyxID 远程机器验收手册](docs/nyxid-remote-acceptance.md)。
 
+v0.3.0 domain provider doctor 是另一个严格只读检查：它读取 dependency pins、import 已构建的 read-only bundles，并校验 endpoint/config 与 65-operation contract。只有显式设置 `DOMAIN_PROVIDER_DOCTOR_BASE_URL` 时，它才向 Gateway 发出 `GET /health`、`GET /openapi.json` 和 `GET /admin/operator-readiness`。它不启动 Gateway、不迁移数据库、不创建 wallet/intent/approval/transaction，也不调用 prepare/send；admin token 仅进入 request header，永不输出。
+
+```bash
+pnpm build:provider-skills
+pnpm doctor:domain-providers
+
+# 可选：对已运行的私有 Gateway 做 GET-only readiness；token 从本地 secret store 注入。
+DOMAIN_PROVIDER_DOCTOR_BASE_URL=http://127.0.0.1:8787 \
+DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN="$LOCAL_ADMIN_TOKEN" \
+pnpm doctor:domain-providers
+```
+
+每个 domain 分别报告 `read`、`prepare`、`send`。`NOT_RUN` 表示功能关闭或没有显式 live target；`BLOCKED_EXTERNAL` 表示必须先满足输出中的 prerequisite。完整 fixture 和回滚步骤见 [v0.3.0 live checklist](docs/v0.3.0-agent-capabilities-live-checklist.md)。
+
 ## OpenAPI / MCP 接口
 
 下表由 `scripts/generate-api-docs.ts` 从运行时 OpenAPI 与 exact catalog contract 生成。NyxID 使用 `operationId` 生成 typed MCP tool，CI 会拒绝文档漂移。
 
 <!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->
-### NyxID Exact Catalog (38)
+### NyxID Exact Catalog (65)
 
 | Method | Path | operationId |
 | --- | --- | --- |
@@ -223,13 +240,40 @@ doctor 会脱敏检查登录、Credential Node route、38/38 catalog、JWT/JWKS�
 | GET | `/admin/audit-events/export` | `exportAelfAuditEvents` |
 | GET | `/admin/metrics` | `listAelfGatewayMetrics` |
 | GET | `/admin/operator-readiness` | `getAelfOperatorReadiness` |
+| GET | `/defi/awaken/quotes` | `getAelfAwakenSwapQuote` |
+| GET | `/defi/awaken/pairs` | `getAelfAwakenPair` |
+| GET | `/wallets/{walletId}/defi/awaken/positions` | `getAelfAwakenLiquidityPositions` |
+| POST | `/defi/awaken/swaps/prepare` | `prepareAelfAwakenSwap` |
+| POST | `/defi/awaken/swaps/send` | `sendAelfAwakenSwap` |
+| GET | `/dao/network/proposals` | `listAelfDaoNetworkProposals` |
+| GET | `/dao/network/proposals/{proposalId}` | `getAelfDaoNetworkProposal` |
+| GET | `/dao/proposals/{proposalId}/context` | `getAelfDaoProposalContext` |
+| GET | `/dao/proposals/{proposalId}/discussions` | `listAelfDaoProposalDiscussions` |
+| POST | `/dao/proposals/prepare` | `prepareAelfDaoProposal` |
+| POST | `/dao/proposals/send` | `sendAelfDaoProposal` |
+| POST | `/dao/votes/prepare` | `prepareAelfDaoVote` |
+| POST | `/dao/votes/send` | `sendAelfDaoVote` |
+| GET | `/nfts/collections/{symbol}` | `getAelfNftCollection` |
+| GET | `/nfts/items/{symbol}` | `getAelfNftItem` |
+| GET | `/nfts/items/{symbol}/market` | `getAelfNftMarketDetail` |
+| GET | `/nfts/items/{symbol}/quote` | `getAelfNftPriceQuote` |
+| POST | `/nfts/collections/prepare` | `prepareAelfNftCollectionCreate` |
+| POST | `/nfts/collections/send` | `sendAelfNftCollectionCreate` |
+| POST | `/nfts/items/prepare` | `prepareAelfNftItemCreate` |
+| POST | `/nfts/items/send` | `sendAelfNftItemCreate` |
+| POST | `/nfts/listings/prepare` | `prepareAelfNftListing` |
+| POST | `/nfts/listings/send` | `sendAelfNftListing` |
+| POST | `/nfts/purchases/prepare` | `prepareAelfNftPurchase` |
+| POST | `/nfts/purchases/send` | `sendAelfNftPurchase` |
+| POST | `/nfts/transfers/prepare` | `prepareAelfNftTransfer` |
+| POST | `/nfts/transfers/send` | `sendAelfNftTransfer` |
 <!-- END GENERATED:NYXID_OPENAPI_CATALOG -->
 
-所有四个 `send` operation 的 agent-facing request body 都只允许 `prepareId`，并设置 `additionalProperties: false`。Provider 运行条件、admin identity 和 live 验证边界见 Operator Guide。
+所有 agent-facing `send` operation 的 request body 都只允许 `prepareId`，并设置 `additionalProperties: false`。每个 write 都必须经过 immutable prepare、同 owner 人工审批和 durable send；agent 不能在 send 时替换 route、contract、amount、recipient 或 provider payload。Provider 运行条件、admin identity 和 live 验证边界见 Operator Guide。
 
-`POST /wallets` 和四类 `*/prepare` 都要求 `idempotencyKey`。同步 EOA 创建返回 `201`；异步或 CA 注册返回 `202 provisioning`，随后查询 `getAelfWalletProvisioning`。并发调用同一 `prepareId` 的 `*/send` 返回 `202 SEND_IN_PROGRESS`，不会再次签名。CA write 还要求绑定该 `prepareId` 的 `READY` authorization session；`verificationCode` 和 guardian proof 为 `writeOnly` 单次输入，不进入 Gateway DB、日志、审计或 worker response。
+`POST /wallets` 和所有 write `*/prepare` 都要求 `idempotencyKey`。同步 EOA 创建返回 `201`；异步或 CA 注册返回 `202 provisioning`，随后查询 `getAelfWalletProvisioning`。并发调用同一 `prepareId` 的 `*/send` 返回 `202 SEND_IN_PROGRESS`，不会再次签名。CA write 还要求绑定该 prepare target 的 `READY` authorization session；`verificationCode` 和 guardian proof 为 `writeOnly` 单次输入，不进入 Gateway DB、日志、审计或 worker response。
 
-38 个 operationId 均装配 concrete provider。固定 provider 版本为 `@portkey/eoa-agent-skills@1.2.6`、`@portkey/ca-agent-skills@2.3.0`、`@blockchain-forever/aelf-node-skill@0.1.3` 和 `@aelfscan/agent-skills@0.2.2`。
+65 个 operationId 均由 Gateway exact catalog 管理。固定 provider 版本包括 `@portkey/eoa-agent-skills@1.2.6`、`@portkey/ca-agent-skills@2.3.0`、`@blockchain-forever/aelf-node-skill@0.1.3`、`@aelfscan/agent-skills@0.2.2`、`@awaken-finance/agent-kit@1.2.4`、`@tomorrowdao/agent-skills@0.2.0` 和 `@eforest-finance/agent-skills@0.4.3`。Legacy `nyxIdRequiredCatalogOperations` 只保留 v0.2 的前 38 项兼容语义；runtime 与本文生成表使用 v0.3 的 65 项 contract。
 
 ### 仅本地路由
 
@@ -278,6 +322,17 @@ doctor 会脱敏检查登录、Credential Node route、38/38 catalog、JWT/JWKS�
 | `CONTRACT_ALLOWLIST_JSON` | Structured contract/method/params allowlist |
 | `GATEWAY_ADVANCED_APPROVAL_POLICY_JSON` | Daily/weekly limit、address book 等策略 |
 | `TX_POLLER_ENABLED` | Transaction reconciliation worker，默认 `false` |
+| `AWAKEN_PROVIDER_ENABLED` / `AWAKEN_API_BASE_URL` | Awaken read flag 与 reviewed API endpoint |
+| `AWAKEN_WRITE_ENABLED_AELF` / `AWAKEN_WRITE_ENABLED_TDVV` | Per-chain swap write flag；默认 `false` |
+| `AWAKEN_*_TOKEN_CONTRACT` / `AWAKEN_*_SWAP_HOOK_CONTRACT` | Per-chain exact contracts；write-enabled 时必填 |
+| `AWAKEN_ALLOWANCE_MODE` / `AWAKEN_MAX_AMOUNT_BY_SYMBOL_JSON` / `AWAKEN_MAX_SLIPPAGE_BPS` | 只允许 `exact` allowance，并限制 token amount 与 slippage |
+| `TOMORROWDAO_PROVIDER_ENABLED` / `TOMORROWDAO_API_BASE_URL` / `TOMORROWDAO_AUTH_BASE_URL` | DAO read/write endpoints；write-enabled 时 auth endpoint 必填 |
+| `TOMORROWDAO_WRITE_ENABLED_*` / `TOMORROWDAO_*_DAO_CONTRACT` / `*_PROPOSAL_CONTRACT` / `*_VOTE_CONTRACT` | Per-chain DAO write 与 exact contracts |
+| `TOMORROWDAO_PROPOSAL_TARGET_ALLOWLIST` / `TOMORROWDAO_MAX_VOTE_AMOUNT` | Proposal target allowlist 与 vote cap |
+| `EFOREST_PROVIDER_ENABLED` / `EFOREST_API_BASE_URL` / `EFOREST_CMS_BASE_URL` | NFT read/API/CMS endpoints；write-enabled 时 CMS 必填 |
+| `EFOREST_WRITE_ENABLED_*` / `EFOREST_*_COLLECTION_CONTRACT` / `*_MULTITOKEN_CONTRACT` / `*_MARKET_CONTRACT` | Per-chain NFT write 与 exact contracts |
+| `EFOREST_MAX_SUPPLY` / `EFOREST_MAX_PAYMENT_BY_SYMBOL_JSON` / `EFOREST_ALLOWED_SYMBOL_PREFIXES` | Collection supply、purchase cap 与允许创建的 symbol prefix |
+| `DOMAIN_PROVIDER_DOCTOR_BASE_URL` / `DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN` | 可选 GET-only live readiness target/token；doctor 永不输出 token |
 
 完整配置、Postgres、NyxID Credential Node 和 rollback 说明见 [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md)。
 
@@ -285,12 +340,13 @@ doctor 会脱敏检查登录、Credential Node route、38/38 catalog、JWT/JWKS�
 
 - Agent-facing private key/mnemonic/keystore export、wallet backup/import/delete。
 - Raw arbitrary contract send、raw CA forward call、unlimited approve。
-- Cross-chain/eBridge、Awaken DEX、DAO/governance writes。
+- Generic provider-native/MCP dispatcher、unbounded allowance、未经 Gateway prepare/approval/send 的 DEX/DAO/NFT write。
 - Mobile push approval、public/operator SaaS dashboard。
 - Hardware wallet、MPC、external signer daemon。
 - Hosted NyxID live proof 仍是人工 evidence；live CA mutation 和 real mainnet tiny-amount write 尚未完成。
 - CA/API live registration、guardian provider SLA 与主网 write 仍需要受控环境 release evidence。
 - Mainnet CA/contract write 不属于 0.2.0 pilot gate。
+- DAO/NFT live writes 在没有真实 proposer/voter/creator/owner 权限和可丢失测试资产时为 `BLOCKED_EXTERNAL`；不得用 mainnet action 代替。
 
 ## 验证
 
@@ -306,10 +362,11 @@ pnpm verify:catalog
 pnpm verify:completion
 pnpm smoke:load
 pnpm audit:dependencies
+pnpm doctor:domain-providers
 GATEWAY_POSTGRES_TEST_DSN=postgresql://... pnpm verify:release
 ```
 
-截至 2026-07-13，release gate 在 revision `273cd35` 和真实 PostgreSQL 16.14 下 17/17 通过：83 个 test files、709 tests；coverage 为 statements 86.84%、branches 80.43%、functions 93.33%、lines 86.92%，dispatch/auth/redaction 高风险模块门槛也通过。Dependency audit 对 `elliptic` transitive low finding 和仅影响未使用 Windows static-file path 的 `@hono/node-server` moderate finding 使用有理由、可过期的精确 allowlist，不会静默忽略新增 finding。
+2026-07-13 的 v0.2 release baseline 曾在 revision `273cd35` 和真实 PostgreSQL 16.14 下通过当时的 17 个 gate。v0.3 的逐项结果、当前 dependency-audit blocker 与外部 live prerequisites 以[能力证据](docs/v0.3.0-agent-capabilities-live-evidence.md)为准；历史数字不得替代当前验证，也不会静默忽略新增 finding。
 
 当前自动化已覆盖 schema、JWT negative cases、owner isolation、redaction、provider contract、双链 strict routing、100 并发 send、五阶段 crash recovery、双实例 Postgres single dispatch、coverage threshold 和 exact catalog。hosted NyxID + tDVV EOA 已完成人工 live proof；尚缺 CA、AELF 受控 live 操作与连续 48 小时观察，不能以本地测试替代。
 
@@ -322,6 +379,8 @@ GATEWAY_POSTGRES_TEST_DSN=postgresql://... pnpm verify:release
 - [NyxID Remote Machine Acceptance](docs/nyxid-remote-acceptance.md)
 - [v0.2.0 Live Pilot Checklist](docs/v0.2.0-live-pilot-checklist.md)
 - [v0.2.0 Release Evidence](docs/v0.2.0-release-evidence.md)
+- [v0.3.0 Agent Capabilities Live Checklist](docs/v0.3.0-agent-capabilities-live-checklist.md)
+- [v0.3.0 Agent Capabilities Live Evidence](docs/v0.3.0-agent-capabilities-live-evidence.md)
 - [Project Review 2026-07-10](docs/project-review-2026-07-10.md)
 - [Open-Source Readiness Review 2026-08-03](docs/open-source-readiness-review-2026-08-03.md)
 - [NyxID](https://github.com/ChronoAIProject/NyxID)

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../../src/app.js";
 import {
   nyxIdForbiddenOperationIds,
-  nyxIdRequiredCatalogOperations,
+  nyxIdV030RequiredCatalogOperations,
   validateNyxIdCatalogContract
 } from "../../src/domain/nyxid-catalog-contract.js";
 
@@ -31,15 +31,15 @@ describe("OpenAPI contract boundary: NyxID discovers implemented routes by stabl
     expect(response.headers["content-type"]).toContain("application/json");
 
     const document = response.json();
-    const actualOperationIds = nyxIdRequiredCatalogOperations.map((operation) => {
+    const actualOperationIds = nyxIdV030RequiredCatalogOperations.map((operation) => {
       return document.paths[operation.path][operation.method].operationId;
     });
 
     expect(document.openapi).toBe("3.1.0");
     expect(document.info.title).toBe("aelf Agent Gateway");
-    expect(actualOperationIds).toEqual(nyxIdRequiredCatalogOperations.map((operation) => operation.operationId));
+    expect(actualOperationIds).toEqual(nyxIdV030RequiredCatalogOperations.map((operation) => operation.operationId));
 
-    for (const operation of nyxIdRequiredCatalogOperations) {
+    for (const operation of nyxIdV030RequiredCatalogOperations) {
       const canonicalOperation = canonical.paths[operation.path]?.[operation.method];
       if (canonicalOperation !== undefined) {
         expect(document.paths[operation.path][operation.method].operationId).toBe(canonicalOperation.operationId);
@@ -70,7 +70,8 @@ describe("OpenAPI contract boundary: NyxID discovers implemented routes by stabl
       unsafeSendAelfTransferReasons: [],
       unsafeSendAelfContractWriteReasons: [],
       unsafeSendAelfCaRecoverReasons: [],
-      unsafeSendAelfGuardianMutationReasons: []
+      unsafeSendAelfGuardianMutationReasons: [],
+      unsafeDomainSendReasons: []
     });
   });
 
@@ -201,6 +202,28 @@ describe("OpenAPI contract boundary: NyxID discovers implemented routes by stabl
     }
   });
 
+  it("publishes every governed domain send with a prepareId-only body", async () => {
+    const response = await app.inject({ method: "GET", url: "/openapi.json" });
+    const document = response.json();
+    const sendPaths = [
+      "/defi/awaken/swaps/send",
+      "/dao/proposals/send",
+      "/dao/votes/send",
+      "/nfts/collections/send",
+      "/nfts/items/send",
+      "/nfts/listings/send",
+      "/nfts/purchases/send",
+      "/nfts/transfers/send"
+    ];
+
+    for (const path of sendPaths) {
+      const schema = document.paths[path].post.requestBody.content["application/json"].schema;
+      expect(schema.required).toEqual(["prepareId"]);
+      expect(Object.keys(schema.properties)).toEqual(["prepareId"]);
+      expect(schema.additionalProperties).toBe(false);
+    }
+  });
+
   it("requires one bounded idempotency key on every prepare operation", async () => {
     const response = await app.inject({ method: "GET", url: "/openapi.json" });
     const document = response.json();
@@ -208,18 +231,29 @@ describe("OpenAPI contract boundary: NyxID discovers implemented routes by stabl
       "/transfers/prepare",
       "/contracts/write/prepare",
       "/ca/recover/prepare",
-      "/ca/guardians/prepare"
+      "/ca/guardians/prepare",
+      "/defi/awaken/swaps/prepare",
+      "/dao/proposals/prepare",
+      "/dao/votes/prepare",
+      "/nfts/collections/prepare",
+      "/nfts/items/prepare",
+      "/nfts/listings/prepare",
+      "/nfts/purchases/prepare",
+      "/nfts/transfers/prepare"
     ];
 
     for (const path of preparePaths) {
       const bodySchema = document.paths[path].post.requestBody.content["application/json"].schema;
-      expect(bodySchema.required).toContain("idempotencyKey");
-      expect(bodySchema.properties.idempotencyKey).toMatchObject({
-        type: "string",
-        minLength: 8,
-        maxLength: 128,
-        pattern: "^[\\x21-\\x7e]+$"
-      });
+      const variants = bodySchema.oneOf ?? bodySchema.anyOf ?? [bodySchema];
+      for (const variant of variants) {
+        expect(variant.required).toContain("idempotencyKey");
+        expect(variant.properties.idempotencyKey).toMatchObject({
+          type: "string",
+          minLength: 8,
+          maxLength: 128,
+          pattern: "^[\\x21-\\x7e]+$"
+        });
+      }
     }
   });
 

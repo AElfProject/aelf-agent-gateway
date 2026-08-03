@@ -6,6 +6,7 @@ import type {
   WorkerChainId,
   WorkerDispatchOperation
 } from "../src/adapters/provider-worker-contract.js";
+import { workerDispatchOperationValues } from "../src/adapters/provider-worker-contract.js";
 import {
   buffersEqual,
   decryptSignedBytes,
@@ -878,10 +879,7 @@ function validateCommonDispatchRecord(record: Record<string, unknown>): asserts 
 } {
   if (
     record.version !== 1 ||
-    (record.operation !== "TRANSFER" &&
-      record.operation !== "CONTRACT_WRITE" &&
-      record.operation !== "CA_RECOVER" &&
-      record.operation !== "CA_GUARDIAN_MUTATION") ||
+    !workerDispatchOperationValues.includes(record.operation as WorkerDispatchOperation) ||
     (record.chainId !== "AELF" && record.chainId !== "tDVV")
   ) {
     throw integrityError();
@@ -1093,6 +1091,12 @@ function validatePreparationExpectation(input: DispatchPreparationExpectation): 
   validateIdentifier(input.prepareId);
   validateIdentifier(input.walletRef);
   validateDigest(input.payloadHash);
+  if (
+    !workerDispatchOperationValues.includes(input.operation) ||
+    (input.chainId !== "AELF" && input.chainId !== "tDVV")
+  ) {
+    throw integrityError();
+  }
 }
 
 function validateExpectation(expectation: DispatchIdentityExpectation): void {

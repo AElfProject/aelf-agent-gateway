@@ -54,7 +54,8 @@ describe("OpenAPI contract boundary: operator readiness", () => {
       "nodes",
       "aelfscan",
       "identity",
-      "dispatch"
+      "dispatch",
+      "domainProviders"
     ]);
     expect(operation.responses["200"].content["application/json"].schema.properties.storage.required).toEqual([
       "backend",
@@ -71,6 +72,9 @@ describe("OpenAPI contract boundary: operator readiness", () => {
       "operatorOperationIds",
       "operatorOperationsInRequiredCatalog"
     ]);
+    expect(
+      operation.responses["200"].content["application/json"].schema.properties.domainProviders.required
+    ).toEqual(["awaken", "tomorrowDao", "eforest"]);
     expect(nyxIdRequiredOperationIds).toContain("getAelfOperatorReadiness");
     expect(catalogResult).toMatchObject({
       valid: true,
