@@ -103,11 +103,11 @@
 **Requirement refs**: FR-004, FR-005, FR-013, FR-015  
 **Independent Test**: Prepare fixes route/min output/deadline and returns either exact allowance prerequisite or swap intent; send accepts only prepareId and never re-quotes.
 
-- [ ] T016 Define exact-input swap and allowance prerequisite policy (WP04)
-- [ ] T017 Implement quote/snapshot-bound Awaken prepare (WP04)
-- [ ] T018 Implement prepareId-only Awaken send through injected dispatch (WP04)
-- [ ] T019 Add swap precision/slippage/expiry/idempotency/allowance tests (WP04)
-- [ ] T020 Add Awaken black-box route tests and approval summaries (WP04)
+- [x] T016 Define exact-input swap and allowance prerequisite policy (WP04)
+- [x] T017 Implement quote/snapshot-bound Awaken prepare (WP04)
+- [x] T018 Implement prepareId-only Awaken send through injected dispatch (WP04)
+- [x] T019 Add swap precision/slippage/expiry/idempotency/allowance tests (WP04)
+- [x] T020 Add Awaken black-box route tests and approval summaries (WP04)
 
 ## WP05 - Governed TomorrowDAO Proposal and Vote
 
