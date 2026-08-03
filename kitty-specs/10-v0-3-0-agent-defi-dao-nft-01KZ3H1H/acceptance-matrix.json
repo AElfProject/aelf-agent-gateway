@@ -18,7 +18,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Exact provider pins and patched transitive overrides passed build, runtime import, and dependency policy checks."
     },
     {
@@ -34,7 +34,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Architecture and exact-export tests reject provider-native write and generic dispatch surfaces."
     },
     {
@@ -49,7 +49,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Malformed, oversized, timed-out, and secret-bearing provider responses fail closed."
     },
     {
@@ -64,7 +64,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Send never re-quotes or accepts mutable transaction fields."
     },
     {
@@ -79,7 +79,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Independent and unlimited approval operation IDs remain absent."
     },
     {
@@ -94,7 +94,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Public reads do not imply proposer or voter authority."
     },
     {
@@ -109,7 +109,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Exact ABI decoding, target allowlisting, identity binding, and expiry are verified before dispatch."
     },
     {
@@ -124,7 +124,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Stale, mismatched, or insufficient vote context is rejected before signing."
     },
     {
@@ -139,7 +139,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Generic eForest dispatch and unbounded provider payloads remain unavailable."
     },
     {
@@ -154,7 +154,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Collection creation uses an explicit SEED allowance prerequisite; item creation uses the exact MultiToken input."
     },
     {
@@ -169,7 +169,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Decimal precision and no-fill purchase outcomes are handled without generic actions."
     },
     {
@@ -185,7 +185,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "SQLite and real PostgreSQL parity, conflict, rollback, and migration ledger behavior passed."
     },
     {
@@ -200,7 +200,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Concurrency, crash recovery, and two-instance PostgreSQL tests retain one signed digest and transaction ID."
     },
     {
@@ -214,7 +214,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "All domain writes cross the closed worker RPC and encrypted journal boundary."
     },
     {
@@ -231,7 +231,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Stable re-prepare errors are returned without invoking worker dispatch."
     },
     {
@@ -246,7 +246,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "All domain writes and AELF mainnet writes are disabled by default."
     },
     {
@@ -264,7 +264,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Mutation tests reject missing, duplicate, forbidden, provider-native, and mutable-send operations."
     },
     {
@@ -279,7 +279,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "A missing or degraded worker cannot produce send PASS; the doctor issues GET requests only."
     },
     {
@@ -295,7 +295,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "The legacy 38-operation alias and completion audit remain unchanged while runtime v0.3 exposes 65 operations."
     },
     {
@@ -312,7 +312,7 @@
       ],
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
+      "verified_at": "2026-08-03T22:36:45Z",
       "notes": "Evidence records exact provenance and uses PASS, BLOCKED_EXTERNAL, or NOT_RUN; no live write was claimed."
     }
   ],
@@ -325,8 +325,8 @@
       "result": "confirmed_absent",
       "evidence": "Merged-tree release gate completed 18/18; the full suite passed 101 files / 958 tests with one documented opt-in skip, and real PostgreSQL exactly-once suites passed 2 files / 6 tests.",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
-      "notes": "North-star duplicate_onchain_effect_total remains zero in automated evidence."
+      "verified_at": "2026-08-03T22:36:45Z",
+      "notes": "North-star duplicate_onchain_effect_total remains zero in automated evidence. Final merged-tree evidence revision: fa86fdfa9394a1d67729dee7e567a75d4c0f9e35."
     },
     {
       "invariant_id": "NFR-002",
@@ -336,8 +336,8 @@
       "result": "confirmed_absent",
       "evidence": "Merged-tree secret and privacy scans plus the security gate passed with no credential, personal path, or raw signed transaction findings in tracked public surfaces.",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
-      "notes": "Gateway DB/API/log/audit and public documentation retain the signer boundary."
+      "verified_at": "2026-08-03T22:36:45Z",
+      "notes": "Gateway DB/API/log/audit and public documentation retain the signer boundary. Final merged-tree evidence revision: fa86fdfa9394a1d67729dee7e567a75d4c0f9e35."
     },
     {
       "invariant_id": "NFR-003",
@@ -347,8 +347,8 @@
       "result": "confirmed_absent",
       "evidence": "Merged-tree provider-contract gate passed 16 files / 241 tests with one documented opt-in skip; worker planner and dispatch tamper checks reject mutated snapshots and ABI inputs.",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
-      "notes": "Worker independently decodes and validates closed operation inputs."
+      "verified_at": "2026-08-03T22:36:45Z",
+      "notes": "Worker independently decodes and validates closed operation inputs. Final merged-tree evidence revision: fa86fdfa9394a1d67729dee7e567a75d4c0f9e35."
     },
     {
       "invariant_id": "NFR-004",
@@ -358,8 +358,8 @@
       "result": "confirmed_absent",
       "evidence": "Merged-tree provider-contract and full release gates passed; timeout, malformed response, and circuit-open tests remain provider-scoped and fail closed.",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
-      "notes": "No generic provider fallback exists."
+      "verified_at": "2026-08-03T22:36:45Z",
+      "notes": "No generic provider fallback exists. Final merged-tree evidence revision: fa86fdfa9394a1d67729dee7e567a75d4c0f9e35."
     },
     {
       "invariant_id": "NFR-005",
@@ -369,8 +369,8 @@
       "result": "confirmed_absent",
       "evidence": "Merged-tree coverage passed at 86.32% statements, 80.18% branches, 92.69% functions, and 86.39% lines.",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
-      "notes": "Coverage was part of the successful 18-gate release."
+      "verified_at": "2026-08-03T22:36:45Z",
+      "notes": "Coverage was part of the successful 18-gate release. Final merged-tree evidence revision: fa86fdfa9394a1d67729dee7e567a75d4c0f9e35."
     },
     {
       "invariant_id": "NFR-006",
@@ -380,8 +380,8 @@
       "result": "confirmed_absent",
       "evidence": "Merged-tree precision suites passed within the 958-test full gate; decimal-string boundaries, scientific notation, and signed-int64 overflow fail closed.",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
-      "notes": "ABI atomic values are derived without lossy number conversion."
+      "verified_at": "2026-08-03T22:36:45Z",
+      "notes": "ABI atomic values are derived without lossy number conversion. Final merged-tree evidence revision: fa86fdfa9394a1d67729dee7e567a75d4c0f9e35."
     },
     {
       "invariant_id": "NFR-007",
@@ -391,8 +391,8 @@
       "result": "confirmed_absent",
       "evidence": "Merged-tree security gate passed 10 files / 40 tests plus the focused secret-boundary checks; owner and verified-subject isolation occurs before provider access.",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
-      "notes": "Admin and domain routes retain verified-subject authorization."
+      "verified_at": "2026-08-03T22:36:45Z",
+      "notes": "Admin and domain routes retain verified-subject authorization. Final merged-tree evidence revision: fa86fdfa9394a1d67729dee7e567a75d4c0f9e35."
     },
     {
       "invariant_id": "NFR-008",
@@ -402,8 +402,8 @@
       "result": "confirmed_absent",
       "evidence": "Merged-tree configuration and production-readiness suites passed; global and per-domain AELF mainnet writes remain disabled by default.",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-03T22:25:00Z",
-      "notes": "Mainnet writes require explicit per-domain and global write enablement."
+      "verified_at": "2026-08-03T22:36:45Z",
+      "notes": "Mainnet writes require explicit per-domain and global write enablement. Final merged-tree evidence revision: fa86fdfa9394a1d67729dee7e567a75d4c0f9e35."
     }
   ]
 }
