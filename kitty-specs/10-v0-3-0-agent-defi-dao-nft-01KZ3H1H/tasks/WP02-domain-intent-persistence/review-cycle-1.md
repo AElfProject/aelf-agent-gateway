@@ -1,3 +1,16 @@
+---
+affected_files:
+- src/domain/domain-intent.ts
+- tests/unit/domain-intent.test.ts
+cycle_number: 1
+mission_slug: 10-v0-3-0-agent-defi-dao-nft-01KZ3H1H
+reproduction_command: pnpm exec vitest run tests/unit/domain-intent.test.ts
+reviewed_at: '2026-08-03T10:50:00Z'
+reviewer_agent: codex
+verdict: rejected
+wp_id: WP02
+---
+
 # WP02 Review Cycle 1
 
 ## Verdict
