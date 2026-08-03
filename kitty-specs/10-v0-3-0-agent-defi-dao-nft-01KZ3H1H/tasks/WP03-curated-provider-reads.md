@@ -21,7 +21,7 @@ subtasks:
 - T015
 agent: "codex"
 history: []
-agent_profile: implementer-ivan
+agent_profile: reviewer-renata
 authoritative_surface: src/adapters/domain-provider-types.ts
 create_intent:
   - src/adapters/awaken-adapter.ts
@@ -56,7 +56,7 @@ owned_files:
 - src/routes/nft-read.ts
 - tests/provider-contract/domain-read-providers.test.ts
 - tests/integration/domain-read-routes.test.ts
-role: implementer
+role: reviewer
 tags:
 - provider
 - read-api
@@ -94,3 +94,4 @@ All reads have typed stable outputs, Trace-ID errors and independent degradation
 - 2026-08-03T11:13:50Z – codex – shell_pid=80051 – Implementation commit 4706027; 749 tests pass; coverage branches 80.12%; security and build pass
 - 2026-08-03T11:13:55Z – codex – shell_pid=80051 – Started review via action command
 - 2026-08-03T11:16:13Z – codex – shell_pid=80051 – Moved to planned
+- 2026-08-03T11:16:36Z – codex – shell_pid=80051 – Started implementation via action command
