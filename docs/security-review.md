@@ -1,4 +1,4 @@
-# Security Review: NyxID aelf Wallet Gateway
+# Security Review: aelf Agent Gateway
 
 **Mission**: missions 2 through 8 plus `9-v0-2-0-production-closure-01KX5E57`
 **Scope**: production NyxID JWT/JWKS identity, repository-owned Bun worker, EOA/CA provisioning, CA authorization sessions, exactly-once dispatch, atomic SQLite/Postgres persistence, concrete read providers, strict dual-chain routing, emergency write-disable, secret redaction, operator recovery, and the existing governed wallet/read/admin surfaces.

@@ -27,10 +27,10 @@ export async function registerOpenApiPlugin(app: FastifyInstance): Promise<void>
     openapi: {
       openapi: "3.1.0",
       info: {
-        title: "NyxID aelf Wallet Gateway",
+        title: "aelf Agent Gateway",
         version: gatewayVersion,
         description:
-          "Local aelf wallet gateway exposed to NyxID as typed MCP tools. Agent-facing operations never return wallet secrets."
+          "Secure aelf execution gateway for NyxID and AI agents. Agent-facing operations never return wallet secrets."
       },
       servers: [{ url: "http://localhost:8787" }],
       tags: [

@@ -18,7 +18,7 @@ describe("storage backend configuration", () => {
         readonly: false
       }
     });
-    expect(config.sqlite.filename).toContain("data/aelf-wallet-gateway.sqlite");
+    expect(config.sqlite.filename).toContain("data/aelf-agent-gateway.sqlite");
     expect(toSafeStorageBackendDiagnostics(config)).toEqual({
       backend: "sqlite",
       sqlite: {

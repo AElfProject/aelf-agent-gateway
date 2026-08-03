@@ -15,7 +15,7 @@ describe("Credential Node credential boundary", () => {
   const gatewayToken = "node-local-gateway-token";
   const delegationValue = "nyx_delegation_fake_value";
   const profile = validateNyxIdCredentialNodeProfile({
-    serviceSlug: "aelf-wallet-gateway",
+    serviceSlug: "aelf-agent-gateway",
     gatewayBaseUrl: "http://127.0.0.1:8787",
     openApiUrl: "http://127.0.0.1:8787/openapi.json",
     credentialName: "GATEWAY_TOKEN_NAME",
@@ -110,7 +110,7 @@ describe("Credential Node credential boundary", () => {
     for (const credentialName of ["WALLET_PASSWORD_SOURCE", "PRIVATE_KEY", "RAW_KEYSTORE", "SIGNER_ENV"]) {
       try {
         validateNyxIdCredentialNodeProfile({
-          serviceSlug: "aelf-wallet-gateway",
+          serviceSlug: "aelf-agent-gateway",
           gatewayBaseUrl: "http://127.0.0.1:8787",
           openApiUrl: "http://127.0.0.1:8787/openapi.json",
           credentialName

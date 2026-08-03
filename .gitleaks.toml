@@ -1,4 +1,4 @@
-title = "aelf Wallet Gateway Gitleaks configuration"
+title = "aelf Agent Gateway Gitleaks configuration"
 
 [extend]
 useDefault = true

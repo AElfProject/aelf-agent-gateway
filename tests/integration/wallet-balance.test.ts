@@ -44,7 +44,7 @@ describe("HTTP integration boundary: wallet and balance read path", () => {
   let bridgeOperations: string[];
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-wp04-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-wp04-"));
     bridgeOperations = [];
     db = await bootstrapDatabase({ filename: join(tempDir, "gateway.sqlite"), busyTimeoutMs: 1_000 });
     walletRepository = createWalletProfileRepository(db);

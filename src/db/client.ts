@@ -113,7 +113,7 @@ export interface SqliteDatabase {
   all: SqliteConnection["all"];
 }
 
-const defaultDatabasePath = "data/aelf-wallet-gateway.sqlite";
+const defaultDatabasePath = "data/aelf-agent-gateway.sqlite";
 
 export function loadDatabaseConfig(env: NodeJS.ProcessEnv = process.env): DatabaseConfig {
   return {

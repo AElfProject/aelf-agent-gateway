@@ -31,7 +31,7 @@ describe("HTTP integration boundary: atomic intent and approval persistence", ()
     failAt = undefined;
     balanceProviderCalls = 0;
     contractPrepareProviderCalls = 0;
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-approval-atomicity-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-approval-atomicity-"));
     db = await bootstrapDatabase({ filename: join(tempDir, "gateway.sqlite"), busyTimeoutMs: 1_000 });
     activeDatabase = db;
     app = await openApp(db, (boundary) => {

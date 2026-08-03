@@ -60,7 +60,7 @@ describe("HTTP integration boundary: transfer prepare approval send", () => {
   let dispatchWorker: TestDispatchWorker;
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-wp06-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-wp06-"));
     db = await bootstrapDatabase({ filename: join(tempDir, "gateway.sqlite"), busyTimeoutMs: 1_000 });
     currentTime = new Date("2030-01-01T00:00:00.000Z");
     balanceRawAmount = "1000000000";

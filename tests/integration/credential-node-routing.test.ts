@@ -10,7 +10,7 @@ import { createCredentialNodeHarness } from "../support/credential-node-harness.
 describe("Credential Node local routing harness", () => {
   const gatewayToken = "node-local-gateway-token";
   const profile = validateNyxIdCredentialNodeProfile({
-    serviceSlug: "aelf-wallet-gateway",
+    serviceSlug: "aelf-agent-gateway",
     gatewayBaseUrl: "http://127.0.0.1:8787",
     openApiUrl: "http://127.0.0.1:8787/openapi.json",
     credentialName: "GATEWAY_TOKEN_NAME",
@@ -37,7 +37,7 @@ describe("Credential Node local routing harness", () => {
 
   it("validates loopback and private Credential Node profiles without real NyxID state", () => {
     expect(profile).toMatchObject({
-      serviceSlug: "aelf-wallet-gateway",
+      serviceSlug: "aelf-agent-gateway",
       gatewayBaseUrl: "http://127.0.0.1:8787",
       openApiUrl: "http://127.0.0.1:8787/openapi.json",
       localPrivateGateway: true,
@@ -45,7 +45,7 @@ describe("Credential Node local routing harness", () => {
     });
     expect(
       validateNyxIdCredentialNodeProfile({
-        serviceSlug: "aelf-wallet-gateway",
+        serviceSlug: "aelf-agent-gateway",
         gatewayBaseUrl: "http://10.0.0.8:8787",
         openApiUrl: "http://10.0.0.8:8787/openapi.json",
         credentialName: "GATEWAY_TOKEN_NAME"
@@ -53,7 +53,7 @@ describe("Credential Node local routing harness", () => {
     ).toBe(true);
     expect(
       validateNyxIdCredentialNodeProfile({
-        serviceSlug: "aelf-wallet-gateway",
+        serviceSlug: "aelf-agent-gateway",
         gatewayBaseUrl: "http://192.168.1.20:8787",
         openApiUrl: "http://192.168.1.20:8787/openapi.json",
         credentialName: "GATEWAY_TOKEN_NAME"
@@ -64,7 +64,7 @@ describe("Credential Node local routing harness", () => {
   it("fails closed for public Gateway bindings unless explicitly overridden", () => {
     expect(() =>
       validateNyxIdCredentialNodeProfile({
-        serviceSlug: "aelf-wallet-gateway",
+        serviceSlug: "aelf-agent-gateway",
         gatewayBaseUrl: "https://wallet.example.com",
         openApiUrl: "https://wallet.example.com/openapi.json",
         credentialName: "GATEWAY_TOKEN_NAME"
@@ -72,7 +72,7 @@ describe("Credential Node local routing harness", () => {
     ).toThrow(NyxIdCredentialNodeConfigError);
 
     const publicProfile = validateNyxIdCredentialNodeProfile({
-      serviceSlug: "aelf-wallet-gateway",
+      serviceSlug: "aelf-agent-gateway",
       gatewayBaseUrl: "https://wallet.example.com",
       openApiUrl: "https://wallet.example.com/openapi.json",
       credentialName: "GATEWAY_TOKEN_NAME",
@@ -86,7 +86,7 @@ describe("Credential Node local routing harness", () => {
   it("rejects credential names that imply wallet signing material without echoing values", () => {
     try {
       validateNyxIdCredentialNodeProfile({
-        serviceSlug: "aelf-wallet-gateway",
+        serviceSlug: "aelf-agent-gateway",
         gatewayBaseUrl: "http://127.0.0.1:8787",
         openApiUrl: "http://127.0.0.1:8787/openapi.json",
         credentialName: "WALLET_PASSWORD_SOURCE"
@@ -118,7 +118,7 @@ describe("Credential Node local routing harness", () => {
     expect(health.statusCode).toBe(200);
     expect(health.evidence).toMatchObject({
       routeMode: "credential-node-harness",
-      serviceSlug: "aelf-wallet-gateway",
+      serviceSlug: "aelf-agent-gateway",
       nodeId: "node-local-001",
       requestPath: "/health",
       statusCode: 200,

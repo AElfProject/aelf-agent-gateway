@@ -50,7 +50,7 @@ let dispatchWorker: TestDispatchWorker;
 
 describe("HTTP integration boundary: contract write prepare approval send", () => {
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-contract-write-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-contract-write-"));
     db = await bootstrapDatabase({ filename: join(tempDir, "gateway.sqlite"), busyTimeoutMs: 1_000 });
     currentTime = new Date("2030-01-01T00:00:00.000Z");
     contractWriteProvider = {

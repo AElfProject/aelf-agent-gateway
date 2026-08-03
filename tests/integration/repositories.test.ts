@@ -31,7 +31,7 @@ describe("SQLite repository persistence", () => {
   let db: SqliteDatabase;
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-db-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-db-"));
     dbPath = join(tempDir, "gateway.sqlite");
     db = await bootstrapDatabase({ filename: dbPath, busyTimeoutMs: 1_000, readonly: false });
   });

@@ -19,7 +19,7 @@ describe("SQLite Gateway unit of work", () => {
   let activeFailure: UnitOfWorkBoundary | undefined;
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-uow-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-uow-"));
     db = await bootstrapDatabase({
       filename: join(tempDir, "gateway.sqlite"),
       busyTimeoutMs: 1_000,

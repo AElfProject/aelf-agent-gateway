@@ -289,7 +289,7 @@ function completeJwtIdentityConfig(): RuntimeConfig["identity"] {
     mode: "jwt",
     jwksUrl: "https://nyx.example.test/.well-known/jwks.json",
     issuer: "https://nyx.example.test",
-    audience: "aelf-wallet-gateway",
+    audience: "aelf-agent-gateway",
     requiredDelegationScope: "wallet:gateway",
     adminSubjectIds: new Set<string>()
   };

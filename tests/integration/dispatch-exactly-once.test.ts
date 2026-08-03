@@ -39,7 +39,7 @@ describe("HTTP integration boundary: durable exactly-once dispatch", () => {
   let worker: DurableDispatchWorkerFake;
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-dispatch-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-dispatch-"));
     db = await bootstrapDatabase({ filename: join(tempDir, "gateway.sqlite"), busyTimeoutMs: 1_000 });
     worker = new DurableDispatchWorkerFake();
     app = await openApp(db, worker);

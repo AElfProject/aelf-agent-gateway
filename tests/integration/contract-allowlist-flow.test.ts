@@ -56,7 +56,7 @@ describe("HTTP integration boundary: allowlisted contract view", () => {
   let signer: AelfTransferSigner;
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-contract-view-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-contract-view-"));
     db = await bootstrapDatabase({ filename: join(tempDir, "gateway.sqlite"), busyTimeoutMs: 1_000 });
     viewProvider = {
       viewContract: vi.fn(async () => ({

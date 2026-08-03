@@ -13,7 +13,7 @@
 
 ## Summary
 
-The product now covers the governed local NyxID aelf Wallet Gateway path, the real EOA signer/keystore boundary, the Credential Node contract needed for hosted NyxID wrapping, Mission 4 CA/contract allowlist safety boundaries, Mission 5 production readiness foundations, Mission 6 local human approval/audit visibility, Mission 7 governed CA recover/guardian provider seams, and Mission 8 low-risk read-only/admin completion:
+The product now covers the governed local aelf Agent Gateway path, the real EOA signer/keystore boundary, the Credential Node contract needed for hosted NyxID wrapping, Mission 4 CA/contract allowlist safety boundaries, Mission 5 production readiness foundations, Mission 6 local human approval/audit visibility, Mission 7 governed CA recover/guardian provider seams, and Mission 8 low-risk read-only/admin completion:
 
 - Fastify/OpenAPI Gateway with stable NyxID operation IDs.
 - NyxID-style bearer and identity header boundary.
@@ -49,7 +49,7 @@ Live hosted/mainnet CA mutation evidence, real hosted NyxID evidence, real mainn
 | --- | --- | --- |
 | 1. NyxID service registration | Complete as contract-ready and operator-live-verifiable | `docs/nyxid-aelf-gateway-operator-guide.md`, `docs/nyxid-credential-node-live-checklist.md`, `/openapi.json`, `scripts/verify-nyxid-catalog.ts`, `tests/contract/nyxid-catalog.test.ts` |
 | 2. Credential Node routing | Complete for local deterministic proof; hosted evidence remains operator-gated | `src/config/nyxid-credential-node.ts`, `tests/support/credential-node-harness.ts`, `tests/integration/credential-node-routing.test.ts`, `docs/nyxid-credential-node-live-checklist.md` |
-| 3. aelf-wallet-gateway REST API | Complete | `src/app.ts`, `src/routes/*`, `src/server.ts`, integration tests |
+| 3. aelf-agent-gateway REST API | Complete | `src/app.ts`, `src/routes/*`, `src/server.ts`, integration tests |
 | 4. OpenAPI spec | Complete | `src/plugins/openapi.ts`, `kitty-specs/1-nyxid-aelf-wallet-gateway-01KX0Q5W/contracts/aelf-wallet-gateway.openapi.yaml`, `tests/contract/openapi.test.ts` |
 | 5. EOA wallet create/list/get | Complete with real runtime boundary | `src/adapters/portkey-eoa-runtime-provider.ts`, `src/config/eoa-runtime.ts`, `tests/integration/wallet-balance.test.ts` |
 | 6. Balance query | Complete with real runtime boundary | `src/services/balance-service.ts`, `tests/integration/wallet-balance.test.ts` |

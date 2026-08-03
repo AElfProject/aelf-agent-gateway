@@ -14,7 +14,7 @@ describe("EOA keystore persistence boundary", () => {
   let db: SqliteDatabase;
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-keystore-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-keystore-"));
     db = await bootstrapDatabase({ filename: join(tempDir, "gateway.sqlite"), busyTimeoutMs: 1_000 });
   });
 

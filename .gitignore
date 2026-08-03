@@ -66,6 +66,8 @@ wallets/
 keystores/
 journals/
 .nyxid/
+.aelf-agent-gateway/
+# Legacy runtime directory retained during the 0.2.0 naming migration.
 .aelf-wallet-gateway/
 
 # Local worktrees and operating-system metadata

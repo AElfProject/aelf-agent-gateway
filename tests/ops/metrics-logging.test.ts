@@ -29,7 +29,7 @@ describe("Operational metrics and structured logging hygiene", () => {
   let app: Awaited<ReturnType<typeof buildApp>>;
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-wp07-metrics-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-wp07-metrics-"));
     db = await bootstrapDatabase({ filename: join(tempDir, "gateway.sqlite"), busyTimeoutMs: 1_000 });
     const nodeAdapter: AelfNodeAdapter = {
       getTransactionResult: vi.fn(async () => {

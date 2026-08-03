@@ -1,6 +1,6 @@
-# NyxID aelf Wallet Gateway
+# aelf Agent Gateway
 
-本项目是运行在本地或私有网络中的 aelf 钱包操作网关。AI agent 通过 NyxID 暴露的 OpenAPI/MCP tools 提交意图；Gateway 负责身份边界、参数校验、风控、人工审批、审计以及本地 signer 调用。
+本项目是运行在本地或私有网络中的 aelf agent 查询与执行网关。AI agent 通过 NyxID 暴露的 OpenAPI/MCP tools 查询链、资产和交易，或提交钱包与合约操作意图；Gateway 负责 provider routing、身份边界、参数校验、风控、人工审批、审计以及本地 signer 调用。
 
 核心安全原则：private key、mnemonic、wallet password、raw keystore、raw signed transaction 和 signer internals 不进入 NyxID，不出现在 agent-facing API、日志或审计导出中。
 
@@ -12,7 +12,7 @@
 AI Agent
   -> NyxID OpenAPI/MCP tool
   -> NyxID Credential Node (localhost/private routing)
-  -> aelf-wallet-gateway
+  -> aelf-agent-gateway
        -> 0600 Unix socket -> isolated Portkey EOA/CA worker
        -> aelf node / AelfScan provider
        -> SQLite or Postgres
@@ -32,7 +32,7 @@ prepare -> human approval -> send(prepareId only) -> transaction polling
 | Fastify REST API、OpenAPI 3.1、Swagger UI | 已实现 | `/openapi.json`、`/docs` |
 | NyxID operation catalog | 已实现 | 38 个 operationId exact allowlist；未知工具 fail closed |
 | Bearer auth、NyxID JWT/delegation、owner isolation | 已实现 | production 强制验签 signature、issuer、audience、scope、expiry；伪造 headers 不授予身份或 admin |
-| SQLite persistence | 已实现 | 默认 `data/aelf-wallet-gateway.sqlite` |
+| SQLite persistence | 已实现 | 默认 `data/aelf-agent-gateway.sqlite` |
 | Postgres persistence | 已实现并通过真实 DB 测试 | PostgreSQL 16.14 repository contract 与两个 Gateway 实例 single-dispatch 通过；release gate 禁止 skip |
 | Wallet list/get/active metadata | 已实现 | 只返回 public metadata |
 | EOA create/balance/fee/transfer | 已接入本地 worker | 使用 `@portkey/eoa-agent-skills@1.2.6`；worker 通过 owner-only Unix socket 隔离 |
@@ -69,6 +69,10 @@ curl -fsS http://127.0.0.1:8787/chains \
 浏览器文档：`http://127.0.0.1:8787/docs`
 
 除 `/health`、`/openapi.json` 和 `/docs` 外，所有路由都需要 Gateway bearer token。production 还需要 NyxID identity/delegation JWT；Gateway 使用 `NYXID_JWKS_URL`、`NYXID_ISSUER`、`NYXID_AUDIENCE` 和 `NYXID_REQUIRED_DELEGATION_SCOPE` 验证 JWT。Admin 权限只由已验签 `sub` 是否命中 `GATEWAY_ADMIN_NYX_USER_IDS` 决定，不信任 `X-NyxID-*` roles/scopes headers。`trusted_headers` 只允许非 production loopback 开发。
+
+### 0.2.0 命名迁移
+
+项目、package、health service ID 和新建 NyxID service slug 已从 `aelf-wallet-gateway` 调整为 `aelf-agent-gateway`。已有安装升级时不要直接丢弃旧 SQLite、EOA 或 worker 目录：可以继续通过环境变量显式使用旧路径，也可以在关闭写入并确认无在途 dispatch 后按 [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md#naming-migration) 迁移。现有 NyxID binding 可暂时保留旧 slug，并使用 `pnpm run doctor:nyxid-remote --service aelf-wallet-gateway` 验收；新部署使用 `aelf-agent-gateway`。
 
 ## 其他电脑验收
 

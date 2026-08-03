@@ -50,8 +50,8 @@ describe("Operational graceful degradation and extension seams", () => {
         GATEWAY_BEARER_TOKEN: "local-dev-token",
         EOA_PROVIDER_MODE: "real",
         PORTKEY_EOA_NETWORK: "mainnet",
-        PORTKEY_EOA_WALLET_DIR: "/var/lib/aelf-wallet-gateway/eoa-wallets",
-        PORTKEY_EOA_WALLET_CONTEXT_PATH: "/var/lib/aelf-wallet-gateway/eoa-wallet-context.json"
+        PORTKEY_EOA_WALLET_DIR: "/var/lib/aelf-agent-gateway/eoa-wallets",
+        PORTKEY_EOA_WALLET_CONTEXT_PATH: "/var/lib/aelf-agent-gateway/eoa-wallet-context.json"
       })
     ).toThrow(/PORTKEY_EOA_WALLET_PASSWORD_SOURCE is required/);
   });

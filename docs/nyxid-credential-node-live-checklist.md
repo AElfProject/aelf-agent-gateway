@@ -37,7 +37,7 @@ Pass criteria:
 Run from the operator host. Replace placeholders at execution time only.
 
 ```bash
-nyxid node register-token --name aelf-wallet-gateway-local
+nyxid node register-token --name aelf-agent-gateway-local
 
 nyxid node register \
   --token NODE_REGISTRATION_TOKEN_FROM_CONSOLE \
@@ -64,14 +64,14 @@ With NyxID CLI v0.8.0, create the node-local target mapping, then accept it on t
 
 ```bash
 nyxid node-credential push NODE_ID_REDACTED \
-  --slug aelf-wallet-gateway \
+  --slug aelf-agent-gateway \
   --injection-method header \
   --field-name Authorization \
   --target-url http://127.0.0.1:8787 \
   --label "Gateway bearer"
 
 nyxid node credentials pending
-nyxid node credentials accept aelf-wallet-gateway \
+nyxid node credentials accept aelf-agent-gateway \
   --value-env GATEWAY_AUTHORIZATION
 nyxid node credentials list
 ```
@@ -88,8 +88,8 @@ Register or update the NyxID custom service through the Credential Node:
 
 ```bash
 nyxid service add --custom \
-  --slug aelf-wallet-gateway \
-  --label "aelf Wallet Gateway" \
+  --slug aelf-agent-gateway \
+  --label "aelf Agent Gateway" \
   --endpoint-url "http://127.0.0.1:8787" \
   --openapi-spec-url "http://127.0.0.1:8787/openapi.json" \
   --auth-method bearer \
@@ -99,7 +99,7 @@ nyxid service add --custom \
 
 Pass criteria:
 
-- Service slug is `aelf-wallet-gateway`.
+- Service slug is `aelf-agent-gateway`.
 - Endpoint URL and OpenAPI URL are localhost/private unless a human-approved public binding exception exists.
 - Binding includes explicit node routing.
 - Installed CLI help confirms any local flag-name differences.
@@ -111,7 +111,7 @@ Inspect the NyxID service catalog:
 ```bash
 nyxid service show USER_SERVICE_ID
 nyxid proxy discover --output json
-nyxid proxy request aelf-wallet-gateway openapi.json \
+nyxid proxy request aelf-agent-gateway openapi.json \
   --via-service USER_SERVICE_ID \
   --output json
 ```
@@ -187,7 +187,7 @@ Evidence should show:
 
 - route mode is Credential Node or node-routed
 - node id is redacted
-- service slug is `aelf-wallet-gateway`
+- service slug is `aelf-agent-gateway`
 - traceId is recorded
 - request path or operationId is recorded
 - status code or operator-safe error is recorded
@@ -217,7 +217,7 @@ verificationDate: YYYY-MM-DD
 operator: redacted-person-or-team
 nyxDeployment: hosted-or-self-hosted-descriptor
 gatewayBinding: localhost-or-private-network
-serviceSlug: aelf-wallet-gateway
+serviceSlug: aelf-agent-gateway
 nodeIdRedacted: node-...-last4
 credentialName: GATEWAY_TOKEN_NAME
 catalogVerifier: pass

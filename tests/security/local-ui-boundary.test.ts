@@ -33,7 +33,7 @@ describe("local UI security boundary", () => {
   let signer: AelfTransferSigner;
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-local-ui-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-local-ui-"));
     db = await bootstrapDatabase({ filename: join(tempDir, "gateway.sqlite"), busyTimeoutMs: 1_000 });
     signer = {
       signAndBroadcastTransfer: vi.fn(async () => ({

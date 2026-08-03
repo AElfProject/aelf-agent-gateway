@@ -22,7 +22,7 @@ const completeProductionJwtEnvironment = {
   NYXID_IDENTITY_MODE: "jwt",
   NYXID_JWKS_URL: "https://identity.example/.well-known/jwks.json",
   NYXID_ISSUER: "https://identity.example",
-  NYXID_AUDIENCE: "aelf-wallet-gateway",
+  NYXID_AUDIENCE: "aelf-agent-gateway",
   NYXID_REQUIRED_DELEGATION_SCOPE: "wallet:operate"
 } as const;
 
@@ -35,8 +35,8 @@ const requiredJwtSettings = [
 
 const completeProductionWorkerEnvironment = {
   NODE_ENV: "production",
-  PORTKEY_WORKER_SOCKET_PATH: "/var/run/aelf-wallet-gateway/provider-worker.sock",
-  PORTKEY_WORKER_DATA_DIR: "/var/lib/aelf-wallet-gateway/provider-worker",
+  PORTKEY_WORKER_SOCKET_PATH: "/var/run/aelf-agent-gateway/provider-worker.sock",
+  PORTKEY_WORKER_DATA_DIR: "/var/lib/aelf-agent-gateway/provider-worker",
   PORTKEY_WORKER_JOURNAL_KEY_SOURCE: "env:PORTKEY_WORKER_JOURNAL_KEY"
 } as const;
 
@@ -300,7 +300,7 @@ describe("0.2.0 production runtime configuration", () => {
       NYXID_IDENTITY_MODE: "jwt",
       NYXID_JWKS_URL: "https://identity.example/.well-known/jwks.json",
       NYXID_ISSUER: "https://identity.example",
-      NYXID_AUDIENCE: "aelf-wallet-gateway",
+      NYXID_AUDIENCE: "aelf-agent-gateway",
       NYXID_REQUIRED_DELEGATION_SCOPE: "wallet:operate",
       GATEWAY_ADMIN_NYX_USER_IDS: " user-a, user-b, user-a "
     });
@@ -309,7 +309,7 @@ describe("0.2.0 production runtime configuration", () => {
       mode: "jwt",
       jwksUrl: "https://identity.example/.well-known/jwks.json",
       issuer: "https://identity.example",
-      audience: "aelf-wallet-gateway",
+      audience: "aelf-agent-gateway",
       requiredDelegationScope: "wallet:operate",
       adminSubjectIds: new Set(["user-a", "user-b"])
     });
@@ -381,16 +381,16 @@ describe("0.2.0 production runtime configuration", () => {
     const config = loadProviderWorkerConfig({
       NODE_ENV: "production",
       PORTKEY_WORKER_MODE: "managed",
-      PORTKEY_WORKER_SOCKET_PATH: "/var/run/aelf-wallet-gateway/provider-worker.sock",
-      PORTKEY_WORKER_DATA_DIR: "/var/lib/aelf-wallet-gateway/provider-worker",
+      PORTKEY_WORKER_SOCKET_PATH: "/var/run/aelf-agent-gateway/provider-worker.sock",
+      PORTKEY_WORKER_DATA_DIR: "/var/lib/aelf-agent-gateway/provider-worker",
       PORTKEY_WORKER_JOURNAL_KEY_SOURCE: "env:PORTKEY_WORKER_JOURNAL_KEY",
       PORTKEY_WORKER_JOURNAL_KEY: "TEST_ONLY_ACTUAL_JOURNAL_SECRET"
     });
 
     expect(config).toMatchObject({
       mode: "managed",
-      socketPath: "/var/run/aelf-wallet-gateway/provider-worker.sock",
-      dataDir: "/var/lib/aelf-wallet-gateway/provider-worker",
+      socketPath: "/var/run/aelf-agent-gateway/provider-worker.sock",
+      dataDir: "/var/lib/aelf-agent-gateway/provider-worker",
       journalKeySource: "env:PORTKEY_WORKER_JOURNAL_KEY"
     });
     expect(JSON.stringify(config)).not.toContain("TEST_ONLY_ACTUAL_JOURNAL_SECRET");

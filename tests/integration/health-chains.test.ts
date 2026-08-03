@@ -32,7 +32,7 @@ describe("HTTP integration boundary: health, chain registry, and error envelopes
     expect(response.headers["x-trace-id"]).toEqual(body.traceId);
     expect(body).toMatchObject({
       ok: true,
-      service: "aelf-wallet-gateway",
+      service: "aelf-agent-gateway",
       status: "ok",
       host: "127.0.0.1",
       eoa: {
@@ -47,8 +47,8 @@ describe("HTTP integration boundary: health, chain registry, and error envelopes
     const previousEnv = snapshotEoaEnv();
     process.env.EOA_PROVIDER_MODE = "real";
     process.env.PORTKEY_EOA_NETWORK = "mainnet";
-    process.env.PORTKEY_EOA_WALLET_DIR = "/var/lib/aelf-wallet-gateway/eoa-wallets";
-    process.env.PORTKEY_EOA_WALLET_CONTEXT_PATH = "/var/lib/aelf-wallet-gateway/eoa-wallet-context.json";
+    process.env.PORTKEY_EOA_WALLET_DIR = "/var/lib/aelf-agent-gateway/eoa-wallets";
+    process.env.PORTKEY_EOA_WALLET_CONTEXT_PATH = "/var/lib/aelf-agent-gateway/eoa-wallet-context.json";
     process.env.PORTKEY_EOA_WALLET_PASSWORD_SOURCE = "env:PORTKEY_EOA_WALLET_PASSWORD";
     const realModeApp = await buildApp({
       config: {
@@ -72,7 +72,7 @@ describe("HTTP integration boundary: health, chain registry, and error envelopes
         network: "mainnet",
         realModeConfigured: true
       });
-      expect(serialized).not.toContain("/var/lib/aelf-wallet-gateway");
+      expect(serialized).not.toContain("/var/lib/aelf-agent-gateway");
       expect(serialized).not.toContain("PORTKEY_EOA_WALLET_PASSWORD");
     } finally {
       restoreEoaEnv(previousEnv);

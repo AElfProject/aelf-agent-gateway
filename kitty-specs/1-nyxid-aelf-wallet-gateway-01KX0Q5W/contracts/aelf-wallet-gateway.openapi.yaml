@@ -1,9 +1,9 @@
 openapi: 3.1.0
 info:
-  title: NyxID aelf Wallet Gateway
+  title: aelf Agent Gateway
   version: 0.1.0
   description: >
-    Local aelf wallet gateway exposed to NyxID as typed MCP tools.
+    Secure aelf execution gateway exposed to NyxID as typed MCP tools.
     Agent-facing operations never return private keys, mnemonics, raw keystores,
     wallet passwords, Authorization headers, or NyxID delegation tokens.
 servers:
@@ -207,7 +207,7 @@ paths:
     get:
       tags: [health]
       operationId: getAelfGatewayHealth
-      summary: Check aelf wallet gateway health.
+      summary: Check aelf agent gateway health.
       responses:
         "200":
           description: Gateway health.

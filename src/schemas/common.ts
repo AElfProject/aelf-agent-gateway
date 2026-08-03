@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const gatewayServiceName = "aelf-wallet-gateway";
+export const gatewayServiceName = "aelf-agent-gateway";
 export const gatewayVersion = "0.2.0";
 
 export const chainIdValues = ["AELF", "tDVV"] as const;

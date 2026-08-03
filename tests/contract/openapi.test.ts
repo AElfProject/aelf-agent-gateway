@@ -36,6 +36,7 @@ describe("OpenAPI contract boundary: NyxID discovers implemented routes by stabl
     });
 
     expect(document.openapi).toBe("3.1.0");
+    expect(document.info.title).toBe("aelf Agent Gateway");
     expect(actualOperationIds).toEqual(nyxIdRequiredCatalogOperations.map((operation) => operation.operationId));
 
     for (const operation of nyxIdRequiredCatalogOperations) {

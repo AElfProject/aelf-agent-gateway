@@ -15,7 +15,7 @@ import { GatewayHttpError } from "../../src/schemas/errors.js";
 import { NyxIdentityService } from "../../src/services/nyx-identity-service.js";
 
 const issuer = "https://nyx.example.test";
-const audience = "aelf-wallet-gateway";
+const audience = "aelf-agent-gateway";
 const requiredScope = "wallet:gateway";
 const keyId = "nyx-test-key";
 const gatewayToken = "gateway-jwt-boundary-token";

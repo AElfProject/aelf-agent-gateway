@@ -1,8 +1,8 @@
-# NyxID aelf Wallet Gateway Operator Guide
+# aelf Agent Gateway Operator Guide
 
 ## Goal
 
-This guide operates `aelf-wallet-gateway` as the local/private signing boundary behind NyxID. NyxID exposes typed MCP tools from the Gateway OpenAPI document, while the Gateway keeps private keys, mnemonic material, wallet password values, raw keystore data, signer internals, and upstream credentials on the local host or private network.
+This guide operates `aelf-agent-gateway` as the local/private signing boundary behind NyxID. NyxID exposes typed MCP tools from the Gateway OpenAPI document, while the Gateway keeps private keys, mnemonic material, wallet password values, raw keystore data, signer internals, and upstream credentials on the local host or private network.
 
 Mission 9 / v0.2.0 adds production JWT verification, a repository-owned Bun EOA/CA worker over an owner-only Unix socket, wallet provisioning, CA authorization sessions, concrete read providers, strict dual-chain routing, transactional persistence, and durable exactly-once dispatch. SQLite remains a development option; the production release gate uses real Postgres. Raw Portkey CA forward calls, raw CA recover/guardian tools, raw contract send, operator mutation/configuration, swap/bridge, DAO/governance writes, mobile push approval, public dashboards, and unlimited approve remain forbidden or future/operator-gated capabilities.
 
@@ -32,6 +32,20 @@ Expected result:
 - `pnpm test:security` reports no forbidden fields or secret-looking values.
 - `pnpm test:contract` proves OpenAPI operation IDs remain stable and safe.
 
+### Naming Migration
+
+Version 0.2.0 publishes the repository, package, health service ID, and default NyxID service slug as `aelf-agent-gateway`. `aelf-wallet-gateway` remains a historical Spec Kitty mission identifier and the compatibility name for existing operator-owned data.
+
+For an existing installation:
+
+1. Set `GATEWAY_WRITE_MODE=disabled`, wait until no dispatch is in progress, and stop the Gateway and provider worker.
+2. Keep the existing SQLite database by setting `GATEWAY_DB_PATH=data/aelf-wallet-gateway.sqlite`, or move it under operator control before switching to the new `data/aelf-agent-gateway.sqlite` default.
+3. Keep existing `PORTKEY_EOA_WALLET_DIR`, `PORTKEY_EOA_WALLET_CONTEXT_PATH`, `PORTKEY_WORKER_SOCKET_PATH`, and `PORTKEY_WORKER_DATA_DIR` values until the migration is independently verified. Never delete or regenerate the encrypted worker journal during a rename.
+4. The existing NyxID service may continue using the old slug temporarily. Run `pnpm run doctor:nyxid-remote --service aelf-wallet-gateway` until a new `aelf-agent-gateway` binding and its exact JWT audience are active.
+5. Change `NYXID_AUDIENCE` only after the NyxID issuer is minting tokens for the selected audience. Then re-enable writes and run the duplicate-send acceptance flow.
+
+The provider worker's versioned encryption-domain identifier intentionally retains its legacy value so signed transaction recovery remains compatible across the rename.
+
 ## 2. Runtime Modes
 
 ### Mock / Local-Safe Mode
@@ -52,13 +66,13 @@ Real mode must be selected explicitly and must use local absolute paths controll
 ```bash
 EOA_PROVIDER_MODE=real
 PORTKEY_EOA_NETWORK=mainnet
-PORTKEY_EOA_WALLET_DIR=/Users/operator/.aelf-wallet-gateway/portkey-eoa
-PORTKEY_EOA_WALLET_CONTEXT_PATH=/Users/operator/.aelf-wallet-gateway/portkey-eoa/context.json
+PORTKEY_EOA_WALLET_DIR=/Users/operator/.aelf-agent-gateway/portkey-eoa
+PORTKEY_EOA_WALLET_CONTEXT_PATH=/Users/operator/.aelf-agent-gateway/portkey-eoa/context.json
 PORTKEY_EOA_WALLET_PASSWORD_SOURCE=env:AELF_EOA_SECRET
 PORTKEY_WORKER_MODE=managed
 PORTKEY_WORKER_COMMAND=bun
-PORTKEY_WORKER_SOCKET_PATH=/Users/operator/.aelf-wallet-gateway/run/provider-worker.sock
-PORTKEY_WORKER_DATA_DIR=/Users/operator/.aelf-wallet-gateway/worker
+PORTKEY_WORKER_SOCKET_PATH=/Users/operator/.aelf-agent-gateway/run/provider-worker.sock
+PORTKEY_WORKER_DATA_DIR=/Users/operator/.aelf-agent-gateway/worker
 PORTKEY_WORKER_JOURNAL_KEY_SOURCE=env:AELF_WORKER_JOURNAL_KEY
 ```
 
@@ -69,12 +83,12 @@ Real mode uses the repository-owned long-running Bun worker in `provider-worker/
 Recommended local permissions:
 
 ```bash
-mkdir -p /Users/operator/.aelf-wallet-gateway/portkey-eoa
-chmod 700 /Users/operator/.aelf-wallet-gateway/portkey-eoa
-touch /Users/operator/.aelf-wallet-gateway/portkey-eoa/context.json
-chmod 600 /Users/operator/.aelf-wallet-gateway/portkey-eoa/context.json
-mkdir -p /Users/operator/.aelf-wallet-gateway/run /Users/operator/.aelf-wallet-gateway/worker
-chmod 700 /Users/operator/.aelf-wallet-gateway/run /Users/operator/.aelf-wallet-gateway/worker
+mkdir -p /Users/operator/.aelf-agent-gateway/portkey-eoa
+chmod 700 /Users/operator/.aelf-agent-gateway/portkey-eoa
+touch /Users/operator/.aelf-agent-gateway/portkey-eoa/context.json
+chmod 600 /Users/operator/.aelf-agent-gateway/portkey-eoa/context.json
+mkdir -p /Users/operator/.aelf-agent-gateway/run /Users/operator/.aelf-agent-gateway/worker
+chmod 700 /Users/operator/.aelf-agent-gateway/run /Users/operator/.aelf-agent-gateway/worker
 ```
 
 The worker journal encrypts transient signed transaction bytes and CA challenge/proof state needed for crash recovery. It is not an export API: journal contents never enter Gateway DB, logs, audit, HTTP responses, or worker responses. Production real mode should also set Gateway bearer authentication through the approved local secret store. Keep the Gateway bound to `127.0.0.1` or a private interface.
@@ -88,7 +102,7 @@ NODE_ENV=production
 NYXID_IDENTITY_MODE=jwt
 NYXID_JWKS_URL=https://nyx.example/.well-known/jwks.json
 NYXID_ISSUER=https://nyx.example
-NYXID_AUDIENCE=aelf-wallet-gateway
+NYXID_AUDIENCE=aelf-agent-gateway
 NYXID_REQUIRED_DELEGATION_SCOPE=wallet:write
 GATEWAY_ADMIN_NYX_USER_IDS=verified-operator-subject
 ```
@@ -132,8 +146,8 @@ NyxID should wrap the Gateway through its OpenAPI document and inject the Gatewa
 
 ```bash
 nyxid service add --custom \
-  --slug aelf-wallet-gateway \
-  --label "aelf Wallet Gateway" \
+  --slug aelf-agent-gateway \
+  --label "aelf Agent Gateway" \
   --endpoint-url "http://127.0.0.1:8787" \
   --openapi-spec-url "http://127.0.0.1:8787/openapi.json" \
   --auth-method bearer \
@@ -249,7 +263,7 @@ Add the Gateway bearer credential to the Credential Node's local credential stor
 ```bash
 nyxid node credentials add \
   --node NODE_ID_REDACTED \
-  --service aelf-wallet-gateway \
+  --service aelf-agent-gateway \
   --name GATEWAY_TOKEN_NAME
 ```
 
@@ -265,8 +279,8 @@ Register the Gateway OpenAPI as a NyxID custom service through the Credential No
 
 ```bash
 nyxid service add --custom \
-  --slug aelf-wallet-gateway \
-  --label "aelf Wallet Gateway" \
+  --slug aelf-agent-gateway \
+  --label "aelf Agent Gateway" \
   --endpoint-url "http://127.0.0.1:8787" \
   --openapi-spec-url "http://127.0.0.1:8787/openapi.json" \
   --auth-method bearer \
@@ -282,8 +296,8 @@ If the installed NyxID CLI uses different flag names, keep the same semantics: s
 After registration, verify the NyxID catalog and one read-only MCP call:
 
 ```bash
-nyxid service inspect aelf-wallet-gateway
-nyxid service catalog aelf-wallet-gateway
+nyxid service inspect aelf-agent-gateway
+nyxid service catalog aelf-agent-gateway
 ```
 
 Expected proof:
@@ -291,7 +305,7 @@ Expected proof:
 - Catalog operation IDs match the expected section 4 list.
 - Forbidden operation IDs remain absent.
 - Contract write send is listed only as `sendAelfContractWrite({ prepareId })`.
-- MCP client configuration points at the NyxID service slug `aelf-wallet-gateway`.
+- MCP client configuration points at the NyxID service slug `aelf-agent-gateway`.
 - A read-only tool such as `getAelfChains` or `getAelfGatewayHealth` succeeds through the node route.
 - Gateway response or audit evidence includes a traceId and no credential value.
 
@@ -542,7 +556,7 @@ SQLite remains the default local/private mode:
 
 ```bash
 GATEWAY_STORAGE_BACKEND=sqlite
-GATEWAY_DB_PATH=data/aelf-wallet-gateway.sqlite
+GATEWAY_DB_PATH=data/aelf-agent-gateway.sqlite
 ```
 
 Postgres mode is required for production and fails closed when required connection config is missing:

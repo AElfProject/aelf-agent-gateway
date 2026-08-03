@@ -58,7 +58,7 @@ describe("HTTP integration boundary: local approval browser UI", () => {
   let providerWorkerClient: ProviderWorkerRpc;
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-approval-ui-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-approval-ui-"));
     db = await bootstrapDatabase({ filename: join(tempDir, "gateway.sqlite"), busyTimeoutMs: 1_000 });
     signer = {
       signAndBroadcastTransfer: vi.fn(async () => ({

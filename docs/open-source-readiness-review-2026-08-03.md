@@ -14,7 +14,7 @@ Resolution: publish from the reviewed fresh root commit. Do not push all local b
 
 ### Resolved - Project License Selected
 
-The repository owner selected MIT. The sanitized tree includes the standard MIT `LICENSE` text with the non-personal copyright holder `aelf Wallet Gateway contributors`, and `package.json` declares `MIT`.
+The repository owner selected MIT. The sanitized tree includes the standard MIT `LICENSE` text with the non-personal copyright holder `aelf Agent Gateway contributors`, and `package.json` declares `MIT`.
 
 Resolution: complete.
 

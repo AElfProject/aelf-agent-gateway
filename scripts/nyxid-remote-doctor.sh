@@ -3,7 +3,7 @@
 set -u
 set -o pipefail
 
-SERVICE="aelf-wallet-gateway"
+SERVICE="aelf-agent-gateway"
 WALLET_ID=""
 CHAIN_ID="tDVV"
 SKIP_ADMIN=false
@@ -16,11 +16,11 @@ usage() {
   cat <<'EOF'
 Usage: scripts/nyxid-remote-doctor.sh [options]
 
-Read-only acceptance checks for a NyxID-routed aelf Wallet Gateway.
+Read-only acceptance checks for a NyxID-routed aelf Agent Gateway.
 This command never creates wallets, approves requests, signs, or sends transactions.
 
 Options:
-  --service <slug>     NyxID service slug (default: aelf-wallet-gateway)
+  --service <slug>     NyxID service slug (default: aelf-agent-gateway)
   --wallet-id <id>     Also check an owned wallet balance without printing it
   --chain-id <id>      AELF or tDVV for --wallet-id (default: tDVV)
   --skip-admin         Warn instead of fail when operator readiness is forbidden

@@ -35,7 +35,7 @@ describe("Wallet provider secret boundary", () => {
   let auditService: CapturingAuditService;
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-security-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-security-"));
     dbPath = join(tempDir, "gateway.sqlite");
     db = await bootstrapDatabase({ filename: dbPath, busyTimeoutMs: 1_000 });
     auditService = createCapturingAuditService();

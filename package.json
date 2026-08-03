@@ -1,5 +1,5 @@
 {
-  "name": "aelf-wallet-gateway",
+  "name": "aelf-agent-gateway",
   "version": "0.2.0",
   "private": true,
   "license": "MIT",

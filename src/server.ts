@@ -9,7 +9,7 @@ const app = await buildApp({
 });
 
 const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
-  app.log.info({ signal }, "Shutting down aelf wallet gateway");
+  app.log.info({ signal }, "Shutting down aelf agent gateway");
   await app.close();
 };
 
@@ -26,9 +26,9 @@ try {
     host: config.host,
     port: config.port
   });
-  app.log.info({ address }, "aelf wallet gateway listening");
+  app.log.info({ address }, "aelf agent gateway listening");
 } catch (error) {
-  app.log.error({ error }, "Failed to start aelf wallet gateway");
+  app.log.error({ error }, "Failed to start aelf agent gateway");
   process.exitCode = 1;
   await app.close();
 }

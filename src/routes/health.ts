@@ -38,7 +38,7 @@ export async function registerHealthRoutes(app: FastifyInstance, config: Gateway
       schema: {
         tags: ["health"],
         operationId: "getAelfGatewayHealth",
-        summary: "Check aelf wallet gateway health.",
+        summary: "Check aelf agent gateway health.",
         response: {
           200: healthResponseSchema,
           default: errorEnvelopeSchema

@@ -8,8 +8,8 @@ import { loadRuntimeConfig } from "../../src/config/env.js";
 const realModeConfig = {
   EOA_PROVIDER_MODE: "real",
   PORTKEY_EOA_NETWORK: "mainnet",
-  PORTKEY_EOA_WALLET_DIR: "/var/lib/aelf-wallet-gateway/eoa-wallets",
-  PORTKEY_EOA_WALLET_CONTEXT_PATH: "/var/lib/aelf-wallet-gateway/eoa-wallet-context.json",
+  PORTKEY_EOA_WALLET_DIR: "/var/lib/aelf-agent-gateway/eoa-wallets",
+  PORTKEY_EOA_WALLET_CONTEXT_PATH: "/var/lib/aelf-agent-gateway/eoa-wallet-context.json",
   PORTKEY_EOA_WALLET_PASSWORD_SOURCE: "env:PORTKEY_EOA_WALLET_PASSWORD"
 } as const;
 
@@ -118,8 +118,8 @@ describe("EOA runtime configuration boundary", () => {
         GATEWAY_BEARER_TOKEN: "local-dev-token",
         EOA_PROVIDER_MODE: "real",
         PORTKEY_EOA_NETWORK: "mainnet",
-        PORTKEY_EOA_WALLET_DIR: "/var/lib/aelf-wallet-gateway/eoa-wallets",
-        PORTKEY_EOA_WALLET_CONTEXT_PATH: "/var/lib/aelf-wallet-gateway/eoa-wallet-context.json"
+        PORTKEY_EOA_WALLET_DIR: "/var/lib/aelf-agent-gateway/eoa-wallets",
+        PORTKEY_EOA_WALLET_CONTEXT_PATH: "/var/lib/aelf-agent-gateway/eoa-wallet-context.json"
       })
     ).toThrow(/PORTKEY_EOA_WALLET_PASSWORD_SOURCE is required/);
   });

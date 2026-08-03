@@ -34,7 +34,7 @@ describe("repository bundle contract", () => {
   let bundle: RepositoryBundle;
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-repository-contract-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-repository-contract-"));
     const storageConfig: StorageBackendConfig = {
       backend: "sqlite",
       sqlite: {
@@ -71,7 +71,7 @@ describe("SQLite concurrent atomic persistence contract", () => {
   let bundles: RepositoryBundle[];
 
   beforeEach(async () => {
-    tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-repository-race-"));
+    tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-repository-race-"));
     dbPath = join(tempDir, "gateway.sqlite");
     const storageConfig: StorageBackendConfig = {
       backend: "sqlite",
@@ -262,7 +262,7 @@ describe("Postgres schema contract", () => {
 
 describe("SQLite additive migration contract", () => {
   it("preserves legacy wallet rows and records both ledgers across idempotent reruns", async () => {
-    const tempDir = await mkdtemp(join(tmpdir(), "aelf-wallet-gateway-legacy-migration-"));
+    const tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-legacy-migration-"));
     const db = await createDatabaseClient({
       filename: join(tempDir, "legacy.sqlite"),
       busyTimeoutMs: 1_000,

@@ -21,8 +21,8 @@ export interface ProviderWorkerConfig {
 
 type RuntimeEnvironment = "development" | "test" | "production";
 
-const defaultWorkerSocketPath = join(tmpdir(), "aelf-wallet-gateway", "provider-worker.sock");
-const defaultWorkerDataDir = join(tmpdir(), "aelf-wallet-gateway", "provider-worker");
+const defaultWorkerSocketPath = join(tmpdir(), "aelf-agent-gateway", "provider-worker.sock");
+const defaultWorkerDataDir = join(tmpdir(), "aelf-agent-gateway", "provider-worker");
 const defaultJournalKeySource = "env:PORTKEY_WORKER_JOURNAL_KEY" as const;
 const environmentSecretSourcePattern = /^env:[A-Z_][A-Z0-9_]*$/u;
 const providerWorkerModeSet = new Set<string>(providerWorkerModeValues);

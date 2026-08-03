@@ -1,6 +1,6 @@
 # NyxID 远程机器验收手册
 
-本文用于在另一台电脑上，通过 hosted NyxID 验收运行在 Gateway 主机上的 `aelf-wallet-gateway`。所有示例均为脱敏模板，不包含 Gateway bearer token、NyxID token、JWT、钱包密码、private key、mnemonic、keystore 或真实地址。
+本文用于在另一台电脑上，通过 hosted NyxID 验收运行在 Gateway 主机上的 `aelf-agent-gateway`。所有示例均为脱敏模板，不包含 Gateway bearer token、NyxID token、JWT、钱包密码、private key、mnemonic、keystore 或真实地址。
 
 ## 1. 验收边界
 
@@ -9,7 +9,7 @@
 - `nyxid` CLI
 - `jq`
 - 能访问 hosted NyxID 的网络
-- 已获得 `aelf-wallet-gateway` 服务权限的 NyxID 账号
+- 已获得 `aelf-agent-gateway` 服务权限的 NyxID 账号
 
 远程电脑不需要安装 Gateway、Postgres、Bun worker、aelf skills、Portkey SDK，也不需要开放 Gateway 的 `8787` 端口。Gateway、worker、钱包材料和 provider 依赖继续只运行在 Gateway 主机；NyxID Credential Node 通过 outbound route 转发请求。
 
@@ -57,7 +57,7 @@ doctor 仅调用 read-only API，不会创建钱包、审批、签名或发送�
 
 1. `nyxid` 与 `jq` 可用。
 2. NyxID 登录有效，但不打印身份。
-3. `aelf-wallet-gateway` 可发现且 Credential Node route 在线。
+3. `aelf-agent-gateway` 可发现且 Credential Node route 在线。
 4. Gateway health 成功。
 5. OpenAPI exact catalog 为 38/38。
 6. AELF 与 tDVV 均启用。
@@ -87,10 +87,10 @@ bash scripts/nyxid-remote-doctor.sh \
 
 ```bash
 nyxid proxy discover --output json
-nyxid proxy request aelf-wallet-gateway health --output json
-nyxid proxy request aelf-wallet-gateway chains --output json
-nyxid proxy request aelf-wallet-gateway wallets --output json
-nyxid proxy request aelf-wallet-gateway \
+nyxid proxy request aelf-agent-gateway health --output json
+nyxid proxy request aelf-agent-gateway chains --output json
+nyxid proxy request aelf-agent-gateway wallets --output json
+nyxid proxy request aelf-agent-gateway \
   'explorer/statistics?chainId=tDVV' \
   --output json
 ```
@@ -135,11 +135,11 @@ export IDEMPOTENCY_KEY="remote-accept-$(date +%s)"
 确认 operator readiness 的 `writeMode.status` 是 `ready`，并读取发送前余额：
 
 ```bash
-nyxid proxy request aelf-wallet-gateway \
+nyxid proxy request aelf-agent-gateway \
   admin/operator-readiness \
   --output json
 
-nyxid proxy request aelf-wallet-gateway \
+nyxid proxy request aelf-agent-gateway \
   "balances?walletId=${SOURCE_WALLET_ID}&chainId=tDVV&symbol=ELF" \
   --output json
 ```
@@ -147,7 +147,7 @@ nyxid proxy request aelf-wallet-gateway \
 ### 6.2 Prepare
 
 ```bash
-PREPARED=$(nyxid proxy request aelf-wallet-gateway \
+PREPARED=$(nyxid proxy request aelf-agent-gateway \
   transfers/prepare \
   --method POST \
   --data "$(jq -nc \
@@ -167,7 +167,7 @@ APPROVAL_ID=$(jq -r '.approvalId' <<<"$PREPARED")
 ### 6.3 人工复核与批准
 
 ```bash
-nyxid proxy request aelf-wallet-gateway \
+nyxid proxy request aelf-agent-gateway \
   "approvals/${APPROVAL_ID}" \
   --output json
 ```
@@ -175,7 +175,7 @@ nyxid proxy request aelf-wallet-gateway \
 人工确认 source wallet、destination、symbol、amount、chainId 和 fee estimate 后再批准：
 
 ```bash
-nyxid proxy request aelf-wallet-gateway \
+nyxid proxy request aelf-agent-gateway \
   "approvals/${APPROVAL_ID}" \
   --method POST \
   --data '{"decision":"APPROVE"}' \
@@ -187,7 +187,7 @@ nyxid proxy request aelf-wallet-gateway \
 首次发送只提交 `prepareId`：
 
 ```bash
-SEND_RESULT=$(nyxid proxy request aelf-wallet-gateway \
+SEND_RESULT=$(nyxid proxy request aelf-agent-gateway \
   transfers/send \
   --method POST \
   --data "$(jq -nc --arg prepareId "$PREPARE_ID" '{prepareId:$prepareId}')" \
@@ -199,7 +199,7 @@ TX_ID=$(jq -r '.txId' <<<"$SEND_RESULT")
 若返回 `SEND_IN_PROGRESS`，等待后只重试同一个 `prepareId`，绝不能重新 prepare。取得 `TX_ID` 后查询链上结果：
 
 ```bash
-nyxid proxy request aelf-wallet-gateway \
+nyxid proxy request aelf-agent-gateway \
   "transactions/${TX_ID}" \
   --output json
 ```
@@ -207,7 +207,7 @@ nyxid proxy request aelf-wallet-gateway \
 再发送一次完全相同的 `prepareId`，验证返回同一个 `txId`：
 
 ```bash
-DUPLICATE_RESULT=$(nyxid proxy request aelf-wallet-gateway \
+DUPLICATE_RESULT=$(nyxid proxy request aelf-agent-gateway \
   transfers/send \
   --method POST \
   --data "$(jq -nc --arg prepareId "$PREPARE_ID" '{prepareId:$prepareId}')" \
@@ -232,7 +232,7 @@ jq -en \
 | 项目 | 通过标准 |
 | --- | --- |
 | NyxID login | `whoami` 成功，证据不包含身份详情 |
-| Service discovery | 找到 `aelf-wallet-gateway` |
+| Service discovery | 找到 `aelf-agent-gateway` |
 | Credential Node route | health 通过 NyxID 返回成功 |
 | Exact catalog | 38/38，无额外 operationId |
 | Identity | JWT + JWKS ready |
