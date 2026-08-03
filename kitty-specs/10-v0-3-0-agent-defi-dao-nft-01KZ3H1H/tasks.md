@@ -131,11 +131,11 @@
 **Requirement refs**: FR-010, FR-011, FR-013, FR-015  
 **Independent Test**: Collection/item creation, listing, purchase and transfer create typed immutable intents; purchase allowance is explicit and all value/recipient/expiry checks are enforced.
 
-- [ ] T026 Define typed NFT create/list/buy/transfer policy/contracts (WP06)
-- [ ] T027 Implement collection/item create prepare/send (WP06)
-- [ ] T028 Implement listing and transfer prepare/send (WP06)
-- [ ] T029 Implement purchase prerequisite and buy prepare/send (WP06)
-- [ ] T030 Add NFT precision/rights/value/expiry/idempotency tests (WP06)
+- [x] T026 Define typed NFT create/list/buy/transfer policy/contracts (WP06)
+- [x] T027 Implement collection/item create prepare/send (WP06)
+- [x] T028 Implement listing and transfer prepare/send (WP06)
+- [x] T029 Implement purchase prerequisite and buy prepare/send (WP06)
+- [x] T030 Add NFT precision/rights/value/expiry/idempotency tests (WP06)
 
 ## WP07 - Deterministic Dispatch, Composition, and Security Gates
 
