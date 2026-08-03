@@ -17,7 +17,7 @@ subtasks:
 - T003
 - T004
 - T005
-agent: ''
+agent: "codex"
 history: []
 agent_profile: implementer-ivan
 authoritative_surface: scripts/provider-skill-entrypoints/
@@ -37,13 +37,16 @@ owned_files:
 - scripts/provider-skill-entrypoints/tomorrowdao.ts
 - scripts/provider-skill-entrypoints/eforest.ts
 - src/config/domain-providers.ts
+- src/config/env.ts
 - tests/provider-contract/domain-provider-bundles.test.ts
+- tests/integration/runtime-composition.test.ts
 - tests/unit/domain-provider-config.test.ts
 role: implementer
 tags:
 - foundation
 - provider
 - configuration
+shell_pid: "80051"
 ---
 
 ## Objective
@@ -70,3 +73,11 @@ pnpm audit:dependencies
 ## Definition of Done
 
 Pinned bundles import under Node 20; forbidden exports/call sites are absent; invalid or ambiguous write config fails closed; one implementation commit exists.
+
+## Activity Log
+
+- 2026-08-03T10:12:21Z – codex – shell_pid=80051 – Assigned agent via action command
+- 2026-08-03T10:24:22Z – codex – shell_pid=80051 – Ready for review: exact provider pins, read-only bundles, strict per-chain config, full gates green
+- 2026-08-03T10:24:30Z – codex – shell_pid=80051 – Started review via action command
+- 2026-08-03T10:26:04Z – user – shell_pid=80051 – Moved to planned
+- 2026-08-03T10:26:56Z – codex – shell_pid=80051 – Started implementation via action command
