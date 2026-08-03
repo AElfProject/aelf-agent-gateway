@@ -95,7 +95,7 @@ The primary actor is an EOA owner identified by a verified NyxID `sub`. The trig
 | FR-008 | Expose TomorrowDAO vote prepare/send. | Proposal ID, DAO ID, vote option, vote amount, token balance/allowance context and expiry are validated and bound. |
 | FR-009 | Expose curated eForest collection/item/market reads and price quote. | Generic method/API dispatch tools are absent; read schemas cap pagination and collection size. |
 | FR-010 | Expose NFT create-collection and create-item prepare/send flows. | Symbol, supply, issuer/owner, metadata digest, issue chain, royalties and costs are typed, policy-checked and immutable. |
-| FR-011 | Expose NFT list, buy-now and transfer prepare/send flows. | Token identity, quantity, seller/buyer/recipient, payment symbol/amount, listing expiry and market contract are shown and bound. |
+| FR-011 | Expose NFT list, buy-now and transfer prepare/send flows. | Token identity and decimals, atomic quantity/unit price, seller/buyer/recipient, listing start timestamp/expiry, payment symbol, market contract and exact ABI input are shown and bound. |
 | FR-012 | All new prepare routes require owner-scoped idempotency and atomically create intent plus approval. | Duplicate/concurrent requests return one intent; payload mismatch for the same key returns conflict. |
 | FR-013 | All new send routes accept only `prepareId` and reuse durable dispatch. | 100 concurrent sends produce one signer preparation, one signed digest, one txId, and at most one business effect. |
 | FR-014 | Provider writes that combine signing and broadcasting must not be invoked directly from agent-facing request handling. | Architecture test detects forbidden write imports/calls outside the isolated worker adapter. |

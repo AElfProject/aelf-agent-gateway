@@ -9,7 +9,7 @@ reviewed_at: 2026-08-03T12:57:37Z
 reviewer_agent: codex-reviewer
 verdict: rejected
 wp_id: WP05
-review_artifact_override_at: "2026-08-03T13:13:50Z"
+review_artifact_override_at: "2026-08-03T13:14:02Z"
 review_artifact_override_actor: "operator"
 review_artifact_override_wp_id: "WP05"
 review_artifact_override_reason: "Independent cycle-4 review approved decoded outer protobuf binding and deterministic concurrent prepare; targeted 25, build, contract 31, security 34, secret scan and repeated concurrency pass."
