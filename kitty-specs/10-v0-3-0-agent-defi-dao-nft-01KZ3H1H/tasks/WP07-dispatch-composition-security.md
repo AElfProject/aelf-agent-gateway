@@ -21,9 +21,9 @@ subtasks:
 - T033
 - T034
 - T035
-agent: ''
+agent: "codex:gpt-5.6-sol:implementer-ivan:implementer"
 history: []
-agent_profile: implementer-ivan
+agent_profile: reviewer-renata
 authoritative_surface: provider-worker/providers/domain-contract-planner.ts
 create_intent:
   - provider-worker/providers/domain-contract-planner.ts
@@ -81,6 +81,7 @@ tags:
 - composition
 - security
 - catalog
+shell_pid: "80051"
 ---
 
 ## Objective
@@ -112,3 +113,11 @@ pnpm test:coverage
 ## Definition of Done
 
 All enabled writes use deterministic journaled dispatch; exact catalog is 65; generic/signer boundaries are mechanically enforced; concurrency/crash/Postgres evidence is green; one implementation commit exists.
+
+## Activity Log
+
+- 2026-08-03T18:07:28Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Assigned agent via action command
+- 2026-08-03T19:21:58Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Implementation commit 5ec1140: exact domain planner, capability-gated worker, journaled exactly-once, 65 catalog, static routes, NFT no-fill settlement; 902 passed/7 skipped, Postgres 5, contract 33, security 39, coverage 86.20/80.01, secret zero
+- 2026-08-03T19:22:00Z – codex:codex-auto-review:reviewer-renata:reviewer – shell_pid=80051 – Started review via action command
+- 2026-08-03T19:32:33Z – user – shell_pid=80051 – Moved to planned
+- 2026-08-03T19:32:43Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Started implementation via action command
