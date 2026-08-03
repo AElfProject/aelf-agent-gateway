@@ -19,7 +19,7 @@ subtasks:
 - T005
 agent: "codex"
 history: []
-agent_profile: implementer-ivan
+agent_profile: reviewer-renata
 authoritative_surface: scripts/provider-skill-entrypoints/
 create_intent:
   - scripts/provider-skill-entrypoints/awaken.ts
@@ -41,7 +41,7 @@ owned_files:
 - tests/provider-contract/domain-provider-bundles.test.ts
 - tests/integration/runtime-composition.test.ts
 - tests/unit/domain-provider-config.test.ts
-role: implementer
+role: reviewer
 tags:
 - foundation
 - provider
@@ -81,3 +81,4 @@ Pinned bundles import under Node 20; forbidden exports/call sites are absent; in
 - 2026-08-03T10:24:30Z – codex – shell_pid=80051 – Started review via action command
 - 2026-08-03T10:26:04Z – user – shell_pid=80051 – Moved to planned
 - 2026-08-03T10:26:56Z – codex – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T10:30:10Z – codex – shell_pid=80051 – Ready for review cycle 2: production composition wired; bounded policies required; 733 tests green
