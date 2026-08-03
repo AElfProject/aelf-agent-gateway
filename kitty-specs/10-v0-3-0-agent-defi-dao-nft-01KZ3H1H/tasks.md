@@ -159,11 +159,11 @@
 **Requirement refs**: FR-020  
 **Independent Test**: Generated bilingual catalog equals runtime OpenAPI; doctor is read-only; release evidence records actual PASS/BLOCKED_EXTERNAL results with zero secret findings.
 
-- [ ] T036 Update bilingual README and generated API list (WP08)
-- [ ] T037 Update operator/security/configuration/rollback docs (WP08)
-- [ ] T038 Add sanitized provider doctor and live fixture checklist (WP08)
-- [ ] T039 Run full automated release matrix and dependency audit (WP08)
-- [ ] T040 Run permitted live reads/writes and record PASS/BLOCKED_EXTERNAL evidence (WP08)
+- [x] T036 Update bilingual README and generated API list (WP08)
+- [x] T037 Update operator/security/configuration/rollback docs (WP08)
+- [x] T038 Add sanitized provider doctor and live fixture checklist (WP08)
+- [x] T039 Run full automated release matrix and dependency audit (WP08)
+- [x] T040 Run permitted live reads/writes and record PASS/BLOCKED_EXTERNAL evidence (WP08)
 
 ## Dependency Summary
 
