@@ -21,7 +21,7 @@ subtasks:
 - T033
 - T034
 - T035
-agent: "codex:gpt-5.6-sol:implementer-ivan:implementer"
+agent: "codex:codex-auto-review:reviewer-renata:reviewer"
 history: []
 agent_profile: reviewer-renata
 authoritative_surface: provider-worker/providers/domain-contract-planner.ts
@@ -125,3 +125,6 @@ All enabled writes use deterministic journaled dispatch; exact catalog is 65; ge
 - 2026-08-03T19:45:18Z – codex:codex-auto-review:reviewer-renata:reviewer – shell_pid=80051 – Started review via action command
 - 2026-08-03T19:50:28Z – user – shell_pid=80051 – Moved to planned
 - 2026-08-03T19:50:39Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T20:04:31Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Cycle-2 fix fa2ead4: worker independently decodes/re-encodes UpdateMetadataInput, binds five trusted digests and observedAt window; 9 deletion probes; targeted 107, full 933, coverage/build/contract/security pass
+- 2026-08-03T20:04:33Z – codex:codex-auto-review:reviewer-renata:reviewer – shell_pid=80051 – Started review via action command
+- 2026-08-03T20:10:06Z – user – shell_pid=80051 – Independent cycle-3 review approved fa2ead4: 11/11 adversarial probes reject, worker binds five trusted DAO digests and canonical UpdateMetadataInput, observedAt window enforced; planner 91, integrated 117, full 933, security/contract/coverage/Postgres evidence green

@@ -9,6 +9,10 @@ reviewed_at: 2026-08-03T19:50:04Z
 reviewer_agent: codex-independent-reviewer
 verdict: rejected
 wp_id: WP07
+review_artifact_override_at: "2026-08-03T20:10:05Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP07"
+review_artifact_override_reason: "Independent cycle-3 review approved fa2ead4: 11/11 adversarial probes reject, worker binds five trusted DAO digests and canonical UpdateMetadataInput, observedAt window enforced; planner 91, integrated 117, full 933, security/contract/coverage/Postgres evidence green"
 ---
 
 ## Findings
