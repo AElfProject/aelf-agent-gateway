@@ -9,12 +9,19 @@ import {
 import { nyxIdRequiredCatalogOperations } from "../../src/domain/nyxid-catalog-contract.js";
 
 describe("README runtime API catalog synchronization", () => {
-  it("matches the exact 38-operation runtime OpenAPI catalog", async () => {
-    const readme = await readFile("README.md", "utf8");
+  it("matches the exact 38-operation runtime OpenAPI catalog in both languages", async () => {
+    const readmes = await Promise.all([
+      readFile("README.md", "utf8"),
+      readFile("README_EN.md", "utf8")
+    ]);
     const generated = await generateRuntimeApiSection();
 
-    expect(() => assertApiDocsSynchronized(readme, generated)).not.toThrow();
-    expect(extractGeneratedApiSection(readme)).toBe(generated);
+    for (const readme of readmes) {
+      expect(() => assertApiDocsSynchronized(readme, generated)).not.toThrow();
+      expect(extractGeneratedApiSection(readme)).toBe(generated);
+    }
+    expect(readmes[0]).toContain("[English](README_EN.md)");
+    expect(readmes[1]).toContain("[中文](README.md)");
     expect(generated.match(/^\| (?:GET|POST|PUT|PATCH|DELETE) \|/gmu)).toHaveLength(
       nyxIdRequiredCatalogOperations.length
     );

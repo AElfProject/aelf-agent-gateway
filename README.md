@@ -1,5 +1,7 @@
 # aelf Agent Gateway
 
+[中文](README.md) | [English](README_EN.md)
+
 本项目是运行在本地或私有网络中的 aelf agent 查询与执行网关。AI agent 通过 NyxID 暴露的 OpenAPI/MCP tools 查询链、资产和交易，或提交钱包与合约操作意图；Gateway 负责 provider routing、身份边界、参数校验、风控、人工审批、审计以及本地 signer 调用。
 
 核心安全原则：private key、mnemonic、wallet password、raw keystore、raw signed transaction 和 signer internals 不进入 NyxID，不出现在 agent-facing API、日志或审计导出中。
@@ -50,20 +52,39 @@ prepare -> human approval -> send(prepareId only) -> transaction polling
 
 ## 快速开始
 
-要求 Node.js 20+、pnpm 11 和 Bun 1.x。production release gate 还要求真实 PostgreSQL；仅 SQLite 可用于本地开发。
+要求 Node.js 20+、pnpm 11、Bun 1.x 和 `jq`。production release gate 还要求真实 PostgreSQL；SQLite 仅用于本地开发。
+
+### 1. 安装依赖
 
 ```bash
 pnpm install --frozen-lockfile
-GATEWAY_BEARER_TOKEN=local-dev-token pnpm dev
 ```
 
-默认监听 `http://127.0.0.1:8787`。当前启动脚本不会自动加载 `.env`；需要由 shell、process manager、container runtime 或 secret manager 注入环境变量。
+### 2. 启动本地安全模式
+
+下面的模式绑定 loopback、使用 SQLite、允许本地 `trusted_headers` identity，但 provider worker 默认关闭，不会创建真实钱包或广播交易。
+
+```bash
+export NODE_ENV=development
+export GATEWAY_HOST=127.0.0.1
+export GATEWAY_BEARER_TOKEN=local-dev-token
+export NYXID_IDENTITY_MODE=trusted_headers
+export EOA_PROVIDER_MODE=mock
+pnpm dev
+```
+
+默认监听 `http://127.0.0.1:8787`。启动脚本不会自动加载 `.env`；需要由 shell、process manager、container runtime 或 secret manager 注入环境变量。
+
+### 3. 检查服务和只读接口
 
 ```bash
 curl -fsS http://127.0.0.1:8787/health
 curl -fsS http://127.0.0.1:8787/openapi.json
 curl -fsS http://127.0.0.1:8787/chains \
   -H 'Authorization: Bearer local-dev-token'
+curl -fsS http://127.0.0.1:8787/wallets \
+  -H 'Authorization: Bearer local-dev-token' \
+  -H 'X-NyxID-User-Id: local-demo-user'
 ```
 
 浏览器文档：`http://127.0.0.1:8787/docs`
@@ -73,6 +94,76 @@ curl -fsS http://127.0.0.1:8787/chains \
 ### 0.2.0 命名迁移
 
 项目、package、health service ID 和新建 NyxID service slug 已从 `aelf-wallet-gateway` 调整为 `aelf-agent-gateway`。已有安装升级时不要直接丢弃旧 SQLite、EOA 或 worker 目录：可以继续通过环境变量显式使用旧路径，也可以在关闭写入并确认无在途 dispatch 后按 [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md#naming-migration) 迁移。现有 NyxID binding 可暂时保留旧 slug，并使用 `pnpm run doctor:nyxid-remote --service aelf-wallet-gateway` 验收；新部署使用 `aelf-agent-gateway`。
+
+## EOA 转账流程
+
+以下示例仅用于已按 [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md#real-eoa-mode) 配置 real EOA worker、独立 AELF/tDVV RPC、余额 provider 和 `GATEWAY_WRITE_MODE=enabled` 的环境。生产环境由 NyxID 注入已验签 JWT；示例中的 `X-NyxID-User-Id` 只允许 non-production loopback 开发。
+
+先创建 EOA，或把已有公开 wallet ID 填入 `WALLET_ID`：
+
+```bash
+export API_BASE_URL=http://127.0.0.1:8787
+export GATEWAY_BEARER_TOKEN=local-dev-token
+export NYX_USER_ID=local-demo-user
+
+WALLET=$(curl -fsS -X POST "$API_BASE_URL/wallets" \
+  -H "Authorization: Bearer $GATEWAY_BEARER_TOKEN" \
+  -H "X-NyxID-User-Id: $NYX_USER_ID" \
+  -H 'Content-Type: application/json' \
+  -d "{\"walletType\":\"EOA\",\"label\":\"pilot-eoa\",\"idempotencyKey\":\"wallet-$(date +%s)\"}")
+export WALLET_ID=$(jq -r '.walletId' <<<"$WALLET")
+```
+
+准备交易不会签名或广播。`amount` 是人类可读十进制 ELF 数量：
+
+```bash
+export TO_ADDRESS='ELF_RECIPIENT_ADDRESS_tDVV'
+PREPARED=$(jq -n \
+  --arg walletId "$WALLET_ID" \
+  --arg to "$TO_ADDRESS" \
+  --arg key "transfer-$(date +%s)" \
+  '{fromWalletId:$walletId,to:$to,symbol:"ELF",amount:"0.01",chainId:"tDVV",idempotencyKey:$key}' \
+  | curl -fsS -X POST "$API_BASE_URL/transfers/prepare" \
+      -H "Authorization: Bearer $GATEWAY_BEARER_TOKEN" \
+      -H "X-NyxID-User-Id: $NYX_USER_ID" \
+      -H 'Content-Type: application/json' \
+      --data-binary @-)
+
+export PREPARE_ID=$(jq -r '.prepareId' <<<"$PREPARED")
+export APPROVAL_ID=$(jq -r '.approvalId' <<<"$PREPARED")
+```
+
+检查摘要并由同一 owner 在本地审批，然后仅使用 `prepareId` 发送：
+
+```bash
+curl -fsS "$API_BASE_URL/approvals/$APPROVAL_ID" \
+  -H "Authorization: Bearer $GATEWAY_BEARER_TOKEN" \
+  -H "X-NyxID-User-Id: $NYX_USER_ID" | jq
+
+curl -fsS -X POST "$API_BASE_URL/approvals/$APPROVAL_ID" \
+  -H "Authorization: Bearer $GATEWAY_BEARER_TOKEN" \
+  -H "X-NyxID-User-Id: $NYX_USER_ID" \
+  -H 'Content-Type: application/json' \
+  -d '{"decision":"APPROVE"}' | jq
+
+SENT=$(curl -fsS -X POST "$API_BASE_URL/transfers/send" \
+  -H "Authorization: Bearer $GATEWAY_BEARER_TOKEN" \
+  -H "X-NyxID-User-Id: $NYX_USER_ID" \
+  -H 'Content-Type: application/json' \
+  -d "{\"prepareId\":\"$PREPARE_ID\"}")
+echo "$SENT" | jq
+```
+
+如果响应包含 `txId`，查询链上状态：
+
+```bash
+export TX_ID=$(jq -r '.txId' <<<"$SENT")
+curl -fsS "$API_BASE_URL/transactions/$TX_ID?chainId=tDVV" \
+  -H "Authorization: Bearer $GATEWAY_BEARER_TOKEN" \
+  -H "X-NyxID-User-Id: $NYX_USER_ID" | jq
+```
+
+同一 `prepareId` 的并发或重试请求不会重新签名；在途请求可能返回 `202 SEND_IN_PROGRESS`。不要把 private key、mnemonic、wallet password、keystore 或 raw signed transaction 放入请求、NyxID credential、日志或文档。
 
 ## 其他电脑验收
 
@@ -140,7 +231,7 @@ doctor 会脱敏检查登录、Credential Node route、38/38 catalog、JWT/JWKS�
 
 38 个 operationId 均装配 concrete provider。固定 provider 版本为 `@portkey/eoa-agent-skills@1.2.6`、`@portkey/ca-agent-skills@2.3.0`、`@blockchain-forever/aelf-node-skill@0.1.3` 和 `@aelfscan/agent-skills@0.2.2`。
 
-### Local-only Routes
+### 仅本地路由
 
 这些路由没有独立的 agent-facing operationId：
 
@@ -162,7 +253,7 @@ doctor 会脱敏检查登录、Credential Node route、38/38 catalog、JWT/JWKS�
 | `NYXID_JWKS_URL` / `NYXID_ISSUER` / `NYXID_AUDIENCE` | NyxID JWT 验签边界 |
 | `NYXID_REQUIRED_DELEGATION_SCOPE` | 写入 delegation JWT 必须包含的 scope |
 | `GATEWAY_ADMIN_NYX_USER_IDS` | 已验签 JWT `sub` 的本地 admin allowlist |
-| `GATEWAY_WRITE_MODE` | emergency write kill switch；默认 `disabled` |
+| `GATEWAY_WRITE_MODE` | emergency write kill switch；production 和 `.env.example` 默认 `disabled`，写入需显式启用 |
 | `GATEWAY_STORAGE_BACKEND` | `sqlite` 或 `postgres` |
 | `GATEWAY_DB_PATH` | SQLite 文件路径 |
 | `GATEWAY_POSTGRES_CONNECTION_STRING` | production Postgres DSN；release test 不允许 skip |
@@ -239,6 +330,10 @@ GATEWAY_POSTGRES_TEST_DSN=postgresql://... pnpm verify:release
 - [AelfScan Skill](https://github.com/AelfScanProject/aelfscan-skill)
 - [aelf Node Skill](https://github.com/AElfProject/aelf-node-skill)
 
-## License
+## 安全报告
+
+不要在公开 issue 中提交 credential、wallet material 或 signed transaction。私密漏洞报告方式和支持版本见 [SECURITY.md](SECURITY.md)。
+
+## 许可证
 
 [MIT](LICENSE)

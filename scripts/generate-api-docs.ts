@@ -10,7 +10,10 @@ import { buildCatalogVerifierApp } from "./verify-nyxid-catalog.js";
 const beginMarker = "<!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->";
 const endMarker = "<!-- END GENERATED:NYXID_OPENAPI_CATALOG -->";
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
-const defaultReadmePath = resolve(repositoryRoot, "README.md");
+const defaultReadmePaths = [
+  resolve(repositoryRoot, "README.md"),
+  resolve(repositoryRoot, "README_EN.md")
+] as const;
 
 interface RuntimeOpenApiOperation {
   operationId?: unknown;
@@ -84,15 +87,27 @@ export function replaceGeneratedApiSection(markdown: string, generated: string):
 async function main(): Promise<void> {
   try {
     const generated = await generateRuntimeApiSection();
-    const markdown = await readFile(defaultReadmePath, "utf8");
+    const readmes = await Promise.all(
+      defaultReadmePaths.map(async (path) => ({ path, markdown: await readFile(path, "utf8") }))
+    );
     if (process.argv.includes("--check")) {
-      assertApiDocsSynchronized(markdown, generated);
-      console.log(`api-docs: README matches ${nyxIdRequiredCatalogOperations.length} runtime operations`);
+      for (const readme of readmes) {
+        assertApiDocsSynchronized(readme.markdown, generated);
+      }
+      console.log(
+        `api-docs: ${readmes.length} README files match ${nyxIdRequiredCatalogOperations.length} runtime operations`
+      );
       return;
     }
-    const updated = replaceGeneratedApiSection(markdown, generated);
-    await writeFile(defaultReadmePath, updated, "utf8");
-    console.log(`api-docs: updated README with ${nyxIdRequiredCatalogOperations.length} runtime operations`);
+    await Promise.all(
+      readmes.map(async (readme) => {
+        const updated = replaceGeneratedApiSection(readme.markdown, generated);
+        await writeFile(readme.path, updated, "utf8");
+      })
+    );
+    console.log(
+      `api-docs: updated ${readmes.length} README files with ${nyxIdRequiredCatalogOperations.length} runtime operations`
+    );
   } catch (error) {
     console.error(error instanceof Error ? error.message : "API documentation generation failed");
     process.exitCode = 1;
