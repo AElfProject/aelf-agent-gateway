@@ -27,6 +27,8 @@ agent_profile: implementer-ivan
 authoritative_surface: provider-worker/providers/domain-contract-planner.ts
 create_intent:
   - provider-worker/providers/domain-contract-planner.ts
+  - src/adapters/domain-chain-read-adapter.ts
+  - src/adapters/eforest-runtime-sdk.ts
   - tests/provider-contract/domain-worker-planner.test.ts
   - tests/integration/domain-dispatch-exactly-once.test.ts
   - tests/security/domain-provider-boundary.test.ts
@@ -35,22 +37,36 @@ owned_files:
 - provider-worker/providers/domain-contract-planner.ts
 - provider-worker/providers/eoa.ts
 - provider-worker/journal.ts
+- provider-worker/rpc.ts
 - src/adapters/provider-worker-contract.ts
+- src/adapters/domain-chain-read-adapter.ts
+- src/adapters/eforest-runtime-sdk.ts
+- src/config/domain-providers.ts
 - src/domain/tx-dispatch.ts
 - src/services/dispatch-service.ts
 - src/services/operator-readiness-service.ts
 - src/domain/nyxid-catalog-contract.ts
+- src/schemas/admin.ts
+- src/workers/provider-worker-supervisor.ts
 - src/app.ts
 - src/server.ts
 - scripts/verify-nyxid-catalog.ts
 - scripts/generate-api-docs.ts
 - tests/provider-contract/domain-worker-planner.test.ts
+- tests/provider-contract/provider-worker-rpc.test.ts
+- tests/provider-contract/eoa-worker.test.ts
 - tests/integration/domain-dispatch-exactly-once.test.ts
 - tests/integration/postgres-multi-instance-dispatch.test.ts
+- tests/integration/operator-readiness.test.ts
 - tests/failpoint/dispatch-crash-matrix.test.ts
 - tests/contract/openapi.test.ts
 - tests/contract/nyxid-catalog.test.ts
+- tests/contract/operator-readiness-openapi.test.ts
 - tests/security/domain-provider-boundary.test.ts
+- tests/security/production-readiness-boundary.test.ts
+- tests/unit/domain-provider-config.test.ts
+- tests/unit/provider-worker-contract.test.ts
+- tests/unit/worker-journal.test.ts
 role: implementer
 tags:
 - dispatch
@@ -67,8 +83,9 @@ Integrate all approved domain operations into the worker, app and exact catalog 
 
 - Add RED planner tests for each operation and tampered contract/method/params/snapshot.
 - Extend closed operation unions and worker parsers; map each kind to one exact contract call.
+- Version or capability-gate the worker protocol across RPC and supervisor so an old worker cannot report ready for domain dispatch.
 - Reuse existing journal, claim, submit and reconciler. Do not add sign-and-send fallback.
-- Register all read/write routes/providers and readiness states in `app.ts`.
+- Register all read/write routes/providers, narrow chain-read dependencies and readiness states in `app.ts`; keep provider-disabled routes statically present.
 - Freeze exact catalog at 65 and add architecture tests forbidding provider write/generic/signer imports outside approved integration files.
 - Add representative 100-way, crash-matrix and real-Postgres two-instance tests for domain operations.
 
