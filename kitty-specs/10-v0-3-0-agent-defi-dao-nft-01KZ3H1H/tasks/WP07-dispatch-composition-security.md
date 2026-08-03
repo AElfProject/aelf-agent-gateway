@@ -81,13 +81,13 @@ Integrate all approved domain operations into the worker, app and exact catalog 
 
 ## Required Work
 
-- Add RED planner tests for each operation and tampered contract/method/params/snapshot.
+- Add RED planner tests for each of the 11 operations and tampered contract/method/params/snapshot.
 - Extend closed operation unions and worker parsers; map each kind to one exact contract call.
 - Version or capability-gate the worker protocol across RPC and supervisor so an old worker cannot report ready for domain dispatch.
 - Reuse existing journal, claim, submit and reconciler. Do not add sign-and-send fallback.
 - Register all read/write routes/providers, narrow chain-read dependencies and readiness states in `app.ts`; keep provider-disabled routes statically present.
 - Freeze exact catalog at 65 and add architecture tests forbidding provider write/generic/signer imports outside approved integration files.
-- Add representative 100-way, crash-matrix and real-Postgres two-instance tests for domain operations.
+- Add representative 100-way, crash-matrix and real-Postgres two-instance tests for domain operations, including the collection SEED prerequisite.
 
 ## Validation
 

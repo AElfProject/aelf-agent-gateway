@@ -23,7 +23,7 @@ Allowance-dependent operations use an explicit two-stage protocol: prepare may r
 **Project Type**: Single TypeScript service with a separate local worker process  
 **Performance Goals**: Local validation/repository work remains O(1)/O(log n); provider reads use bounded pagination and configured timeout; 100 duplicate sends resolve to one dispatch  
 **Constraints**: No secret/raw signed material in Gateway surfaces; strict AELF/tDVV routing; mainnet domain writes default-off; send body is exactly `{prepareId}`  
-**Scale/Scope**: 27 curated operationIds (38 existing + 27 = exact catalog 65), 10 internal domain write operation kinds, three pinned provider adapters
+**Scale/Scope**: 27 curated operationIds (38 existing + 27 = exact catalog 65), 11 internal domain write operation kinds, three pinned provider adapters
 
 ## Architecture Decisions / 架构决策
 
@@ -123,7 +123,7 @@ Expand `tx_intents` for both SQLite and PostgreSQL with nullable fields:
 
 Extend `txOperations` and `txDispatchOperations` with:
 
-`AWAKEN_SWAP_APPROVE`, `AWAKEN_SWAP`, `DAO_PROPOSAL_CREATE`, `DAO_VOTE`, `NFT_COLLECTION_CREATE`, `NFT_ITEM_CREATE`, `NFT_LIST`, `NFT_BUY_APPROVE`, `NFT_BUY`, `NFT_TRANSFER`.
+`AWAKEN_SWAP_APPROVE`, `AWAKEN_SWAP`, `DAO_PROPOSAL_CREATE`, `DAO_VOTE`, `NFT_COLLECTION_CREATE_APPROVE`, `NFT_COLLECTION_CREATE`, `NFT_ITEM_CREATE`, `NFT_LIST`, `NFT_BUY_APPROVE`, `NFT_BUY`, `NFT_TRANSFER`.
 
 Migration is expand-only. Existing rows, repositories and poller behavior remain compatible. The payload hash includes canonical domain payload plus provider snapshot digest; dynamic timestamps that are not part of the approval contract are excluded.
 

@@ -19,21 +19,29 @@ subtasks:
 - T028
 - T029
 - T030
-agent: ''
+agent: "codex-reviewer"
 history: []
 agent_profile: implementer-ivan
 authoritative_surface: src/services/nft-write-service.ts
 create_intent:
+  - src/domain/nft-operation.ts
+  - src/db/schema.ts
+  - src/db/migrate.ts
   - src/schemas/nft-write.ts
   - src/routes/nft-write.ts
   - src/services/nft-write-service.ts
+  - tests/unit/domain-intent.test.ts
   - tests/unit/nft-operation-policy.test.ts
   - tests/integration/nft-prepare-send.test.ts
 execution_mode: code_change
 owned_files:
+- src/domain/nft-operation.ts
+- src/db/schema.ts
+- src/db/migrate.ts
 - src/schemas/nft-write.ts
 - src/routes/nft-write.ts
 - src/services/nft-write-service.ts
+- tests/unit/domain-intent.test.ts
 - tests/unit/nft-operation-policy.test.ts
 - tests/integration/nft-prepare-send.test.ts
 role: implementer
@@ -41,6 +49,7 @@ tags:
 - nft
 - eforest
 - market
+shell_pid: "80051"
 ---
 
 ## Objective
@@ -50,7 +59,8 @@ Add typed collection/item creation, listing, purchase and transfer prepare/send 
 ## Required Work
 
 - Write RED tests for symbol/supply/metadata/royalty, decimal payment, quantity, recipient, listing expiry and owner isolation.
-- Create collection/item intents bind multitoken contract, issue chain, owner/issuer, supply and metadata digest.
+- Create collection intents execute main-chain TokenAdapter `CreateToken` after an exact SEED allowance prerequisite; item intents bind MultiToken `Create` directly.
+- Keep execution chain and issue chain separate and bind both with owner/issuer, supply and metadata digest.
 - Listing binds NFT identity, quantity, payment symbol/amount and duration.
 - Purchase checks listing/price/payment and uses an explicit provider-scoped allowance prerequisite when needed.
 - Transfer binds exact recipient and quantity. No offer/deal/bid/batch/generic action enters schemas.
@@ -66,3 +76,17 @@ pnpm test:security
 ## Definition of Done
 
 All five NFT write families create immutable typed intents; purchase prerequisite is explicit; no JS-number precision path or generic eForest dispatcher is exposed; one implementation commit exists.
+
+## Activity Log
+
+- 2026-08-03T11:30:44Z – codex – shell_pid=80051 – Assigned agent via action command
+- 2026-08-03T11:46:09Z – codex – shell_pid=80051 – Ready for review: governed typed NFT collection/item create, listing, purchase allowance prerequisite, buy and transfer prepare/send; build, lint, contract, security, full 757-test and coverage gates pass; ruff diff-scoped check: no Python files, exit 0
+- 2026-08-03T11:47:00Z – codex – shell_pid=80051 – Started review via action command
+- 2026-08-03T11:55:41Z – user – shell_pid=80051 – Independent review found missing seed/cost binding, approval contract visibility, metadata secret rejection and black-box negative-path coverage
+- 2026-08-03T11:55:46Z – codex – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T12:04:49Z – codex – shell_pid=80051 – Review fixes commit 9d18b1d: seed/cost and exact Create input, execution-contract summaries, metadata secret rejection, expiry binding, owner/prerequisite/concurrency/terminal tests; targeted 14, full 764, contract 31, security 34 and coverage pass
+- 2026-08-03T12:04:51Z – codex-reviewer – shell_pid=80051 – Started review via action command
+- 2026-08-03T12:09:20Z – user – shell_pid=80051 – Cycle-2 review requires signed-int64 quantity bounds and ABI-exact MultiToken CreateInput
+- 2026-08-03T12:09:22Z – codex – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T12:17:28Z – codex – shell_pid=80051 – Cycle-2 fixes commit 467bee6: signed-int64 bounds and ABI-exact CreateInput with numeric chain, decimals and map envelope; targeted 17, full 767, contract/security/coverage pass
+- 2026-08-03T12:17:29Z – codex-reviewer – shell_pid=80051 – Started review via action command
