@@ -44,7 +44,7 @@ The primary actor is an EOA owner identified by a verified NyxID `sub`. The trig
 
 - Awaken add/remove liquidity、independent approve、exact-output swap、cross-chain swap 和 bridge。
 - TomorrowDAO withdraw/execute、network governance、block producer 和 resource trading。
-- eForest offer/deal/bid/drop/whitelist/AI/mini-app、batch buy 或部分成功语义。
+- eForest offer/deal/bid/drop/whitelist/AI/mini-app 和公开 batch buy。Curated buy 内部固定使用单元素 `BatchBuyNow`，仅允许 `quantity=1` 且 NFT `decimals=0`；mined-but-no-fill 必须记录为 `NO_FILL`，不回报为成交成功。
 - Generic provider dispatcher、generic `inputJson`、arbitrary contract/method/args、raw transaction、raw signed transaction。
 - CA wallet routing、autonomous mainnet execution、mobile approval、hardware wallet 和 MPC。
 

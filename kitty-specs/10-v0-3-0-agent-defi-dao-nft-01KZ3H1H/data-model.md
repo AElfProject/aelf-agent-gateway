@@ -13,7 +13,7 @@ Logical extension of the existing intent record. 现有 intent 的逻辑扩展�
 | `id` / `prepareId` | opaque ID | Existing owner-scoped identifier |
 | `ownerId` | verified NyxID subject | Never derived from unverified headers in production |
 | `walletId` | public wallet reference | Must resolve to owner-controlled EOA |
-| `kind` | exact enum | `AWAKEN_SWAP_APPROVE`, `AWAKEN_SWAP`, `DAO_PROPOSAL_CREATE`, `DAO_VOTE`, `NFT_COLLECTION_CREATE_APPROVE`, `NFT_COLLECTION_CREATE`, `NFT_ITEM_CREATE`, `NFT_LIST`, `NFT_BUY_APPROVE`, `NFT_BUY`, `NFT_TRANSFER` |
+| `kind` | exact enum | `AWAKEN_SWAP_APPROVE`, `AWAKEN_SWAP`, `DAO_PROPOSAL_CREATE`, `DAO_VOTE`, `NFT_COLLECTION_CREATE_APPROVE`, `NFT_COLLECTION_CREATE`, `NFT_ITEM_CREATE`, `NFT_LIST_APPROVE`, `NFT_LIST`, `NFT_BUY_APPROVE`, `NFT_BUY`, `NFT_TRANSFER` |
 | `chainId` | `AELF` or `tDVV` | Write readiness is per kind and chain |
 | `idempotencyKey` | bounded string | Unique with owner + kind; payload mismatch conflicts |
 | `workflowId` | opaque ID or null | Links a prerequisite intent to a later target intent without sharing dispatch |

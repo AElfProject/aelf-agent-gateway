@@ -39,6 +39,7 @@ owned_files:
 - provider-worker/journal.ts
 - provider-worker/rpc.ts
 - src/adapters/provider-worker-contract.ts
+- src/adapters/aelf-node-adapter.ts
 - src/adapters/domain-chain-read-adapter.ts
 - src/adapters/eforest-runtime-sdk.ts
 - src/config/domain-providers.ts
@@ -47,6 +48,7 @@ owned_files:
 - src/domain/tx-dispatch.ts
 - src/services/dispatch-service.ts
 - src/services/operator-readiness-service.ts
+- src/services/tx-poller-service.ts
 - src/domain/nyxid-catalog-contract.ts
 - src/schemas/admin.ts
 - src/workers/provider-worker-supervisor.ts
@@ -60,6 +62,7 @@ owned_files:
 - tests/integration/domain-dispatch-exactly-once.test.ts
 - tests/integration/postgres-multi-instance-dispatch.test.ts
 - tests/integration/operator-readiness.test.ts
+- tests/integration/tx-poller.test.ts
 - tests/failpoint/dispatch-crash-matrix.test.ts
 - tests/contract/openapi.test.ts
 - tests/contract/nyxid-catalog.test.ts
@@ -69,6 +72,8 @@ owned_files:
 - tests/unit/domain-provider-config.test.ts
 - tests/unit/provider-worker-contract.test.ts
 - tests/unit/worker-journal.test.ts
+- tests/unit/aelf-node-adapter.test.ts
+- tests/unit/tx-poller-service-edge.test.ts
 - tests/unit/schema.test.ts
 role: implementer
 tags:
@@ -84,13 +89,14 @@ Integrate all approved domain operations into the worker, app and exact catalog 
 
 ## Required Work
 
-- Add RED planner tests for each of the 11 operations and tampered contract/method/params/snapshot.
+- Add RED planner tests for each of the 12 operations and tampered contract/method/params/snapshot.
 - Extend closed operation unions and worker parsers; map each kind to one exact contract call.
 - Version or capability-gate the worker protocol across RPC and supervisor so an old worker cannot report ready for domain dispatch.
 - Reuse existing journal, claim, submit and reconciler. Do not add sign-and-send fallback.
 - Register all read/write routes/providers, narrow chain-read dependencies and readiness states in `app.ts`; keep provider-disabled routes statically present.
 - Freeze exact catalog at 65 and add architecture tests forbidding provider write/generic/signer imports outside approved integration files.
 - Add representative 100-way, crash-matrix and real-Postgres two-instance tests for domain operations, including the collection SEED prerequisite.
+- Decode the curated one-element `BatchBuyNowResult` during polling. Only `all_success_flag=true` confirms `NFT_BUY`; mined no-fill is persisted as failed with `NFT_BUY_NO_FILL`, never reported as a successful purchase.
 
 ## Validation
 

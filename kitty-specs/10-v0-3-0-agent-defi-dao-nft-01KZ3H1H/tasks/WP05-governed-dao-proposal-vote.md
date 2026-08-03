@@ -83,3 +83,5 @@ No free-form provider args reach OpenAPI; immutable summaries cover all chain ef
 - 2026-08-03T12:46:33Z – codex – shell_pid=80051 – Started review via action command
 - 2026-08-03T12:58:48Z – codex – shell_pid=80051 – Moved to planned
 - 2026-08-03T12:58:51Z – codex – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T13:03:31Z – codex – shell_pid=80051 – Commit 7e8fcf4 decodes and binds every outer DAO protobuf field and adds formal eight-way full-body idempotency regression.
+- 2026-08-03T13:03:32Z – codex – shell_pid=80051 – Started review via action command

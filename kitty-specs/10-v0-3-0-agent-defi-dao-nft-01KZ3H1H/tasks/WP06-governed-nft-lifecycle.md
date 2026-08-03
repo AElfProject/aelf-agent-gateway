@@ -28,6 +28,7 @@ create_intent:
   - src/db/schema.ts
   - src/db/migrate.ts
   - src/db/repositories/tx-intent-repository.ts
+  - src/adapters/eforest-adapter.ts
   - src/schemas/nft-write.ts
   - src/routes/nft-write.ts
   - src/services/nft-write-service.ts
@@ -41,6 +42,7 @@ owned_files:
 - src/db/schema.ts
 - src/db/migrate.ts
 - src/db/repositories/tx-intent-repository.ts
+- src/adapters/eforest-adapter.ts
 - src/schemas/nft-write.ts
 - src/routes/nft-write.ts
 - src/services/nft-write-service.ts
@@ -65,8 +67,8 @@ Add typed collection/item creation, listing, purchase and transfer prepare/send 
 - Write RED tests for symbol/supply/metadata/royalty, decimal payment, quantity, recipient, listing expiry and owner isolation.
 - Create collection intents execute main-chain TokenAdapter `CreateToken` after an exact SEED allowance prerequisite; item intents bind MultiToken `Create` directly.
 - Keep execution chain and issue chain separate and bind both with owner/issuer, supply and metadata digest.
-- Listing binds NFT identity, quantity, payment symbol/amount and duration.
-- Purchase checks listing/price/payment and uses an explicit provider-scoped allowance prerequisite when needed.
+- Listing binds ABI-exact atomic quantity, unit price and explicit protobuf timestamps/duration; add an exact `NFT_LIST_APPROVE` prerequisite for market transfer allowance when required.
+- Purchase binds seller, listing start timestamp, NFT/payment decimals and an ABI-exact single-element `BatchBuyNow` input. Public buy is restricted to `quantity=1` and NFT `decimals=0`; payment approval uses absolute allowance `GetTotalOfferAmount + purchaseAtomic` for the same-chain market spender.
 - Transfer binds exact recipient and quantity. No offer/deal/bid/batch/generic action enters schemas.
 
 ## Validation

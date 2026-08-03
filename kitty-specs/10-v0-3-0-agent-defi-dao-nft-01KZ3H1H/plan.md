@@ -123,7 +123,7 @@ Expand `tx_intents` for both SQLite and PostgreSQL with nullable fields:
 
 Extend `txOperations` and `txDispatchOperations` with:
 
-`AWAKEN_SWAP_APPROVE`, `AWAKEN_SWAP`, `DAO_PROPOSAL_CREATE`, `DAO_VOTE`, `NFT_COLLECTION_CREATE_APPROVE`, `NFT_COLLECTION_CREATE`, `NFT_ITEM_CREATE`, `NFT_LIST`, `NFT_BUY_APPROVE`, `NFT_BUY`, `NFT_TRANSFER`.
+`AWAKEN_SWAP_APPROVE`, `AWAKEN_SWAP`, `DAO_PROPOSAL_CREATE`, `DAO_VOTE`, `NFT_COLLECTION_CREATE_APPROVE`, `NFT_COLLECTION_CREATE`, `NFT_ITEM_CREATE`, `NFT_LIST_APPROVE`, `NFT_LIST`, `NFT_BUY_APPROVE`, `NFT_BUY`, `NFT_TRANSFER`.
 
 Migration is expand-only. Existing rows, repositories and poller behavior remain compatible. The payload hash includes canonical domain payload plus provider snapshot digest; dynamic timestamps that are not part of the approval contract are excluded.
 
