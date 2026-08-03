@@ -75,7 +75,7 @@
 **Requirement refs**: FR-012, FR-013, FR-015, FR-019  
 **Independent Test**: SQLite and PostgreSQL persist identical canonical payload/snapshot/workflow data; legacy intents remain readable and tampering changes the verified hash.
 
-- [ ] T006 Define canonical domain payloads, snapshots, hashes and policy values (WP02)
+- [x] T006 Define canonical domain payloads, snapshots, hashes and policy values (WP02)
 - [ ] T007 Expand SQLite/Postgres intent schema and migration (WP02)
 - [ ] T008 Add repository/UoW support for domain and workflow metadata (WP02)
 - [ ] T009 Preserve legacy intent compatibility and spend aggregation (WP02)
