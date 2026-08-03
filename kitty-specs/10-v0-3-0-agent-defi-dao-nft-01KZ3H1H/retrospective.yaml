@@ -1,0 +1,393 @@
+schema_version: 1
+mission_id: 01KZ3H1HPTWF7HXCHAE9BAAK2F
+mission_slug: 10-v0-3-0-agent-defi-dao-nft-01KZ3H1H
+mission_number: 10
+friendly_name: 10. EOA Agent DeFi, DAO, and NFT Capabilities
+mission_type: software-dev
+target_branch: codex/10-v0-3-0-agent-defi-dao-nft
+created_at: '2026-08-03T22:21:28.941248+00:00'
+created_by:
+  kind: runtime
+  id: spec-kitty-generator
+  display: Spec Kitty Generator
+provenance:
+  kind: runtime_post_completion
+  invoked_at: '2026-08-03T22:21:28.941248+00:00'
+  policy_resolved_from:
+    enabled: <default>
+    timing: <default>
+    failure_policy: <default>
+    write_record: <default>
+    generate_proposals: <default>
+    apply_proposals: <default>
+    permissions.write_record: <default>
+    permissions.inspect_mission_artifacts: <default>
+    permissions.propose_glossary_changes: <default>
+    permissions.propose_drg_changes: <default>
+    permissions.propose_doctrine_changes: <default>
+    permissions.apply_low_risk_changes: <default>
+    permissions.apply_structural_changes: <default>
+    precedence: <default>
+    generator: <default>
+policy_source:
+  enabled: <default>
+  timing: <default>
+  failure_policy: <default>
+  write_record: <default>
+  generate_proposals: <default>
+  apply_proposals: <default>
+  permissions.write_record: <default>
+  permissions.inspect_mission_artifacts: <default>
+  permissions.propose_glossary_changes: <default>
+  permissions.propose_drg_changes: <default>
+  permissions.propose_doctrine_changes: <default>
+  permissions.apply_low_risk_changes: <default>
+  permissions.apply_structural_changes: <default>
+  precedence: <default>
+  generator: <default>
+findings_status: has_findings
+helped: []
+not_helpful:
+- id: n-025
+  category: doc
+  summary: analysis-report.md present with findings
+  evidence_refs:
+  - e-041
+  details: An analysis-report.md artifact is present for this mission. Review its findings to understand documented 
+    issues and decisions.
+- id: n-017
+  category: implementation
+  summary: WP01 needed 2 implementation cycles
+  evidence_refs:
+  - e-033
+  details: WP WP01 entered in_progress 2 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-018
+  category: implementation
+  summary: WP02 needed 2 implementation cycles
+  evidence_refs:
+  - e-034
+  details: WP WP02 entered in_progress 2 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-019
+  category: implementation
+  summary: WP03 needed 3 implementation cycles
+  evidence_refs:
+  - e-035
+  details: WP WP03 entered in_progress 3 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-020
+  category: implementation
+  summary: WP04 needed 3 implementation cycles
+  evidence_refs:
+  - e-036
+  details: WP WP04 entered in_progress 3 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-021
+  category: implementation
+  summary: WP05 needed 4 implementation cycles
+  evidence_refs:
+  - e-037
+  details: WP WP05 entered in_progress 4 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-022
+  category: implementation
+  summary: WP06 needed 5 implementation cycles
+  evidence_refs:
+  - e-038
+  details: WP WP06 entered in_progress 5 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-023
+  category: implementation
+  summary: WP07 needed 3 implementation cycles
+  evidence_refs:
+  - e-039
+  details: WP WP07 entered in_progress 3 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-024
+  category: implementation
+  summary: WP08 needed 4 implementation cycles
+  evidence_refs:
+  - e-040
+  details: WP WP08 entered in_progress 4 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-009
+  category: process
+  summary: WP01 required 1 --force override(s) during workflow
+  evidence_refs:
+  - e-022
+  details: WP WP01 required 1 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-010
+  category: process
+  summary: WP02 required 1 --force override(s) during workflow
+  evidence_refs:
+  - e-023
+  details: WP WP02 required 1 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-011
+  category: process
+  summary: WP03 required 2 --force override(s) during workflow
+  evidence_refs:
+  - e-024
+  details: WP WP03 required 2 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-012
+  category: process
+  summary: WP04 required 2 --force override(s) during workflow
+  evidence_refs:
+  - e-025
+  details: WP WP04 required 2 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-013
+  category: process
+  summary: WP05 required 3 --force override(s) during workflow
+  evidence_refs:
+  - e-026
+  details: WP WP05 required 3 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-014
+  category: process
+  summary: WP06 required 4 --force override(s) during workflow
+  evidence_refs:
+  - e-027
+  details: WP WP06 required 4 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-015
+  category: process
+  summary: WP07 required 2 --force override(s) during workflow
+  evidence_refs:
+  - e-028
+  details: WP WP07 required 2 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-016
+  category: process
+  summary: WP08 required 3 --force override(s) during workflow
+  evidence_refs:
+  - e-029
+  details: WP WP08 required 3 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-001
+  category: review_loop
+  summary: WP01 required 1 rejection cycle(s) before approval
+  evidence_refs:
+  - e-014
+  details: WP WP01 was sent back from review to planning 1 time(s).
+- id: n-002
+  category: review_loop
+  summary: WP02 required 1 rejection cycle(s) before approval
+  evidence_refs:
+  - e-015
+  details: WP WP02 was sent back from review to planning 1 time(s).
+- id: n-003
+  category: review_loop
+  summary: WP03 required 1 rejection cycle(s) before approval
+  evidence_refs:
+  - e-016
+  details: WP WP03 was sent back from review to planning 1 time(s).
+- id: n-004
+  category: review_loop
+  summary: WP04 required 1 rejection cycle(s) before approval
+  evidence_refs:
+  - e-017
+  details: WP WP04 was sent back from review to planning 1 time(s).
+- id: n-005
+  category: review_loop
+  summary: WP05 required 3 rejection cycle(s) before approval
+  evidence_refs:
+  - e-018
+  details: WP WP05 was sent back from review to planning 3 time(s).
+- id: n-006
+  category: review_loop
+  summary: WP06 required 4 rejection cycle(s) before approval
+  evidence_refs:
+  - e-019
+  details: WP WP06 was sent back from review to planning 4 time(s).
+- id: n-007
+  category: review_loop
+  summary: WP07 required 2 rejection cycle(s) before approval
+  evidence_refs:
+  - e-020
+  details: WP WP07 was sent back from review to planning 2 time(s).
+- id: n-008
+  category: review_loop
+  summary: WP08 required 3 rejection cycle(s) before approval
+  evidence_refs:
+  - e-021
+  details: WP WP08 was sent back from review to planning 3 time(s).
+gaps:
+- id: g-001
+  category: process
+  summary: Arbiter override needed for WP01 (1x)
+  evidence_refs:
+  - e-030
+  details: WP WP01 required 1 arbiter override(s). Arbiter overrides are an escape hatch; recurring use suggests the 
+    normal review path is blocked and the underlying policy/guard may need adjustment.
+- id: g-002
+  category: process
+  summary: Arbiter override needed for WP02 (1x)
+  evidence_refs:
+  - e-031
+  details: WP WP02 required 1 arbiter override(s). Arbiter overrides are an escape hatch; recurring use suggests the 
+    normal review path is blocked and the underlying policy/guard may need adjustment.
+- id: g-003
+  category: process
+  summary: Arbiter override needed for WP08 (1x)
+  evidence_refs:
+  - e-032
+  details: WP WP08 required 1 arbiter override(s). Arbiter overrides are an escape hatch; recurring use suggests the 
+    normal review path is blocked and the underlying policy/guard may need adjustment.
+proposals: []
+evidence_refs:
+- id: e-001
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/meta.json
+- id: e-002
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/spec.md
+- id: e-003
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/plan.md
+- id: e-004
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/tasks.md
+- id: e-005
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/tasks/WP01-provider-dependency-contracts.md
+- id: e-006
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/tasks/WP02-domain-intent-persistence.md
+- id: e-007
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/tasks/WP03-curated-provider-reads.md
+- id: e-008
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/tasks/WP04-governed-awaken-swap.md
+- id: e-009
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/tasks/WP05-governed-dao-proposal-vote.md
+- id: e-010
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/tasks/WP06-governed-nft-lifecycle.md
+- id: e-011
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/tasks/WP07-dispatch-composition-security.md
+- id: e-012
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/tasks/WP08-docs-doctor-live-evidence.md
+- id: e-013
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+- id: e-014
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3JHEXH4MKENE8EN4PT4X92
+- id: e-015
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3KZSYRTGT28GXRF58ZJD8P
+- id: e-016
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3NDA0ERB8D8YPHWH5JXXDF
+- id: e-017
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3PP3VNZN2HZR5JDXWB1TVH
+- id: e-018
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3QX300KP21DK38A5S8ETGZ..01KZ3V94CQ1KVMFQQ9CFM2MQ48
+- id: e-019
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3QNJ9E6C22A62YPC4Z7A2A..01KZ3VAGX98ZSXM3VQGA8ZRE4M
+- id: e-020
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ4HT3WY5ZNJ7HC7K1CMNDDW..01KZ4JTY29BK15MRBQ37MXAR6C
+- id: e-021
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ4P3VZ3GWR5NQZ6G7X42ZQ7..01KZ4S084Z32HCGS9MKAYXBT9A
+- id: e-022
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3JHEXH4MKENE8EN4PT4X92
+- id: e-023
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3KZSYRTGT28GXRF58ZJD8P
+- id: e-024
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3NDA0ERB8D8YPHWH5JXXDF..01KZ3PPVPHRRXRMHYJN893DHSV
+- id: e-025
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3PP3VNZN2HZR5JDXWB1TVH..01KZ3RPW74BJYPGQMPH6XHWTHD
+- id: e-026
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3QX300KP21DK38A5S8ETGZ..01KZ3V94CQ1KVMFQQ9CFM2MQ48
+- id: e-027
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3QNJ9E6C22A62YPC4Z7A2A..01KZ3VAGX98ZSXM3VQGA8ZRE4M
+- id: e-028
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ4HT3WY5ZNJ7HC7K1CMNDDW..01KZ4JTY29BK15MRBQ37MXAR6C
+- id: e-029
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ4P3VZ3GWR5NQZ6G7X42ZQ7..01KZ4S084Z32HCGS9MKAYXBT9A
+- id: e-030
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3JV59R4PJZP280PW5RTPTS
+- id: e-031
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ3M4PEW9VKWGVF69C9AQ9AM
+- id: e-032
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: 01KZ4TTEDC5PJHD026SXX080PE
+- id: e-033
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: implementation_cycles
+- id: e-034
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: implementation_cycles
+- id: e-035
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: implementation_cycles
+- id: e-036
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: implementation_cycles
+- id: e-037
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: implementation_cycles
+- id: e-038
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: implementation_cycles
+- id: e-039
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: implementation_cycles
+- id: e-040
+  kind: event_range
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/status.events.jsonl
+  range: implementation_cycles
+- id: e-041
+  kind: file
+  path: kitty-specs/10-v0-3-0-agent-defi-dao-nft-01KZ3H1H/analysis-report.md
+generator_version: '1.0'
+provenance_history: []
