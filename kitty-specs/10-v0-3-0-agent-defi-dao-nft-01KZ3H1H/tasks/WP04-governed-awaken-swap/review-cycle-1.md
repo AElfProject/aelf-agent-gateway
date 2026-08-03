@@ -11,6 +11,10 @@ reviewed_at: 2026-08-03T11:38:00Z
 reviewer_agent: codex-reviewer
 verdict: rejected
 wp_id: WP04
+review_artifact_override_at: "2026-08-03T11:53:52Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP04"
+review_artifact_override_reason: "Independent cycle-2 review approved the exact fee normalization, quote TTL binding, expiry integrity checks, concurrent prepare idempotency, exact expired sender assertion and terminal retry behavior; targeted, full, contract and security gates pass"
 ---
 
 ## Findings
