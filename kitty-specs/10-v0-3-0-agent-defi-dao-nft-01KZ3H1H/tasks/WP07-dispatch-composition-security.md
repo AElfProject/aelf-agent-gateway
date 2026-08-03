@@ -1,0 +1,88 @@
+---
+work_package_id: WP07
+title: Deterministic Dispatch Composition and Security Gates
+dependencies:
+- WP04
+- WP05
+- WP06
+requirement_refs:
+- FR-014
+- FR-016
+- FR-017
+- FR-018
+- FR-019
+tracker_refs: []
+planning_base_branch: codex/10-v0-3-0-agent-defi-dao-nft
+merge_target_branch: codex/10-v0-3-0-agent-defi-dao-nft
+branch_strategy: Planning artifacts for this mission were generated on codex/10-v0-3-0-agent-defi-dao-nft. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into codex/10-v0-3-0-agent-defi-dao-nft unless the human explicitly redirects the landing branch.
+subtasks:
+- T031
+- T032
+- T033
+- T034
+- T035
+agent: ''
+history: []
+agent_profile: implementer-ivan
+authoritative_surface: provider-worker/providers/domain-contract-planner.ts
+create_intent:
+  - provider-worker/providers/domain-contract-planner.ts
+  - tests/provider-contract/domain-worker-planner.test.ts
+  - tests/integration/domain-dispatch-exactly-once.test.ts
+  - tests/security/domain-provider-boundary.test.ts
+execution_mode: code_change
+owned_files:
+- provider-worker/providers/domain-contract-planner.ts
+- provider-worker/providers/eoa.ts
+- provider-worker/journal.ts
+- src/adapters/provider-worker-contract.ts
+- src/domain/tx-dispatch.ts
+- src/services/dispatch-service.ts
+- src/services/operator-readiness-service.ts
+- src/domain/nyxid-catalog-contract.ts
+- src/app.ts
+- src/server.ts
+- scripts/verify-nyxid-catalog.ts
+- scripts/generate-api-docs.ts
+- tests/provider-contract/domain-worker-planner.test.ts
+- tests/integration/domain-dispatch-exactly-once.test.ts
+- tests/integration/postgres-multi-instance-dispatch.test.ts
+- tests/failpoint/dispatch-crash-matrix.test.ts
+- tests/contract/openapi.test.ts
+- tests/contract/nyxid-catalog.test.ts
+- tests/security/domain-provider-boundary.test.ts
+role: implementer
+tags:
+- dispatch
+- composition
+- security
+- catalog
+---
+
+## Objective
+
+Integrate all approved domain operations into the worker, app and exact catalog while proving no regression to dispatch or secret invariants.
+
+## Required Work
+
+- Add RED planner tests for each operation and tampered contract/method/params/snapshot.
+- Extend closed operation unions and worker parsers; map each kind to one exact contract call.
+- Reuse existing journal, claim, submit and reconciler. Do not add sign-and-send fallback.
+- Register all read/write routes/providers and readiness states in `app.ts`.
+- Freeze exact catalog at 65 and add architecture tests forbidding provider write/generic/signer imports outside approved integration files.
+- Add representative 100-way, crash-matrix and real-Postgres two-instance tests for domain operations.
+
+## Validation
+
+```bash
+pnpm test -- tests/provider-contract/domain-worker-planner.test.ts tests/integration/domain-dispatch-exactly-once.test.ts
+pnpm test:contract
+pnpm test:security
+pnpm test:postgres
+pnpm verify:catalog
+pnpm test:coverage
+```
+
+## Definition of Done
+
+All enabled writes use deterministic journaled dispatch; exact catalog is 65; generic/signer boundaries are mechanically enforced; concurrency/crash/Postgres evidence is green; one implementation commit exists.

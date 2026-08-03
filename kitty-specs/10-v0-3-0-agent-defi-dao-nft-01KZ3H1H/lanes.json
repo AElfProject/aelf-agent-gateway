@@ -1,0 +1,217 @@
+{
+  "version": 1,
+  "mission_slug": "10-v0-3-0-agent-defi-dao-nft-01KZ3H1H",
+  "mission_id": "01KZ3H1HPTWF7HXCHAE9BAAK2F",
+  "mission_branch": "kitty/mission-10-v0-3-0-agent-defi-dao-nft-01KZ3H1H",
+  "target_branch": "codex/10-v0-3-0-agent-defi-dao-nft",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "package.json",
+        "pnpm-lock.yaml",
+        "scripts/build-provider-skills.mjs",
+        "scripts/provider-skill-entrypoints/awaken.ts",
+        "scripts/provider-skill-entrypoints/eforest.ts",
+        "scripts/provider-skill-entrypoints/tomorrowdao.ts",
+        "src/config/domain-providers.ts",
+        "tests/provider-contract/domain-provider-bundles.test.ts",
+        "tests/unit/domain-provider-config.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "src/db/migrate.ts",
+        "src/db/postgres-client.ts",
+        "src/db/repositories/tx-intent-repository.ts",
+        "src/db/schema.ts",
+        "src/db/unit-of-work.ts",
+        "src/domain/awaken-swap.ts",
+        "src/domain/dao-operation.ts",
+        "src/domain/domain-intent.ts",
+        "src/domain/nft-operation.ts",
+        "src/services/domain-intent-service.ts",
+        "tests/integration/postgres-repository-contract.test.ts",
+        "tests/integration/repository-contract.test.ts",
+        "tests/unit/domain-intent.test.ts"
+      ],
+      "predicted_surfaces": [
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "src/adapters/awaken-adapter.ts",
+        "src/adapters/domain-provider-types.ts",
+        "src/adapters/eforest-adapter.ts",
+        "src/adapters/tomorrowdao-adapter.ts",
+        "src/routes/awaken-read.ts",
+        "src/routes/dao-read.ts",
+        "src/routes/nft-read.ts",
+        "src/schemas/awaken-read.ts",
+        "src/schemas/dao-read.ts",
+        "src/schemas/nft-read.ts",
+        "src/services/awaken-read-service.ts",
+        "src/services/dao-read-service.ts",
+        "src/services/nft-read-service.ts",
+        "tests/integration/domain-read-routes.test.ts",
+        "tests/provider-contract/domain-read-providers.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-a",
+        "lane-b"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "src/routes/awaken-write.ts",
+        "src/schemas/awaken-write.ts",
+        "src/services/awaken-write-service.ts",
+        "tests/integration/awaken-prepare-send.test.ts",
+        "tests/unit/awaken-swap-policy.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "src/routes/dao-write.ts",
+        "src/schemas/dao-write.ts",
+        "src/services/dao-write-service.ts",
+        "tests/integration/dao-prepare-send.test.ts",
+        "tests/unit/dao-operation-policy.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-f",
+      "wp_ids": [
+        "WP06"
+      ],
+      "write_scope": [
+        "src/routes/nft-write.ts",
+        "src/schemas/nft-write.ts",
+        "src/services/nft-write-service.ts",
+        "tests/integration/nft-prepare-send.test.ts",
+        "tests/unit/nft-operation-policy.test.ts"
+      ],
+      "predicted_surfaces": [],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-g",
+      "wp_ids": [
+        "WP07"
+      ],
+      "write_scope": [
+        "provider-worker/journal.ts",
+        "provider-worker/providers/domain-contract-planner.ts",
+        "provider-worker/providers/eoa.ts",
+        "scripts/generate-api-docs.ts",
+        "scripts/verify-nyxid-catalog.ts",
+        "src/adapters/provider-worker-contract.ts",
+        "src/app.ts",
+        "src/domain/nyxid-catalog-contract.ts",
+        "src/domain/tx-dispatch.ts",
+        "src/server.ts",
+        "src/services/dispatch-service.ts",
+        "src/services/operator-readiness-service.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "tests/contract/openapi.test.ts",
+        "tests/failpoint/dispatch-crash-matrix.test.ts",
+        "tests/integration/domain-dispatch-exactly-once.test.ts",
+        "tests/integration/postgres-multi-instance-dispatch.test.ts",
+        "tests/provider-contract/domain-worker-planner.test.ts",
+        "tests/security/domain-provider-boundary.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-d",
+        "lane-e",
+        "lane-f"
+      ],
+      "parallel_group": 4
+    },
+    {
+      "lane_id": "lane-h",
+      "wp_ids": [
+        "WP08"
+      ],
+      "write_scope": [
+        ".env.example",
+        "README.md",
+        "README_EN.md",
+        "SECURITY.md",
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/v0.3.0-agent-capabilities-live-checklist.md",
+        "docs/v0.3.0-agent-capabilities-live-evidence.md",
+        "scripts/domain-provider-doctor.ts",
+        "scripts/release-gate.ts",
+        "tests/contract/readme-api-sync.test.ts",
+        "tests/ops/domain-provider-doctor.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-g"
+      ],
+      "parallel_group": 5
+    }
+  ],
+  "computed_at": "2026-08-03T10:10:33.580294+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}
