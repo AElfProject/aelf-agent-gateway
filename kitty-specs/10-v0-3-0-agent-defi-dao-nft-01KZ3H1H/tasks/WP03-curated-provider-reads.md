@@ -19,9 +19,9 @@ subtasks:
 - T013
 - T014
 - T015
-agent: ''
+agent: "codex"
 history: []
-agent_profile: implementer-ivan
+agent_profile: reviewer-renata
 authoritative_surface: src/adapters/domain-provider-types.ts
 create_intent:
   - src/adapters/awaken-adapter.ts
@@ -56,11 +56,12 @@ owned_files:
 - src/routes/nft-read.ts
 - tests/provider-contract/domain-read-providers.test.ts
 - tests/integration/domain-read-routes.test.ts
-role: implementer
+role: reviewer
 tags:
 - provider
 - read-api
 - degradation
+shell_pid: "80051"
 ---
 
 ## Objective
@@ -86,3 +87,7 @@ pnpm lint
 ## Definition of Done
 
 All reads have typed stable outputs, Trace-ID errors and independent degradation; no raw provider response is returned; one implementation commit exists.
+
+## Activity Log
+
+- 2026-08-03T10:54:36Z – codex – shell_pid=80051 – Assigned agent via action command
