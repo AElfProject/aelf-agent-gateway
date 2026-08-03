@@ -323,7 +323,7 @@
       "verification_method": "custom_command",
       "verification_command": "pnpm test -- tests/integration/domain-dispatch-exactly-once.test.ts tests/integration/postgres-multi-instance-dispatch.test.ts",
       "result": "confirmed_absent",
-      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:15:18\n   Duration  14.27s (transform 6",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:17:08\n   Duration  12.61s (transform 6",
       "verified_by": "codex:gpt-5.6-sol",
       "verified_at": "2026-08-03T22:12:57Z",
       "notes": "North-star duplicate_onchain_effect_total remains zero in automated evidence."
@@ -345,7 +345,7 @@
       "verification_method": "custom_command",
       "verification_command": "pnpm test -- tests/provider-contract/domain-worker-planner.test.ts tests/integration/domain-dispatch-exactly-once.test.ts",
       "result": "confirmed_absent",
-      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:15:36\n   Duration  12.15s (transform 6",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:17:25\n   Duration  12.49s (transform 7",
       "verified_by": "codex:gpt-5.6-sol",
       "verified_at": "2026-08-03T22:12:57Z",
       "notes": "Worker independently decodes and validates closed operation inputs."
@@ -356,7 +356,7 @@
       "verification_method": "custom_command",
       "verification_command": "pnpm test -- tests/provider-contract/domain-read-providers.test.ts tests/integration/domain-read-routes.test.ts",
       "result": "confirmed_absent",
-      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:15:49\n   Duration  12.82s (transform 7",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:17:38\n   Duration  12.67s (transform 7",
       "verified_by": "codex:gpt-5.6-sol",
       "verified_at": "2026-08-03T22:12:57Z",
       "notes": "No generic provider fallback exists."
@@ -367,7 +367,7 @@
       "verification_method": "custom_command",
       "verification_command": "pnpm test:coverage",
       "result": "confirmed_absent",
-      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n      Coverage enabled with v8\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:16:02\n ",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n      Coverage enabled with v8\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:17:51\n ",
       "verified_by": "codex:gpt-5.6-sol",
       "verified_at": "2026-08-03T22:12:57Z",
       "notes": "Coverage was part of the successful 18-gate release."
@@ -378,7 +378,7 @@
       "verification_method": "custom_command",
       "verification_command": "pnpm test -- tests/unit/awaken-swap-policy.test.ts tests/unit/nft-operation-policy.test.ts",
       "result": "confirmed_absent",
-      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:16:18\n   Duration  12.82s (transform 7",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:18:07\n   Duration  12.81s (transform 7",
       "verified_by": "codex:gpt-5.6-sol",
       "verified_at": "2026-08-03T22:12:57Z",
       "notes": "ABI atomic values are derived without lossy number conversion."
@@ -400,7 +400,7 @@
       "verification_method": "custom_command",
       "verification_command": "pnpm test -- tests/unit/domain-provider-config.test.ts tests/security/production-readiness-boundary.test.ts",
       "result": "confirmed_absent",
-      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:16:35\n   Duration  12.86s (transform 7",
+      "evidence": "Command exited 0: RUN  v4.1.10 /Users/richardhuang/workspace/aelf-agent-gateway\n\n\n Test Files  81 passed | 2 skipped (83)\n      Tests  710 passed | 4 skipped (714)\n   Start at  06:18:24\n   Duration  12.73s (transform 7",
       "verified_by": "codex:gpt-5.6-sol",
       "verified_at": "2026-08-03T22:12:57Z",
       "notes": "Mainnet writes require explicit per-domain and global write enablement."
