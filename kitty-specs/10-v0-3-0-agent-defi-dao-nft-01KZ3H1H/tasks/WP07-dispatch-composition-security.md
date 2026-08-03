@@ -42,6 +42,8 @@ owned_files:
 - src/adapters/domain-chain-read-adapter.ts
 - src/adapters/eforest-runtime-sdk.ts
 - src/config/domain-providers.ts
+- src/db/schema.ts
+- src/db/migrate.ts
 - src/domain/tx-dispatch.ts
 - src/services/dispatch-service.ts
 - src/services/operator-readiness-service.ts
@@ -67,6 +69,7 @@ owned_files:
 - tests/unit/domain-provider-config.test.ts
 - tests/unit/provider-worker-contract.test.ts
 - tests/unit/worker-journal.test.ts
+- tests/unit/schema.test.ts
 role: implementer
 tags:
 - dispatch

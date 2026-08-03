@@ -11,10 +11,10 @@ reviewed_at: 2026-08-03T12:13:33Z
 reviewer_agent: codex-wp07-preflight
 verdict: rejected
 wp_id: WP04
-review_artifact_override_at: "2026-08-03T12:34:07Z"
+review_artifact_override_at: "2026-08-03T12:34:26Z"
 review_artifact_override_actor: "operator"
 review_artifact_override_wp_id: "WP04"
-review_artifact_override_reason: "Independent cycle-3 review approved 17dbeb9 after exact ABI inputs, atomic precision/int64 bounds and send integrity; tDVV descriptor packInput plus targeted 18, full 760, contract and security gates pass"
+review_artifact_override_reason: "Independent cycle-3 review approved 17dbeb9; exact ABI, atomic precision, tDVV descriptor packInput, targeted 18, full 760, contract 31 and security 34 pass"
 ---
 
 ## Finding

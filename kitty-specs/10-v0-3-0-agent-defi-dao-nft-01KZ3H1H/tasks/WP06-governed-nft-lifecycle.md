@@ -19,7 +19,7 @@ subtasks:
 - T028
 - T029
 - T030
-agent: "codex-reviewer"
+agent: "codex"
 history: []
 agent_profile: implementer-ivan
 authoritative_surface: src/services/nft-write-service.ts
@@ -27,23 +27,27 @@ create_intent:
   - src/domain/nft-operation.ts
   - src/db/schema.ts
   - src/db/migrate.ts
+  - src/db/repositories/tx-intent-repository.ts
   - src/schemas/nft-write.ts
   - src/routes/nft-write.ts
   - src/services/nft-write-service.ts
   - tests/unit/domain-intent.test.ts
   - tests/unit/nft-operation-policy.test.ts
   - tests/integration/nft-prepare-send.test.ts
+  - tests/provider-contract/nft-create-token-codec.test.ts
 execution_mode: code_change
 owned_files:
 - src/domain/nft-operation.ts
 - src/db/schema.ts
 - src/db/migrate.ts
+- src/db/repositories/tx-intent-repository.ts
 - src/schemas/nft-write.ts
 - src/routes/nft-write.ts
 - src/services/nft-write-service.ts
 - tests/unit/domain-intent.test.ts
 - tests/unit/nft-operation-policy.test.ts
 - tests/integration/nft-prepare-send.test.ts
+- tests/provider-contract/nft-create-token-codec.test.ts
 role: implementer
 tags:
 - nft
@@ -91,3 +95,8 @@ All five NFT write families create immutable typed intents; purchase prerequisit
 - 2026-08-03T12:17:28Z – codex – shell_pid=80051 – Cycle-2 fixes commit 467bee6: signed-int64 bounds and ABI-exact CreateInput with numeric chain, decimals and map envelope; targeted 17, full 767, contract/security/coverage pass
 - 2026-08-03T12:17:29Z – codex-reviewer – shell_pid=80051 – Started review via action command
 - 2026-08-03T12:27:17Z – user – shell_pid=80051 – Cycle-3 selected main-chain TokenAdapter CreateToken with explicit SEED allowance prerequisite; MultiToken Create remains item-only
+- 2026-08-03T12:29:38Z – codex – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T12:50:16Z – codex – shell_pid=80051 – Implementation commit 26ae524 routes collection creation through exact TokenAdapter CreateToken with bound SEED approval prerequisite.
+- 2026-08-03T12:50:18Z – codex – shell_pid=80051 – Started review via action command
+- 2026-08-03T12:59:33Z – codex – shell_pid=80051 – Moved to planned
+- 2026-08-03T12:59:36Z – codex – shell_pid=80051 – Started implementation via action command

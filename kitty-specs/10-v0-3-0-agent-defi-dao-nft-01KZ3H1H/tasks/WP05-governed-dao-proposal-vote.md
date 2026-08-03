@@ -19,7 +19,7 @@ subtasks:
 - T023
 - T024
 - T025
-agent: "codex-reviewer"
+agent: "codex"
 history: []
 agent_profile: implementer-ivan
 authoritative_surface: src/services/dao-write-service.ts
@@ -77,3 +77,9 @@ No free-form provider args reach OpenAPI; immutable summaries cover all chain ef
 - 2026-08-03T11:59:50Z – codex – shell_pid=80051 – Started implementation via action command
 - 2026-08-03T12:21:08Z – codex – shell_pid=80051 – ABI redesign commit ff3783f: discriminated proposal entrypoints, owner-bound vote context, int64 limits, typed summaries and expiry binding; targeted 20, full 770, contract/security pass
 - 2026-08-03T12:21:12Z – codex-reviewer – shell_pid=80051 – Started review via action command
+- 2026-08-03T12:32:22Z – user – shell_pid=80051 – Cycle-2 requires trusted protobuf bytes packing, packed digest and chain-derived Treasury, UTF-8 memo bounds and concurrent prepare evidence
+- 2026-08-03T12:32:24Z – codex – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T12:46:27Z – codex – shell_pid=80051 – Implementation commit 9d31169 binds real DAO protobuf bytes, trusted preparation, UTF-8 memo limits, and concurrent idempotency tests.
+- 2026-08-03T12:46:33Z – codex – shell_pid=80051 – Started review via action command
+- 2026-08-03T12:58:48Z – codex – shell_pid=80051 – Moved to planned
+- 2026-08-03T12:58:51Z – codex – shell_pid=80051 – Started implementation via action command
