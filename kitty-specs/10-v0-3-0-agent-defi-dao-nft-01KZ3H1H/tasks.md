@@ -78,7 +78,7 @@
 - [x] T006 Define canonical domain payloads, snapshots, hashes and policy values (WP02)
 - [x] T007 Expand SQLite/Postgres intent schema and migration (WP02)
 - [x] T008 Add repository/UoW support for domain and workflow metadata (WP02)
-- [ ] T009 Preserve legacy intent compatibility and spend aggregation (WP02)
+- [x] T009 Preserve legacy intent compatibility and spend aggregation (WP02)
 - [ ] T010 Add domain hash/policy/repository parity RED tests (WP02)
 
 ## WP03 - Curated Provider Read APIs
