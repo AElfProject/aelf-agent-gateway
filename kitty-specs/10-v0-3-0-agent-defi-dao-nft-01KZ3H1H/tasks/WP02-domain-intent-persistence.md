@@ -20,7 +20,7 @@ subtasks:
 - T010
 agent: "codex"
 history: []
-agent_profile: reviewer-renata
+agent_profile: implementer-ivan
 authoritative_surface: src/domain/domain-intent.ts
 create_intent:
   - src/domain/domain-intent.ts
@@ -44,7 +44,7 @@ owned_files:
 - tests/unit/domain-intent.test.ts
 - tests/integration/repository-contract.test.ts
 - tests/integration/postgres-repository-contract.test.ts
-role: reviewer
+role: implementer
 tags:
 - domain
 - persistence
@@ -80,3 +80,6 @@ One canonical model powers all three domains; SQLite/Postgres observable behavio
 ## Activity Log
 
 - 2026-08-03T10:31:43Z – codex – shell_pid=80051 – Assigned agent via action command
+- 2026-08-03T10:49:32Z – codex – shell_pid=80051 – Moved to for_review
+- 2026-08-03T10:49:38Z – codex – shell_pid=80051 – Started review via action command
+- 2026-08-03T10:51:22Z – user – shell_pid=80051 – Moved to planned
