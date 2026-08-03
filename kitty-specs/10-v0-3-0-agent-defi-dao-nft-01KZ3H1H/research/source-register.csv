@@ -1,0 +1,6 @@
+source_id,title,url,source_type,version_or_date,authority,notes
+SRC-001,aelf Skills Hub,https://github.com/AElfProject/aelf-skills,official_catalog,"2026-03-30 / schema 1.3.0",primary,"Package discovery and pinned versions"
+SRC-002,Awaken Agent Skills,https://github.com/Awaken-Finance/awaken-agent-skills,official_repository,1.2.4,primary,"Read APIs; swap route and combined sign/broadcast behavior"
+SRC-003,TomorrowDAO Agent Skills,https://github.com/TomorrowDAOProject/tomorrowDAO-skill,official_repository,0.2.0,primary,"DAO/governance contracts, simulate/send behavior and configuration"
+SRC-004,eForest Agent Skills,https://github.com/eforest-finance/eforest-agent-skills,official_repository,0.4.3,primary,"NFT workflow registry, schemas, CMS configuration and signer behavior"
+SRC-005,aelf Agent Gateway baseline,repository:main,local_repository,0.2.0,primary,"Existing approval, durable dispatch, worker and security invariants"

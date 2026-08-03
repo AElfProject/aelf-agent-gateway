@@ -1,0 +1,10 @@
+evidence_id,claim,source_id,location,confidence,decision_impact
+EV-001,"Official catalog pins Awaken 1.2.4, TomorrowDAO 0.2.0, and eForest 0.4.3",SRC-001,catalog manifest,high,"Use exact dependency versions"
+EV-002,"Awaken executeSwap fetches route, may approve 10x required amount, then calls signer.sendContractCall",SRC-002,src/core/trade.ts,high,"Do not invoke upstream write helper; enforce bounded allowance"
+EV-003,"Awaken maps provider mainnet to tDVV and testnet to tDVW",SRC-002,lib/config.ts,high,"Map by explicit chain ID and reject environment-label inference"
+EV-004,"TomorrowDAO simulate only returns contract/method/args while send signs and broadcasts",SRC-003,src/core/chain-client.ts,high,"Simulation is intent input only; deterministic worker plan required"
+EV-005,"TomorrowDAO DAO writes accept generic args and resolve signer/private key",SRC-003,src/domains/dao.ts,high,"Gateway-owned typed schemas and no signer fields"
+EV-006,"eForest has 48 dynamic skills and a generic dispatcher",SRC-004,lib/forest-skill-registry.ts,high,"Expose curated operations only and add architecture gate"
+EV-007,"eForest dryRun returns planned contract action but send directly calls AelfSigner",SRC-004,src/core/forest/executors/method-contract.ts,high,"Use schemas/address semantics but not end-to-end write invoker"
+EV-008,"Existing Gateway persists encrypted signed transactions before submission and sends by prepareId",SRC-005,provider-worker and tx dispatch modules,high,"Reuse durable dispatch and worker journal"
+EV-009,"Available tDVV ELF does not establish DAO, SEED, NFT, or market rights",SRC-003|SRC-004,domain prerequisites,medium,"Mark unavailable live flows BLOCKED_EXTERNAL"
