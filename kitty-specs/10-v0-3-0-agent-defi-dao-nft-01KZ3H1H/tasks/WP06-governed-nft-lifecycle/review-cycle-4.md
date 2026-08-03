@@ -11,6 +11,10 @@ reviewed_at: 2026-08-03T13:01:00Z
 reviewer_agent: codex-reviewer
 verdict: rejected
 wp_id: WP06
+review_artifact_override_at: "2026-08-03T18:06:16Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP06"
+review_artifact_override_reason: "Independent review approved ac1344f: exact official eForest ABI/codec, SEED single-target invariant, migration parity and immutable bindings pass; targeted 26 plus one opt-in skip, diff check clean; production composition deferred to WP07 by contract"
 ---
 
 ## Findings

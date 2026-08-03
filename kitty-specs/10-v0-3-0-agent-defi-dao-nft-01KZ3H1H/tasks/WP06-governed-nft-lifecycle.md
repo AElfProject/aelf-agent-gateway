@@ -19,7 +19,7 @@ subtasks:
 - T028
 - T029
 - T030
-agent: "codex"
+agent: "codex:codex-auto-review:reviewer-renata:reviewer"
 history: []
 agent_profile: implementer-ivan
 authoritative_surface: src/services/nft-write-service.ts
@@ -102,3 +102,6 @@ All five NFT write families create immutable typed intents; purchase prerequisit
 - 2026-08-03T12:50:18Z – codex – shell_pid=80051 – Started review via action command
 - 2026-08-03T12:59:33Z – codex – shell_pid=80051 – Moved to planned
 - 2026-08-03T12:59:36Z – codex – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T17:53:06Z – codex – shell_pid=80051 – Cycle-4 fixes ac1344f: exact official eForest ABIs, NFT_LIST_APPROVE, atomic single-target workflow recovery; targeted 37, full 783, live descriptors, contract/security/coverage/secret gates pass
+- 2026-08-03T17:53:08Z – codex:codex-auto-review:reviewer-renata:reviewer – shell_pid=80051 – Started review via action command
+- 2026-08-03T18:06:17Z – user – shell_pid=80051 – Independent review approved ac1344f: exact official eForest ABI/codec, SEED single-target invariant, migration parity and immutable bindings pass; targeted 26 plus one opt-in skip, diff check clean; production composition deferred to WP07 by contract
