@@ -61,11 +61,11 @@
 **Requirement refs**: FR-001, FR-002, FR-014, FR-016  
 **Independent Test**: Exact packages bundle selected read APIs under Node 20 without importing MCP/CLI/signer entrypoints; invalid write configuration fails closed.
 
-- [ ] T001 Pin and lock the three official provider packages (WP01)
-- [ ] T002 Bundle read-only provider entrypoints and block signer/generic imports (WP01)
-- [ ] T003 Add strict per-domain/per-chain configuration and readiness contracts (WP01)
-- [ ] T004 Freeze 65-operation and worker-domain contracts as planning artifacts/tests (WP01)
-- [ ] T005 Add provider import/build/config RED tests (WP01)
+- [x] T001 Pin and lock the three official provider packages (WP01)
+- [x] T002 Bundle read-only provider entrypoints and block signer/generic imports (WP01)
+- [x] T003 Add strict per-domain/per-chain configuration and readiness contracts (WP01)
+- [x] T004 Freeze 65-operation and worker-domain contracts as planning artifacts/tests (WP01)
+- [x] T005 Add provider import/build/config RED tests (WP01)
 
 ## WP02 - Domain Intent, Policy, and Persistence
 
