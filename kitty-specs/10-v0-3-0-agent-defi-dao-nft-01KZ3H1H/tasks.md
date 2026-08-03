@@ -145,11 +145,11 @@
 **Requirement refs**: FR-014, FR-016, FR-017, FR-018, FR-019  
 **Independent Test**: All new writes map to exact worker plans; 100 concurrent/failpoint/two-instance sends produce one signed digest and txId; runtime catalog is exactly 65 with no generic skills.
 
-- [ ] T031 Extend closed worker operation contract and deterministic planner (WP07)
-- [ ] T032 Route new operations through worker journal and DispatchService (WP07)
-- [ ] T033 Add 100-way concurrency, crash matrix and Postgres tests (WP07)
-- [ ] T034 Compose all routes/providers and exact 65 catalog (WP07)
-- [ ] T035 Extend readiness, metrics, architecture and secret gates (WP07)
+- [x] T031 Extend closed worker operation contract and deterministic planner (WP07)
+- [x] T032 Route new operations through worker journal and DispatchService (WP07)
+- [x] T033 Add 100-way concurrency, crash matrix and Postgres tests (WP07)
+- [x] T034 Compose all routes/providers and exact 65 catalog (WP07)
+- [x] T035 Extend readiness, metrics, architecture and secret gates (WP07)
 
 ## WP08 - Documentation, Doctor, and Live Evidence
 
