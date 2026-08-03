@@ -121,3 +121,7 @@ All enabled writes use deterministic journaled dispatch; exact catalog is 65; ge
 - 2026-08-03T19:22:00Z – codex:codex-auto-review:reviewer-renata:reviewer – shell_pid=80051 – Started review via action command
 - 2026-08-03T19:32:33Z – user – shell_pid=80051 – Moved to planned
 - 2026-08-03T19:32:43Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Started implementation via action command
+- 2026-08-03T19:45:16Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Cycle-1 fix 02c3403: exact ABI validators for all DAO proposal entrypoints; 48 self-consistent mutation cases rebuild hash; targeted 98, full 924, contract/security/build/coverage gates pass
+- 2026-08-03T19:45:18Z – codex:codex-auto-review:reviewer-renata:reviewer – shell_pid=80051 – Started review via action command
+- 2026-08-03T19:50:28Z – user – shell_pid=80051 – Moved to planned
+- 2026-08-03T19:50:39Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Started implementation via action command
