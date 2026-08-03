@@ -79,3 +79,4 @@ Another machine can follow the docs and doctor; runtime/docs/catalog agree; evid
 - 2026-08-03T20:47:47Z – user – shell_pid=80051 – Moved to planned
 - 2026-08-03T20:49:31Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Started implementation via action command
 - 2026-08-03T21:05:51Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Cross-lane coordination: package.json exposes the WP08 doctor; scripts/generate-api-docs.ts must select the v0.3 65-operation source while preserving the legacy alias; pnpm-workspace.yaml and pnpm-lock.yaml carry exact transitive security fixes required for a clean release audit, with no audit exceptions.
+- 2026-08-03T21:06:09Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=80051 – Ready for review: cycle 2 closes every review finding; fresh auditable public-read evidence and the complete PostgreSQL-backed release gate pass 18/18 on revision 675170d9666a79e31000947c2aaff854b012fbae.
