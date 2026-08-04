@@ -1,0 +1,203 @@
+{
+  "version": 1,
+  "mission_slug": "11-nyxid-mobile-approval-01KZ630N",
+  "mission_id": "01KZ630NHGZN3ZSWXBR9M15MES",
+  "mission_branch": "kitty/mission-11-nyxid-mobile-approval-01KZ630N",
+  "target_branch": "codex/11-nyxid-mobile-approval",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "src/config/approval-provider.ts",
+        "src/domain/approval-projection.ts",
+        "src/domain/approval-provider.ts",
+        "tests/contract/approval-provider-contract.test.ts",
+        "tests/unit/approval-projection.test.ts",
+        "tests/unit/approval-provider-config.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "src/db/client.ts",
+        "src/db/migrate.ts",
+        "src/db/postgres-client.ts",
+        "src/db/repositories/external-approval-delivery-repository.ts",
+        "src/db/schema.ts",
+        "src/db/unit-of-work.ts",
+        "src/domain/external-approval.ts",
+        "tests/integration/approval-atomicity.test.ts",
+        "tests/integration/external-approval-repository.test.ts",
+        "tests/integration/postgres-approval-delivery.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "src/adapters/nyxid-approval-client.ts",
+        "src/adapters/nyxid-approval-session.ts",
+        "tests/provider-contract/nyxid-approval-client.test.ts",
+        "tests/security/nyxid-approval-session-boundary.test.ts",
+        "tests/unit/nyxid-approval-session.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "legacy-cleanup",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "src/services/approval-coordinator.ts",
+        "src/services/approval-delivery-service.ts",
+        "src/workers/approval-delivery-worker.ts",
+        "tests/integration/nyxid-approval-delivery.test.ts",
+        "tests/integration/nyxid-approval-recovery.test.ts",
+        "tests/integration/postgres-multi-instance-approval.test.ts",
+        "tests/unit/external-approval-state.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "tests",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "src/routes/approvals.ts",
+        "src/schemas/approval.ts",
+        "src/services/approval-service.ts",
+        "src/services/awaken-write-service.ts",
+        "src/services/ca-operation-service.ts",
+        "src/services/contract-write-service.ts",
+        "src/services/dao-write-service.ts",
+        "src/services/dispatch-service.ts",
+        "src/services/domain-intent-service.ts",
+        "src/services/nft-write-service.ts",
+        "src/services/transfer-service.ts",
+        "tests/contract/openapi.test.ts",
+        "tests/integration/approval-ui.test.ts",
+        "tests/integration/awaken-prepare-send.test.ts",
+        "tests/integration/ca-operation-prepare-send.test.ts",
+        "tests/integration/contract-write-prepare-send.test.ts",
+        "tests/integration/dao-prepare-send.test.ts",
+        "tests/integration/nft-prepare-send.test.ts",
+        "tests/integration/transfer-prepare-send.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering"
+      ],
+      "depends_on_lanes": [
+        "lane-d"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-f",
+      "wp_ids": [
+        "WP06"
+      ],
+      "write_scope": [
+        ".env.example",
+        "package.json",
+        "scripts/nyxid-approval-doctor.ts",
+        "scripts/release-gate.ts",
+        "scripts/secret-scan.ts",
+        "src/app.ts",
+        "src/config/env.ts",
+        "src/domain/secret-redaction.ts",
+        "src/plugins/metrics.ts",
+        "src/routes/admin.ts",
+        "src/schemas/admin.ts",
+        "src/services/audit-service.ts",
+        "src/services/operator-readiness-service.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "tests/contract/operator-readiness-openapi.test.ts",
+        "tests/integration/operator-readiness.test.ts",
+        "tests/integration/runtime-composition.test.ts",
+        "tests/ops/nyxid-approval-doctor.test.ts",
+        "tests/ops/release-gate.test.ts",
+        "tests/security/nyxid-approval-boundary.test.ts",
+        "tests/security/redaction.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "legacy-cleanup",
+        "tracker-integration",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-e"
+      ],
+      "parallel_group": 4
+    },
+    {
+      "lane_id": "lane-g",
+      "wp_ids": [
+        "WP07"
+      ],
+      "write_scope": [
+        "README.md",
+        "README_EN.md",
+        "SECURITY.md",
+        "docs/**"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "legacy-cleanup",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-f"
+      ],
+      "parallel_group": 5
+    }
+  ],
+  "computed_at": "2026-08-04T10:29:46.379949+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}

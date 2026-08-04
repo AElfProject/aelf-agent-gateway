@@ -1,0 +1,308 @@
+work_packages:
+  - id: WP01
+    title: "Approval Provider Contracts and Projections"
+    dependencies: []
+    owned_files:
+      - "src/config/approval-provider.ts"
+      - "src/domain/approval-provider.ts"
+      - "src/domain/approval-projection.ts"
+      - "tests/unit/approval-provider-config.test.ts"
+      - "tests/unit/approval-projection.test.ts"
+      - "tests/contract/approval-provider-contract.test.ts"
+    requirement_refs:
+      - FR-001
+      - FR-002
+      - FR-008
+      - FR-009
+      - FR-010
+      - FR-019
+      - FR-023
+      - FR-024
+      - NFR-004
+      - NFR-009
+      - NFR-010
+      - C-001
+      - C-003
+      - C-006
+      - C-010
+    plan_concern_refs:
+      - IC-01
+    subtasks:
+      - T001
+      - T002
+      - T003
+      - T004
+      - T005
+    prompt_file: "tasks/WP01-approval-provider-contracts-projections.md"
+    agent_profile: "node-norris"
+    role: "implementer"
+    agent: "codex"
+
+  - id: WP02
+    title: "Atomic Approval Delivery Persistence"
+    dependencies:
+      - WP01
+    owned_files:
+      - "src/domain/external-approval.ts"
+      - "src/db/schema.ts"
+      - "src/db/migrate.ts"
+      - "src/db/client.ts"
+      - "src/db/postgres-client.ts"
+      - "src/db/unit-of-work.ts"
+      - "src/db/repositories/external-approval-delivery-repository.ts"
+      - "tests/integration/approval-atomicity.test.ts"
+      - "tests/integration/external-approval-repository.test.ts"
+      - "tests/integration/postgres-approval-delivery.test.ts"
+    requirement_refs:
+      - FR-006
+      - FR-011
+      - FR-012
+      - FR-013
+      - FR-014
+      - FR-017
+      - NFR-002
+      - NFR-003
+      - NFR-007
+      - NFR-011
+      - C-008
+      - C-009
+    plan_concern_refs:
+      - IC-02
+    subtasks:
+      - T006
+      - T007
+      - T008
+      - T009
+      - T010
+    prompt_file: "tasks/WP02-atomic-approval-delivery-persistence.md"
+    agent_profile: "node-norris"
+    role: "implementer"
+    agent: "codex"
+
+  - id: WP03
+    title: "NyxID Human Session and HTTP Adapter"
+    dependencies:
+      - WP01
+    owned_files:
+      - "src/adapters/nyxid-approval-session.ts"
+      - "src/adapters/nyxid-approval-client.ts"
+      - "tests/provider-contract/nyxid-approval-client.test.ts"
+      - "tests/security/nyxid-approval-session-boundary.test.ts"
+      - "tests/unit/nyxid-approval-session.test.ts"
+    requirement_refs:
+      - FR-003
+      - FR-004
+      - FR-005
+      - FR-007
+      - FR-020
+      - FR-021
+      - NFR-004
+      - NFR-005
+      - NFR-007
+      - NFR-009
+      - C-004
+      - C-005
+    plan_concern_refs:
+      - IC-03
+    subtasks:
+      - T011
+      - T012
+      - T013
+      - T014
+      - T015
+    prompt_file: "tasks/WP03-nyxid-human-session-http-adapter.md"
+    agent_profile: "node-norris"
+    role: "implementer"
+    agent: "codex"
+
+  - id: WP04
+    title: "Durable Delivery Recovery and Decision Worker"
+    dependencies:
+      - WP02
+      - WP03
+    owned_files:
+      - "src/services/approval-coordinator.ts"
+      - "src/services/approval-delivery-service.ts"
+      - "src/workers/approval-delivery-worker.ts"
+      - "tests/integration/nyxid-approval-delivery.test.ts"
+      - "tests/integration/nyxid-approval-recovery.test.ts"
+      - "tests/integration/postgres-multi-instance-approval.test.ts"
+      - "tests/unit/external-approval-state.test.ts"
+    requirement_refs:
+      - FR-006
+      - FR-008
+      - FR-011
+      - FR-012
+      - FR-013
+      - FR-014
+      - FR-021
+      - FR-022
+      - NFR-003
+      - NFR-005
+      - NFR-006
+      - NFR-011
+      - C-007
+    plan_concern_refs:
+      - IC-04
+    subtasks:
+      - T016
+      - T017
+      - T018
+      - T019
+      - T020
+    prompt_file: "tasks/WP04-durable-delivery-recovery-worker.md"
+    agent_profile: "node-norris"
+    role: "implementer"
+    agent: "codex"
+
+  - id: WP05
+    title: "Prepare Approval and Send Enforcement"
+    dependencies:
+      - WP04
+    owned_files:
+      - "src/services/approval-service.ts"
+      - "src/services/dispatch-service.ts"
+      - "src/services/domain-intent-service.ts"
+      - "src/services/transfer-service.ts"
+      - "src/services/contract-write-service.ts"
+      - "src/services/ca-operation-service.ts"
+      - "src/services/awaken-write-service.ts"
+      - "src/services/dao-write-service.ts"
+      - "src/services/nft-write-service.ts"
+      - "src/routes/approvals.ts"
+      - "src/schemas/approval.ts"
+      - "tests/contract/openapi.test.ts"
+      - "tests/integration/approval-ui.test.ts"
+      - "tests/integration/transfer-prepare-send.test.ts"
+      - "tests/integration/contract-write-prepare-send.test.ts"
+      - "tests/integration/ca-operation-prepare-send.test.ts"
+      - "tests/integration/awaken-prepare-send.test.ts"
+      - "tests/integration/dao-prepare-send.test.ts"
+      - "tests/integration/nft-prepare-send.test.ts"
+    requirement_refs:
+      - FR-001
+      - FR-005
+      - FR-015
+      - FR-016
+      - FR-017
+      - FR-018
+      - FR-019
+      - FR-023
+      - NFR-001
+      - NFR-002
+      - NFR-006
+      - NFR-008
+      - NFR-009
+      - C-002
+      - C-007
+      - C-008
+      - C-011
+    plan_concern_refs:
+      - IC-05
+    subtasks:
+      - T021
+      - T022
+      - T023
+      - T024
+      - T025
+      - T026
+    prompt_file: "tasks/WP05-prepare-approval-send-enforcement.md"
+    agent_profile: "node-norris"
+    role: "implementer"
+    agent: "codex"
+
+  - id: WP06
+    title: "Runtime Readiness Security and Operational Gates"
+    dependencies:
+      - WP05
+    owned_files:
+      - "src/app.ts"
+      - "src/config/env.ts"
+      - "src/domain/secret-redaction.ts"
+      - "src/services/operator-readiness-service.ts"
+      - "src/services/audit-service.ts"
+      - "src/plugins/metrics.ts"
+      - "src/routes/admin.ts"
+      - "src/schemas/admin.ts"
+      - "package.json"
+      - ".env.example"
+      - "scripts/nyxid-approval-doctor.ts"
+      - "scripts/secret-scan.ts"
+      - "scripts/release-gate.ts"
+      - "tests/contract/nyxid-catalog.test.ts"
+      - "tests/contract/operator-readiness-openapi.test.ts"
+      - "tests/integration/operator-readiness.test.ts"
+      - "tests/integration/runtime-composition.test.ts"
+      - "tests/ops/nyxid-approval-doctor.test.ts"
+      - "tests/ops/release-gate.test.ts"
+      - "tests/security/redaction.test.ts"
+      - "tests/security/nyxid-approval-boundary.test.ts"
+    requirement_refs:
+      - FR-002
+      - FR-003
+      - FR-004
+      - FR-019
+      - FR-020
+      - FR-021
+      - FR-022
+      - FR-024
+      - NFR-001
+      - NFR-003
+      - NFR-004
+      - NFR-005
+      - NFR-006
+      - NFR-008
+      - NFR-010
+      - NFR-011
+      - NFR-012
+      - C-003
+      - C-007
+      - C-010
+    plan_concern_refs:
+      - IC-06
+    subtasks:
+      - T027
+      - T028
+      - T029
+      - T030
+      - T031
+      - T032
+    prompt_file: "tasks/WP06-runtime-readiness-security-gates.md"
+    agent_profile: "reviewer-renata"
+    role: "reviewer"
+    agent: "codex"
+
+  - id: WP07
+    title: "Bilingual Documentation and Live Acceptance"
+    dependencies:
+      - WP06
+    owned_files:
+      - "README.md"
+      - "README_EN.md"
+      - "SECURITY.md"
+      - "docs/**"
+    requirement_refs:
+      - FR-018
+      - FR-020
+      - FR-021
+      - FR-022
+      - FR-025
+      - NFR-004
+      - NFR-006
+      - NFR-008
+      - NFR-012
+      - C-009
+      - C-011
+      - C-012
+    plan_concern_refs:
+      - IC-07
+    subtasks:
+      - T033
+      - T034
+      - T035
+      - T036
+      - T037
+    prompt_file: "tasks/WP07-bilingual-docs-live-acceptance.md"
+    agent_profile: "curator-carla"
+    role: "curator"
+    agent: "codex"
