@@ -47,7 +47,7 @@ describe("production readiness security boundary", () => {
     }
   });
 
-  it("flags personal workspace paths in mission artifacts while allowing documented placeholders", async () => {
+  it("flags secrets and personal paths in all mission artifacts while allowing documented placeholders", async () => {
     const tempDir = await mkdtemp(join(tmpdir(), "mission-privacy-scan-"));
     try {
       const missionDir = join(tempDir, "kitty-specs", "example-mission");
@@ -56,19 +56,29 @@ describe("production readiness security boundary", () => {
         join(missionDir, "evidence.md"),
         [
           "workspace: /Users/local-developer/workspace/aelf-agent-gateway",
+          "authorization: Bearer synthetic-token-value",
+          "database: postgres://gateway:synthetic-password@db.invalid/gateway",
+          "rawSignedTx = synthetic-signed-payload",
           "placeholder: /Users/project-owner/workspace/aelf-agent-gateway"
         ].join("\n")
       );
 
       const findings = await scanSecretLeaks({ rootDir: tempDir });
 
-      expect(findings).toEqual([
+      expect(findings.map((finding) => finding.reason)).toEqual(
+        expect.arrayContaining([
+          "personal filesystem path",
+          "bearer credential",
+          "Postgres DSN credential",
+          "raw signed tx field"
+        ])
+      );
+      expect(findings).not.toContainEqual(
         expect.objectContaining({
           file: "kitty-specs/example-mission/evidence.md",
-          line: 1,
-          reason: "personal filesystem path"
+          line: 5
         })
-      ]);
+      );
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }

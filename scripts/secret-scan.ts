@@ -44,7 +44,7 @@ const defaultIncludePaths = [
   "tests/fixtures"
 ] as const;
 
-const privacyIncludePaths = ["kitty-specs"] as const;
+const missionArtifactIncludePaths = ["kitty-specs"] as const;
 
 const allowedNegativeFixtures = new Set(["tests/fixtures/db/raw-secret-payload.json"]);
 
@@ -79,6 +79,29 @@ const forbiddenPrivacyPatterns: ReadonlyArray<{ pattern: RegExp; reason: string 
   }
 ];
 
+const allowedMissionArtifactMatches: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
+  { pattern: /^\s*sha256:\s*[a-f0-9]{64}\s*$/iu, reason: "raw 32-byte hex secret candidate" },
+  {
+    pattern: /^\s*-H\s+["']Authorization:\s*Bearer\s+local-dev-token["']\s*\\?\s*$/iu,
+    reason: "bearer credential"
+  },
+  { pattern: /\bprivateKey:\s*containsSecretMaterial\b/u, reason: "private key field" },
+  { pattern: /["']privateKey["']:\s*true\b/u, reason: "private key field" },
+  { pattern: /\bmanagerKey:\s*containsSecretMaterial\b/u, reason: "manager key field" },
+  { pattern: /["']managerKey["']:\s*false\b/u, reason: "manager key field" },
+  { pattern: /\bmanagerKey:\s*["']manager-material["']/u, reason: "manager key field" },
+  { pattern: /\bguardianSecret:\s*containsSecretMaterial\b/u, reason: "guardian secret field" },
+  { pattern: /["']guardianSecret["']:\s*true\b/u, reason: "guardian secret field" },
+  {
+    pattern: /^\s*verificationCode:\s*string\s*\(writeOnly, never echoed or exemplified with a real value\)\s*$/u,
+    reason: "verification code field"
+  },
+  {
+    pattern: /^\s*X-NyxID-Delegation-Token:\s*<short-lived signed delegated access token>\s*$/u,
+    reason: "NyxID delegation token field"
+  }
+];
+
 export async function scanSecretLeaks(options: SecretScanOptions = {}): Promise<SecretScanFinding[]> {
   const rootDir = resolve(options.rootDir ?? process.cwd());
   const includePaths = options.includePaths ?? defaultIncludePaths;
@@ -98,12 +121,12 @@ export async function scanSecretLeaks(options: SecretScanOptions = {}): Promise<
   }
 
   if (options.includePaths === undefined) {
-    const privacyFiles = await collectFiles(rootDir, privacyIncludePaths);
-    for (const file of privacyFiles) {
+    const missionArtifactFiles = await collectFiles(rootDir, missionArtifactIncludePaths);
+    for (const file of missionArtifactFiles) {
       const relativeFile = normalizePath(relative(rootDir, file));
       if (scannedFiles.has(relativeFile)) continue;
       const content = await readFile(file, "utf8");
-      findings.push(...scanText(relativeFile, content, forbiddenPrivacyPatterns));
+      findings.push(...scanText(relativeFile, content));
     }
   }
 
@@ -164,13 +187,21 @@ function scanText(
 
   lines.forEach((line, index) => {
     for (const { pattern, reason } of patterns) {
-      if (pattern.test(line)) {
+      if (pattern.test(line) && !isAllowedMissionArtifactMatch(file, line, reason)) {
         findings.push({ file, line: index + 1, reason });
       }
     }
   });
 
   return findings;
+}
+
+function isAllowedMissionArtifactMatch(file: string, line: string, reason: string): boolean {
+  if (!file.startsWith("kitty-specs/")) return false;
+
+  return allowedMissionArtifactMatches.some(
+    (allowed) => allowed.reason === reason && allowed.pattern.test(line)
+  );
 }
 
 function isTextFile(path: string): boolean {
