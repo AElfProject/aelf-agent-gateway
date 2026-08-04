@@ -59,8 +59,24 @@ describe("production readiness security boundary", () => {
           "authorization: Bearer synthetic-token-value",
           "database: postgres://gateway:synthetic-password@db.invalid/gateway",
           "rawSignedTx = synthetic-signed-payload",
-          "placeholder: /Users/project-owner/workspace/aelf-agent-gateway"
+          "placeholder: /Users/project-owner/workspace/aelf-agent-gateway",
+          '{"privateKey":true,"private_key":"synthetic-leaked-private-material"}',
+          '{"privateKey":true}'
         ].join("\n")
+      );
+      await writeFile(
+        join(missionDir, "evidence.csv"),
+        [
+          "kind,value",
+          'auth,"authorization: Bearer synthetic-csv-token-value"',
+          "database,postgres://gateway:synthetic-csv-password@db.invalid/gateway",
+          'transaction,"rawSignedTx = synthetic-csv-signed-payload"',
+          "workspace,/Users/csv-developer/workspace/aelf-agent-gateway"
+        ].join("\n")
+      );
+      await writeFile(
+        join(missionDir, "evidence.jsonl"),
+        '{"database":"postgres://gateway:synthetic-jsonl-password@db.invalid/gateway"}\n'
       );
 
       const findings = await scanSecretLeaks({ rootDir: tempDir });
@@ -79,6 +95,30 @@ describe("production readiness security boundary", () => {
           line: 5
         })
       );
+      expect(findings).toContainEqual({
+        file: "kitty-specs/example-mission/evidence.md",
+        line: 6,
+        reason: "private key field"
+      });
+      expect(findings).not.toContainEqual(
+        expect.objectContaining({
+          file: "kitty-specs/example-mission/evidence.md",
+          line: 7
+        })
+      );
+      expect(findings.filter((finding) => finding.file.endsWith("evidence.csv"))).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ reason: "bearer credential" }),
+          expect.objectContaining({ reason: "Postgres DSN credential" }),
+          expect.objectContaining({ reason: "raw signed tx field" }),
+          expect.objectContaining({ reason: "personal filesystem path" })
+        ])
+      );
+      expect(findings).toContainEqual({
+        file: "kitty-specs/example-mission/evidence.jsonl",
+        line: 1,
+        reason: "Postgres DSN credential"
+      });
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }

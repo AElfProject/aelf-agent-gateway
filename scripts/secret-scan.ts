@@ -48,7 +48,18 @@ const missionArtifactIncludePaths = ["kitty-specs"] as const;
 
 const allowedNegativeFixtures = new Set(["tests/fixtures/db/raw-secret-payload.json"]);
 
-const textExtensions = new Set([".env", ".example", ".json", ".yaml", ".yml", ".md", ".txt", ".log"]);
+const textExtensions = new Set([
+  ".csv",
+  ".env",
+  ".example",
+  ".json",
+  ".jsonl",
+  ".yaml",
+  ".yml",
+  ".md",
+  ".txt",
+  ".log"
+]);
 
 const forbiddenLinePatterns: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   { pattern: /\bprivate[_-]?key\b["']?\s*[:=]/iu, reason: "private key field" },
@@ -79,7 +90,7 @@ const forbiddenPrivacyPatterns: ReadonlyArray<{ pattern: RegExp; reason: string 
   }
 ];
 
-const allowedMissionArtifactMatches: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
+const allowedMissionArtifactFragments: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
   { pattern: /^\s*sha256:\s*[a-f0-9]{64}\s*$/iu, reason: "raw 32-byte hex secret candidate" },
   {
     pattern: /^\s*-H\s+["']Authorization:\s*Bearer\s+local-dev-token["']\s*\\?\s*$/iu,
@@ -87,11 +98,13 @@ const allowedMissionArtifactMatches: ReadonlyArray<{ pattern: RegExp; reason: st
   },
   { pattern: /\bprivateKey:\s*containsSecretMaterial\b/u, reason: "private key field" },
   { pattern: /["']privateKey["']:\s*true\b/u, reason: "private key field" },
+  { pattern: /\bprivateKey:\s*["']private-material["']/u, reason: "private key field" },
   { pattern: /\bmanagerKey:\s*containsSecretMaterial\b/u, reason: "manager key field" },
   { pattern: /["']managerKey["']:\s*false\b/u, reason: "manager key field" },
   { pattern: /\bmanagerKey:\s*["']manager-material["']/u, reason: "manager key field" },
   { pattern: /\bguardianSecret:\s*containsSecretMaterial\b/u, reason: "guardian secret field" },
   { pattern: /["']guardianSecret["']:\s*true\b/u, reason: "guardian secret field" },
+  { pattern: /\bguardianSecret:\s*["']guardian-material["']/u, reason: "guardian secret field" },
   {
     pattern: /^\s*verificationCode:\s*string\s*\(writeOnly, never echoed or exemplified with a real value\)\s*$/u,
     reason: "verification code field"
@@ -187,7 +200,8 @@ function scanText(
 
   lines.forEach((line, index) => {
     for (const { pattern, reason } of patterns) {
-      if (pattern.test(line) && !isAllowedMissionArtifactMatch(file, line, reason)) {
+      const candidateLine = removeAllowedMissionArtifactFragments(file, line, reason);
+      if (pattern.test(candidateLine)) {
         findings.push({ file, line: index + 1, reason });
       }
     }
@@ -196,11 +210,13 @@ function scanText(
   return findings;
 }
 
-function isAllowedMissionArtifactMatch(file: string, line: string, reason: string): boolean {
-  if (!file.startsWith("kitty-specs/")) return false;
+function removeAllowedMissionArtifactFragments(file: string, line: string, reason: string): string {
+  if (!file.startsWith("kitty-specs/")) return line;
 
-  return allowedMissionArtifactMatches.some(
-    (allowed) => allowed.reason === reason && allowed.pattern.test(line)
+  return allowedMissionArtifactFragments.reduce(
+    (candidate, allowed) =>
+      allowed.reason === reason ? candidate.replace(allowed.pattern, "") : candidate,
+    line
   );
 }
 
