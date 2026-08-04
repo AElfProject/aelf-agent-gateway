@@ -7,9 +7,11 @@
   "mission_number": null,
   "mission_slug": "11-nyxid-mobile-approval-01KZ630N",
   "mission_type": "software-dev",
+  "pr_bound": true,
   "purpose_context": "Local aelf Agent Gateway deployments need a phone-first approval path without changing NyxID. The Gateway will integrate with NyxID's existing Tool Approval API, bind each external decision to an immutable prepareId and owner, preserve the current prepare-approval-send and exactly-once dispatch boundaries, and fail closed whenever NyxID identity, session, or approval state cannot be proven.",
   "purpose_tldr": "Make NyxID Mobile Push the default human approval channel for governed Gateway writes while retaining an explicit local fallback.",
   "slug": "11-nyxid-mobile-approval-01KZ630N",
   "target_branch": "codex/11-nyxid-mobile-approval",
-  "topology": "coord"
+  "topology": "coord",
+  "vcs": "git"
 }
