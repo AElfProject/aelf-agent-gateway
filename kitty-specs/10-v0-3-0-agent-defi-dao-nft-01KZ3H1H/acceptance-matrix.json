@@ -334,10 +334,10 @@
       "verification_method": "custom_command",
       "verification_command": "pnpm secret:scan && pnpm test:security",
       "result": "confirmed_absent",
-      "evidence": "The default scan applies all secret and privacy rules to every mission artifact. Its adversarial regression detects synthetic Bearer, credential DSN, raw signed transaction, and personal path samples; the 18-gate release completed with zero findings in tracked public surfaces.",
+      "evidence": "The default scan applies all secret and privacy rules to every tracked mission artifact format, including CSV and JSONL. Its adversarial regression detects synthetic Bearer, credential DSN, raw signed transaction, personal path, and same-line allowlist-bypass samples; the 18-gate release completed with zero findings in tracked public surfaces.",
       "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-04T03:00:57Z",
-      "notes": "Gateway DB/API/log/audit and public documentation retain the signer boundary. Full mission-artifact scanner evidence revision: 5a1d7c03c9d19fe1da359191521b4d1742cd74f3."
+      "verified_at": "2026-08-04T03:11:38Z",
+      "notes": "Gateway DB/API/log/audit and public documentation retain the signer boundary. Full mission-artifact scanner evidence revision: 787dcfa8b52fe9307f5971896dcafc9bb517b880."
     },
     {
       "invariant_id": "NFR-003",
