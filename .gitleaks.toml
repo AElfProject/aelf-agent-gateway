@@ -10,6 +10,7 @@ condition = "AND"
 regexTarget = "line"
 paths = [
   '''^README\.md$''',
+  '''^README_EN\.md$''',
   '''^kitty-specs/1-nyxid-aelf-wallet-gateway-[^/]+/quickstart\.md$'''
 ]
 regexes = ['''Authorization:\s*Bearer\s+local-dev-token''']
