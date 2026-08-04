@@ -61,11 +61,13 @@ The post-merge review traced FR-001 through FR-020 and NFR-001 through NFR-008 f
 - The first independent recheck found that the full `kitty-specs` pass applied privacy rules only. The scanner now applies secret and privacy rules to every mission artifact.
 - The second recheck found omitted CSV/JSONL artifacts and a same-line allowlist bypass. Both formats are scanned, and allowlisted fragments are removed before the remaining line is evaluated.
 - Regression coverage includes synthetic Bearer, credential DSN, raw signed transaction, personal path, CSV, JSONL, and same-line bypass probes.
+- The final independent closure review passed all five tracked artifact-format probes and the same-line adversarial probe with no remaining blocker.
 - Previous evidence-path, personal-path, architecture-suite, issue-matrix, and task-state findings remain closed.
 
 - 第一次独立复核发现全量 `kitty-specs` pass 只执行 privacy 规则；现已对每个 mission artifact 同时执行 secret 与 privacy 规则。
 - 第二次复核发现 CSV/JSONL 遗漏及同行 allowlist bypass；现已扫描两种格式，并在检查剩余文本前只移除精确允许片段。
 - Regression 覆盖 synthetic Bearer、credential DSN、raw signed transaction、个人路径、CSV、JSONL 与同行绕过探针。
+- 最终独立 closure review 通过全部五种 tracked artifact 格式探针与同行对抗探针，没有剩余 blocker。
 - 既有 evidence path、个人路径、architecture suite、issue matrix 与 task state 问题继续保持关闭。
 
 ## Final Verdict / 最终结论
