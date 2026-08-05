@@ -4,6 +4,10 @@
 **Release date**: 2026-08-05  
 **Release unit**: repository Markdown on `codex/12-workflow-approval-catalog`
 
+**Gateway evidence revision**: `c93028003b3c015fd22df1eb33a7d4063df6aa51`
+
+**Documentation release candidate**: `c3dfad3` plus the final acceptance-metadata commit
+
 ## Published Files / 发布文件
 
 - `docs/workflow-approval-catalog.md` - reference inventory, exact interface mapping and approval counts.
@@ -31,6 +35,8 @@ The operation coverage and local-link checks are recorded in `audit-report.md`. 
 ## Ownership and Refresh Triggers / 维护责任与刷新触发
 
 Gateway maintainers own the catalog. Refresh all three pages when an operationId, provider version, wallet support boundary, feature flag, approval projector, NyxID provider, child transaction shape or recovery rule changes. / Gateway 维护者负责目录；接口、provider 版本、钱包边界、开关、审批投影、NyxID provider、子交易结构或恢复规则变化时必须同步刷新三份文档。
+
+Review cadence is event-driven for every release and at least quarterly while the Gateway is in production trial. Support and future revalidation are owned by the repository maintainers through normal issue and PR review. Accepted caveats and implementation blockers remain in [the audit report](audit-report.md). / 评审随每次发布触发，生产试点期间至少每季度复核；仓库维护者通过常规 issue 与 PR 承担支持和再验证责任，已接受 caveat 与实现 blocker 见审计报告。
 
 ## Handoff Status / 交接状态
 

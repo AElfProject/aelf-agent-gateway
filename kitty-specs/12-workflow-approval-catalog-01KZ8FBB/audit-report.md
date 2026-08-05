@@ -31,7 +31,7 @@ The audit covers the three public documents, bilingual README navigation, fixed 
 | `pnpm docs:api:check` | PASS: both README API lists match 65 runtime operations |
 | `pnpm secret:scan` | PASS: no forbidden fields or secret-looking values |
 | Custom operation coverage check | PASS: source 65, unique 65, missing 0, non-single mapping 0 |
-| Custom local Markdown link check | PASS: 8 entry/public/Mission documents, missing links 0 |
+| Custom local Markdown link check | PASS: 9 entry/public/Mission documents, missing links 0 |
 
 ## Findings Retained as Blockers / 保留为实现 Blocker 的发现
 
