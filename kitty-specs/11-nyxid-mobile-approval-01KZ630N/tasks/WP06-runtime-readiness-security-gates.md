@@ -337,3 +337,4 @@ Run from the repository root on the assigned WP workspace. Create one implementa
 - 2026-08-05T22:18:55Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Cycle-2 remediation committed as e068410; full, coverage, build, lint, release-unit, and secret-scan gates pass.
 - 2026-08-05T22:20:14Z – codex – shell_pid=82955 – Started review via action command
 - 2026-08-05T22:25:08Z – user – shell_pid=82955 – Review passed: e068410 closes tracked-test and oversized-text secret-scan gaps, fails audit refresh closed before dispatch, and audits reread persisted decision evidence; focused tests, build, and lint passed.
+- 2026-08-05T22:46:22Z – user – shell_pid=82955 – Production live probe found doctor cannot authenticate JWT or trusted-header Gateway; remediate proxy transport and real auth tests.

@@ -26,7 +26,7 @@ subtasks:
 - T035
 - T036
 - T037
-agent: codex
+agent: "codex:gpt-5:curator-carla:curator"
 history: []
 agent_profile: curator-carla
 authoritative_surface: docs/
@@ -39,6 +39,7 @@ owned_files:
 - docs/**
 role: curator
 tags: []
+shell_pid: "82955"
 ---
 
 # Work Package Prompt: WP07 – Bilingual Documentation and Live Acceptance
@@ -248,3 +249,7 @@ Edit only the four `owned_files` entries in frontmatter. `docs/**` permits the e
 ```bash
 spec-kitty agent action implement WP07 --agent codex
 ```
+
+## Activity Log
+
+- 2026-08-05T22:26:24Z – codex:gpt-5:curator-carla:curator – shell_pid=82955 – Assigned agent via action command
