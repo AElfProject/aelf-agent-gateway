@@ -79,7 +79,7 @@ Mission 11 persists and executes only `TX_INTENT`. For that kind, `subjectId` mu
 | `next_attempt_at` | timestamp | yes | Backoff scheduling time |
 | `last_error_code` | text | yes | Stable sanitized class, never raw response/body |
 | `last_http_status` | integer | yes | Bounded status code only |
-| `last_checked_at` | timestamp | yes | Last exact status/recovery check |
+| `last_checked_at` | timestamp | yes | Last human-detail decision/recovery check |
 | `created_at` | timestamp | no | Immutable |
 | `updated_at` | timestamp | no | Monotonic application timestamp |
 

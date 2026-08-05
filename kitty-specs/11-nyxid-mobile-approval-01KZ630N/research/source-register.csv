@@ -1,7 +1,7 @@
 source_id,kind,title,location,revision,accessed_at,scope
 S-001,repository,NyxID source,https://github.com/ChronoAIProject/NyxID,bf484f395c1d572546074d72003205b68400cbc7,2026-08-04,"approval routes, tool approval model, auth refresh, CLI profiles, notifications"
-S-002,source,NyxID approval router,https://github.com/ChronoAIProject/NyxID/blob/bf484f395c1d572546074d72003205b68400cbc7/backend/src/routes.rs,bf484f3,2026-08-04,"human-only create/list and delegated exact-status boundaries"
-S-003,source,NyxID approval handler and service,https://github.com/ChronoAIProject/NyxID/blob/bf484f395c1d572546074d72003205b68400cbc7/backend/src/handlers/approvals.rs,bf484f3,2026-08-04,"tool create request and approval response"
+S-002,source,NyxID approval router,https://github.com/ChronoAIProject/NyxID/blob/bf484f395c1d572546074d72003205b68400cbc7/backend/src/routes.rs,bf484f3,2026-08-04,"human-only create/list/detail and delegated exact-status boundaries"
+S-003,source,NyxID approval handler and service,https://github.com/ChronoAIProject/NyxID/blob/bf484f395c1d572546074d72003205b68400cbc7/backend/src/handlers/approvals.rs,bf484f3,2026-08-05,"tool create request, human detail response, and session-authenticated exact-status rejection"
 S-004,source,NyxID approval persistence,https://github.com/ChronoAIProject/NyxID/blob/bf484f395c1d572546074d72003205b68400cbc7/backend/src/services/approval_service.rs,bf484f3,2026-08-04,"per-request behavior and generated idempotency"
 S-005,source,NyxID CLI session storage,https://github.com/ChronoAIProject/NyxID/blob/bf484f395c1d572546074d72003205b68400cbc7/cli/src/auth.rs,bf484f3,2026-08-04,"named profile layout, refresh and permissions"
 S-006,source,NyxID auth refresh,https://github.com/ChronoAIProject/NyxID/blob/bf484f395c1d572546074d72003205b68400cbc7/backend/src/handlers/auth.rs,bf484f3,2026-08-04,"rotating access and refresh token response"

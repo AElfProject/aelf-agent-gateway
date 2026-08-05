@@ -157,7 +157,7 @@ Edit only the 19 `owned_files` in frontmatter. In particular, do not edit `src/a
 
 **Steps**:
 
-1. Add a RED ordering test in `tests/integration/transfer-prepare-send.test.ts` with event-recording fakes for exact-status refresh, local terminal transition/reload, dispatch claim, signer, and broadcaster.
+1. Add a RED ordering test in `tests/integration/transfer-prepare-send.test.ts` with event-recording fakes for human-detail decision refresh, local terminal transition/reload, dispatch claim, signer, and broadcaster.
 2. Assert every Nyx-bound send performs one bounded refresh for its persisted `nyxRequestId` and context before any `tx_dispatches` claim, even when a background poll previously observed approval.
 3. In `src/services/dispatch-service.ts`, load the owner-scoped immutable context, dispatch by persisted provider, call the WP04 coordinator's decision refresh for Nyx, then reload durable approval/delivery/intent state before claim.
 4. Require exact owner, approval, subject type/ID/authorization hash, `prepareId`, operation, payload/projection binding, effective expiry, external correlation, and monotonic local `APPROVED` state before continuing.
@@ -215,7 +215,7 @@ Edit only the 19 `owned_files` in frontmatter. In particular, do not edit `src/a
 - [ ] Approval responses add only optional `provider`, `deliveryStatus`, `externalExpiresAt`, and safe `approvalUrl` fields.
 - [ ] Approval API, local UI and Nyx delivery use the same typed projector evidence for all 16 governed operations; the legacy transfer fallback is unreachable for DApp writes.
 - [ ] JSON and HTML local decision routes return `APPROVAL_EXTERNALLY_MANAGED` for Nyx rows without changing state.
-- [ ] Every Nyx send refreshes exact status and reloads durable authorization before dispatch claim.
+- [ ] Every Nyx send refreshes human-detail decision evidence and reloads durable authorization before dispatch claim.
 - [ ] Pending, denied, expired, unavailable, unauthorized, malformed, mismatched, and ambiguous states produce zero dispatch claims, signer calls, and broadcaster calls.
 - [ ] Local fallback remains explicit and preserves the existing local prepare/approve/send flow.
 - [ ] Every send body remains exactly `{prepareId}` with `additionalProperties:false`; no external decision or mutable payload input is accepted.

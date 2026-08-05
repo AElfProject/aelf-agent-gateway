@@ -73,7 +73,7 @@ Implement the durable NyxID approval delivery, uncertain-create recovery, ambigu
 
 ## Context
 
-WP04 starts only after WP02 and WP03 are present on the implementation base. WP02 supplies `external_approval_deliveries`, SQLite/Postgres lease and retry operations, and atomic UoW methods; WP03 supplies the human-session-backed Nyx create/list/status adapter and sanitized error classes.
+WP04 starts only after WP02 and WP03 are present on the implementation base. WP02 supplies `external_approval_deliveries`, SQLite/Postgres lease and retry operations, and atomic UoW methods; WP03 supplies the human-session-backed Nyx create/list/request-detail adapter and sanitized error classes.
 
 Use those dependency contracts as read-only inputs. Do not modify dependency-owned files to make this WP pass. If an expected contract is absent or materially incompatible, stop and report the dependency gap instead of creating a duplicate repository, adapter, state model, or HTTP client.
 

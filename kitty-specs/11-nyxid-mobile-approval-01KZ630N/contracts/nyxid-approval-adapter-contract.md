@@ -45,6 +45,14 @@ Rules:
 
 ## Status Mapping
 
+The dedicated human session reads a decision from
+`GET /api/v1/approvals/requests/{id}`. The adapter requires the returned `id`
+to equal the requested ID, accepts only a known status plus valid
+`expires_at`, and returns only that sanitized decision projection. It must not
+call `GET /api/v1/approvals/requests/{id}/status`; NyxID reserves that smaller
+route for delegated/service-account requester binding and rejects human
+sessions.
+
 | Nyx status | Delivery decision | Local approval | Intent |
 | --- | --- | --- | --- |
 | `pending` | `PENDING` | unchanged | unchanged |

@@ -72,7 +72,7 @@ The Nyx poller/send guard converts a verified terminal external status through a
 
 ### ADR-07: Poller Plus Send-Time Refresh
 
-The worker provides normal propagation. Every Nyx-bound send performs one bounded exact-status refresh before dispatch claim. Circuit-open or timeout responses remain retriable approval errors and cannot call the signer.
+The worker provides normal propagation. Every Nyx-bound send performs one bounded human-detail decision refresh before dispatch claim. Circuit-open or timeout responses remain retriable approval errors and cannot call the signer.
 
 **Reason**: A poller alone can lag; direct refresh alone gives poor UX and load spikes. Both paths share one coordinator and transition logic.
 
@@ -123,9 +123,9 @@ Pinned provider contract: `ChronoAIProject/NyxID@bf484f3`, with no relevant appr
 | Check Push readiness | `GET /api/v1/notifications/settings` | Require `push_enabled=true` and `push_device_count>0` by default |
 | Create Tool Approval | `POST /api/v1/approvals/requests` | Per-request, destructive, curated tool name, `tool_call_id=subjectId` (`prepareId` for current `TX_INTENT`), canonical arguments |
 | Recover correlation | `GET /api/v1/approvals/requests?status=...&page=...&per_page=...` | Bounded page scan; exact owner/session plus tool call/name match |
-| Poll decision | `GET /api/v1/approvals/requests/{id}/status` | Accept only known status and valid expiry |
+| Poll decision with human session | `GET /api/v1/approvals/requests/{id}` | Validate exact response ID, known status, and valid expiry; discard unrelated detail fields |
 
-No Gateway feature requires a new Nyx endpoint, callback, delegated create scope, caller-supplied Nyx idempotency key, or Nyx code change.
+The separate `GET /api/v1/approvals/requests/{id}/status` route is delegated/service-account only and rejects a session-authenticated caller. No Gateway feature requires a new Nyx endpoint, callback, delegated create scope, caller-supplied Nyx idempotency key, or Nyx code change.
 
 ## Internal and Public API Contract / 内部与公共接口
 
@@ -294,7 +294,7 @@ No charter exception is requested. A missing provider projector or unavailable/a
 1. **Contract RED**: provider enum/default, optional approval response fields, unchanged send schemas, exact 65-operation catalog, no Nyx management operation.
 2. **Projection RED**: one fixture for each operation kind; allowlisted output snapshots; unknown fields, overlong content, memo/raw params/provider payload/proof/token/signed bytes rejected.
 3. **Session RED**: missing/symlink/weak mode/wrong owner/expired token/valid refresh/invalid refresh/concurrent refresh/crash during pair replacement.
-4. **Nyx adapter RED**: create/list/status/notification-settings/current-user success and malformed/401/403/404/409/429/5xx/timeout responses; the existing device-list endpoint remains explicitly out of scope and is never called.
+4. **Nyx adapter RED**: create/list/human-detail/notification-settings/current-user success and malformed/401/403/404/409/429/5xx/timeout responses; the delegated-only exact-status and existing device-list endpoints remain explicitly out of scope and are never called.
 5. **Persistence RED**: all-or-nothing create, unique correlation, lease reclaim, terminal monotonicity, earlier expiry, SQLite/Postgres parity.
 6. **Crash RED**: fail after local commit, lease claim, Nyx accept, correlation persist, external decision read, and local terminal commit.
 7. **Multi-instance RED**: two Gateway instances with real Postgres claim one delivery and never produce an approved local row from ambiguous evidence.

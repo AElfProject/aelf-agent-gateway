@@ -209,11 +209,11 @@ Implement the owner-scoped NyxID human-session boundary and pinned HTTP adapter 
 
 1. `pnpm exec vitest run tests/unit/nyxid-approval-session.test.ts --testNamePattern "owner|current user|push|device|readiness"`
 2. `pnpm exec vitest run tests/security/nyxid-approval-session-boundary.test.ts --testNamePattern "owner|readiness|device"`
-3. Verify owner mismatch and Push-not-ready cases make zero approval create/list/status calls and return only stable Gateway error codes.
+3. Verify owner mismatch and Push-not-ready cases make zero approval create/list/detail calls and return only stable Gateway error codes.
 
 ### Subtask T015: Implement the Pinned Nyx HTTP Contract and Safe Failures
 
-**Purpose**: Provide a deterministic, bounded HTTP adapter for the frozen Nyx create/list/status/refresh contract and prove that protocol drift or transport failure cannot become approval or leak secrets.
+**Purpose**: Provide a deterministic, bounded HTTP adapter for the frozen Nyx create/list/human-detail/refresh contract and prove that protocol drift or transport failure cannot become approval or leak secrets.
 
 **Steps**:
 
@@ -225,13 +225,13 @@ Implement the owner-scoped NyxID human-session boundary and pinned HTTP adapter 
    - `GET /api/v1/notifications/settings` for `push_enabled` and `push_device_count`.
    - `POST /api/v1/approvals/requests` for Tool Approval creation.
    - `GET /api/v1/approvals/requests?status=...&page=...&per_page=...` for bounded recovery pages; there is no `tool_call_id` server filter.
-   - `GET /api/v1/approvals/requests/{id}/status` for exact decision status and expiry.
+   - `GET /api/v1/approvals/requests/{id}` for human-session request detail; require exact response ID, known decision status, and valid expiry, then discard unrelated detail fields. Never call the delegated/service-account-only `/status` route with this session.
 4. Assert create sends exactly `tool_name`, exact stored `tool_call_id=ApprovalSubject.subjectId`, canonical serialized `arguments`, `is_destructive=true`, and `approval_mode=per_request`:
    - Current `TX_INTENT` fixtures remain `subjectId=prepareId`; the HTTP client must not infer subject type from a `prep_` prefix or rewrite the persisted ID.
    - Do not send `Idempotency-Key`, grant settings, callback fields, owner overrides, raw intent, mutable send payload, or arbitrary arguments.
    - Accept only HTTP `201` with a bounded request `id`, known status, and valid `expires_at`.
 5. Assert list is page- and size-bounded and returns only fields needed by WP04 recovery: bounded request ID, `tool_call_id`, `tool_name`, known status, and compatible creation/expiry evidence. Zero, one, or multiple-match policy belongs to WP04, not this client.
-6. Assert status accepts only `pending`, `approved`, `rejected`, or `expired` plus a valid expiry. Missing/unknown/malformed status must return protocol failure and never a synthetic `approved` value.
+6. Assert human request detail returns the exact requested ID and accepts only `pending`, `approved`, `rejected`, or `expired` plus a valid expiry. A mismatched/missing ID, missing/unknown/malformed status, or use of the delegated-only `/status` path must return protocol failure and never a synthetic `approved` value.
 7. Add table-driven timeout/error tests for malformed JSON, oversized bodies/fields, 401, 403, 404, 409, 429, 5xx, socket failure, abort, and response timeout:
    - Timeout, temporary 5xx, and bounded rate-limit cases map to `APPROVAL_PROVIDER_UNAVAILABLE` where the frozen contract permits retry.
    - Unsafe/missing credentials map to `APPROVAL_SESSION_REQUIRED`; owner mismatch remains `APPROVAL_OWNER_MISMATCH` at the session boundary.
@@ -263,7 +263,7 @@ Implement the owner-scoped NyxID human-session boundary and pinned HTTP adapter 
 - [ ] Crash failpoints recover one complete old or new rotating token pair; a mixed pair is never exposed.
 - [ ] `/api/v1/users/me` proves the current session owner and mismatch fails before any approval operation.
 - [ ] Required Push readiness proves enabled settings and at least one registered device without exposing device data.
-- [ ] Create/list/status/refresh/current-user/notification-settings methods match the `bf484f3` pinned routes and schemas, revalidated through `31f7fc2`; existing device-list routes remain out of scope and are never called.
+- [ ] Create/list/human-detail/refresh/current-user/notification-settings methods match the `bf484f3` pinned routes and schemas, revalidated through `31f7fc2`; delegated-only exact-status and existing device-list routes remain out of scope and are never called.
 - [ ] Tool create is destructive, per-request, bound to exact persisted `subjectId` (the `prepareId` for current `TX_INTENT`), and sends no caller-supplied idempotency key.
 - [ ] All network calls have bounded abortable timeouts and no unbounded retry/timer remains after disposal.
 - [ ] Unknown/malformed/timeout/401/403/404/409/429/5xx cases fail closed with stable sanitized errors.
