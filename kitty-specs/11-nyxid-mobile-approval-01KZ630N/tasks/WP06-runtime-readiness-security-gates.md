@@ -338,3 +338,7 @@ Run from the repository root on the assigned WP workspace. Create one implementa
 - 2026-08-05T22:20:14Z – codex – shell_pid=82955 – Started review via action command
 - 2026-08-05T22:25:08Z – user – shell_pid=82955 – Review passed: e068410 closes tracked-test and oversized-text secret-scan gaps, fails audit refresh closed before dispatch, and audits reread persisted decision evidence; focused tests, build, and lint passed.
 - 2026-08-05T22:46:22Z – user – shell_pid=82955 – Production live probe found doctor cannot authenticate JWT or trusted-header Gateway; remediate proxy transport and real auth tests.
+- 2026-08-05T22:46:49Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T23:15:51Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Production doctor remediation committed as eafba56; exact proxy auth/path tests and all 20 release stages pass, including real Postgres.
+- 2026-08-05T23:19:44Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-05T23:23:05Z – user – shell_pid=82955 – Review passed: eafba56 closes the doctor production blocker with exact fail-closed edge URL validation, proxy path preservation, target-edge bearer separation, real Fastify auth-boundary tests, redacted output, and green focused/full regression gates.
