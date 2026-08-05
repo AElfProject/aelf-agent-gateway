@@ -14,7 +14,7 @@ Implement a Gateway-owned Approval Provider layer that makes NyxID Tool Approval
 ## Engineering Alignment / 工程对齐
 
 - **Invariant**: NyxID only records a human decision. It never receives a wallet secret, signer input, raw provider payload, or signed transaction.
-- **Authorization**: A decision is valid only for the persisted provider, verified owner, local approval, typed `ApprovalSubject`, projection/authorization digest, and effective expiry. Current writes use `TX_INTENT(subjectId=prepareId, authorizationHash=payloadHash)`.
+- **Authorization**: A decision is valid only for the persisted provider, verified owner, local approval, typed `ApprovalSubject`, projection/authorization digest, and effective expiry. Current writes use `TX_INTENT(subjectId=prepareId)` plus a canonical approval binding hash over subject, operation, immutable payload hash, projection version, and projection hash.
 - **Atomicity**: Local intent + approval + delivery are created together; external decision + local approval + intent are finalized together.
 - **Execution**: Mobile Approve does not broadcast. The owner-scoped agent still calls the original send route.
 - **Failure posture**: Unavailable, unauthorized, expired, malformed, or ambiguous Nyx state blocks signing and never silently enables local approval.
@@ -238,7 +238,8 @@ No charter exception is requested. A missing provider projector or unavailable/a
 - **Relevant requirements**: FR-001, FR-002, FR-008, FR-009, FR-010, FR-019, FR-023, FR-024.
 - **Affected surfaces**: `src/domain/`, `src/config/`, schemas, fixtures, unit/contract tests.
 - **Sequencing/depends-on**: IC-00.
-- **Risks**: incomplete write-family inventory or generic field copy-through.
+- **Risks**: incomplete write-family inventory, generic field copy-through, or a projection hash that is not cryptographically bound to the immutable payload authorization.
+- **Foundational coordination**: WP01 intentionally freezes pure contracts before composition. WP02 and WP03 are the first production importers; WP05 makes every governed prepare use the projector. WP01 review may record this scoped dependency exception, but mission readiness remains blocked until WP05 proves live all-family use and no WP01 module is dead.
 
 ### IC-02 - Atomic Persistence and Leases
 

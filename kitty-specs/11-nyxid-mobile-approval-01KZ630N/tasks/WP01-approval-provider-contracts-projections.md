@@ -125,7 +125,7 @@ If no profile is specified, run `spec-kitty agent profile list` and select the b
    - `approvalProviderKinds`: `LOCAL`, `NYXID`。
    - decision statuses: `PENDING`, `APPROVED`, `REJECTED`, `EXPIRED`；unknown/malformed 不得成为 approved-like status。
    - decision channels: `mobile`, `web`, `telegram`, `unknown`，仅作为 sanitized evidence。
-2. 定义 closed `ApprovalSubject` union（`TX_INTENT | WORKFLOW_MANIFEST`）和 `PersistedApprovalContext`。Context 只含 exact owner、`approvalId`、typed subject、governed operation、chain、risk、local expiry 和已验证 projection evidence；`TX_INTENT` 强制 `subjectId=prepareId`、`authorizationHash=payloadHash`。不放 token、raw body、provider payload、proof、signed bytes 或 mutable send fields。
+2. 定义 closed `ApprovalSubject` union（`TX_INTENT | WORKFLOW_MANIFEST`）和 `PersistedApprovalContext`。Context 只含 exact owner、`approvalId`、typed subject、governed operation、chain、risk、local expiry、immutable payload hash 和已验证 projection evidence；`TX_INTENT` 强制 `subjectId=prepareId`。`authorizationHash` 必须通过 shared canonical helper 对 subject type/id、operation、payload hash、projection version 和 projection hash 计算/验证。不放 token、raw body、provider payload、proof、signed bytes 或 mutable send fields。
 3. 按 frozen contract 定义 `ApprovalProvider`、`DeliveryProjection`、`ApprovalDecisionSnapshot` 与 `ApprovalProviderReadiness`：
    - Readiness 只输出 kind、ready/degraded 状态和 stable safe reason codes。
    - Delivery projection 包含 projection version/hash、curated tool name、exact tool call ID、canonical arguments、destructive flag 与 per-request mode；不包含 network response ID。
@@ -153,7 +153,7 @@ If no profile is specified, run `spec-kitty agent profile list` and select the b
    - timeout `5000`、poll interval `5000`、poll batch `50`、recovery page limit `5`。
    - circuit failure threshold `5`、circuit open duration `30000`。
 3. 固定 inclusive bounds：timeout `1000..15000`、poll interval `1000..60000`、batch `1..100`、recovery pages `1..20`、failure threshold `1..50`、circuit open `1000..300000`。
-4. `GATEWAY_APPROVAL_PROVIDER` 只接受 trimmed lowercase `nyxid` 或 `local`；不得 unknown-value fallback。`NYXID_APPROVAL_REQUIRE_PUSH` 只接受 exact `true|false`。
+4. `GATEWAY_APPROVAL_PROVIDER` 只接受 trimmed lowercase `nyxid` 或 `local`；不得 unknown-value fallback。`NYXID_APPROVAL_REQUIRE_PUSH` 只接受 exact `true|false`。只有 key 真正 absent 时才能使用 default；任何显式空串/全空白 provider、boolean 或 numeric setting 必须 fail startup。
 5. `NYXID_APPROVAL_BASE_URL` 缺失时保留为 optional、由 profile 提供；显式值只允许 HTTPS，开发例外仅限 loopback HTTP。拒绝 credentials、query、fragment、unsupported scheme，并稳定 normalize trailing slash。
 6. Profile path 只做纯配置级 normalize/length/NUL/absolute-path 检查；symlink、ownership、regular-file、permission 与 token-content checks 留给 WP03，避免在 config module 访问 filesystem。
 7. 识别并拒绝 approval-specific raw secret env aliases；不得干扰项目现有、用途不同的 NyxID identity/delegation config。
@@ -188,7 +188,8 @@ If no profile is specified, run `spec-kitty agent profile list` and select the b
    - NFT collection approval/create、item create、list approval/list、buy approval/buy、transfer：只保留 collection/token symbol、quantity/supply、public recipient/seller、price/payment、allowance target、public contract、expiry/fee 和 metadata digest 中与该 operation 相关的字段。
 6. DAO memo、proposal title/description body、raw params、NFT metadata/content、transfer memo、provider quote/snapshot 和 nested contract input 永远不进入 projection；只允许其已绑定 digest 或精选 human-readable evidence。
 7. Canonical serializer 必须递归排序 object keys、保留 array order、拒绝 undefined/non-finite/unsafe numeric values；对 canonical UTF-8 bytes 计算 lowercase SHA-256。
-8. 生成 `DeliveryProjection` 时强制 `toolCallId === subject.subjectId`、`approvalMode === "per_request"`、`isDestructive === true`，并验证 projection/payload digest 与 `subject.authorizationHash` 的 operation-specific binding；当前 `TX_INTENT` 仍要求 `subjectId===prepareId`。调用方不能覆盖这些字段。
+8. 生成 `DeliveryProjection` 时强制 `toolCallId === subject.subjectId`、`approvalMode === "per_request"`、`isDestructive === true`。先 canonicalize projection 并计算 `projectionHash`，再对 `{subjectType, subjectId, operation, payloadHash, projectionVersion, projectionHash}` 计算 expected `authorizationHash` 并 constant-time 验证；当前 `TX_INTENT` 仍要求 `subjectId===prepareId`。调用方不能覆盖这些字段。
+9. 添加全字段 mutation matrix：保持同一 subject/authorization hash，逐一改变 common fields 与每个 operation-specific allowed evidence，全部必须因 binding mismatch 失败；只有重新生成并持久化新 binding 的新 approval context 才可通过。
 9. 先为每个 family 加 RED fixture，再完成 projector；不得先写 generic projector 后补 snapshots。
 
 **Files**:
@@ -205,14 +206,14 @@ If no profile is specified, run `spec-kitty agent profile list` and select the b
 **Steps**:
 
 1. 在 `src/domain/approval-projection.ts` 导出并统一使用 hard limits：canonical projection `<=8192` UTF-8 bytes、depth `<=4`、array length `<=16`、object keys `<=32`、single string `<=512`、generated summary `<=320` characters。
-2. 在 `tests/unit/approval-projection.test.ts` 为 byte/depth/array/key/string limits 写 boundary tests：`limit` 成功、`limit+1` 失败；包含 multibyte UTF-8 case，避免以 JS code units 代替 bytes。
+2. 在 `tests/unit/approval-projection.test.ts` 为 byte/depth/array/key/string/generated-summary limits 写 boundary tests：`limit` 成功、`limit+1` 失败；包含 multibyte UTF-8 case，避免以 JS code units 代替 bytes。
 3. 对全部 16 个 fixture 做 outbound forbidden-field mutation matrix：access/refresh/device token、Authorization、private key/mnemonic/keystore/password/manager key、verification code/document、guardian proof/signature、raw signed transaction、signer/journal、memo/content、raw request、provider payload/snapshot、arbitrary params。
 4. 复用只读 `src/domain/secret-redaction.ts` 的 `findSecretMaterial` 作为 defense-in-depth，不修改该 WP06-owned 文件。先对 candidate details 扫描，再单独验证 mandatory public digest fields。
 5. 特别处理 broad detector 的 64-hex ambiguity：只有 exact allowlisted digest paths 且通过 lowercase SHA-256 shape validation 才可豁免；任意其他 path 的 64-hex value 仍拒绝，禁止全局关闭 value detection。
 6. 断言 projector 对 unknown operation、missing projector、unknown field、prototype-pollution keys、non-canonical input 和 secret-looking values fail closed，并使用 stable non-secret error code/message。
 7. 在 `tests/contract/approval-provider-contract.test.ts` 添加 exact inventory tripwire：
    - projector keys 与 `src/db/schema.ts#txDispatchOperations` exact equality，长度为 16，且不含 `APPROVE`。
-   - `src/domain/nyxid-catalog-contract.ts#nyxIdV030RequiredCatalogOperations` 仍精确为 65；无新 Nyx management/token/generic-tool operation。
+   - `src/domain/nyxid-catalog-contract.ts#nyxIdV030RequiredCatalogOperations` 与 pre-mission literal sorted 65-item set 做 exact equality，而不只比较长度；无 replacement drift 或新 Nyx management/token/generic-tool operation。
    - Provider contract 不改变 prepare/send route IDs，也不增加 agent-supplied approval projection/decision fields。
 8. 运行 focused、contract、full、coverage gates；新增 sensitive modules 至少达到 95% lines、90% branches，且 global 85%/80% thresholds 保持绿色。
 9. 检查 diff 只包含六个 owned files。完成后创建恰好一个 implementation commit；不要 push。
@@ -241,7 +242,7 @@ If no profile is specified, run `spec-kitty agent profile list` and select the b
 - [ ] 65-operation agent catalog 与 prepareId-only send compatibility 保持不变。
 - [ ] Focused、contract、full、coverage、lint、build 全部通过；新增 sensitive modules 达到 95% lines/90% branches。
 - [ ] `git diff --name-only` 只列出六个 owned files。
-- [ ] 恰好一个 implementation commit 已创建，commit message 使用英文 git-cz + Emoji；未执行任何 `git push`。
+- [ ] 初始 implementation commit 与本 review cycle 的单个 focused fix commit 均使用英文 git-cz + Emoji；未执行任何 `git push`，且没有 unrelated cleanup。
 
 ## Risks
 
@@ -261,6 +262,7 @@ If no profile is specified, run `spec-kitty agent profile list` and select the b
 - 检查 DAO/NFT 投影只暴露 public evidence/digest，不暴露 memo、proposal body、metadata content 或 arbitrary params。
 - 检查 digest exception 是 path-specific 且 shape-validated，不是关闭 secret-looking value detection。
 - 确认 tests 锁定 exact 65 catalog、send compatibility、config bounds 和 UTF-8 byte limits。
+- 对 foundational dead-code gate 记录 scoped coordination exception：WP02/WP03 是首批 production importers、WP05 负责 all-family live composition；不得声称 WP01 单独达到 runtime readiness，Mission accept 时必须证明三个模块均有真实 production caller。
 - 确认 diff 无 owned-files 外修改、只有一个 implementation commit，且没有 push。
 
 ## Implementation Command

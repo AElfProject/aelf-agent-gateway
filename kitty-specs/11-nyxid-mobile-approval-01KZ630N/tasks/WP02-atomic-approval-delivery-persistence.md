@@ -111,7 +111,7 @@ Use strict ATDD/TDD throughout: add all assigned failing tests first, run them a
    - Mirror SQLite atomicity, constraints, transition, idempotency, and migration assertions.
 4. Include explicit negative assertions in the three tests:
    - Duplicate `approval_id`, `tx_intent_id`, owner/provider/subject tuple, or non-null `nyx_request_id` is rejected.
-   - Mismatched `tool_call_id!=subject_id`, `subject_id!=tx_intent_id`, `authorization_hash!=payload_hash`, or unsupported subject kind is rejected before authorization state changes.
+   - Mismatched `tool_call_id!=subject_id`, `subject_id!=tx_intent_id`, unsupported subject kind, or an `authorization_hash` that does not recompute from the persisted intent payload hash plus persisted projection version/hash is rejected before authorization state changes.
    - Unknown status, malformed SHA-256, negative attempts, half-populated lease, invalid delivered row, cross-owner lookup, and terminal regression are rejected.
    - Ambiguous, expired, mismatched, or uncorrelated evidence never changes local approval/intent to approved.
 5. Run the focused tests and record the expected RED reason in the implementation notes. Failures must be caused by missing WP02 behavior, not syntax errors, incorrect fixtures, missing environment setup, or unrelated regressions.

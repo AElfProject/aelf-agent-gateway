@@ -38,7 +38,7 @@ Rules:
 
 - `tool_name` comes from a closed operation map.
 - `tool_call_id` equals the persisted `ApprovalSubject.subjectId` exactly. For Mission 11 `TX_INTENT`, this remains the stored `prepareId`.
-- The persisted `authorizationHash` must match the immutable subject authorization digest before create, recovery, decision mapping, or send authorization.
+- The persisted `authorizationHash` must match the canonical approval binding over subject type/id, operation, immutable payload hash, projection version, and projection hash before create, recovery, decision mapping, or send authorization. Changing any projected common/detail field without a new binding is rejected.
 - `arguments` is canonical JSON produced by a versioned allowlist projector and is size-bounded.
 - The adapter does not forward an `Idempotency-Key`; current Nyx tool create generates its own key.
 - Only `201` with bounded `id`, known `status`, and valid `expires_at` is accepted.

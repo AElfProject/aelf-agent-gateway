@@ -2,9 +2,9 @@
 
 ## Decision / 决策
 
-Mission 11 must define the approval provider around a typed `ApprovalSubject`, not directly around `tx_intent` or a `prepareId`. Current public write behavior remains unchanged: every Mission 11 approval uses `TX_INTENT`, `subjectId=prepareId`, and `authorizationHash=payloadHash`.
+Mission 11 must define the approval provider around a typed `ApprovalSubject`, not directly around `tx_intent` or a `prepareId`. Current public write behavior remains unchanged: every Mission 11 approval uses `TX_INTENT` and `subjectId=prepareId`; `authorizationHash` binds the subject, operation, immutable payload hash, projector version, and projection hash.
 
-Mission 11 的 approval provider 必须围绕 typed `ApprovalSubject` 定义，而不是直接写死 `tx_intent` 或 `prepareId`。当前公开写入行为完全不变：Mission 11 的每条审批均使用 `TX_INTENT`，且 `subjectId=prepareId`、`authorizationHash=payloadHash`。
+Mission 11 的 approval provider 必须围绕 typed `ApprovalSubject` 定义，而不是直接写死 `tx_intent` 或 `prepareId`。当前公开写入行为完全不变：Mission 11 的每条审批均使用 `TX_INTENT` 且 `subjectId=prepareId`；`authorizationHash` 绑定 subject、operation、immutable payload hash、projector version 与 projection hash。
 
 The closed union reserves `WORKFLOW_MANIFEST` for a separately governed M2 mission. Mission 11 does not create, persist as an active authorization target, project, approve, or execute that kind. Until the M2 persistence and projector are installed, it fails closed with `APPROVAL_SUBJECT_UNSUPPORTED`.
 
@@ -24,7 +24,7 @@ Typed subject 让系统保留单一审批控制面，同时保持现有交易 AP
 
 - `ApprovalSubject` is a closed union: `TX_INTENT | WORKFLOW_MANIFEST`.
 - `external_approval_deliveries` persists `subject_type`, `subject_id`, and `authorization_hash`.
-- Mission 11 enforces `TX_INTENT`, `subject_id=tx_intent_id=tool_call_id`, and `authorization_hash=payload_hash`.
+- Mission 11 enforces `TX_INTENT`, `subject_id=tx_intent_id=tool_call_id`, and a recomputable canonical approval binding hash.
 - Existing send bodies remain exactly `{prepareId}` and existing operation IDs remain unchanged.
 - `approval_events.tx_intent_id` remains authoritative and non-null in Mission 11; no table rebuild is introduced here.
 - Mission 13 owns the migration and authorization rules required to activate `WORKFLOW_MANIFEST` subjects.

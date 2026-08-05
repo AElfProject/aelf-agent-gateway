@@ -48,7 +48,7 @@ type ApprovalSubject =
     };
 ```
 
-Mission 11 persists and executes only `TX_INTENT`. For that kind, `subjectId` must equal the immutable `prepareId` and `authorizationHash` must equal the intent `payloadHash`. `WORKFLOW_MANIFEST` is a reserved closed-union extension point for the separately governed bounded-workflow mission; Mission 11 repositories and coordinators reject it with a stable unsupported-subject error and never reinterpret it as an intent.
+Mission 11 persists and executes only `TX_INTENT`. For that kind, `subjectId` must equal the immutable `prepareId`. `authorizationHash` is the lowercase SHA-256 of canonical JSON containing `subjectType`, `subjectId`, `operation`, immutable `payloadHash`, `projectionVersion`, and `projectionHash`. This binds what the human sees to the transaction authorization; reusing the same subject/hash with changed common or operation-specific evidence must fail. `WORKFLOW_MANIFEST` is a reserved closed-union extension point for the separately governed bounded-workflow mission; Mission 11 repositories and coordinators reject it with a stable unsupported-subject error and never reinterpret it as an intent.
 
 ## New Entity: `external_approval_deliveries`
 
@@ -61,7 +61,7 @@ Mission 11 persists and executes only `TX_INTENT`. For that kind, `subjectId` mu
 | `provider` | text | no | Must equal `NYXID` |
 | `subject_type` | text | no | Mission 11 requires `TX_INTENT`; closed for future `WORKFLOW_MANIFEST` support |
 | `subject_id` | text | no | Immutable approval target ID; equals `tx_intent_id` for `TX_INTENT` |
-| `authorization_hash` | text | no | Lowercase SHA-256 binding; equals intent `payload_hash` for `TX_INTENT` |
+| `authorization_hash` | text | no | Lowercase canonical approval binding over subject, operation, immutable payload hash, projection version, and projection hash |
 | `tool_name` | text | no | Curated operation identifier, bounded length |
 | `tool_call_id` | text | no | Exact persisted `subject_id`; current value is the `prepareId` |
 | `projection_version` | integer | no | Starts at `1`; immutable for a delivery |
@@ -88,7 +88,7 @@ Mission 11 persists and executes only `TX_INTENT`. For that kind, `subjectId` mu
 - Unique `approval_id`.
 - Unique `tx_intent_id`.
 - Unique `(owner_nyx_user_id, provider, subject_type, subject_id)`.
-- `tool_call_id = subject_id`; for Mission 11, `subject_type=TX_INTENT`, `subject_id=tx_intent_id`, and `authorization_hash=tx_intents.payload_hash`.
+- `tool_call_id = subject_id`; for Mission 11, `subject_type=TX_INTENT` and `subject_id=tx_intent_id`. Repository/UoW recomputes the canonical approval binding from the persisted intent payload hash and projection fields before accepting the row or a decision.
 - Partial unique `nyx_request_id WHERE nyx_request_id IS NOT NULL`.
 - Poll index `(delivery_state, decision_status, next_attempt_at, lease_expires_at)`.
 - Owner/status index `(owner_nyx_user_id, decision_status, updated_at)`.
