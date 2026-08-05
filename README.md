@@ -372,6 +372,9 @@ GATEWAY_POSTGRES_TEST_DSN=postgresql://... pnpm verify:release
 
 ## 相关文档
 
+- [工作流与审批目录](docs/workflow-approval-catalog.md)：钱包、Awaken、NFT、Token、DAO、CA 与跨链场景的当前能力和审批次数
+- [工作流审批模型](docs/workflow-approval-model.md)：一次有界审批、多子交易执行、恢复与重新审批规则
+- [工作流交互指南](docs/workflow-interaction-guide.md)：各场景当前步骤与优化后的用户交互
 - [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md)
 - [Security Review](docs/security-review.md)
 - [Original Plan Completion Audit](docs/completion-audit.md)

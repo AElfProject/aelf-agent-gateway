@@ -1,0 +1,13 @@
+evidence_id,claim,source_ids,status,confidence
+E-001,The checked-in v0.3 exact catalog contains 65 operationIds,SRC-001|SRC-003,confirmed,high
+E-002,The local 8787 process publishes only the 38-operation baseline,SRC-004,confirmed,high
+E-003,Current approval producers create LOCAL per-intent approvals,SRC-002,confirmed,high
+E-004,Awaken swap can require approve then swap,SRC-002|SRC-006|SRC-008,confirmed,high
+E-005,NFT create/list/purchase can require allowance prerequisites,SRC-002|SRC-006|SRC-008,confirmed,high
+E-006,Symbol Market supports SEED purchase followed by Token create and issue,SRC-006|SRC-007|SRC-008,confirmed,high
+E-007,TomorrowDAO skills include proposal vote DAO BP election and resource workflows,SRC-006|SRC-007|SRC-008,confirmed,high
+E-008,DApp approval projection currently has an unsafe generic fallback,SRC-002,confirmed,high
+E-009,Global write-disable route coverage omits DApp write routes,SRC-002,confirmed,high
+E-010,One bounded Manifest can authorize finite children while retaining per-child exactly-once,SRC-010,design-decision,medium
+E-011,NyxID Mobile delivery is planned rather than active,SRC-009|SRC-002,confirmed,high
+

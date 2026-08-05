@@ -376,6 +376,9 @@ Automated coverage includes schemas, negative JWT cases, owner isolation, redact
 
 ## Documentation
 
+- [Workflow and Approval Catalog](docs/workflow-approval-catalog.md): current capability and approval counts for wallet, Awaken, NFT, Token, DAO, CA, and cross-chain scenarios
+- [Workflow Approval Model](docs/workflow-approval-model.md): bounded approval, multi-transaction execution, recovery, and reapproval rules
+- [Workflow Interaction Guide](docs/workflow-interaction-guide.md): current steps and optimized owner interaction for each workflow
 - [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md)
 - [Security Review](docs/security-review.md)
 - [Original Plan Completion Audit](docs/completion-audit.md)

@@ -116,11 +116,19 @@ The Gateway currently exposes 65 curated operations in the current codebase, whi
 
 ## Deliverables / 交付物
 
-1. `docs/workflow-approval-catalog.md` - bilingual canonical catalog and optimized interactions.
-2. `kitty-specs/12-workflow-approval-catalog-01KZ8FBB/research.md` - source decisions and evidence summary.
-3. `kitty-specs/12-workflow-approval-catalog-01KZ8FBB/research/source-register.csv` - fixed sources and revisions.
-4. README links in both language entry points.
-5. Coverage and secret-scan evidence.
+**Iteration mode**: mission-specific gap filling. / 针对当前任务的缺口补齐。
+
+**Selected Divio types**: reference, explanation and how-to. A tutorial is deferred because this mission defines behavior but does not ship the orchestrator. / 选择 reference、explanation 与 how-to；由于本 Mission 不实现 orchestrator，tutorial 延后。
+
+**Generator**: none. Markdown is authored from checked source and validated against the runtime catalog. / 不使用文档生成器，Markdown 以已检查源码为依据，并与 runtime catalog 对照验证。
+
+1. `docs/workflow-approval-catalog.md` - bilingual reference catalog, capability status and 65/65 operation mapping.
+2. `docs/workflow-approval-model.md` - bilingual explanation of bounded task authorization, manifests and recovery.
+3. `docs/workflow-interaction-guide.md` - bilingual current-versus-optimized interaction flows.
+4. `kitty-specs/12-workflow-approval-catalog-01KZ8FBB/research.md` - source decisions and evidence summary.
+5. `kitty-specs/12-workflow-approval-catalog-01KZ8FBB/research/source-register.csv` - fixed sources and revisions.
+6. README links in both language entry points.
+7. Coverage and secret-scan evidence.
 
 ## Acceptance Criteria / 验收标准
 
