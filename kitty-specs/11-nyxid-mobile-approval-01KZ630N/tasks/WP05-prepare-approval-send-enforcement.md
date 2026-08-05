@@ -101,7 +101,7 @@ Edit only the 19 `owned_files` in frontmatter. In particular, do not edit `src/a
 
 1. Add RED prepare assertions first in `tests/integration/transfer-prepare-send.test.ts`; then add equivalent family cases in the contract, CA, Awaken, DAO, and NFT integration files owned by this WP.
 2. For `NYXID`, assert each successful prepare returns the existing identifiers and persists one immutable provider-bound approval plus its queued external delivery through the WP02/WP04 contract.
-3. Assert the external delivery uses the same owner, approval, intent, operation, payload hash, expiry, and exact `prepareId`; a profile/caller owner mismatch fails before external creation and before any signer or broadcaster call.
+3. Assert the external delivery uses the same owner, approval, typed subject, intent, operation, authorization/payload hash, expiry, and exact `subjectId=prepareId` for current `TX_INTENT`; a profile/caller owner mismatch fails before external creation and before any signer or broadcaster call.
 4. For `LOCAL`, assert prepare creates the existing local approval behavior and no external delivery. Runtime provider changes after creation must not alter that binding.
 5. Implement the common binding path in `src/services/domain-intent-service.ts`, calling the dependency-provided coordinator/UoW boundary rather than copying provider logic into each family.
 6. Route `src/services/transfer-service.ts`, `src/services/contract-write-service.ts`, `src/services/ca-operation-service.ts`, `src/services/awaken-write-service.ts`, `src/services/dao-write-service.ts`, and `src/services/nft-write-service.ts` through that common path wherever they currently create governed intents.
@@ -160,7 +160,7 @@ Edit only the 19 `owned_files` in frontmatter. In particular, do not edit `src/a
 1. Add a RED ordering test in `tests/integration/transfer-prepare-send.test.ts` with event-recording fakes for exact-status refresh, local terminal transition/reload, dispatch claim, signer, and broadcaster.
 2. Assert every Nyx-bound send performs one bounded refresh for its persisted `nyxRequestId` and context before any `tx_dispatches` claim, even when a background poll previously observed approval.
 3. In `src/services/dispatch-service.ts`, load the owner-scoped immutable context, dispatch by persisted provider, call the WP04 coordinator's decision refresh for Nyx, then reload durable approval/delivery/intent state before claim.
-4. Require exact owner, approval, `prepareId`, operation, payload/projection binding, effective expiry, external correlation, and monotonic local `APPROVED` state before continuing.
+4. Require exact owner, approval, subject type/ID/authorization hash, `prepareId`, operation, payload/projection binding, effective expiry, external correlation, and monotonic local `APPROVED` state before continuing.
 5. Keep `pending`, rejected, expired, timeout, 401, malformed/unknown status, owner mismatch, request mismatch, circuit-open, missing correlation, and `AMBIGUOUS` fail closed with the stable approval error and Trace ID.
 6. Assert every negative case has zero dispatch-claim, signer, journal, submit, and broadcaster calls. Never infer approval from an HTTP success alone.
 7. Preserve the existing local-provider path without external refresh and preserve duplicate-send/exactly-once reconciliation after a valid claim.
@@ -177,7 +177,7 @@ Edit only the 19 `owned_files` in frontmatter. In particular, do not edit `src/a
 **Steps**:
 
 1. Build an explicit matrix in the six existing family integration files: transfer, contract write, CA operation, Awaken, DAO, and NFT. Keep fixtures local to their owned test file; do not add a shared helper outside ownership.
-2. For every family, add RED assertions for Nyx provider binding at prepare, exact `prepareId` reuse at send, pre-claim refresh, verified approve success, and zero signer/broadcaster calls while pending.
+2. For every family, add RED assertions for Nyx provider plus `TX_INTENT` subject binding at prepare, exact `prepareId` reuse at send, pre-claim refresh, verified approve success, and zero signer/broadcaster calls while pending.
 3. Across the matrix, cover rejection, effective expiry, provider outage/timeout, owner mismatch, ambiguous correlation, configuration switch after prepare, duplicate send, and payload/operation mismatch.
 4. Ensure successful cases call only the existing family-specific immutable transaction builder after approval. Nyx must never receive private keys, signer input, guardian proof, raw provider payload, arbitrary contract params, or signed bytes.
 5. If a family bypasses the common prepare or dispatch path, repair only its owned `src/services/*-service.ts` entry point. Do not add family-specific provider implementations or modify shared dependency files.

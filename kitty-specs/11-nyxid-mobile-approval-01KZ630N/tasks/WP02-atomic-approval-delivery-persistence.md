@@ -67,7 +67,7 @@ If no profile is specified, run `spec-kitty agent profile list` and select the b
 
 ## Objective
 
-Build the expand-only SQLite/Postgres persistence foundation for one immutable approval provider binding and one durable NyxID external-delivery correlation per governed intent. Prove, red-first, that intent + approval + optional delivery creation and verified external terminal decisions are atomic, leased work is single-claim and reclaimable, and ambiguous or stale evidence can never authorize a local approval.
+Build the expand-only SQLite/Postgres persistence foundation for one immutable approval provider/subject binding and one durable NyxID external-delivery correlation per governed intent. Prove, red-first, that intent + approval + exact `TX_INTENT` subject + optional delivery creation and verified external terminal decisions are atomic, leased work is single-claim and reclaimable, and ambiguous or stale evidence can never authorize a local approval.
 
 ## Context
 
@@ -80,7 +80,8 @@ Preserve these invariants:
 - Existing approval rows migrate to immutable `provider=LOCAL`; global configuration changes never reinterpret them.
 - A `NYXID` approval has exactly one delivery row committed with its intent and approval; `LOCAL` has none.
 - HTTP is outside every database transaction. This WP persists claims and evidence only; WP04 performs delivery/recovery/poll HTTP.
-- `tool_call_id` is the exact `prepareId`; owner, approval, intent, operation, projection hash, request ID, and effective expiry remain correlated.
+- Delivery persists `subject_type`, `subject_id`, and `authorization_hash`; Mission 11 requires `TX_INTENT`, `subject_id=prepareId=tx_intent_id`, and `authorization_hash=payloadHash`.
+- `tool_call_id` is the exact persisted `subject_id`; owner, approval, subject, intent, operation, projection hash, request ID, and effective expiry remain correlated.
 - The effective expiry is the earlier of local intent/approval expiry and Nyx expiry.
 - Only `PENDING` may transition to `APPROVED`, `REJECTED`, or `EXPIRED`; unknown/network/malformed evidence stays pending.
 - `AMBIGUOUS` is quarantined and can never produce local `APPROVED` or a dispatch.
@@ -109,7 +110,8 @@ Use strict ATDD/TDD throughout: add all assigned failing tests first, run them a
    - Use two independent clients/repository bundles to prove exactly one claim winner and safe stale-lease reclaim.
    - Mirror SQLite atomicity, constraints, transition, idempotency, and migration assertions.
 4. Include explicit negative assertions in the three tests:
-   - Duplicate `approval_id`, `tx_intent_id`, owner/provider/tool-call tuple, or non-null `nyx_request_id` is rejected.
+   - Duplicate `approval_id`, `tx_intent_id`, owner/provider/subject tuple, or non-null `nyx_request_id` is rejected.
+   - Mismatched `tool_call_id!=subject_id`, `subject_id!=tx_intent_id`, `authorization_hash!=payload_hash`, or unsupported subject kind is rejected before authorization state changes.
    - Unknown status, malformed SHA-256, negative attempts, half-populated lease, invalid delivered row, cross-owner lookup, and terminal regression are rejected.
    - Ambiguous, expired, mismatched, or uncorrelated evidence never changes local approval/intent to approved.
 5. Run the focused tests and record the expected RED reason in the implementation notes. Failures must be caused by missing WP02 behavior, not syntax errors, incorrect fixtures, missing environment setup, or unrelated regressions.
@@ -137,9 +139,9 @@ Use strict ATDD/TDD throughout: add all assigned failing tests first, run them a
    - Delivery: `QUEUED | CLAIMED | RETRY_WAIT | DELIVERED | AMBIGUOUS | FAILED_TERMINAL`.
    - Decision: `PENDING | APPROVED | REJECTED | EXPIRED`.
    - Decision channel: `mobile | web | telegram | unknown`.
-3. Define the delivery aggregate and create/claim/result/decision inputs for every field frozen in `data-model.md`: IDs, owner, provider, tool identity, projection version/JSON/hash, optional Nyx correlation/expiry/decision evidence, lease pair, attempts/backoff, sanitized error/status/check timestamps, and creation/update timestamps.
+3. Define the delivery aggregate and create/claim/result/decision inputs for every field frozen in `data-model.md`: IDs, owner, provider, typed subject (`subjectType`, `subjectId`, `authorizationHash`), tool identity, projection version/JSON/hash, optional Nyx correlation/expiry/decision evidence, lease pair, attempts/backoff, sanitized error/status/check timestamps, and creation/update timestamps.
 4. Add pure validation/transition helpers:
-   - Enforce `provider=NYXID`, exact non-empty identities, lowercase SHA-256, bounded canonical projection, non-negative attempts, ISO timestamps, and paired lease fields.
+   - Enforce `provider=NYXID`, Mission 11 `subjectType=TX_INTENT`, exact non-empty identities, `subjectId=txIntentId=toolCallId`, lowercase SHA-256 subject/projection hashes, bounded canonical projection, non-negative attempts, ISO timestamps, and paired lease fields.
    - Enforce `DELIVERED` requires `nyxRequestId` plus external expiry; `AMBIGUOUS` cannot carry approved evidence.
    - Compute effective expiry with `min(local, external)` and treat approval at/after that boundary as expired.
    - Permit only monotonic lifecycle transitions and idempotent replay of the same terminal decision; reject conflicting terminal replay.
@@ -163,7 +165,7 @@ Use strict ATDD/TDD throughout: add all assigned failing tests first, run them a
 
 1. Update `src/db/schema.ts`:
    - Add `approval_events.provider` as non-null `LOCAL | NYXID`, with compatibility default `LOCAL`.
-   - Add `external_approval_deliveries` with every field, FK, unique/index/check constraint in `data-model.md`.
+   - Add `external_approval_deliveries` with every field, subject-binding check, FK, unique/index/check constraint in `data-model.md`.
    - Use delete-restrict FKs to both `approval_events.id` and `tx_intents.id`; add partial uniqueness for non-null `nyx_request_id`.
    - Register the table, inferred row types, table/column inventories, fresh SQLite/Postgres schema SQL, and secret-column scanning surface.
 2. Update `src/db/migrate.ts` with a new explicit Mission 11 migration ID:
@@ -201,7 +203,7 @@ Use strict ATDD/TDD throughout: add all assigned failing tests first, run them a
 1. Add a new ordered migration entry in `src/db/migrate.ts` and its SQL statements in `src/db/schema.ts`; use the existing advisory-lock ledger flow and a new Mission 11 migration ID rather than editing the meaning of the v0.3 migration.
 2. Use Postgres-compatible expand-only DDL:
    - `approval_events.provider` is non-null/default `LOCAL` after safe backfill.
-   - Delivery columns, checks, FKs, partial unique request index, work index, and owner/status index match SQLite semantics.
+   - Delivery subject columns, checks, FKs, partial unique request index, work index, and owner/status index match SQLite semantics.
    - Prefer canonical text projection storage unless an explicit mapper proves JSONB round-trips byte-for-byte for projection hashes.
 3. Implement the Postgres delivery repository in `src/db/postgres-client.ts`, reusing domain validation and the shared repository interface. Add complete row alias mapping and expose it from atomic repositories and `RepositoryBundle`.
 4. Implement claim/reclaim as one database arbitration operation, using conditional `UPDATE ... RETURNING` and locking/`SKIP LOCKED` where batching requires it. Never select a candidate and then update it in an unprotected second step.
@@ -265,6 +267,7 @@ Use strict ATDD/TDD throughout: add all assigned failing tests first, run them a
 
 - [ ] T006 tests were observed RED for intended missing behavior before production implementation, then all became green.
 - [ ] Existing approvals upgrade to `provider=LOCAL` with no status/timestamp/data loss; migrations are repeatable and expand-only.
+- [ ] Every Mission 11 delivery persists one exact `TX_INTENT` subject and rejects subject/intent/tool-call/authorization-hash drift before local approval can advance.
 - [ ] SQLite and Postgres enforce the same fields, uniqueness, checks, owner scoping, lease pairing, and sanitized evidence rules.
 - [ ] Exactly one claimant wins concurrent work; stale leases are reclaimable in recovery mode without implying safe duplicate create.
 - [ ] Intent + approval + optional delivery creation is all-or-nothing and idempotently resolves one logical aggregate.
@@ -280,7 +283,7 @@ Use strict ATDD/TDD throughout: add all assigned failing tests first, run them a
 ## Risks
 
 - **Cross-backend SQL drift**: Keep one repository contract/domain validator and run identical fixtures against SQLite and real Postgres.
-- **Stale lease duplicate delivery**: Reclaimed uncertain work must recover by owner + exact `tool_call_id` before WP04 may retry create.
+- **Stale lease duplicate delivery**: Reclaimed uncertain work must recover by owner + exact subject-bound `tool_call_id` before WP04 may retry create.
 - **Partial authorization transition**: Every delivery/approval/intent write stays inside one UoW transaction with failpoint rollback tests.
 - **Provider downgrade**: Persist provider on creation/backfill and reject local decisions for `NYXID`, independent of current environment config.
 - **Expiry race**: Compare normalized timestamps inside the transaction and let the earlier deadline win; approval at the boundary fails closed.

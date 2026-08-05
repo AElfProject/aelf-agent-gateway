@@ -77,7 +77,7 @@ WP04 starts only after WP02 and WP03 are present on the implementation base. WP0
 
 Use those dependency contracts as read-only inputs. Do not modify dependency-owned files to make this WP pass. If an expected contract is absent or materially incompatible, stop and report the dependency gap instead of creating a duplicate repository, adapter, state model, or HTTP client.
 
-The worker must commit a database lease before external HTTP, perform bounded work outside the transaction, and persist results through WP02 operations. Recovery correlation is exact owner plus `tool_call_id=prepareId`, expected `tool_name`, and compatible creation/expiry evidence. One match is adopted, zero matches remain fail-closed and follow durable retry policy, and multiple matches become `AMBIGUOUS`.
+The worker must commit a database lease before external HTTP, perform bounded work outside the transaction, and persist results through WP02 operations. Recovery correlation is exact owner plus persisted `tool_call_id=ApprovalSubject.subjectId`, expected `tool_name`, authorization/projection binding, and compatible creation/expiry evidence. Current `TX_INTENT.subjectId` remains the `prepareId`. One match is adopted, zero matches remain fail-closed and follow durable retry policy, and multiple matches become `AMBIGUOUS`.
 
 Follow ATDD/TDD red-first for every subtask: add the smallest behavior-level test, run it and confirm the expected assertion or missing-entry-point failure, then implement only enough production code to make it green. Do not accept failures caused by malformed fixtures, missing environment setup, or unrelated compilation errors as RED evidence.
 
@@ -110,18 +110,18 @@ Edit only the seven `owned_files` in frontmatter. In particular, do not wire `sr
 - Confirm every negative case asserts zero calls to terminal-approval UoW methods.
 - Confirm production imports use WP01/WP02/WP03 contracts rather than redeclared persistence or adapter types.
 
-### Subtask T017: Deliver and recover correlation by exact prepareId
+### Subtask T017: Deliver and recover correlation by exact approval subject
 
 **Purpose**: Create one Nyx request for a fresh delivery and recover an uncertain create without guessing or accepting agent-supplied correlation.
 
 **Steps**:
 
 1. Create `tests/integration/nyxid-approval-delivery.test.ts` and `tests/integration/nyxid-approval-recovery.test.ts` with a deterministic fake WP03 client before implementing the happy path.
-2. In the delivery test, seed a WP02 `QUEUED` row whose `tool_call_id` is the persisted `prepareId`; claim it, commit the lease, then assert external HTTP starts.
-3. Assert create receives the curated stored `tool_name`, exact stored `prepareId`, canonical projection, `is_destructive=true`, and `approval_mode=per_request`; no request may accept a caller-provided Nyx ID.
+2. In the delivery test, seed a WP02 `QUEUED` row whose `tool_call_id` is the persisted `subject_id`; claim it, commit the lease, then assert external HTTP starts.
+3. Assert create receives the curated stored `tool_name`, exact stored `subject_id`, canonical projection, `is_destructive=true`, and `approval_mode=per_request`; current `TX_INTENT` rows still prove `subject_id=prepareId`, and no request may accept a caller-provided Nyx ID.
 4. On accepted create, persist `nyxRequestId`, external expiry, last known status, attempt evidence, timestamps, and cleared lease through WP02 `recordNyxDelivery` semantics.
 5. Model timeout/connection loss after Nyx acceptance as uncertain delivery. It must schedule sanitized durable recovery evidence and must not immediately issue a second create.
-6. For a reclaimed stale/uncertain row, scan only the configured bounded owner history pages and filter exact `tool_call_id=prepareId`, exact `tool_name`, verified owner/session, and compatible creation/expiry evidence.
+6. For a reclaimed stale/uncertain row, scan only the configured bounded owner history pages and filter exact `tool_call_id=subject_id`, exact `tool_name`, verified owner/session, matching authorization/projection binding, and compatible creation/expiry evidence.
 7. Adopt exactly one compatible candidate through the same durable correlation path; ignore unrelated owners, tool names, prepare IDs, and incompatible timestamps/expiry.
 8. When zero candidates remain after the bounded scan, persist `RETRY_WAIT` plus bounded backoff. A later eligible claim may follow the retry policy, but recovery must never scan and recreate in the same uncertain pass.
 9. Map adapter errors only to stable sanitized classes. Never persist raw response bodies, URLs, owner IDs, tokens, tool arguments, or arbitrary error text.
@@ -149,7 +149,7 @@ Edit only the seven `owned_files` in frontmatter. In particular, do not wire `sr
 2. For more than one compatible match, call WP02 ambiguity persistence once, clear the lease, retain sanitized evidence, and stop all create/status/terminal-decision work for that row.
 3. Assert an `AMBIGUOUS` row is never automatically reset, retried, correlated, or mapped to local `APPROVED`; operator recovery is outside WP04.
 4. Add status-poll cases to `tests/integration/nyxid-approval-delivery.test.ts` for `pending`, `approved`, `rejected`, `expired`, malformed, unknown, timeout, and effective local/external expiry.
-5. Validate exact persisted owner, `nyxRequestId`, `prepareId`, `tool_name`, projection/payload correlation, and effective expiry before asking the UoW to apply a terminal decision.
+5. Validate exact persisted owner, `nyxRequestId`, subject type/ID/authorization hash, `tool_name`, projection correlation, and effective expiry before asking the UoW to apply a terminal decision.
 6. Route verified `approved`, `rejected`, and `expired` through WP02 `applyExternalDecision`, which atomically maps to local approval/intent `APPROVED`, `DENIED`, or `EXPIRED`.
 7. Keep `pending`, malformed, unknown, unavailable, and owner/correlation mismatch out of terminal UoW mapping; record only bounded retry/error evidence.
 8. Prove identical terminal replay is idempotent and conflicting terminal replay cannot regress or overwrite the committed outcome.
@@ -207,7 +207,7 @@ Edit only the seven `owned_files` in frontmatter. In particular, do not wire `sr
 1. Add explicit injected failpoints in the owned service/worker options; do not use process termination, random timing, or production environment flags.
 2. Extend `tests/integration/nyxid-approval-recovery.test.ts` with failpoints after lease claim, after Nyx create acceptance but before correlation persistence, after correlation persistence, after external terminal status read, and before/after terminal UoW commit.
 3. Restart with a new service/worker identity after each crash and assert leases are reclaimed only after expiry, committed correlation is reused, and rolled-back terminal state is safely replayed.
-4. Assert the critical post-accept/pre-persist crash performs owner-plus-`prepareId` recovery and does not create a second active Nyx approval when one unique candidate exists.
+4. Assert the critical post-accept/pre-persist crash performs owner-plus-persisted-subject recovery and does not create a second active Nyx approval when one unique candidate exists.
 5. Create `tests/integration/postgres-multi-instance-approval.test.ts` following the repository's live Postgres gate: read `GATEWAY_POSTGRES_TEST_DSN`, require it when `GATEWAY_REQUIRE_POSTGRES_TESTS=true`, and otherwise skip explicitly.
 6. Use two independent Postgres clients/repository bundles and two workers with distinct lease owners against one deterministic shared fake Nyx service.
 7. Race both workers against one queued delivery and assert one claim, one normal create, one durable correlation, and no duplicate terminal local transition.
@@ -232,7 +232,7 @@ Edit only the seven `owned_files` in frontmatter. In particular, do not wire `sr
 
 - [ ] T016–T020 each have captured RED-first evidence followed by focused GREEN implementation.
 - [ ] Fresh delivery, uncertain recovery, unique adoption, zero-match retry, and multiple-match quarantine are deterministic and bounded.
-- [ ] Exact owner, persisted `prepareId`, `tool_name`, correlation, and effective expiry checks precede every terminal transition.
+- [ ] Exact owner, persisted subject type/ID/authorization hash, `tool_name`, correlation, and effective expiry checks precede every terminal transition.
 - [ ] `AMBIGUOUS`, timeout, malformed, unknown, circuit-open, mismatch, and unavailable paths never invoke an approved local UoW transition.
 - [ ] Verified terminal decisions update delivery, approval, and intent through one monotonic WP02 UoW operation.
 - [ ] Worker claims are durable, batches/concurrency are bounded, backoff has jitter, circuit behavior is fail-closed, and shutdown releases resources.
@@ -245,7 +245,7 @@ Edit only the seven `owned_files` in frontmatter. In particular, do not wire `sr
 
 ## Risks
 
-- **Duplicate mobile prompts after a network partition**: recover by exact owner plus persisted `prepareId` before any recreate; quarantine multiple matches.
+- **Duplicate mobile prompts after a network partition**: recover by exact owner plus persisted subject ID before any recreate; quarantine multiple matches.
 - **Lease races across backends**: rely only on WP02 atomic compare-and-claim semantics and prove behavior with two real Postgres connections.
 - **State regression**: route terminal decisions through the monotonic UoW and test replay/conflict matrices.
 - **Retry storms**: use durable `next_attempt_at`, capped exponential backoff with jitter, bounded batches, and a process-local circuit breaker.

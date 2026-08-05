@@ -14,7 +14,7 @@ Implement a Gateway-owned Approval Provider layer that makes NyxID Tool Approval
 ## Engineering Alignment / 工程对齐
 
 - **Invariant**: NyxID only records a human decision. It never receives a wallet secret, signer input, raw provider payload, or signed transaction.
-- **Authorization**: A decision is valid only for the persisted provider, verified owner, local approval, `prepareId`, operation, projection/payload digest, and effective expiry.
+- **Authorization**: A decision is valid only for the persisted provider, verified owner, local approval, typed `ApprovalSubject`, projection/authorization digest, and effective expiry. Current writes use `TX_INTENT(subjectId=prepareId, authorizationHash=payloadHash)`.
 - **Atomicity**: Local intent + approval + delivery are created together; external decision + local approval + intent are finalized together.
 - **Execution**: Mobile Approve does not broadcast. The owner-scoped agent still calls the original send route.
 - **Failure posture**: Unavailable, unauthorized, expired, malformed, or ambiguous Nyx state blocks signing and never silently enables local approval.
@@ -60,9 +60,9 @@ An operation projector registry creates `ApprovalProjectionV1` from stored immut
 
 ### ADR-05: Deterministic Correlation and Ambiguity Quarantine
 
-Nyx receives curated `tool_name` and exact `tool_call_id=prepareId`. When create outcome is uncertain, recovery scans bounded owner history. A unique compatible match is adopted; no match may retry after lease/backoff; multiple matches become terminal `AMBIGUOUS` for operator action.
+Nyx receives curated `tool_name` and exact `tool_call_id=ApprovalSubject.subjectId`. Current governed writes therefore remain `tool_call_id=prepareId`; the provider boundary does not assume that every future approval subject is a transaction intent. When create outcome is uncertain, recovery scans bounded owner history. A unique compatible match is adopted; no match may retry after lease/backoff; multiple matches become terminal `AMBIGUOUS` for operator action.
 
-**Reason**: Current Nyx tool create generates its own unique idempotency key. The Gateway must never infer approval from uncertain correlation.
+**Reason**: Current Nyx tool create generates its own unique idempotency key. A typed subject prevents future bounded workflows from impersonating a transaction intent or requiring a second approval pipeline, while exact correlation still prevents inference from uncertain evidence.
 
 ### ADR-06: Local Approval Remains the Dispatch Gate
 
@@ -122,7 +122,7 @@ Pinned provider contract: `ChronoAIProject/NyxID@bf484f3`.
 | Refresh session | `POST /api/v1/auth/refresh` | Send refresh token in body; atomically replace returned access/refresh pair |
 | Check Push readiness | `GET /api/v1/notifications/settings` | Require `push_enabled=true` and `push_device_count>0` by default |
 | Check devices | `GET /api/v1/notifications/devices` | Count/sanitized metadata only; device token is not returned or stored |
-| Create Tool Approval | `POST /api/v1/approvals/requests` | Per-request, destructive, curated tool name, `tool_call_id=prepareId`, canonical arguments |
+| Create Tool Approval | `POST /api/v1/approvals/requests` | Per-request, destructive, curated tool name, `tool_call_id=subjectId` (`prepareId` for current `TX_INTENT`), canonical arguments |
 | Recover correlation | `GET /api/v1/approvals/requests?status=...&page=...&per_page=...` | Bounded page scan; exact owner/session plus tool call/name match |
 | Poll decision | `GET /api/v1/approvals/requests/{id}/status` | Accept only known status and valid expiry |
 
@@ -142,7 +142,7 @@ The detailed port, status, error, and schema contract is frozen in `contracts/ny
 ## Persistence and State / 持久化与状态
 
 1. Add `approval_events.provider` with `LOCAL` as the migration value for existing rows.
-2. Add `external_approval_deliveries` using the fields, indexes, checks, and lifecycles in `data-model.md`.
+2. Add `external_approval_deliveries` using the fields, indexes, checks, and lifecycles in `data-model.md`, including immutable `subject_type`, `subject_id`, and `authorization_hash` correlation. Mission 11 creates only `TX_INTENT` rows.
 3. Extend SQLite/Postgres UoW to create intent + approval + optional delivery atomically.
 4. Add atomic lease claim, delivery result, retry, ambiguity, and terminal external-decision operations.
 5. Send authorization loads owner-scoped approval/delivery evidence before `tx_dispatches` claim.
@@ -235,7 +235,7 @@ No charter exception is requested. A missing provider projector or unavailable/a
 
 ### IC-01 - Provider Contracts, Config, and Projection
 
-- **Purpose**: Define provider/status/error types, validated config, and public projection registry for every governed operation.
+- **Purpose**: Define typed approval-subject/provider/status/error contracts, validated config, and public projection registry for every governed operation.
 - **Relevant requirements**: FR-001, FR-002, FR-008, FR-009, FR-010, FR-019, FR-023, FR-024.
 - **Affected surfaces**: `src/domain/`, `src/config/`, schemas, fixtures, unit/contract tests.
 - **Sequencing/depends-on**: IC-00.
@@ -243,7 +243,7 @@ No charter exception is requested. A missing provider projector or unavailable/a
 
 ### IC-02 - Atomic Persistence and Leases
 
-- **Purpose**: Persist immutable provider binding and external outbox/correlation on SQLite and Postgres.
+- **Purpose**: Persist immutable provider/subject binding and external outbox/correlation on SQLite and Postgres without changing current intent-bound public behavior.
 - **Relevant requirements**: FR-006, FR-011, FR-012, FR-013, FR-014, FR-017.
 - **Affected surfaces**: schema, migrations, repository, UoW, repository tests.
 - **Sequencing/depends-on**: IC-01 types.

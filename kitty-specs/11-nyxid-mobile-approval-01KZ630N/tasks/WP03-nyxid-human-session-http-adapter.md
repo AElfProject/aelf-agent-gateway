@@ -226,7 +226,8 @@ Implement the owner-scoped NyxID human-session boundary and pinned HTTP adapter 
    - `POST /api/v1/approvals/requests` for Tool Approval creation.
    - `GET /api/v1/approvals/requests?status=...&page=...&per_page=...` for bounded recovery pages; there is no `tool_call_id` server filter.
    - `GET /api/v1/approvals/requests/{id}/status` for exact decision status and expiry.
-4. Assert create sends exactly `tool_name`, exact stored `tool_call_id=prepareId`, canonical serialized `arguments`, `is_destructive=true`, and `approval_mode=per_request`:
+4. Assert create sends exactly `tool_name`, exact stored `tool_call_id=ApprovalSubject.subjectId`, canonical serialized `arguments`, `is_destructive=true`, and `approval_mode=per_request`:
+   - Current `TX_INTENT` fixtures remain `subjectId=prepareId`; the HTTP client must not infer subject type from a `prep_` prefix or rewrite the persisted ID.
    - Do not send `Idempotency-Key`, grant settings, callback fields, owner overrides, raw intent, mutable send payload, or arbitrary arguments.
    - Accept only HTTP `201` with a bounded request `id`, known status, and valid `expires_at`.
 5. Assert list is page- and size-bounded and returns only fields needed by WP04 recovery: bounded request ID, `tool_call_id`, `tool_name`, known status, and compatible creation/expiry evidence. Zero, one, or multiple-match policy belongs to WP04, not this client.
@@ -263,7 +264,7 @@ Implement the owner-scoped NyxID human-session boundary and pinned HTTP adapter 
 - [ ] `/api/v1/users/me` proves the current session owner and mismatch fails before any approval operation.
 - [ ] Required Push readiness proves enabled settings and at least one registered device without exposing device data.
 - [ ] Create/list/status/refresh/current-user/settings/devices methods match the `bf484f3` pinned routes and schemas.
-- [ ] Tool create is destructive, per-request, bound to exact `prepareId`, and sends no caller-supplied idempotency key.
+- [ ] Tool create is destructive, per-request, bound to exact persisted `subjectId` (the `prepareId` for current `TX_INTENT`), and sends no caller-supplied idempotency key.
 - [ ] All network calls have bounded abortable timeouts and no unbounded retry/timer remains after disposal.
 - [ ] Unknown/malformed/timeout/401/403/404/409/429/5xx cases fail closed with stable sanitized errors.
 - [ ] Access, refresh, device, Authorization, owner, request, raw-body, wallet, proof, and signed-transaction material is absent from observable outputs.
@@ -285,7 +286,7 @@ Implement the owner-scoped NyxID human-session boundary and pinned HTTP adapter 
 - Verify every changed path is in WP03 ownership and no signer, worker, route, DB, config, or WP01 contract file was modified.
 - Inspect filesystem code for symlink following, unchecked UID/mode, descriptor leaks, cross-filesystem rename, missing directory `fsync`, mixed token generations, and unlocked recovery.
 - Check that current-user verification precedes Push and approval operations, and that owner mismatch stops all downstream requests.
-- Compare captured HTTP requests to `contracts/nyxid-approval-adapter-contract.md`: no `Idempotency-Key`, no grant mode, exact `prepareId`, bounded list queries, known statuses only.
+- Compare captured HTTP requests to `contracts/nyxid-approval-adapter-contract.md`: no `Idempotency-Key`, no grant mode, exact persisted subject ID, bounded list queries, known statuses only; current intent fixtures still equal `prepareId`.
 - Search test output, thrown errors, structured objects, and captured logs for every runtime secret sentinel and identifier; findings are release blockers.
 - Confirm timeout/error mappings never infer approval and that repeated 401, unknown status, malformed expiry, or contradictory Push evidence cannot loop or pass readiness.
 - Require at least 95% line and 90% branch coverage for the two new sensitive adapter modules when the mission coverage gate is run.

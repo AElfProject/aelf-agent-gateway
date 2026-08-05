@@ -19,9 +19,9 @@ Primary actor 是在本地部署 Gateway、已登录 NyxID Mobile 和专用 NyxI
 
 The primary actor is a single wallet owner who runs a local Gateway and is signed in to both NyxID Mobile and a dedicated NyxID CLI profile. The trigger is completion of any governed write prepare by that owner's agent. The desired outcome is a sanitized mobile summary projected by the Gateway from the immutable intent, reliable synchronization of Approve or Deny, and preservation of exactly-once dispatch, owner isolation, and secret redaction.
 
-关键 invariant 是：NyxID 只是 human decision channel，不是 signer 或 transaction builder；每个 external decision 必须绑定 exact owner、`approvalId`、`prepareId`、operation、payload hash 和 expiry；NyxID 无法验证、不可达、账号不匹配或状态不明确时不得进入 signer。
+关键 invariant 是：NyxID 只是 human decision channel，不是 signer 或 transaction builder；每个 external decision 必须绑定 exact owner、`approvalId`、typed `ApprovalSubject`、authorization hash 和 expiry。当前交易写入使用 `TX_INTENT` subject，其 `subjectId` 等于原 `prepareId`、`authorizationHash` 等于 payload hash；NyxID 无法验证、不可达、账号不匹配或状态不明确时不得进入 signer。
 
-The key invariant is that NyxID is only the human decision channel, never the signer or transaction builder. Every external decision is bound to the exact owner, `approvalId`, `prepareId`, operation, payload hash, and expiry. An unverifiable, unreachable, mismatched, or ambiguous NyxID state must never reach the signer.
+The key invariant is that NyxID is only the human decision channel, never the signer or transaction builder. Every external decision is bound to the exact owner, `approvalId`, typed `ApprovalSubject`, authorization hash, and expiry. Current governed writes use a `TX_INTENT` subject whose `subjectId` is the original `prepareId` and whose `authorizationHash` is the payload hash. An unverifiable, unreachable, mismatched, or ambiguous NyxID state must never reach the signer.
 
 ## Users and Jobs To Be Done / 用户与任务
 
@@ -48,6 +48,7 @@ The key invariant is that NyxID is only the human decision channel, never the si
 - `nyxid` 是默认 provider；`local` 必须显式配置。
 - 使用专用 NyxID CLI profile 的 access/refresh token files 调用现有 hosted 或 self-hosted NyxID API。
 - 在现有 approval 与 immutable intent transaction 中新增 durable external approval delivery/correlation record。
+- 引入 provider-independent `ApprovalSubject` contract；本 mission 只执行 `TX_INTENT` subject，并为后续 bounded Workflow Manifest 保留 fail-closed extension point。
 - 支持当前全部 governed write families：EOA transfer、contract write、CA operations、Awaken swap、TomorrowDAO proposal/vote 与 NFT lifecycle writes。
 - Mobile Push 为默认必需 notification capability；同一 NyxID approval 也可在 Web Console/Telegram 决定。
 - 同步 inline delivery、background delivery/recovery poller、send-time status refresh 与 readiness/doctor。
@@ -80,7 +81,7 @@ The key invariant is that NyxID is only the human decision channel, never the si
 1. Agent 调用任意现有 `*/prepare`，Gateway 完成 schema、policy、wallet、chain、fee/quote 与 immutable payload checks。
 2. Gateway 在同一 DB transaction 中创建/复用 intent、local approval 和 external approval delivery row；unique keys 防止同一 approval 被两个 Gateway instances 同时派发。
 3. Gateway 使用 allowlisted projector 从 immutable public preview 生成 canonical NyxID tool arguments。不得直接序列化完整 request、intent 或 provider payload。
-4. Gateway 使用 `tool_name` 表达 exact curated operation，使用 `prepareId` 作为 `tool_call_id`，固定 `approval_mode=per_request` 与 `is_destructive=true`。
+4. Gateway 使用 `tool_name` 表达 exact curated operation，使用 persisted `ApprovalSubject.subjectId` 作为 `tool_call_id`，固定 `approval_mode=per_request` 与 `is_destructive=true`；当前 `TX_INTENT.subjectId` 即 `prepareId`。
 5. Commit 后 bounded delivery 尝试创建 NyxID request。成功后持久化 `nyxRequestId`、external expiry、status 和 delivery evidence；Mobile Push/Web Console 随即显示审批。
 6. NyxID create timeout/5xx/401 后，prepare 不得假装 approval ready。相同 `idempotencyKey` 的 retriable call 必须恢复同一 intent 和 delivery。
 
@@ -96,7 +97,7 @@ The key invariant is that NyxID is only the human decision channel, never the si
 ### 4. Crash and ambiguity recovery / 崩溃与不确定状态恢复
 
 1. Delivery row 在 external call 前原子 claim，带 lease owner 与 expiry；并发实例只有一个 claimant。
-2. 如果进程在 Nyx create 成功但 `nyxRequestId` 持久化前崩溃，恢复器使用 exact owner 与 `tool_call_id=prepareId` 扫描 bounded pending/history pages。
+2. 如果进程在 Nyx create 成功但 `nyxRequestId` 持久化前崩溃，恢复器使用 exact owner 与 persisted `tool_call_id=subjectId` 扫描 bounded pending/history pages；当前交易 subject 的 ID 即 `prepareId`。
 3. 找到唯一匹配请求时恢复 correlation；零匹配时 lease 到期后重试 create；多个匹配时标记 `AMBIGUOUS` 并阻止 send，等待 operator 处理。
 4. Nyx status timeout 或未知值保持 local approval pending/unknown，不映射为 approved。
 5. Gateway expiry 与 Nyx expiry 取更早者；任一侧过期都阻止签名。
@@ -164,7 +165,8 @@ Given the operator deliberately selects `local` before creating a new prepare, w
 
 | Entity | Meaning and invariant |
 | --- | --- |
-| Local Approval | Existing owner-scoped human decision record bound to one immutable intent and `prepareId` |
+| Approval Subject | Closed typed authorization target with immutable `subjectId` and `authorizationHash`; Mission 11 executes `TX_INTENT`, while unknown/unsupported kinds fail closed |
+| Local Approval | Existing owner-scoped human decision record bound to one Approval Subject; current records remain bound to one immutable intent and `prepareId` |
 | External Approval Delivery | Durable lifecycle and correlation between one Local Approval and one NyxID request |
 | Approval Projection | Bounded public representation whose digest is bound to the immutable intent |
 | NyxID Approval Session | Dedicated local owner session used only to create/read external approvals and notification readiness |
@@ -182,7 +184,7 @@ Given the operator deliberately selects `local` before creating a new prepare, w
 | FR-005 | Confirmed | Every NyxID-mode prepare must bind the authenticated Gateway owner to the profile token `sub`. | Wrong owner is rejected before external request creation; forged headers and unverified JWTs cannot select another profile. |
 | FR-006 | Confirmed | Intent, local approval, and external delivery row must be created/reused atomically. | Transaction failpoints leave all three committed or none; duplicate/concurrent prepare returns one logical approval and delivery. |
 | FR-007 | Confirmed | External delivery uses NyxID's existing `POST /api/v1/approvals/requests` without requiring any NyxID modification. | Provider-contract tests match current request/response fields and reject assumptions about delegated create, grants, callbacks, or new Nyx headers. |
-| FR-008 | Confirmed | Nyx tool approvals must be per-request and bind `tool_call_id` to the exact `prepareId`. | `approval_mode` cannot become grant; recovery and status checks reject mismatched tool call IDs. |
+| FR-008 | Confirmed | Nyx tool approvals must be per-request and bind `tool_call_id` to the exact persisted `ApprovalSubject.subjectId`; current governed writes use `subjectType=TX_INTENT`, `subjectId=prepareId`, and `authorizationHash=payloadHash`. | `approval_mode` cannot become grant; unknown subject kinds fail closed; recovery and status checks reject mismatched subject IDs or authorization hashes. |
 | FR-009 | Confirmed | A per-operation allowlisted projector must build canonical mobile summaries from immutable stored data. | Transfer, contract, CA, swap, DAO, and NFT fixtures expose only approved public fields and include operation, chain, risk, expiry, payload hash, and relevant human-readable value/target evidence. |
 | FR-010 | Confirmed | Memo/content, provider payload, arbitrary params, raw request body, guardian proof, verification code, auth headers, wallet secrets, and signed bytes must never be sent to NyxID. | Redaction and forbidden-field scans cover captured outbound requests for every governed write family. |
 | FR-011 | Confirmed | External delivery must be durable, leased, retryable, and single-claim across SQLite/Postgres instances. | Two concurrent instances create or recover one active correlation for the same approval under normal execution. |
@@ -276,7 +278,7 @@ Given the operator deliberately selects `local` before creating a new prepare, w
 | Risk / 风险 | Impact | Mitigation / 缓解 |
 | --- | --- | --- |
 | Human access/refresh token is required because delegated create is forbidden | High operational sensitivity | Dedicated owner-only profile, token-source abstraction, strict permissions, memory-only access, atomic refresh and zero-output handling |
-| Crash after Nyx create but before correlation persistence | Duplicate or orphaned mobile requests | Durable claim, deterministic `tool_call_id`, bounded recovery scan, ambiguity quarantine and operator alert |
+| Crash after Nyx create but before correlation persistence | Duplicate or orphaned mobile requests | Durable claim, deterministic subject-bound `tool_call_id`, bounded recovery scan, ambiguity quarantine and operator alert |
 | Nyx tool arguments leak business/private content | High privacy exposure | Per-operation allowlist projector, no memo/raw params/provider payload, length caps and outbound redaction tests |
 | Profile owner differs from incoming wallet owner | Critical cross-owner approval | Verify token `sub` against signed Nyx identity before create/status/send; fail closed |
 | Push disabled or no device registered | User cannot make timely decision | Default readiness requires push; doctor prints remediation without device token; Web Console remains observable only when operator explicitly relaxes requirement |

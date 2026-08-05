@@ -16,7 +16,7 @@ Option 2 is feasible without modifying NyxID, but a delegation token, agent API 
 | ID | Finding | Planning consequence |
 | --- | --- | --- |
 | E-001 | NyxID approval create/list/get/decide are human-only; exact status polling is delegated-capable. | Add a dedicated human-session adapter. Do not request NyxID changes or new delegated scopes. |
-| E-002 | Tool create accepts `tool_name`, optional `tool_call_id`, serialized `arguments`, destructive flag, and optional mode. | Use curated operation as `tool_name`, exact `prepareId` as `tool_call_id`, and an allowlisted public projection as arguments. |
+| E-002 | Tool create accepts `tool_name`, optional `tool_call_id`, serialized `arguments`, destructive flag, and optional mode. | Use curated operation as `tool_name`, exact persisted approval-subject ID as `tool_call_id`, and an allowlisted public projection as arguments. Current `TX_INTENT` subjects retain `subjectId=prepareId`. |
 | E-003 | NyxID forces tool requests to `PerRequest` and generates a fresh UUID idempotency key. | Gateway cannot rely on create idempotency. It needs a durable claim plus recovery scan after uncertain create. |
 | E-004 | Approval list returns paged rows including `tool_call_id`, but does not expose a `tool_call_id` query filter. | Recovery scans a bounded page count and requires exactly one owner-bound match; multiple matches become ambiguous. |
 | E-005 | Exact status returns only status and expiry and verifies original caller binding. | Persist `nyxRequestId`; poll exact status with the same human session; retain local owner/hash evidence. |
@@ -54,7 +54,7 @@ Option 2 is feasible without modifying NyxID, but a delegation token, agent API 
 
 ### D-004: Recovery by owner plus `prepareId`
 
-**Decision**: Set Nyx `tool_call_id=prepareId`. If create may have succeeded but its response was not persisted, scan a bounded owner-scoped list for exact `tool_call_id`, expected `tool_name`, and compatible creation/expiry evidence. One match recovers, zero may retry after lease expiry, and more than one becomes `AMBIGUOUS`.
+**Decision**: Set Nyx `tool_call_id=ApprovalSubject.subjectId`; current `TX_INTENT` subjects therefore remain `tool_call_id=prepareId`. If create may have succeeded but its response was not persisted, scan a bounded owner-scoped list for exact `tool_call_id`, expected `tool_name`, authorization/projection binding, and compatible creation/expiry evidence. One match recovers, zero may retry after lease expiry, and more than one becomes `AMBIGUOUS`.
 
 **Rationale**: Nyx tool create does not accept caller-controlled idempotency. Guessing after timeout could create duplicate mobile prompts; treating multiple matches as approved would be unsafe.
 

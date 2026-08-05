@@ -32,6 +32,24 @@ Add one non-null provider discriminator with a compatibility default:
 - A Nyx-bound approval must have exactly one external delivery row before prepare transaction commit.
 - Provider cannot change when `GATEWAY_APPROVAL_PROVIDER` changes.
 
+## Value Object: `ApprovalSubject`
+
+```ts
+type ApprovalSubject =
+  | {
+      kind: "TX_INTENT";
+      subjectId: string;
+      authorizationHash: string;
+    }
+  | {
+      kind: "WORKFLOW_MANIFEST";
+      subjectId: string;
+      authorizationHash: string;
+    };
+```
+
+Mission 11 persists and executes only `TX_INTENT`. For that kind, `subjectId` must equal the immutable `prepareId` and `authorizationHash` must equal the intent `payloadHash`. `WORKFLOW_MANIFEST` is a reserved closed-union extension point for the separately governed bounded-workflow mission; Mission 11 repositories and coordinators reject it with a stable unsupported-subject error and never reinterpret it as an intent.
+
 ## New Entity: `external_approval_deliveries`
 
 | Field | Type | Null | Rule |
@@ -41,8 +59,11 @@ Add one non-null provider discriminator with a compatibility default:
 | `tx_intent_id` | text | no | Unique FK to `tx_intents.id`, delete restrict |
 | `owner_nyx_user_id` | text | no | Must match approval approver and intent owner |
 | `provider` | text | no | Must equal `NYXID` |
+| `subject_type` | text | no | Mission 11 requires `TX_INTENT`; closed for future `WORKFLOW_MANIFEST` support |
+| `subject_id` | text | no | Immutable approval target ID; equals `tx_intent_id` for `TX_INTENT` |
+| `authorization_hash` | text | no | Lowercase SHA-256 binding; equals intent `payload_hash` for `TX_INTENT` |
 | `tool_name` | text | no | Curated operation identifier, bounded length |
-| `tool_call_id` | text | no | Exact `prepareId`; unique with owner/provider |
+| `tool_call_id` | text | no | Exact persisted `subject_id`; current value is the `prepareId` |
 | `projection_version` | integer | no | Starts at `1`; immutable for a delivery |
 | `projection_json` | text/JSONB | no | Canonical allowlisted public projection only |
 | `projection_hash` | text | no | Lowercase SHA-256 hex over canonical projection |
@@ -66,7 +87,8 @@ Add one non-null provider discriminator with a compatibility default:
 
 - Unique `approval_id`.
 - Unique `tx_intent_id`.
-- Unique `(owner_nyx_user_id, provider, tool_call_id)`.
+- Unique `(owner_nyx_user_id, provider, subject_type, subject_id)`.
+- `tool_call_id = subject_id`; for Mission 11, `subject_type=TX_INTENT`, `subject_id=tx_intent_id`, and `authorization_hash=tx_intents.payload_hash`.
 - Partial unique `nyx_request_id WHERE nyx_request_id IS NOT NULL`.
 - Poll index `(delivery_state, decision_status, next_attempt_at, lease_expires_at)`.
 - Owner/status index `(owner_nyx_user_id, decision_status, updated_at)`.
@@ -136,7 +158,7 @@ Operation-specific allowlists add only recognizable public evidence such as toke
 
 | Operation | Atomic behavior |
 | --- | --- |
-| `createIntentApprovalAndDelivery` | Insert/reuse intent, approval with provider, and Nyx queued delivery as one transaction |
+| `createIntentApprovalAndDelivery` | Insert/reuse intent, approval with provider, and Nyx queued delivery carrying the exact `TX_INTENT` subject as one transaction |
 | `claimApprovalDelivery` | Compare state/lease time and assign one owner atomically |
 | `recordNyxDelivery` | Persist request ID, expiry, delivered state, and clear lease |
 | `scheduleApprovalRetry` | Persist bounded error class/backoff and clear lease |

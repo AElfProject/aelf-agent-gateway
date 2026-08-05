@@ -8,6 +8,10 @@
 ```ts
 type ApprovalProviderKind = "LOCAL" | "NYXID";
 
+type ApprovalSubject =
+  | { kind: "TX_INTENT"; subjectId: string; authorizationHash: string }
+  | { kind: "WORKFLOW_MANIFEST"; subjectId: string; authorizationHash: string };
+
 interface ApprovalProvider {
   readonly kind: ApprovalProviderKind;
   prepareDelivery(input: PersistedApprovalContext): Promise<DeliveryProjection>;
@@ -16,7 +20,7 @@ interface ApprovalProvider {
 }
 ```
 
-The port receives owner-scoped persisted context only. It cannot receive a private key, keystore, guardian proof, verification code, raw provider request, signed bytes, or agent-supplied decision fields.
+The port receives owner-scoped persisted context with one typed `ApprovalSubject` only. Mission 11 executes `TX_INTENT`; `WORKFLOW_MANIFEST` is reserved for the separately governed bounded-workflow mission and fails closed until that mission installs its persistence and projector. The port cannot receive a private key, keystore, guardian proof, verification code, raw provider request, signed bytes, or agent-supplied decision fields.
 
 ## Nyx Create Request
 
@@ -33,7 +37,8 @@ The port receives owner-scoped persisted context only. It cannot receive a priva
 Rules:
 
 - `tool_name` comes from a closed operation map.
-- `tool_call_id` equals the stored `prepareId` exactly.
+- `tool_call_id` equals the persisted `ApprovalSubject.subjectId` exactly. For Mission 11 `TX_INTENT`, this remains the stored `prepareId`.
+- The persisted `authorizationHash` must match the immutable subject authorization digest before create, recovery, decision mapping, or send authorization.
 - `arguments` is canonical JSON produced by a versioned allowlist projector and is size-bounded.
 - The adapter does not forward an `Idempotency-Key`; current Nyx tool create generates its own key.
 - Only `201` with bounded `id`, known `status`, and valid `expires_at` is accepted.
@@ -73,6 +78,7 @@ All fields are optional additions to the existing response:
 | `APPROVAL_SESSION_REQUIRED` | 503 | false | Dedicated profile missing, expired, revoked, or unsafe |
 | `APPROVAL_PUSH_NOT_READY` | 503 | false | Push required but disabled/no device |
 | `APPROVAL_OWNER_MISMATCH` | 403 | false | Profile/current user differs from verified caller owner |
+| `APPROVAL_SUBJECT_UNSUPPORTED` | 409 | false | Subject kind has no installed persistence/projector/execution contract |
 | `APPROVAL_DELIVERY_PENDING` | 409 | true | External request not yet durably correlated or still pending |
 | `APPROVAL_DELIVERY_AMBIGUOUS` | 409 | false | More than one external correlation candidate |
 | `APPROVAL_EXTERNALLY_MANAGED` | 409 | false | Local decision attempted for Nyx-bound approval |
