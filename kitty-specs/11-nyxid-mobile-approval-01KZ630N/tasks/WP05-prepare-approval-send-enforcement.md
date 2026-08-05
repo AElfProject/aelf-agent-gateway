@@ -33,7 +33,7 @@ subtasks:
 - T024
 - T025
 - T026
-agent: codex
+agent: "codex:gpt-5:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/services/
@@ -61,6 +61,7 @@ owned_files:
 - tests/integration/nft-prepare-send.test.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # Work Package Prompt: WP05 – Prepare Approval and Send Enforcement
@@ -248,3 +249,12 @@ spec-kitty agent action implement WP05 --agent codex
 ```
 
 After implementation and validation, create exactly one implementation commit on the WP branch, for example `✨ feat(approval): enforce provider-bound prepare and send`. Do not push; completed changes must merge into `codex/11-nyxid-mobile-approval` through the Spec Kitty workflow.
+
+## Activity Log
+
+- 2026-08-05T17:37:08Z – codex – shell_pid=82955 – Assigned agent via action command
+- 2026-08-05T18:47:01Z – codex – shell_pid=82955 – Implemented all-family immutable provider binding, approval read/UI projection, external-decision send refresh, durable reload and shared dispatch enforcement in 532015d. Full 1228 tests and coverage gates pass.
+- 2026-08-05T19:04:20Z – user – shell_pid=82955 – Independent review found four WP05 remediation items; WP02 dependency already fixed.
+- 2026-08-05T19:13:21Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T19:57:01Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Review fixes 8d705a2 and 688f57e passed full, coverage, real Postgres and focused concurrency gates.
+- 2026-08-05T19:57:14Z – user – shell_pid=82955 – Independent re-review approved six real write paths, provider-bound replay, URL redaction, delivery errors, and operation-scoped concurrency.

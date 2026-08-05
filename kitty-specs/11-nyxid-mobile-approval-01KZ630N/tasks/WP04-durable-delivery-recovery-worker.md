@@ -277,3 +277,9 @@ After implementation and validation, create exactly one implementation commit on
 - 2026-08-05T17:06:19Z – codex – shell_pid=82955 – Started review via action command
 - 2026-08-05T17:23:41Z – codex – shell_pid=82955 – Cycle 1 changes requested: terminalize non-retriable delivery errors, park non-retriable decision remediation until effective expiry, and add exact-correlation mismatch matrix.
 - 2026-08-05T17:25:33Z – codex – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T17:31:50Z – codex – shell_pid=63070 – Cycle 2 remediation 2fcf550: non-retriable delivery failures terminalized; delivered decisions parked to effective expiry with zero repeat HTTP; seven-case correlation mismatch matrix and deletion test; focused 58, full coverage 1209, build/lint/secret and live Postgres pass.
+- 2026-08-05T17:31:58Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-05T17:36:43Z – user – shell_pid=82955 – Independent cycle-3 review approved: both P1 findings closed; remediation-focused 10 tests, focused 58, full coverage 1209, live Postgres 1/1, build/lint/secret all pass.
+- 2026-08-05T18:13:01Z – user – shell_pid=82955 – Reopened for WP05 dependency remediation: add exact send-time decision refresh that bypasses poll schedule and revalidates terminal decisions.
+- 2026-08-05T19:13:05Z – codex – shell_pid=82955 – Timing remediation b5ae50f plus trusted-clock dependency 0fdd52e passed focused tests.
+- 2026-08-05T19:13:14Z – user – shell_pid=82955 – Independent review approved completion-time expiry, refresh lease, and atomic dispatch fence; trusted-clock dependency synchronized.

@@ -330,3 +330,9 @@ spec-kitty agent action implement WP02 --agent codex
 - 2026-08-05T16:29:48Z – codex – shell_pid=82955 – Cycle 4 test-evidence blockers closed in 113502f: direct distinct-ID projection-drift retries on SQLite/Postgres and complete omitted-provider LOCAL/MOBILE/NYXID Postgres matrix. Real Postgres 18/18; full 1030 tests and coverage pass.
 - 2026-08-05T16:30:48Z – codex – shell_pid=82955 – Started review via action command
 - 2026-08-05T16:39:47Z – user – shell_pid=82955 – Independent cycle-5 review approved: canonical review-cycle-5.md; focused 54 passed, mandatory real Postgres 18/18, cycle-4 blockers closed.
+- 2026-08-05T18:15:21Z – user – shell_pid=82955 – Reopened for WP05 send-path dependency remediation: add force-refresh decision claim that bypasses background backoff while preserving cross-instance leases.
+- 2026-08-05T18:31:35Z – codex – shell_pid=82955 – Implementation remediation complete in b0f41ec and db08318; SQLite/Postgres send claims return atomic UPDATE RETURNING snapshots. Focused tests, build, lint, secret scan passed; independent reviewer approved.
+- 2026-08-05T18:31:48Z – user – shell_pid=82955 – Independent reviewer approved the atomic UPDATE RETURNING fencing remediation; original release blocker closed.
+- 2026-08-05T18:37:10Z – user – shell_pid=82955 – Reopened for WP04 reviewer P1 remediation: atomic dispatch claim now verifies current local/Nyx approval and effective expiry before any new tx_dispatch row.
+- 2026-08-05T19:12:36Z – codex – shell_pid=82955 – Remediation commit 35bd623 passed implementation gates.
+- 2026-08-05T19:12:46Z – user – shell_pid=82955 – Independent re-review approved trusted DB clock, projection integrity, CA expiry, and recovery semantics.
