@@ -26,7 +26,7 @@ subtasks:
 - T008
 - T009
 - T010
-agent: codex
+agent: "codex:gpt-5.6-terra:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/db/
@@ -50,6 +50,7 @@ owned_files:
 - tests/integration/postgres-approval-delivery.test.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # Work Package Prompt: WP02 – Atomic Approval Delivery Persistence
@@ -306,3 +307,7 @@ Confirm the final diff touches only `owned_files`, contains exactly one implemen
 ```bash
 spec-kitty agent action implement WP02 --agent codex
 ```
+
+## Activity Log
+
+- 2026-08-05T11:35:18Z – codex:gpt-5.6-terra:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
