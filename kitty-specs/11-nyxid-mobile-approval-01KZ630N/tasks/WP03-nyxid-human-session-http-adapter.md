@@ -326,3 +326,7 @@ Do not run `git push`. Completed changes must merge into `codex/11-nyxid-mobile-
 - 2026-08-05T13:42:38Z – codex – shell_pid=82955 – Cycle 4 ready: generation-fenced stale-lock takeover and bounded projection digest; 1068 full tests and coverage gates pass
 - 2026-08-05T13:42:52Z – codex – shell_pid=82955 – Started review via action command
 - 2026-08-05T13:58:58Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-05T14:01:51Z – codex – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T15:03:26Z – codex – shell_pid=82955 – Cycle 5 faa4671: generation-fenced lock recovery, 20/20 compound concurrency runs, 121 focused and 1106 full tests, sensitive module coverage thresholds and all engineering gates pass
+- 2026-08-05T15:04:44Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-05T15:20:38Z – user – shell_pid=82955 – Cycle-5 independent review passed: generation-fenced lock races, pinned Nyx contract, secret redaction, 20/20 compound concurrency, 121 focused, 1106 full, and per-file coverage gates; evidence review-cycle-5.md

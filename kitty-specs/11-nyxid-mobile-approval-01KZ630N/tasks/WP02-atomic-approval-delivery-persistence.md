@@ -26,7 +26,7 @@ subtasks:
 - T008
 - T009
 - T010
-agent: "codex:gpt-5.6-terra:node-norris:implementer"
+agent: "codex"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/db/
@@ -314,3 +314,19 @@ spec-kitty agent action implement WP02 --agent codex
 - 2026-08-05T11:59:35Z – codex:gpt-5.6-terra:node-norris:implementer – shell_pid=82955 – Implementation complete: RED-first SQLite/Postgres atomic approval delivery persistence, focused/live/full gates pass; ready for review.
 - 2026-08-05T12:07:29Z – reviewer-renata – shell_pid=82955 – Started review via action command
 - 2026-08-05T12:17:38Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-05T12:34:39Z – codex:gpt-5.6-terra:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T13:03:48Z – codex:gpt-5.6-terra:node-norris:implementer – shell_pid=82955 – Ready for review: durable decision polling, lease fencing, atomic NYXID aggregate persistence, pg-mem/real Postgres parity; 997 tests and coverage gate pass
+- 2026-08-05T13:04:15Z – codex:gpt-5.6:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-05T13:17:58Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-05T13:20:50Z – codex:gpt-5.6:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T13:56:59Z – codex:gpt-5.6:node-norris:implementer – shell_pid=82955 – Cycle 3 ready: canonical projection binding, strict cross-backend migrations/constraints, complete failpoint and terminal matrix; 1019 full tests, coverage gates, and isolated real Postgres 7/7 pass
+- 2026-08-05T13:57:06Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-05T15:22:45Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-05T15:37:54Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-05T15:40:28Z – codex – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T16:01:33Z – codex – shell_pid=82955 – Cycle 3 blockers remediated in 01dba05: shared provider normalization, generated-ID idempotency resolution, immutable 0006/0007 Postgres convergence, SQLite ledger parity, two-client real-Postgres failpoints, and sensitive repository coverage above threshold.
+- 2026-08-05T16:09:59Z – reviewer-renata – shell_pid=82955 – Started review via action command
+- 2026-08-05T16:26:42Z – codex – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T16:29:48Z – codex – shell_pid=82955 – Cycle 4 test-evidence blockers closed in 113502f: direct distinct-ID projection-drift retries on SQLite/Postgres and complete omitted-provider LOCAL/MOBILE/NYXID Postgres matrix. Real Postgres 18/18; full 1030 tests and coverage pass.
+- 2026-08-05T16:30:48Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-05T16:39:47Z – user – shell_pid=82955 – Independent cycle-5 review approved: canonical review-cycle-5.md; focused 54 passed, mandatory real Postgres 18/18, cycle-4 blockers closed.

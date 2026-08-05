@@ -28,7 +28,7 @@ subtasks:
 - T018
 - T019
 - T020
-agent: codex
+agent: "codex"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/services/
@@ -51,6 +51,7 @@ owned_files:
 - tests/unit/external-approval-state.test.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # Work Package Prompt: WP04 – Durable Delivery Recovery and Decision Worker
@@ -268,3 +269,10 @@ spec-kitty agent action implement WP04 --agent codex
 ```
 
 After implementation and validation, create exactly one implementation commit on the WP branch. Do not push; completed changes must merge into `codex/11-nyxid-mobile-approval` through the Spec Kitty workflow.
+
+## Activity Log
+
+- 2026-08-05T16:40:20Z – codex – shell_pid=82955 – Assigned agent via action command
+- 2026-08-05T17:06:02Z – codex – shell_pid=59559 – Implementation 48195ae; build/lint/1199 tests/coverage/secret scan passed; live Postgres two-instance gate passed; ruff diff-scoped check N/A (no Python files).
+- 2026-08-05T17:06:19Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-05T17:23:41Z – codex – shell_pid=82955 – Cycle 1 changes requested: terminalize non-retriable delivery errors, park non-retriable decision remediation until effective expiry, and add exact-correlation mismatch matrix.
