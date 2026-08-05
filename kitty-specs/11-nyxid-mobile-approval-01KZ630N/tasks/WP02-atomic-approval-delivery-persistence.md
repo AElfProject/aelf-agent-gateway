@@ -43,6 +43,7 @@ owned_files:
 - src/db/client.ts
 - src/db/postgres-client.ts
 - src/db/unit-of-work.ts
+- src/db/repositories/approval-event-repository.ts
 - src/db/repositories/external-approval-delivery-repository.ts
 - tests/integration/approval-atomicity.test.ts
 - tests/integration/external-approval-repository.test.ts
@@ -179,12 +180,14 @@ Use strict ATDD/TDD throughout: add all assigned failing tests first, run them a
    - A stale claim with no durable request correlation is recovery work; never reset attempts or imply that a new create is safe.
 5. Make every result method verify the caller's current lease owner and expected state. Clear the lease pair on delivered/retry/ambiguous/terminal outcomes; store only stable `last_error_code`, bounded HTTP status, and timestamps.
 6. Update `src/db/client.ts` so `RepositoryBundle` and SQLite composition expose the gated delivery repository. Preserve the existing single-connection gate and avoid nested SQLite transactions.
+7. Update `src/db/repositories/approval-event-repository.ts` so create input and SQLite row mapping persist the provider in the original insert. Provider is immutable after insertion; never insert a Nyx-bound approval as `LOCAL` and patch it afterward.
 
 **Files**:
 
 - `src/db/schema.ts` (modify; provider column, delivery table/types/SQL/inventory)
 - `src/db/migrate.ts` (modify; idempotent expand-only SQLite migration)
 - `src/db/repositories/external-approval-delivery-repository.ts` (new; interface plus SQLite implementation)
+- `src/db/repositories/approval-event-repository.ts` (modify; persist immutable provider at approval creation)
 - `src/db/client.ts` (modify; repository bundle composition)
 - `tests/integration/external-approval-repository.test.ts` (complete SQLite acceptance coverage)
 
