@@ -1,3 +1,17 @@
+---
+affected_files:
+  - src/domain/approval-provider.ts
+  - tests/contract/approval-provider-contract.test.ts
+cycle_number: 3
+mission_slug: 11-nyxid-mobile-approval-01KZ630N
+reproduction_command: pnpm exec vitest run tests/contract/approval-provider-contract.test.ts
+reviewed_at: '2026-08-05T11:24:16Z'
+reviewer_agent: codex:codex-auto-review:reviewer-renata:reviewer
+verdict: rejected
+wp_id: WP01
+---
+
+
 # WP01 Review Cycle 3 - Changes Requested
 
 ## Verdict
