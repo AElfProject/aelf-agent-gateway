@@ -1,7 +1,7 @@
 # Contract: NyxID Approval Adapter
 
 **Status**: Frozen for Mission 11 planning  
-**External baseline**: `ChronoAIProject/NyxID@bf484f3`
+**External baseline**: `ChronoAIProject/NyxID@bf484f3`; relevant files revalidated unchanged through `31f7fc2` on 2026-08-05
 
 ## Provider Port
 

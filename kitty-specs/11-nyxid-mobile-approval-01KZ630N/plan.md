@@ -3,7 +3,7 @@
 **Branch**: `codex/11-nyxid-mobile-approval`  
 **Date**: 2026-08-04  
 **Spec**: `kitty-specs/11-nyxid-mobile-approval-01KZ630N/spec.md`  
-**Input**: Confirmed option 2, Gateway-only implementation, and NyxID source audit at `bf484f3`
+**Input**: Confirmed option 2, Gateway-only implementation, and NyxID source audit at `bf484f3`, revalidated against `31f7fc2` on 2026-08-05
 
 ## Summary / 摘要
 
@@ -114,14 +114,13 @@ Boundary rules:
 
 ## Outbound Nyx Contract / Nyx 出站契约
 
-Pinned provider contract: `ChronoAIProject/NyxID@bf484f3`.
+Pinned provider contract: `ChronoAIProject/NyxID@bf484f3`, with no relevant approval/session/notification/users API diff through `31f7fc2`.
 
 | Purpose | Method and path | Request/response use |
 | --- | --- | --- |
 | Prove session owner | `GET /api/v1/users/me` | Use server-verified user ID; do not trust profile cache alone |
 | Refresh session | `POST /api/v1/auth/refresh` | Send refresh token in body; atomically replace returned access/refresh pair |
 | Check Push readiness | `GET /api/v1/notifications/settings` | Require `push_enabled=true` and `push_device_count>0` by default |
-| Check devices | `GET /api/v1/notifications/devices` | Count/sanitized metadata only; device token is not returned or stored |
 | Create Tool Approval | `POST /api/v1/approvals/requests` | Per-request, destructive, curated tool name, `tool_call_id=subjectId` (`prepareId` for current `TX_INTENT`), canonical arguments |
 | Recover correlation | `GET /api/v1/approvals/requests?status=...&page=...&per_page=...` | Bounded page scan; exact owner/session plus tool call/name match |
 | Poll decision | `GET /api/v1/approvals/requests/{id}/status` | Accept only known status and valid expiry |
@@ -294,7 +293,7 @@ No charter exception is requested. A missing provider projector or unavailable/a
 1. **Contract RED**: provider enum/default, optional approval response fields, unchanged send schemas, exact 65-operation catalog, no Nyx management operation.
 2. **Projection RED**: one fixture for each operation kind; allowlisted output snapshots; unknown fields, overlong content, memo/raw params/provider payload/proof/token/signed bytes rejected.
 3. **Session RED**: missing/symlink/weak mode/wrong owner/expired token/valid refresh/invalid refresh/concurrent refresh/crash during pair replacement.
-4. **Nyx adapter RED**: create/list/status/settings/devices/current-user success and malformed/401/403/404/409/429/5xx/timeout responses.
+4. **Nyx adapter RED**: create/list/status/notification-settings/current-user success and malformed/401/403/404/409/429/5xx/timeout responses; no nonexistent device-list endpoint is assumed.
 5. **Persistence RED**: all-or-nothing create, unique correlation, lease reclaim, terminal monotonicity, earlier expiry, SQLite/Postgres parity.
 6. **Crash RED**: fail after local commit, lease claim, Nyx accept, correlation persist, external decision read, and local terminal commit.
 7. **Multi-instance RED**: two Gateway instances with real Postgres claim one delivery and never produce an approved local row from ambiguous evidence.

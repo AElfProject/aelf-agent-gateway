@@ -13,3 +13,4 @@ S-011,source,Gateway approval service,src/services/approval-service.ts,c8e928f,2
 S-012,source,Gateway dispatch service,src/services/dispatch-service.ts,c8e928f,2026-08-04,"send validation and durable claim ordering"
 S-013,source,Gateway application composition,src/app.ts,c8e928f,2026-08-04,"worker lifecycle and readiness composition"
 S-014,source,Gateway secret redaction,src/domain/secret-redaction.ts,c8e928f,2026-08-04,"existing secret detection policy"
+S-015,repository,NyxID upstream revalidation,https://github.com/ChronoAIProject/NyxID,31f7fc2d80ca0a01c55939736a88d1ebe08c3cd5,2026-08-05,"no relevant diff from bf484f3 in approvals, auth refresh, notification settings, or users/me; confirms no notifications/devices endpoint"

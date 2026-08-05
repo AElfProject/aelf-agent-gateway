@@ -66,7 +66,7 @@ Implement the owner-scoped NyxID human-session boundary and pinned HTTP adapter 
 ## Context
 
 - WP03 depends on WP01. Before coding, inspect the exported contracts in `src/config/approval-provider.ts`, `src/domain/approval-provider.ts`, and `src/domain/approval-projection.ts`; import them as read-only dependencies and do not modify them in this WP.
-- The external contract is pinned to `ChronoAIProject/NyxID@bf484f3`. Do not add a Nyx SDK, delegated-create scope, service account, callback, caller-supplied Nyx idempotency key, grant mode, or Nyx repository change.
+- The external contract is pinned to `ChronoAIProject/NyxID@bf484f3` and revalidated unchanged for relevant files through `31f7fc2`. Do not add a Nyx SDK, delegated-create scope, service account, callback, caller-supplied Nyx idempotency key, grant mode, or Nyx repository change.
 - The human session is used only for approval create/read/readiness. It never authenticates Gateway callers, signs transactions, receives signer input, or replaces the verified incoming Nyx identity.
 - The authenticated `GET /api/v1/users/me` result is authoritative owner proof. A cached profile `user_id` or decoded-but-unverified token `sub` is not sufficient.
 - Mobile Push is ready only when notification settings report `push_enabled=true` and at least one device is registered when Push is required.
@@ -189,18 +189,18 @@ Implement the owner-scoped NyxID human-session boundary and pinned HTTP adapter 
    - A matching cached `user_id` must not bypass a mismatching `/users/me` response.
    - A caller-supplied header/body owner and a decoded-but-unverified access-token claim must never select or override the session owner.
 2. In `src/adapters/nyxid-approval-session.ts`, expose a narrow operation that accepts the already-verified expected owner from the application boundary, obtains current-user evidence from `src/adapters/nyxid-approval-client.ts`, and returns only a sanitized match/readiness result.
-3. Map a current-user mismatch to `APPROVAL_OWNER_MISMATCH` and stop before settings, device, create, list, or status calls. Do not echo either owner identifier.
-4. Add RED Push cases for `GET /api/v1/notifications/settings` and `GET /api/v1/notifications/devices`:
+3. Map a current-user mismatch to `APPROVAL_OWNER_MISMATCH` and stop before notification-settings, create, list, or status calls. Do not echo either owner identifier.
+4. Add RED Push cases for `GET /api/v1/notifications/settings` only:
    - Ready requires `push_enabled=true` and `push_device_count>0` when Push is required.
-   - Disabled Push, zero devices, malformed counts, contradictory settings/device results, or unavailable checks produce degraded write readiness.
-   - Device tokens and raw device metadata are never stored or returned; only a bounded count/capability result may cross the adapter.
+   - Disabled Push, zero devices, malformed counts, or an unavailable settings check produces degraded write readiness.
+   - Do not call or model a `/api/v1/notifications/devices` endpoint. Device tokens and raw device metadata never cross the adapter; only the bounded settings count/capability result may do so.
 5. Implement the owner-first readiness sequence across `src/adapters/nyxid-approval-session.ts` and `src/adapters/nyxid-approval-client.ts`. A 401 may trigger the single serialized refresh from T013 and one replay; repeated 401/403 fails closed.
 6. Extend `tests/security/nyxid-approval-session-boundary.test.ts` to assert readiness JSON and errors omit user IDs, token claims, device IDs/tokens, email, raw URLs, and upstream response bodies.
 
 **Files**:
 
 - `src/adapters/nyxid-approval-session.ts` — expected-owner binding and sanitized readiness orchestration.
-- `src/adapters/nyxid-approval-client.ts` — current-user, notification-settings, and device-list transport methods.
+- `src/adapters/nyxid-approval-client.ts` — current-user and notification-settings transport methods.
 - `tests/unit/nyxid-approval-session.test.ts` — owner and Push orchestration matrix.
 - `tests/security/nyxid-approval-session-boundary.test.ts` — cross-owner and device/session disclosure checks.
 
@@ -222,7 +222,6 @@ Implement the owner-scoped NyxID human-session boundary and pinned HTTP adapter 
    - `GET /api/v1/users/me` for server-verified current-user proof.
    - `POST /api/v1/auth/refresh` with only the refresh token in the JSON body and a bounded rotated access/refresh pair in the response.
    - `GET /api/v1/notifications/settings` for `push_enabled` and `push_device_count`.
-   - `GET /api/v1/notifications/devices` for a bounded device count without retaining device records.
    - `POST /api/v1/approvals/requests` for Tool Approval creation.
    - `GET /api/v1/approvals/requests?status=...&page=...&per_page=...` for bounded recovery pages; there is no `tool_call_id` server filter.
    - `GET /api/v1/approvals/requests/{id}/status` for exact decision status and expiry.
@@ -263,7 +262,7 @@ Implement the owner-scoped NyxID human-session boundary and pinned HTTP adapter 
 - [ ] Crash failpoints recover one complete old or new rotating token pair; a mixed pair is never exposed.
 - [ ] `/api/v1/users/me` proves the current session owner and mismatch fails before any approval operation.
 - [ ] Required Push readiness proves enabled settings and at least one registered device without exposing device data.
-- [ ] Create/list/status/refresh/current-user/settings/devices methods match the `bf484f3` pinned routes and schemas.
+- [ ] Create/list/status/refresh/current-user/notification-settings methods match the `bf484f3` pinned routes and schemas, revalidated through `31f7fc2`; no device-list endpoint is assumed.
 - [ ] Tool create is destructive, per-request, bound to exact persisted `subjectId` (the `prepareId` for current `TX_INTENT`), and sends no caller-supplied idempotency key.
 - [ ] All network calls have bounded abortable timeouts and no unbounded retry/timer remains after disposal.
 - [ ] Unknown/malformed/timeout/401/403/404/409/429/5xx cases fail closed with stable sanitized errors.

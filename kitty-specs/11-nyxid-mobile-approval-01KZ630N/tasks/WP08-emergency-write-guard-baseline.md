@@ -91,3 +91,4 @@ Close the production blocker where `GATEWAY_WRITE_MODE=disabled` does not cover 
 ## Activity Log
 
 - 2026-08-05T09:53:13Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
+- 2026-08-05T10:04:27Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review: centralized 31-route write guard with exact OpenAPI-backed completeness coverage; forced past unrelated dirty planning artifacts without modifying them
