@@ -70,7 +70,7 @@ Reviewer reproduction on a temporary SQLite database confirmed:
 - PASS — `pnpm lint`.
 - PASS — `pnpm build`.
 - PASS — `pnpm secret:scan`; no committed secret-looking value found.
-- FAIL — mandatory live Postgres test genuinely executed with `GATEWAY_REQUIRE_POSTGRES_TESTS=true` and a process-only DSN dynamically built from `/Users/richardhuang/.aelf-wallet-gateway/config/local-safe.env`; it did not skip, but could not authenticate because that file exposes no usable Postgres password. No DSN was printed or written.
+- FAIL — mandatory live Postgres test genuinely executed with `GATEWAY_REQUIRE_POSTGRES_TESTS=true` and a process-only DSN dynamically built from an untracked local secret config; it did not skip, but could not authenticate because that config exposes no usable Postgres password. No DSN was printed or written.
 
 ## WP review anti-pattern checklist
 
