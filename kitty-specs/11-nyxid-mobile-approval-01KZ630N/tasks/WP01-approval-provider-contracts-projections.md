@@ -30,7 +30,7 @@ subtasks:
 - T003
 - T004
 - T005
-agent: "codex:gpt-5.6-terra:node-norris:implementer"
+agent: "codex:codex-auto-review:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/domain/
@@ -295,3 +295,5 @@ git commit -m "✨ feat(approval): add provider contracts and projections"
 - 2026-08-05T11:24:17Z – user – shell_pid=82955 – Moved to planned
 - 2026-08-05T11:25:03Z – codex:gpt-5.6-terra:node-norris:implementer – shell_pid=82955 – Started implementation via action command
 - 2026-08-05T11:25:45Z – codex:gpt-5.6-terra:node-norris:implementer – RED observed: exact frozen error metadata and class-dependent retry tests failed in two intended cases before the domain policy correction.
+- 2026-08-05T11:29:19Z – codex:gpt-5.6-terra:node-norris:implementer – shell_pid=82955 – Ready for final independent review: frozen error HTTP/retry policy corrected; focused 30, contract 42, full 985, coverage 86.33/80.24, all build/security gates pass
+- 2026-08-05T11:29:26Z – codex:codex-auto-review:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
