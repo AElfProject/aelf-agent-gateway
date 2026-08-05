@@ -67,7 +67,7 @@ NyxID is the default approval provider for newly created approvals. `local` is a
 
 Enforce ATDD/TDD red-first documentation practice for every subtask. Run the named stable check before editing and capture a meaningful RED result caused by a missing, stale, or inconsistent documentation/evidence assertion. Then make the smallest owned-file change and rerun to GREEN. A broken fixture, unavailable unapproved external service, missing local secret, or unrelated compile failure is not acceptable RED evidence.
 
-Edit only the six `owned_files` entries in frontmatter. `docs/**` permits the exact documentation files named below; do not modify source, schemas, scripts, package metadata, tests, generated planning artifacts, or dependency-owned WP files. Finish with exactly one implementation commit containing only WP07-owned files. Do not push.
+Edit only the four `owned_files` entries in frontmatter. `docs/**` permits the exact documentation files named below; do not modify source, schemas, scripts, package metadata, tests, generated planning artifacts, or dependency-owned WP files. Finish with exactly one implementation commit containing only WP07-owned files. Do not push.
 
 ### Subtask T033: Publish bilingual usage and migration guidance
 
@@ -193,7 +193,7 @@ Edit only the six `owned_files` entries in frontmatter. `docs/**` permits the ex
 4. Run `pnpm verify:catalog`, `pnpm docs:api:check`, `pnpm audit:dependencies`, `pnpm smoke:load`, `pnpm verify:completion`, and finally `pnpm verify:release`.
 5. Record exact revision, UTC timestamps, command names, pass/fail status, bounded test counts, coverage totals, and sanitized blockers in `docs/nyxid-mobile-approval-live-evidence.md`; never paste raw environment or verbose external responses.
 6. Reconcile `docs/nyxid-mobile-approval-acceptance-matrix.json`, `docs/security-review.md`, and `docs/completion-audit.md` with the final results. A failed or blocked required gate prevents an overall pass.
-7. Run `git diff --check` and inspect `git status --short`. Confirm every changed path matches one of the six `owned_files` entries and no other contributor's work is staged.
+7. Run `git diff --check` and inspect `git status --short`. Confirm every changed path matches one of the four `owned_files` entries and no other contributor's work is staged.
 8. Run `pnpm secret:scan` after all evidence edits and manually review changed docs for personal paths, identities, wallet/address material, external request IDs, and stale default/fallback claims.
 9. Create exactly one implementation commit using the repository's git-cz + Emoji convention, for example `📝 docs(nyxid): add mobile approval operations and release evidence`. Include only WP07-owned files.
 10. Do not push. Report the commit SHA, gate summary, live status, blockers, and any dependency gap for reviewer handoff.

@@ -37,7 +37,7 @@ subtasks:
 - T032
 agent: codex
 history: []
-agent_profile: reviewer-renata
+agent_profile: node-norris
 authoritative_surface: src/
 create_intent:
 - scripts/nyxid-approval-doctor.ts
@@ -66,7 +66,7 @@ owned_files:
 - tests/ops/release-gate.test.ts
 - tests/security/redaction.test.ts
 - tests/security/nyxid-approval-boundary.test.ts
-role: reviewer
+role: implementer
 tags: []
 ---
 
@@ -76,8 +76,8 @@ tags: []
 
 Use the `/ad-hoc-profile-load` skill to load the agent profile specified in the frontmatter, and behave according to its guidance before parsing the rest of this prompt.
 
-- **Profile**: `reviewer-renata`
-- **Role**: `reviewer`
+- **Profile**: `node-norris`
+- **Role**: `implementer`
 - **Agent/tool**: `codex`
 
 If no profile is specified, run `spec-kitty agent profile list` and select the best match for this work package's `task_type` and `authoritative_surface`.
