@@ -338,3 +338,5 @@ spec-kitty agent action implement WP02 --agent codex
 - 2026-08-05T19:12:36Z – codex – shell_pid=82955 – Remediation commit 35bd623 passed implementation gates.
 - 2026-08-05T19:12:46Z – user – shell_pid=82955 – Independent re-review approved trusted DB clock, projection integrity, CA expiry, and recovery semantics.
 - 2026-08-05T21:07:00Z – user – shell_pid=82955 – Reopened for WP06 dependency: persisted approval readiness snapshot and real Postgres load evidence.
+- 2026-08-05T21:23:39Z – codex – shell_pid=82955 – Durable readiness and real Postgres 1,000-row evidence completed in 2da34ef.
+- 2026-08-05T21:23:51Z – user – shell_pid=82955 – Independent review approved persisted identifier-free counts and repeatable real-Postgres 1,000-row lease arbitration.
