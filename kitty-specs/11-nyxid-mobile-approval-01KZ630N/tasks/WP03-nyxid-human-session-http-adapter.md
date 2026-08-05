@@ -26,7 +26,7 @@ subtasks:
 - T013
 - T014
 - T015
-agent: "codex:gpt-5.6:reviewer-renata:reviewer"
+agent: "codex"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/adapters/
@@ -322,3 +322,7 @@ Do not run `git push`. Completed changes must merge into `codex/11-nyxid-mobile-
 - 2026-08-05T13:13:05Z – codex:gpt-5.6:node-norris:implementer – shell_pid=82955 – Ready for review: deterministic unlinked/replaced lock tests, inode revalidation, staged-handle cleanup, canonical status tuple; 69 focused, 1053 full, coverage and 20x concurrency pass
 - 2026-08-05T13:13:15Z – codex:gpt-5.6:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
 - 2026-08-05T13:23:18Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-05T13:28:08Z – codex – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T13:42:38Z – codex – shell_pid=82955 – Cycle 4 ready: generation-fenced stale-lock takeover and bounded projection digest; 1068 full tests and coverage gates pass
+- 2026-08-05T13:42:52Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-05T13:58:58Z – user – shell_pid=82955 – Moved to planned
