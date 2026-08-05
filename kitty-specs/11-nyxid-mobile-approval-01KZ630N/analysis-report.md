@@ -8,16 +8,16 @@ generated_at: '2026-08-05T10:06:38.925803+00:00'
 analyzer_agent: unknown
 input_artifacts:
   spec.md:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/11-nyxid-mobile-approval-01KZ630N/spec.md
+    path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/spec.md
     sha256: 46ff02e73ace27dd9e7c0ce938a401f975239bf1584c2cad95e3ffdaf769c8c6
   plan.md:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/11-nyxid-mobile-approval-01KZ630N/plan.md
+    path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/plan.md
     sha256: b330bd949817232b4a59a6c527db559363b49757ab582b7405dc69aced1d44aa
   tasks.md:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/11-nyxid-mobile-approval-01KZ630N/tasks.md
+    path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/tasks.md
     sha256: f5b3a8171565380a090dfd6580da12343ef5a1ec7c145472143790f8b35ea80a
   charter:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/.kittify/charter/charter.md
+    path: .kittify/charter/charter.md
     sha256: 76111e5a6c266778ac96ae56b7a21408edaf9e00352f52242463c8b5ec7010e3
 verdict: ready
 issue_counts:
