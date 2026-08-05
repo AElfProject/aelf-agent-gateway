@@ -51,6 +51,7 @@ owned_files:
 role: implementer
 tags: []
 shell_pid: "82955"
+assignee: "codex"
 ---
 
 # Work Package Prompt: WP02 – Atomic Approval Delivery Persistence
@@ -336,3 +337,4 @@ spec-kitty agent action implement WP02 --agent codex
 - 2026-08-05T18:37:10Z – user – shell_pid=82955 – Reopened for WP04 reviewer P1 remediation: atomic dispatch claim now verifies current local/Nyx approval and effective expiry before any new tx_dispatch row.
 - 2026-08-05T19:12:36Z – codex – shell_pid=82955 – Remediation commit 35bd623 passed implementation gates.
 - 2026-08-05T19:12:46Z – user – shell_pid=82955 – Independent re-review approved trusted DB clock, projection integrity, CA expiry, and recovery semantics.
+- 2026-08-05T21:07:00Z – user – shell_pid=82955 – Reopened for WP06 dependency: persisted approval readiness snapshot and real Postgres load evidence.

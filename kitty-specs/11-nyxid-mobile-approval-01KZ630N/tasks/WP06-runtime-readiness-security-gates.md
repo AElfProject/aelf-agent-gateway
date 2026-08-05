@@ -35,7 +35,7 @@ subtasks:
 - T030
 - T031
 - T032
-agent: codex
+agent: "codex:gpt-5:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/
@@ -68,6 +68,7 @@ owned_files:
 - tests/security/nyxid-approval-boundary.test.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # WP06 Runtime Readiness Security and Operational Gates
@@ -323,3 +324,9 @@ spec-kitty agent action implement WP06 --agent codex
 ```
 
 Run from the repository root on the assigned WP workspace. Create one implementation commit after all gates pass; do not push.
+
+## Activity Log
+
+- 2026-08-05T19:59:20Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
+- 2026-08-05T20:53:29Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Ready for review: runtime composition, identifier-free readiness/metrics, read-only doctor, redaction/audit, exact 65 catalog, architecture denials, strict coverage, real Postgres, 1,000-row load, and 20-stage release gate passed. Reviewer should note upstream repository lacks persisted ambiguous/count diagnostics and WP04 recoveryPages caps at 10 while Mission 11 env allows 20.
+- 2026-08-05T21:06:47Z – user – shell_pid=82955 – Independent review found three release blockers and four runtime evidence gaps.
