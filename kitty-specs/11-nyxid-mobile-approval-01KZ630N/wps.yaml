@@ -293,8 +293,8 @@ work_packages:
       - T031
       - T032
     prompt_file: "tasks/WP06-runtime-readiness-security-gates.md"
-    agent_profile: "reviewer-renata"
-    role: "reviewer"
+    agent_profile: "node-norris"
+    role: "implementer"
     agent: "codex"
 
   - id: WP07
