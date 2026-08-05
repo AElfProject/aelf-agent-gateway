@@ -276,3 +276,4 @@ After implementation and validation, create exactly one implementation commit on
 - 2026-08-05T17:06:02Z – codex – shell_pid=59559 – Implementation 48195ae; build/lint/1199 tests/coverage/secret scan passed; live Postgres two-instance gate passed; ruff diff-scoped check N/A (no Python files).
 - 2026-08-05T17:06:19Z – codex – shell_pid=82955 – Started review via action command
 - 2026-08-05T17:23:41Z – codex – shell_pid=82955 – Cycle 1 changes requested: terminalize non-retriable delivery errors, park non-retriable decision remediation until effective expiry, and add exact-correlation mismatch matrix.
+- 2026-08-05T17:25:33Z – codex – shell_pid=82955 – Started implementation via action command
