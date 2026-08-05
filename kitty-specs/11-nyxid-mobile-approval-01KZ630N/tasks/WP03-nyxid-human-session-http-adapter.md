@@ -262,7 +262,7 @@ Implement the owner-scoped NyxID human-session boundary and pinned HTTP adapter 
 - [ ] Crash failpoints recover one complete old or new rotating token pair; a mixed pair is never exposed.
 - [ ] `/api/v1/users/me` proves the current session owner and mismatch fails before any approval operation.
 - [ ] Required Push readiness proves enabled settings and at least one registered device without exposing device data.
-- [ ] Create/list/status/refresh/current-user/notification-settings methods match the `bf484f3` pinned routes and schemas, revalidated through `31f7fc2`; no device-list endpoint is assumed.
+- [ ] Create/list/status/refresh/current-user/notification-settings methods match the `bf484f3` pinned routes and schemas, revalidated through `31f7fc2`; existing device-list routes remain out of scope and are never called.
 - [ ] Tool create is destructive, per-request, bound to exact persisted `subjectId` (the `prepareId` for current `TX_INTENT`), and sends no caller-supplied idempotency key.
 - [ ] All network calls have bounded abortable timeouts and no unbounded retry/timer remains after disposal.
 - [ ] Unknown/malformed/timeout/401/403/404/409/429/5xx cases fail closed with stable sanitized errors.

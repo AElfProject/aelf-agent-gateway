@@ -294,7 +294,7 @@ No charter exception is requested. A missing provider projector or unavailable/a
 1. **Contract RED**: provider enum/default, optional approval response fields, unchanged send schemas, exact 65-operation catalog, no Nyx management operation.
 2. **Projection RED**: one fixture for each operation kind; allowlisted output snapshots; unknown fields, overlong content, memo/raw params/provider payload/proof/token/signed bytes rejected.
 3. **Session RED**: missing/symlink/weak mode/wrong owner/expired token/valid refresh/invalid refresh/concurrent refresh/crash during pair replacement.
-4. **Nyx adapter RED**: create/list/status/notification-settings/current-user success and malformed/401/403/404/409/429/5xx/timeout responses; no nonexistent device-list endpoint is assumed.
+4. **Nyx adapter RED**: create/list/status/notification-settings/current-user success and malformed/401/403/404/409/429/5xx/timeout responses; the existing device-list endpoint remains explicitly out of scope and is never called.
 5. **Persistence RED**: all-or-nothing create, unique correlation, lease reclaim, terminal monotonicity, earlier expiry, SQLite/Postgres parity.
 6. **Crash RED**: fail after local commit, lease claim, Nyx accept, correlation persist, external decision read, and local terminal commit.
 7. **Multi-instance RED**: two Gateway instances with real Postgres claim one delivery and never produce an approved local row from ambiguous evidence.
