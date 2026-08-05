@@ -35,7 +35,7 @@ subtasks:
 - T030
 - T031
 - T032
-agent: "codex:gpt-5:node-norris:implementer"
+agent: "codex"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/
@@ -333,3 +333,7 @@ Run from the repository root on the assigned WP workspace. Create one implementa
 - 2026-08-05T21:08:43Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Started implementation via action command
 - 2026-08-05T21:44:06Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Review remediation complete: durable readiness snapshot, tracked-file secret scan, GET-only doctor, runtime telemetry/audit, exact projector coverage, and full 20-stage release gate passed.
 - 2026-08-05T21:56:12Z – user – shell_pid=82955 – Cycle 2 review found whole-file secret scan exemptions and swallowed audit persistence failures.
+- 2026-08-05T21:57:06Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T22:18:55Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Cycle-2 remediation committed as e068410; full, coverage, build, lint, release-unit, and secret-scan gates pass.
+- 2026-08-05T22:20:14Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-05T22:25:08Z – user – shell_pid=82955 – Review passed: e068410 closes tracked-test and oversized-text secret-scan gaps, fails audit refresh closed before dispatch, and audits reread persisted decision evidence; focused tests, build, and lint passed.
