@@ -30,7 +30,7 @@ subtasks:
 - T003
 - T004
 - T005
-agent: "codex:codex-auto-review:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-terra:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/domain/
@@ -93,7 +93,7 @@ If no profile is specified, run `spec-kitty agent profile list` and select the b
 
 1. 在 `tests/contract/approval-provider-contract.test.ts` 写 RED contract tests：
    - 断言 provider kinds 精确为 `LOCAL | NYXID`，decision statuses 精确为 `PENDING | APPROVED | REJECTED | EXPIRED`。
-   - 断言 stable error inventory、HTTP status 与 `retriable` 与 frozen adapter contract 完全一致。
+   - 断言 stable error inventory、HTTP status 与 `retriable` policy 与 frozen adapter contract 完全一致；class-dependent policy 必须在 error instance 上解析为 concrete Boolean。
    - 用一个 compile-time `satisfies ApprovalProvider` fake 固定 `prepareDelivery`、`refreshDecision`、`readReadiness` 三个 port methods。
    - 固定 outbound delivery shape：persisted `ApprovalSubject.subjectId` 成为 `toolCallId`，mode 只能是 `per_request`，destructive 永远为 `true`；当前 `TX_INTENT` fixture 仍证明 `toolCallId=prepareId`。
    - 冻结 `ApprovalSubject` closed union 与 fail-closed 扩展点：`TX_INTENT` 可执行，未安装 projector/persistence 的 `WORKFLOW_MANIFEST` 返回 `APPROVAL_SUBJECT_UNSUPPORTED`，不得伪装成 intent。
@@ -130,7 +130,7 @@ If no profile is specified, run `spec-kitty agent profile list` and select the b
    - Readiness 只输出 kind、ready/degraded 状态和 stable safe reason codes。
    - Delivery projection 包含 projection version/hash、curated tool name、exact tool call ID、canonical arguments、destructive flag 与 per-request mode；不包含 network response ID。
 4. 定义 exact stable error codes：`APPROVAL_PROVIDER_UNAVAILABLE`、`APPROVAL_SESSION_REQUIRED`、`APPROVAL_PUSH_NOT_READY`、`APPROVAL_OWNER_MISMATCH`、`APPROVAL_SUBJECT_UNSUPPORTED`、`APPROVAL_DELIVERY_PENDING`、`APPROVAL_DELIVERY_AMBIGUOUS`、`APPROVAL_EXTERNALLY_MANAGED`、`APPROVAL_REJECTED`、`APPROVAL_EXPIRED`、`APPROVAL_PROVIDER_PROTOCOL_ERROR`。
-5. 为 error metadata 建立 exhaustive mapping，固定 HTTP/retriable 值；错误 message 必须 safe，且不要保留可能被序列化的 raw upstream body、URL query、Authorization、owner ID 或 request ID。
+5. 为 error metadata 建立 exhaustive mapping，固定 HTTP/retriable policy；`APPROVAL_PROVIDER_PROTOCOL_ERROR` 使用 class-dependent policy，instance 未显式分类时默认 non-retriable，且 fixed-policy code 拒绝 override。错误 message 必须 safe，且不要保留可能被序列化的 raw upstream body、URL query、Authorization、owner ID 或 request ID。
 6. 保持本文件 pure domain：不得 import Fastify、filesystem、fetch、Drizzle 或 repository；不得实现 Local/Nyx adapter。
 7. 让 T001 contract tests GREEN，并用 exhaustive `never`/record typing 确保增加 enum 值时编译失败。
 
@@ -293,3 +293,5 @@ git commit -m "✨ feat(approval): add provider contracts and projections"
 - 2026-08-05T11:13:41Z – codex:gpt-5.6-terra:node-norris:implementer – shell_pid=82955 – Ready for independent re-review: immutable payload/projection authorization binding, strict explicit config, exact catalog and summary boundaries; full 983-test suite and coverage gates pass
 - 2026-08-05T11:14:16Z – codex:codex-auto-review:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
 - 2026-08-05T11:24:17Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-05T11:25:03Z – codex:gpt-5.6-terra:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T11:25:45Z – codex:gpt-5.6-terra:node-norris:implementer – RED observed: exact frozen error metadata and class-dependent retry tests failed in two intended cases before the domain policy correction.
