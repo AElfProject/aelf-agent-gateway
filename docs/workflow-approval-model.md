@@ -170,11 +170,33 @@ Model as an `ASYNC_CONDITIONAL` saga. One approval is safe only when source/dest
 ## Implementation Priority / 实施优先级
 
 1. **P0**: typed projectors for every current operation family; unknown operations must not fall back to transfer UI.
-2. **P0**: parent Workflow Manifest and one-time approval evidence.
-3. **P1**: transfer compatibility, then Awaken/NFT bounded composites.
-4. **P1**: durable parent/child recovery and `UNKNOWN` quarantine.
-5. **P2**: DAO typed UX and fungible Token creation service.
-6. **P2**: dedicated cross-chain saga.
-7. **P3**: independent standing-policy system and security audit.
+2. **P0**: global emergency write-disable coverage for every current and future write route.
+3. **P0**: parent Workflow Manifest and one-time approval evidence.
+4. **P1**: transfer compatibility, then Awaken/NFT bounded composites.
+5. **P1**: durable parent/child recovery and `UNKNOWN` quarantine.
+6. **P2**: DAO typed UX and fungible Token creation service.
+7. **P2**: dedicated cross-chain saga.
+8. **P3**: independent standing-policy system and security audit.
 
 Until P0 is complete, the optimized model is documentation only. Existing per-intent approval and domain feature flags remain authoritative. / P0 完成前，优化模型仅是文档设计；现有 per-intent 审批和领域 feature flags 仍是权威。
+
+## Delivery Roadmap and Rough Cost / 交付路线与粗估成本
+
+Estimates are engineer-weeks, exclude external environment waiting time, and must be refined after provider contract research. / 以下为 engineer-week 粗估，不含外部环境等待时间；完成 provider contract 调研后需再校准。
+
+| Milestone / 里程碑 | Scope / 范围 | Rough cost / 粗估 | Exit gate / 退出门槛 |
+| --- | --- | ---: | --- |
+| M0 Safety baseline / 安全基线 | Typed projectors, DApp global kill switch, negative projection tests / typed 摘要、DApp 总开关、负向测试 | 1-2 | Unknown operation fails closed; every write route disables globally / 未知操作 fail closed，所有写路由可全局禁用 |
+| M1 Mobile per-request / Mobile 单请求 | Complete Mission 11 provider delivery without changing per-intent authorization / 完成 Mission 11，不改变逐 intent 授权 | 2-3 | Local and Mobile resolve the same immutable approval; replay and owner-binding tests pass |
+| M2 Workflow core / 工作流核心 | Manifest persistence, child binding, execute API, recovery; transfer plus Awaken/NFT composites / Manifest、child、执行与恢复 | 6-9 | Concurrent execute and crash injection produce no duplicate chain effect; bounded composites need one owner prompt |
+| M3 Token and DAO / Token 与 DAO | Direct SEED buy/create/issue, typed DAO proposal/vote prerequisites / 固定价 Token 创建和 DAO typed 流程 | 4-6 | Fixed-price Token workflow completes under one Manifest; auctions/governance stages still require explicit boundaries |
+| M4 Asynchronous and policy / 异步与 Policy | Dedicated cross-chain saga, then separate standing-policy service / 跨链 saga 与独立长期 policy | 9-16 | External security review, atomic budget accounting, revoke and ambiguous-state quarantine pass |
+
+M0-M2 are the recommended first production slice, roughly 9-14 engineer-weeks before contingency. M3 and M4 are independent extensions and must not delay the safer transfer/Awaken/NFT experience. / 建议首个生产切片为 M0-M2，未含缓冲约 9-14 engineer-weeks；M3 与 M4 是独立扩展，不应阻塞更安全的转账、Awaken 和 NFT 体验。
+
+## Metrics / 指标
+
+- North Star: `bounded_workflow_completion_without_unplanned_reapproval_rate`. / 北极星：有界工作流无意外重批完成率。
+- Safety guardrails: `unauthorized_child_dispatch_total = 0`, `workflow_manifest_mismatch_total = 0`, `duplicate_onchain_effect_total = 0`.
+- Interaction guardrails: approval prompts per completed bounded workflow, abandonment after prerequisite disclosure, and reapproval reason distribution. / 交互护栏：每个完成工作流的审批次数、展示 prerequisite 后的放弃率、重批原因分布。
+- Release gate: typed projection coverage 100%, write-route kill-switch coverage 100%, secret findings 0, and no unresolved `UNKNOWN` dispatch. / 发布门槛：typed projection 与写路由总开关覆盖 100%、秘密发现 0、无未解决 UNKNOWN dispatch。
