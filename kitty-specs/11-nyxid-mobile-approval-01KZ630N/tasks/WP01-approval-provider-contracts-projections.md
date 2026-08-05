@@ -285,3 +285,4 @@ git commit -m "✨ feat(approval): add provider contracts and projections"
 - 2026-08-05T10:22:56Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
 - 2026-08-05T10:40:28Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review: provider contracts, strict configuration, and closed approval projections implemented.
 - 2026-08-05T10:41:10Z – codex:codex-auto-review:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-05T10:46:56Z – user – shell_pid=82955 – Moved to planned
