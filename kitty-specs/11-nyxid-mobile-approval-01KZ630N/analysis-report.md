@@ -4,7 +4,7 @@ artifact_type: spec-kitty.analysis-report
 command: /spec-kitty.analyze
 mission_slug: 11-nyxid-mobile-approval-01KZ630N
 mission_id: 01KZ630NHGZN3ZSWXBR9M15MES
-generated_at: '2026-08-05T21:08:26.116313+00:00'
+generated_at: '2026-08-05T21:56:45.196344+00:00'
 analyzer_agent: unknown
 input_artifacts:
   spec.md:
@@ -21,10 +21,10 @@ input_artifacts:
     sha256: 76111e5a6c266778ac96ae56b7a21408edaf9e00352f52242463c8b5ec7010e3
 verdict: ready
 issue_counts:
-  medium: 0
   critical: 0
   high: 0
   low: 0
+  medium: 0
   info: 0
 findings: []
 ---
@@ -60,4 +60,4 @@ None.
 
 ## Next Actions
 
-Apply the WP06 reviewer remediations for persisted readiness, tracked-file secret scanning, complete real-Postgres/load evidence, doctor runtime snapshots, metrics, freshness, projector coverage, and audit correlation. Re-run independent review before starting WP07.
+Apply the final WP06 reviewer remediations for line-scoped tracked-file secret scanning and fail-closed post-decision audit persistence, then re-read the persisted decision channel and run independent review before WP07.
