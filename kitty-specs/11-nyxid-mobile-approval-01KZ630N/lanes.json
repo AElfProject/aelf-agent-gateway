@@ -6,6 +6,21 @@
   "target_branch": "codex/11-nyxid-mobile-approval",
   "lanes": [
     {
+      "lane_id": "lane-h",
+      "wp_ids": [
+        "WP08"
+      ],
+      "write_scope": [
+        "src/plugins/write-mode.ts",
+        "tests/integration/write-mode-completeness.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
       "lane_id": "lane-a",
       "wp_ids": [
         "WP01"
@@ -22,8 +37,10 @@
         "api",
         "legacy-cleanup"
       ],
-      "depends_on_lanes": [],
-      "parallel_group": 0
+      "depends_on_lanes": [
+        "lane-h"
+      ],
+      "parallel_group": 1
     },
     {
       "lane_id": "lane-b",
@@ -49,7 +66,7 @@
       "depends_on_lanes": [
         "lane-a"
       ],
-      "parallel_group": 1
+      "parallel_group": 2
     },
     {
       "lane_id": "lane-c",
@@ -72,7 +89,7 @@
       "depends_on_lanes": [
         "lane-a"
       ],
-      "parallel_group": 1
+      "parallel_group": 2
     },
     {
       "lane_id": "lane-d",
@@ -97,7 +114,7 @@
         "lane-b",
         "lane-c"
       ],
-      "parallel_group": 2
+      "parallel_group": 3
     },
     {
       "lane_id": "lane-e",
@@ -127,12 +144,13 @@
       ],
       "predicted_surfaces": [
         "api",
-        "artifact-rendering"
+        "artifact-rendering",
+        "legacy-cleanup"
       ],
       "depends_on_lanes": [
         "lane-d"
       ],
-      "parallel_group": 3
+      "parallel_group": 4
     },
     {
       "lane_id": "lane-f",
@@ -172,7 +190,7 @@
       "depends_on_lanes": [
         "lane-e"
       ],
-      "parallel_group": 4
+      "parallel_group": 5
     },
     {
       "lane_id": "lane-g",
@@ -194,10 +212,10 @@
       "depends_on_lanes": [
         "lane-f"
       ],
-      "parallel_group": 5
+      "parallel_group": 6
     }
   ],
-  "computed_at": "2026-08-04T10:29:46.379949+00:00",
+  "computed_at": "2026-08-05T09:46:15.907306+00:00",
   "computed_from": "dependency_graph+ownership",
   "planning_artifact_wps": []
 }

@@ -1,7 +1,8 @@
 ---
 work_package_id: WP01
 title: Approval Provider Contracts and Projections
-dependencies: []
+dependencies:
+- WP08
 requirement_refs:
 - FR-001
 - FR-002
@@ -11,6 +12,7 @@ requirement_refs:
 - FR-019
 - FR-023
 - FR-024
+- FR-027
 - NFR-004
 - NFR-009
 - NFR-010
@@ -72,7 +74,7 @@ If no profile is specified, run `spec-kitty agent profile list` and select the b
 
 ## Context
 
-- 本 WP 无依赖，是 WP02 persistence 与 WP03 NyxID adapter 的共同前置包。
+- 本 WP 依赖 WP08 emergency write guard，是 WP02 persistence 与 WP03 NyxID adapter 的共同前置包。
 - NyxID 仅是 human decision channel；不得进入 signer、transaction builder 或 wallet secret boundary。
 - Provider binding 使用持久化值；环境变量只决定新 approval，且 `nyxid` 是默认值，`local` 必须显式选择。
 - Provider port 只能接收 owner-scoped persisted context；不得接收 raw request、agent-supplied decision、provider snapshot、private key、proof 或 signed bytes。
@@ -278,3 +280,4 @@ git commit -m "✨ feat(approval): add provider contracts and projections"
 ## Activity Log
 
 - 2026-08-05T09:37:57Z – codex:gpt-5.6:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
+- 2026-08-05T09:41:38Z – user – shell_pid=82955 – Moved to planned

@@ -12,6 +12,7 @@ requirement_refs:
 - FR-018
 - FR-019
 - FR-023
+- FR-027
 - NFR-001
 - NFR-002
 - NFR-006
@@ -124,6 +125,8 @@ Edit only the 19 `owned_files` in frontmatter. In particular, do not edit `src/a
 5. Map the safe response in `src/routes/approvals.ts`. Omit unavailable values rather than synthesizing them, and ensure `approvalUrl` is a fixed safe console/history URL with no bearer token, one-time secret, owner ID, or Nyx request ID.
 6. Explicitly exclude `nyxRequestId`, profile subject, token claims/expiry, device metadata, raw Nyx responses, canonical arguments, and internal error text from schemas and response serialization.
 7. Run `pnpm exec vitest run tests/contract/openapi.test.ts tests/integration/approval-ui.test.ts` in RED, implement, and rerun green.
+8. Replace the transfer-shaped fallback in `ApprovalService` with the WP01 closed projector registry. Local/API and Nyx approval reads must expose the same operation-specific evidence for all 16 governed operations; unknown operations fail closed with a stable safe error.
+9. Add RED fixtures for Awaken, DAO and every NFT operation family proving their summaries cannot be serialized as transfer DTOs and contain no raw domain/provider payload.
 
 **Files**: Modify `src/schemas/approval.ts`, `src/services/approval-service.ts`, `src/routes/approvals.ts`, `tests/contract/openapi.test.ts`, and `tests/integration/approval-ui.test.ts`.
 
@@ -210,6 +213,7 @@ Edit only the 19 `owned_files` in frontmatter. In particular, do not edit `src/a
 - [ ] Transfer, contract, CA, Awaken, DAO, and NFT prepares persist one immutable provider binding; Nyx prepares also persist/reuse one matching external delivery.
 - [ ] Provider configuration affects new approvals only; existing local and Nyx rows retain their original behavior after a switch.
 - [ ] Approval responses add only optional `provider`, `deliveryStatus`, `externalExpiresAt`, and safe `approvalUrl` fields.
+- [ ] Approval API, local UI and Nyx delivery use the same typed projector evidence for all 16 governed operations; the legacy transfer fallback is unreachable for DApp writes.
 - [ ] JSON and HTML local decision routes return `APPROVAL_EXTERNALLY_MANAGED` for Nyx rows without changing state.
 - [ ] Every Nyx send refreshes exact status and reloads durable authorization before dispatch claim.
 - [ ] Pending, denied, expired, unavailable, unauthorized, malformed, mismatched, and ambiguous states produce zero dispatch claims, signer calls, and broadcaster calls.
