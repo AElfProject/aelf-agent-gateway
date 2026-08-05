@@ -26,7 +26,7 @@ subtasks:
 - T013
 - T014
 - T015
-agent: "codex:gpt-5.6-terra:node-norris:implementer"
+agent: "codex:gpt-5.6:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/adapters/
@@ -315,3 +315,10 @@ Do not run `git push`. Completed changes must merge into `codex/11-nyxid-mobile-
 - 2026-08-05T12:10:40Z – reviewer-renata – shell_pid=82955 – Started review via action command
 - 2026-08-05T12:20:35Z – codex:gpt-5.6-terra:node-norris:implementer – shell_pid=82955 – Moved to planned
 - 2026-08-05T12:24:26Z – codex:gpt-5.6-terra:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T12:33:55Z – codex:gpt-5.6-terra:node-norris:implementer – shell_pid=82955 – Review fix 1c82a6a: human detail route, exact ID binding, 65 focused and 1050 full tests, coverage and 20x concurrency pass
+- 2026-08-05T12:35:06Z – reviewer-renata – shell_pid=82955 – Started review via action command
+- 2026-08-05T12:43:48Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-05T13:04:49Z – codex:gpt-5.6:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T13:13:05Z – codex:gpt-5.6:node-norris:implementer – shell_pid=82955 – Ready for review: deterministic unlinked/replaced lock tests, inode revalidation, staged-handle cleanup, canonical status tuple; 69 focused, 1053 full, coverage and 20x concurrency pass
+- 2026-08-05T13:13:15Z – codex:gpt-5.6:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-05T13:23:18Z – user – shell_pid=82955 – Moved to planned
