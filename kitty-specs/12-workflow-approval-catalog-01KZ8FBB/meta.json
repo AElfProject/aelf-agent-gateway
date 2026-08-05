@@ -1,6 +1,14 @@
 {
   "coordination_branch": "kitty/mission-12-workflow-approval-catalog-01KZ8FBB",
   "created_at": "2026-08-05T08:06:29.627561+00:00",
+  "documentation_state": {
+    "coverage_percentage": 0.0,
+    "divio_types_selected": [],
+    "generators_configured": [],
+    "iteration_mode": "initial",
+    "last_audit_date": null,
+    "target_audience": "developers"
+  },
   "flattened": false,
   "friendly_name": "aelf Workflow Approval Catalog",
   "mission_id": "01KZ8FBBFTRP4Q50FESQM1T7JY",
