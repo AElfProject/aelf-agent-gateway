@@ -343,13 +343,14 @@ Metrics labels never contain owner ID, approval ID, prepare ID, request ID, URL,
 
 | Milestone | Deliverable | Cost |
 | --- | --- | --- |
-| M1 | Provider contract, config, projection inventory | 1 engineer-day |
-| M2 | SQLite/Postgres migration, repository, UoW, leases | 1.5 engineer-days |
-| M3 | Human session, refresh, owner and Push checks, Nyx client | 1.5 engineer-days |
-| M4 | Delivery/recovery/poller and send-time decision enforcement | 1.5 engineer-days |
-| M5 | Readiness, security, full regression, docs and live pilot | 1.5 engineer-days |
+| M0 | Exact global mutation guard and regression matrix | 0.5 engineer-day |
+| M1 | Provider contract, config, projection inventory and fake Nyx contract | 1 engineer-day |
+| M2 | SQLite/Postgres migration, outbox, session lifecycle, token refresh and crash recovery | 2 engineer-days |
+| M3 | Poller, send-time decision enforcement, audit and readiness | 1.5 engineer-days |
+| M4 | Security/concurrency/Postgres tests, doctors and bilingual docs | 1.5 engineer-days |
+| M5 | Mobile approve/deny and controlled tDVV transfer evidence | 0.5-1 engineer-day |
 
-Total: 7 engineer-days for one engineer, plus external Nyx login/device or outage wait time. Persistence and session work can proceed in parallel after the contract/projection package is reviewed; enforcement waits for both.
+Total: 6.5-7.5 engineer-days for one engineer, plus external Nyx login/device or outage wait time. Persistence and session work can proceed in parallel after the contract/projection package is reviewed; enforcement waits for both.
 
 ## Exit Criteria / 退出标准
 

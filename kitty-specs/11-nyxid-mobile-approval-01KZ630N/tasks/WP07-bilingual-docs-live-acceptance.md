@@ -200,7 +200,7 @@ Edit only the four `owned_files` entries in frontmatter. `docs/**` permits the e
 
 **Files**:
 
-- All and only the frontmatter `owned_files` changed by T033–T036.
+- All and only the frontmatter `owned_files` changed by T033–T037.
 
 **Validation**:
 
