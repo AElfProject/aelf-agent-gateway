@@ -80,7 +80,7 @@ Preserve these invariants:
 - Existing approval rows migrate to immutable `provider=LOCAL`; global configuration changes never reinterpret them.
 - A `NYXID` approval has exactly one delivery row committed with its intent and approval; `LOCAL` has none.
 - HTTP is outside every database transaction. This WP persists claims and evidence only; WP04 performs delivery/recovery/poll HTTP.
-- Delivery persists `subject_type`, `subject_id`, and `authorization_hash`; Mission 11 requires `TX_INTENT`, `subject_id=prepareId=tx_intent_id`, and `authorization_hash=payloadHash`.
+- Delivery persists `subject_type`, `subject_id`, and `authorization_hash`; Mission 11 requires `TX_INTENT` and `subject_id=prepareId=tx_intent_id`. Before any authorization transition, `authorization_hash` must recompute from the persisted subject type/id, operation, immutable intent `payload_hash`, projection version, and projection hash.
 - `tool_call_id` is the exact persisted `subject_id`; owner, approval, subject, intent, operation, projection hash, request ID, and effective expiry remain correlated.
 - The effective expiry is the earlier of local intent/approval expiry and Nyx expiry.
 - Only `PENDING` may transition to `APPROVED`, `REJECTED`, or `EXPIRED`; unknown/network/malformed evidence stays pending.
