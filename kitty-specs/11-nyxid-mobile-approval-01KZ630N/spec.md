@@ -200,6 +200,8 @@ Given the operator deliberately selects `local` before creating a new prepare, w
 | FR-023 | Confirmed | Existing send bodies remain `{prepareId}` with `additionalProperties:false`; no agent-provided approval summary is accepted. | OpenAPI and mutation tests reject amount/address/preview/external decision fields on send. |
 | FR-024 | Confirmed | Existing exact NyxID catalog operation count and operation IDs remain unchanged unless generated documentation proves a compatibility-preserving reason. | Catalog test remains exact and no Nyx management/token operation is exposed to agents. |
 | FR-025 | Confirmed | Bilingual setup, migration, doctor, mobile acceptance, local fallback, incident and rollback documentation must ship with implementation. | A fresh local deployment can follow docs without putting tokens or real wallet identifiers into checked-in files. |
+| FR-026 | Confirmed | The emergency `GATEWAY_WRITE_MODE` guard must block every current mutation, including Awaken, DAO and NFT prepare/send routes. | An exact route-inventory integration test proves disabled mode returns `WRITES_DISABLED` for all 31 current mutation routes while reads remain available. |
+| FR-027 | Confirmed | Approval API and local UI summaries must use the same closed, operation-specific projection registry as Mobile delivery. | All 16 governed operations render typed public evidence; unknown or unprojectable operations fail closed and never fall back to transfer-shaped output. |
 
 ## Non-Functional Requirements / 非功能需求
 
@@ -300,13 +302,14 @@ Given the operator deliberately selects `local` before creating a new prepare, w
 
 | Milestone | Outcome | Rough cost |
 | --- | --- | --- |
+| M0 Emergency write baseline | Exact global mutation guard and regression matrix | 0.5 engineer-day |
 | M1 Contract and provider boundary | Config, schemas, adapter interfaces, fake Nyx contract | 1 engineer-day |
 | M2 Durable delivery and session lifecycle | Migration, outbox, token refresh, crash recovery | 2 engineer-days |
 | M3 Decision enforcement | Poller, send-time refresh, local decision blocking, audit/readiness | 1.5 engineer-days |
 | M4 Verification and docs | Security/concurrency/Postgres tests, doctors, bilingual docs | 1.5 engineer-days |
 | M5 Live acceptance | Mobile approve/deny and controlled tDVV transfer evidence | 0.5-1 engineer-day |
 
-Total estimate: 6-7 engineer-days for one engineer, excluding external NyxID outage or App account recovery time.
+Total estimate: 6.5-7.5 engineer-days for one engineer, excluding external NyxID outage or App account recovery time.
 
 ## Definition of Done / 完成定义
 
@@ -314,6 +317,8 @@ Total estimate: 6-7 engineer-days for one engineer, excluding external NyxID out
 - No NyxID repository, API contract, mobile application or hosted configuration code is modified by this mission.
 - Test-first black-box acceptance covers prepare -> Mobile Push -> decision -> send for approve, deny, expiry, outage, owner mismatch and crash recovery.
 - Every current governed write family is either provider-bound and tested or explicitly blocks readiness; there is no silent partial integration.
+- `GATEWAY_WRITE_MODE=disabled` centrally blocks every wallet, CA, approval, transfer, contract, Awaken, DAO and NFT mutation; per-domain flags are not treated as a replacement kill switch.
+- Local/API and Mobile approval views use the same typed projection evidence; no DApp operation can be represented by the legacy transfer fallback.
 - Existing build, lint, full/contract/security/provider-contract/exact-catalog/coverage/Postgres/dependency/load gates pass.
 - README/README_EN, Operator Guide, OpenAPI, security review, completion audit, doctor and live checklist describe the same default/fallback behavior.
 - Sanitized live evidence proves one Mobile-approved tDVV transfer, one denial, and duplicate send with no secret disclosure.

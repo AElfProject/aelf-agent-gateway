@@ -1,7 +1,30 @@
 work_packages:
+  - id: WP08
+    title: "Emergency Write Guard Baseline"
+    dependencies: []
+    owned_files:
+      - "src/plugins/write-mode.ts"
+      - "tests/integration/write-mode-completeness.test.ts"
+    requirement_refs:
+      - FR-026
+      - NFR-001
+      - NFR-008
+      - C-011
+    plan_concern_refs:
+      - IC-00
+    subtasks:
+      - T038
+      - T039
+      - T040
+    prompt_file: "tasks/WP08-emergency-write-guard-baseline.md"
+    agent_profile: "node-norris"
+    role: "implementer"
+    agent: "codex"
+
   - id: WP01
     title: "Approval Provider Contracts and Projections"
-    dependencies: []
+    dependencies:
+      - WP08
     owned_files:
       - "src/config/approval-provider.ts"
       - "src/domain/approval-provider.ts"
@@ -17,6 +40,7 @@ work_packages:
       - FR-010
       - FR-019
       - FR-023
+      - FR-027
       - FR-024
       - NFR-004
       - NFR-009
@@ -188,6 +212,7 @@ work_packages:
       - FR-018
       - FR-019
       - FR-023
+      - FR-027
       - NFR-001
       - NFR-002
       - NFR-006

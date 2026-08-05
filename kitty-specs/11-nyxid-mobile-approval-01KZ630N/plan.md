@@ -225,12 +225,20 @@ No charter exception is requested. A missing provider projector or unavailable/a
 
 ## Implementation Concern Map
 
+### IC-00 - Emergency Write Guard Baseline
+
+- **Purpose**: Close the current global kill-switch gap before any new approval provider can be enabled.
+- **Relevant requirements**: FR-026, NFR-001, NFR-008, C-011.
+- **Affected surfaces**: centralized write-mode route inventory and dedicated integration tests.
+- **Sequencing/depends-on**: none; this is the first implementation package.
+- **Risks**: a newly exposed DApp mutation bypassing emergency shutdown or a read-only POST being blocked incorrectly.
+
 ### IC-01 - Provider Contracts, Config, and Projection
 
 - **Purpose**: Define provider/status/error types, validated config, and public projection registry for every governed operation.
 - **Relevant requirements**: FR-001, FR-002, FR-008, FR-009, FR-010, FR-019, FR-023, FR-024.
 - **Affected surfaces**: `src/domain/`, `src/config/`, schemas, fixtures, unit/contract tests.
-- **Sequencing/depends-on**: none.
+- **Sequencing/depends-on**: IC-00.
 - **Risks**: incomplete write-family inventory or generic field copy-through.
 
 ### IC-02 - Atomic Persistence and Leases
@@ -260,10 +268,10 @@ No charter exception is requested. A missing provider projector or unavailable/a
 ### IC-05 - Prepare, Approval, and Send Enforcement
 
 - **Purpose**: Apply persisted provider behavior to all prepare paths, approval routes, and send-time authorization.
-- **Relevant requirements**: FR-001, FR-005, FR-015, FR-016, FR-017, FR-018, FR-019, FR-023.
+- **Relevant requirements**: FR-001, FR-005, FR-015, FR-016, FR-017, FR-018, FR-019, FR-023, FR-027.
 - **Affected surfaces**: approval/domain-intent/transfer/contract/CA/domain write services, routes, dispatch service, app composition.
 - **Sequencing/depends-on**: IC-01..IC-04.
-- **Risks**: one write path bypassing provider binding or refresh occurring after dispatch claim.
+- **Risks**: one write path bypassing provider binding, refresh occurring after dispatch claim, or local approval reads retaining a transfer-shaped DApp fallback.
 
 ### IC-06 - Readiness, Security, and Operational Gates
 
