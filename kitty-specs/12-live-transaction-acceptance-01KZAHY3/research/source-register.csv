@@ -1,0 +1,9 @@
+source_id,title,source_type,location,revision_or_time,authority,usage
+S-001,aelf Skills Hub catalog and routing,official_repository,https://github.com/AElfProject/aelf-skills,ba15f2fb6ffeeabf5b3568df616659528bf6463c,primary,"Provider ownership and supported workflow inventory"
+S-002,eForest Agent Skills v0.4.3,pinned_provider_source,https://github.com/eforest-finance/eforest-agent-skills/tree/v0.4.3,759a03e15db9190159c85bc97b87acfdc39d4429,primary,"SEED quote purchase create sync and issue behavior"
+S-003,eForest production SEED quote,public_provider_api,https://www.eforest.finance/api/app/seed/search-symbol-info,2026-08-06T03:28Z,primary,"Observed cheapest available FT symbol class price"
+S-004,aelf public nodes,public_chain_rpc,https://aelf-public-node.aelf.io and https://tdvv-public-node.aelf.io,2026-08-06T03:33Z,primary,"Sanitized test-account chain balance boundary"
+S-005,AelfScan address assets,public_explorer_api,https://aelfscan.io,2026-08-06T03:34Z,primary,"Sanitized tDVV asset and NFT fixture discovery"
+S-006,Gateway workflow approval catalog,repository_document,docs/workflow-approval-catalog.md,b39588e,primary,"Current 65-operation coverage and unsupported workflow list"
+S-007,v0.3 live checklist and evidence,repository_document,docs/v0.3.0-agent-capabilities-live-checklist.md,b39588e,primary,"Evidence vocabulary live gates sanitization and rollback"
+S-008,Mission 11 review,repository_mission_artifact,kitty-specs/11-nyxid-mobile-approval-01KZ630N/mission-review-report.md,b39588e,primary,"Approval and external-boundary baseline"
