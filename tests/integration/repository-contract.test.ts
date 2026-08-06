@@ -428,7 +428,8 @@ describe("SQLite additive migration contract", () => {
         "0004_m11_external_approval_delivery",
         "0005_m11_external_approval_poll_fencing",
         "0006_m11_approval_provider_convergence",
-        "0007_m11_external_approval_constraint_convergence"
+        "0007_m11_external_approval_constraint_convergence",
+        "0008_m12_token_operation_inventory"
       ]);
     } finally {
       await closeDatabaseClient(db);

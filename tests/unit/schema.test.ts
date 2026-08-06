@@ -14,8 +14,8 @@ describe("v0.3.0 domain dispatch schema", () => {
     if (database !== undefined) await closeDatabaseClient(database);
   });
 
-  it("keeps one closed dispatch union containing all 12 domain operations", () => {
-    expect(domainTxOperations).toHaveLength(12);
+  it("keeps one closed dispatch union containing all 17 domain operations", () => {
+    expect(domainTxOperations).toHaveLength(17);
     expect(txDispatchOperations).toEqual([
       "TRANSFER",
       "CONTRACT_WRITE",
