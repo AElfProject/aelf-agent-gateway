@@ -25,7 +25,7 @@ subtasks:
 - T034
 - T035
 - T036
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: scripts/
@@ -431,3 +431,4 @@ Finally, run the focused suite and inspect the safe-close evidence. WP08 cannot 
 - 2026-08-06T17:36:58Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review cycle 2: stale Token quote and global prepare/send blockers fail closed; NyxID exact OpenAPI attestation and real env isolation added; bilingual exact-72 docs, full tests, docs, and coverage pass; ruff diff-scoped check: no changed Python files, exit 0
 - 2026-08-06T17:38:35Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
 - 2026-08-06T17:49:45Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T17:57:00Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
