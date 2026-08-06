@@ -151,6 +151,7 @@ export class EforestAdapter {
   private tokenQuoteReadiness: {
     status: Exclude<EforestTokenQuoteReadinessStatus, "expired">;
     expiresAtMs?: number;
+    contractSetHash?: string;
   } = { status: "missing" };
 
   constructor(private readonly options: EforestAdapterOptions) {
@@ -327,8 +328,8 @@ export class EforestAdapter {
       expiresAt
     };
     this.tokenQuoteReadiness = status === "UNKNOWN"
-      ? { status: "unknown" }
-      : { status: "fresh", expiresAtMs: Date.parse(expiresAt) };
+      ? { status: "unknown", contractSetHash }
+      : { status: "fresh", expiresAtMs: Date.parse(expiresAt), contractSetHash };
     return Object.freeze(quote);
   }
 
@@ -419,8 +420,11 @@ export class EforestAdapter {
 
   private tokenContractsStatus(): EforestTokenReadinessAttestation["contracts"]["status"] {
     try {
-      this.requireTokenQuoteConfig();
-      return "ready";
+      const token = this.requireTokenQuoteConfig();
+      const quoteContractSetHash = this.tokenQuoteReadiness.contractSetHash;
+      return quoteContractSetHash === undefined || quoteContractSetHash === sha256(token.contractSet)
+        ? "ready"
+        : "incomplete";
     } catch {
       return "incomplete";
     }

@@ -344,7 +344,8 @@ describe("domain provider doctor read-only boundary", () => {
     ["unknown", "unknown", "ready", "BLOCKED_EXTERNAL"],
     ["stale", "stale", "ready", "BLOCKED_EXTERNAL"],
     ["expired", "expired", "ready", "BLOCKED_EXTERNAL"],
-    ["incomplete contracts", "fresh", "incomplete", "BLOCKED_EXTERNAL"]
+    ["incomplete contracts", "fresh", "incomplete", "BLOCKED_EXTERNAL"],
+    ["changed exact contracts", "fresh", "incomplete", "BLOCKED_EXTERNAL"]
   ] as const)(
     "uses the production-composed serialized readiness path for a %s Token attestation",
     async (scenario, expectedQuote, expectedContracts, expectedRead) => {
@@ -523,7 +524,8 @@ type ProductionTokenScenario =
   | "unknown"
   | "stale"
   | "expired"
-  | "incomplete contracts";
+  | "incomplete contracts"
+  | "changed exact contracts";
 
 async function productionTokenReadinessScenario(scenario: ProductionTokenScenario) {
   let now = new Date("2030-01-01T00:00:00.000Z");
@@ -573,6 +575,11 @@ async function productionTokenReadinessScenario(scenario: ProductionTokenScenari
   });
   await app.ready();
 
+  const forbiddenSentinels = [
+    rawProviderSentinel,
+    providerPathSentinel,
+    providerAddressSentinel
+  ];
   if (scenario !== "no quote") {
     const quote = await app.inject({
       method: "GET",
@@ -583,6 +590,16 @@ async function productionTokenReadinessScenario(scenario: ProductionTokenScenari
       expect(quote.statusCode).toBeGreaterThanOrEqual(400);
     } else {
       expect(quote.statusCode).toBe(200);
+      const quoteBody = quote.json<{
+        symbol: string;
+        quoteId: string;
+        contractSetHash: string;
+      }>();
+      forbiddenSentinels.push(
+        quoteBody.symbol,
+        quoteBody.quoteId,
+        quoteBody.contractSetHash
+      );
     }
   }
   if (scenario === "expired") {
@@ -590,6 +607,14 @@ async function productionTokenReadinessScenario(scenario: ProductionTokenScenari
   }
   if (scenario === "incomplete contracts") {
     delete tokenLifecycle.contractSet;
+  }
+  if (scenario === "changed exact contracts") {
+    const contractSet = tokenLifecycle.contractSet;
+    if (contractSet === undefined) throw new Error("contract drift fixture requires a contract set");
+    const previousContract = contractSet.chains.AELF.contracts.multiToken;
+    const changedContract = address("Y", "AELF");
+    contractSet.chains.AELF.contracts.multiToken = changedContract;
+    forbiddenSentinels.push(previousContract, changedContract);
   }
 
   const readinessResponse = await app.inject({
@@ -622,12 +647,7 @@ async function productionTokenReadinessScenario(scenario: ProductionTokenScenari
     app,
     readiness,
     report,
-    forbiddenSentinels: [
-      "AGENT",
-      rawProviderSentinel,
-      providerPathSentinel,
-      providerAddressSentinel
-    ]
+    forbiddenSentinels
   };
 }
 
