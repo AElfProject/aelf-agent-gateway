@@ -232,7 +232,7 @@ Keep Token economics and MainChain authority independent from normal tDVV accept
 **Steps**
 
 1. Begin Token work in read-only mode after normal cases are reconciled or truthfully stopped; normal budget remainder does not transfer into Token authority.
-2. Query multiple currently available six-or-more-character FT symbols and select the cheapest valid class without signing, reserving, or buying anything.
+2. Query multiple currently available five-to-ten-letter uppercase FT symbols and select the cheapest valid class without signing, reserving, or buying anything.
 3. Verify quote identity, availability, payment symbol, price, expiry, chain, and reviewed contract-set hash are stable.
 4. Calculate a complete Token cap from the current SEED price, worst-case prerequisite count, estimated MainChain and tDVV fees, and explicit reserve.
 5. Present that calculation to the human while the private Token ledger remains `UNAPPROVED`.
