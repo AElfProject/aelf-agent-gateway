@@ -37,6 +37,7 @@ owned_files:
 - tests/provider-contract/token-worker-dispatch.test.ts
 - tests/provider-contract/domain-worker-planner.test.ts
 - tests/provider-contract/provider-worker-rpc.test.ts
+- tests/unit/provider-worker-contract.test.ts
 - tests/integration/domain-dispatch-exactly-once.test.ts
 - tests/failpoint/dispatch-crash-matrix.test.ts
 role: implementer
