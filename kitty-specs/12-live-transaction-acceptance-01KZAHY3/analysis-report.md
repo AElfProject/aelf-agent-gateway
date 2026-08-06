@@ -4,7 +4,7 @@ artifact_type: spec-kitty.analysis-report
 command: /spec-kitty.analyze
 mission_slug: 12-live-transaction-acceptance-01KZAHY3
 mission_id: 01KZAHY3SWFZQ8QCY9823MHHX6
-generated_at: '2026-08-06T05:51:52.413983+00:00'
+generated_at: '2026-08-06T06:06:47.959130+00:00'
 analyzer_agent: unknown
 input_artifacts:
   spec.md:
@@ -21,10 +21,10 @@ input_artifacts:
     sha256: 76111e5a6c266778ac96ae56b7a21408edaf9e00352f52242463c8b5ec7010e3
 verdict: ready
 issue_counts:
+  high: 0
   low: 0
   critical: 0
   medium: 0
-  high: 0
   info: 0
 findings: []
 ---
