@@ -233,8 +233,12 @@ describe("domain dispatch exactly-once integration", () => {
         return `approval_token_exactly_once_${approvalSequence}`;
       }
     });
-    const preparedCases: Array<{ prepareId: string; kind: DomainIntentKind }> = [];
-    for (const fixture of tokenDispatchFixtures()) {
+    const workflowId = "token-exactly-once-workflow";
+    const prepareApproved = async (
+      fixture: TokenDispatchFixture,
+      idempotencySuffix: string,
+      targetWorkflowId = workflowId
+    ) => {
       const prepared = await domainIntentService.prepare({
         ownerNyxUserId: owner,
         walletId,
@@ -242,11 +246,11 @@ describe("domain dispatch exactly-once integration", () => {
         fromAddress: fixture.chainId === "AELF" ? `ELF_${tokenOwner}_AELF` : `ELF_${tokenOwner}_tDVV`,
         toAddress: fixture.toAddress,
         kind: fixture.kind,
-        idempotencyKey: `token-exactly-once-${fixture.kind.toLowerCase()}`,
-        workflowId: "token-exactly-once-workflow",
+        idempotencyKey: `token-exactly-once-${idempotencySuffix}`,
+        workflowId: targetWorkflowId,
         workflowStage: fixture.workflowStage,
         payload: fixture.payload,
-        summary: { action: fixture.kind, workflowId: "token-exactly-once-workflow" },
+        summary: { action: fixture.kind, workflowId: targetWorkflowId },
         providerSnapshot: fixture.providerSnapshot,
         riskLevel: "HIGH",
         expiresAt,
@@ -258,8 +262,8 @@ describe("domain dispatch exactly-once integration", () => {
         decision: "APPROVE",
         decidedAt: new Date("2029-12-31T23:01:00.000Z")
       });
-      preparedCases.push({ prepareId: prepared.intent.id, kind: fixture.kind });
-    }
+      return prepared.intent;
+    };
 
     const signCounts = new Map<string, number>();
     const submitCounts = new Map<string, number>();
@@ -297,27 +301,206 @@ describe("domain dispatch exactly-once integration", () => {
       { now: () => now, retryAfterSeconds: 1 }
     );
 
-    for (const prepared of preparedCases) {
+    const dispatchExactlyOnce = async (prepared: { id: string }, kind: DomainIntentKind) => {
       const results = await Promise.all(
         Array.from({ length: 100 }, async () =>
-          await dispatcher.dispatch(owner, prepared.prepareId, prepared.kind)
+          await dispatcher.dispatch(owner, prepared.id, kind)
         )
       );
       expect(results.filter((result) => result.status === "SENT")).toHaveLength(1);
       expect(results.filter((result) => result.status === "SEND_IN_PROGRESS")).toHaveLength(99);
-      expect(signCounts.get(prepared.prepareId)).toBe(1);
-      expect(submitCounts.get(prepared.prepareId)).toBe(1);
-      const persisted = await bundle.txDispatchRepository.getByOwner(owner, prepared.prepareId);
+      expect(signCounts.get(prepared.id)).toBe(1);
+      expect(submitCounts.get(prepared.id)).toBe(1);
+      const persisted = await bundle.txDispatchRepository.getByOwner(owner, prepared.id);
       expect(persisted).toMatchObject({
-        operation: prepared.kind,
+        operation: kind,
         state: "SUBMITTED",
         txId: expect.any(String),
         signedDigest: expect.any(String)
       });
+      if (persisted?.txId === undefined || persisted.txId === null) {
+        throw new Error("Token dispatch must persist a transaction id");
+      }
+      return persisted.txId;
+    };
+
+    const fixtureByKind = (kind: DomainIntentKind): TokenDispatchFixture => {
+      const fixture = tokenDispatchFixtures().find((candidate) => candidate.kind === kind);
+      if (fixture === undefined) {
+        throw new Error(`Missing integration Token fixture for ${kind}`);
+      }
+      return structuredClone(fixture);
+    };
+
+    const purchaseFixture = fixtureByKind("TOKEN_SEED_PURCHASE");
+    purchaseFixture.payload.paymentApprovalPrepareId = null;
+    const purchase = await prepareApproved(purchaseFixture, "purchase");
+    const purchaseTxId = await dispatchExactlyOnce(purchase, purchaseFixture.kind);
+    await bundle.txIntentRepository.updateStatus(owner, purchase.id, {
+      status: "CONFIRMED",
+      txId: purchaseTxId,
+      updatedAt: new Date("2029-12-31T23:02:00.000Z")
+    });
+    const confirmedPurchase = await requireConfirmedTokenPrerequisite(bundle, {
+      ownerNyxUserId: owner,
+      walletId,
+      prepareId: purchase.id,
+      txId: purchaseTxId,
+      operation: "TOKEN_SEED_PURCHASE",
+      workflowId
+    });
+
+    const seedApprovalFixture = fixtureByKind("TOKEN_SEED_APPROVE");
+    bindConfirmedSeed(seedApprovalFixture.payload, confirmedPurchase.id, purchaseTxId);
+    const seedApproval = await prepareApproved(seedApprovalFixture, "seed-approval");
+    expectPersistedPrerequisiteBinding(seedApproval, "confirmedSeed", {
+      prepareId: confirmedPurchase.id,
+      txId: purchaseTxId,
+      workflowId,
+      ownerNyxUserId: owner
+    });
+    const seedApprovalTxId = await dispatchExactlyOnce(seedApproval, seedApprovalFixture.kind);
+    await bundle.txIntentRepository.updateStatus(owner, seedApproval.id, {
+      status: "CONFIRMED",
+      txId: seedApprovalTxId,
+      updatedAt: new Date("2029-12-31T23:03:00.000Z")
+    });
+
+    const createFixture = fixtureByKind("TOKEN_CREATE");
+    bindConfirmedSeed(createFixture.payload, confirmedPurchase.id, purchaseTxId);
+    const create = await prepareApproved(createFixture, "create");
+    expectPersistedPrerequisiteBinding(create, "confirmedSeed", {
+      prepareId: confirmedPurchase.id,
+      txId: purchaseTxId,
+      workflowId,
+      ownerNyxUserId: owner
+    });
+    const createTxId = await dispatchExactlyOnce(create, createFixture.kind);
+    await bundle.txIntentRepository.updateStatus(owner, create.id, {
+      status: "CONFIRMED",
+      txId: createTxId,
+      updatedAt: new Date("2029-12-31T23:04:00.000Z")
+    });
+    const confirmedCreate = await requireConfirmedTokenPrerequisite(bundle, {
+      ownerNyxUserId: owner,
+      walletId,
+      prepareId: create.id,
+      txId: createTxId,
+      operation: "TOKEN_CREATE",
+      workflowId
+    });
+
+    const issueFixture = fixtureByKind("TOKEN_ISSUE");
+    bindConfirmedCreate(issueFixture.payload, confirmedCreate.id, createTxId);
+    const issue = await prepareApproved(issueFixture, "issue");
+    expectPersistedPrerequisiteBinding(issue, "confirmedCreate", {
+      prepareId: confirmedCreate.id,
+      txId: createTxId,
+      workflowId,
+      ownerNyxUserId: owner
+    });
+    await dispatchExactlyOnce(issue, issueFixture.kind);
+
+    const effectsBeforeAdversarialChecks = {
+      signs: [...signCounts.entries()],
+      submits: [...submitCounts.entries()]
+    };
+    await expect(requireConfirmedTokenPrerequisite(bundle, {
+      ownerNyxUserId: "different-owner",
+      walletId,
+      prepareId: confirmedPurchase.id,
+      txId: purchaseTxId,
+      operation: "TOKEN_SEED_PURCHASE",
+      workflowId
+    })).rejects.toThrow(/prerequisite integrity/iu);
+    await expect(requireConfirmedTokenPrerequisite(bundle, {
+      ownerNyxUserId: owner,
+      walletId,
+      prepareId: seedApproval.id,
+      txId: seedApprovalTxId,
+      operation: "TOKEN_SEED_PURCHASE",
+      workflowId
+    })).rejects.toThrow(/prerequisite integrity/iu);
+    await expect(requireConfirmedTokenPrerequisite(bundle, {
+      ownerNyxUserId: owner,
+      walletId,
+      prepareId: confirmedPurchase.id,
+      txId: purchaseTxId,
+      operation: "TOKEN_SEED_PURCHASE",
+      workflowId: "different-workflow"
+    })).rejects.toThrow(/prerequisite integrity/iu);
+    await expect(requireConfirmedTokenPrerequisite(bundle, {
+      ownerNyxUserId: owner,
+      walletId,
+      prepareId: confirmedPurchase.id,
+      txId: "different-transaction",
+      operation: "TOKEN_SEED_PURCHASE",
+      workflowId
+    })).rejects.toThrow(/prerequisite integrity/iu);
+
+    const unconfirmedFixture = fixtureByKind("TOKEN_SEED_PURCHASE");
+    unconfirmedFixture.payload.paymentApprovalPrepareId = null;
+    const unconfirmedWorkflowId = "token-unconfirmed-workflow";
+    const unconfirmedPurchase = await prepareApproved(
+      unconfirmedFixture,
+      "unconfirmed-purchase",
+      unconfirmedWorkflowId
+    );
+    await expect(requireConfirmedTokenPrerequisite(bundle, {
+      ownerNyxUserId: owner,
+      walletId,
+      prepareId: unconfirmedPurchase.id,
+      txId: "not-confirmed",
+      operation: "TOKEN_SEED_PURCHASE",
+      workflowId: unconfirmedWorkflowId
+    })).rejects.toThrow(/prerequisite integrity/iu);
+
+    for (const drift of tokenPrepareDriftCases(purchaseFixture)) {
+      await expect(domainIntentService.prepare({
+        ownerNyxUserId: owner,
+        walletId,
+        chainId: drift.fixture.chainId,
+        fromAddress: `ELF_${tokenOwner}_AELF`,
+        toAddress: drift.fixture.toAddress,
+        kind: drift.fixture.kind,
+        idempotencyKey: `token-drift-${drift.name}`,
+        workflowId,
+        workflowStage: drift.fixture.workflowStage,
+        payload: drift.fixture.payload,
+        summary: { action: drift.fixture.kind, workflowId },
+        providerSnapshot: drift.fixture.providerSnapshot,
+        riskLevel: "HIGH",
+        expiresAt,
+        createdAt: now
+      })).rejects.toThrow();
     }
+    const laterStageFailure = fixtureByKind("TOKEN_CREATE");
+    bindConfirmedSeed(laterStageFailure.payload, confirmedPurchase.id, purchaseTxId);
+    laterStageFailure.payload.contract = tokenMultiAelf;
+    await expect(domainIntentService.prepare({
+      ownerNyxUserId: owner,
+      walletId,
+      chainId: laterStageFailure.chainId,
+      fromAddress: `ELF_${tokenOwner}_AELF`,
+      toAddress: laterStageFailure.toAddress,
+      kind: laterStageFailure.kind,
+      idempotencyKey: "token-later-stage-failure",
+      workflowId,
+      workflowStage: laterStageFailure.workflowStage,
+      payload: laterStageFailure.payload,
+      summary: { action: laterStageFailure.kind, workflowId },
+      providerSnapshot: laterStageFailure.providerSnapshot,
+      riskLevel: "HIGH",
+      expiresAt,
+      createdAt: now
+    })).rejects.toThrow();
+    expect([...signCounts.entries()]).toEqual(effectsBeforeAdversarialChecks.signs);
+    expect([...submitCounts.entries()]).toEqual(effectsBeforeAdversarialChecks.submits);
+    expect(signCounts.get(confirmedPurchase.id)).toBe(1);
+    expect(submitCounts.get(confirmedPurchase.id)).toBe(1);
 
     await expect(
-      dispatcher.dispatch("different-owner", preparedCases[0]?.prepareId ?? "missing", "TOKEN_SEED_APPROVE")
+      dispatcher.dispatch("different-owner", seedApproval.id, "TOKEN_SEED_APPROVE")
     ).rejects.toMatchObject({ statusCode: 404 });
     expect([...signCounts.values()]).toEqual([1, 1, 1, 1]);
     expect([...submitCounts.values()]).toEqual([1, 1, 1, 1]);
@@ -479,6 +662,111 @@ function tokenDispatchFixtures(): TokenDispatchFixture[] {
       })
     }
   ];
+}
+
+interface ConfirmedTokenPrerequisiteExpectation {
+  ownerNyxUserId: string;
+  walletId: string;
+  prepareId: string;
+  txId: string;
+  operation: DomainIntentKind;
+  workflowId: string;
+}
+
+async function requireConfirmedTokenPrerequisite(
+  repositories: RepositoryBundle,
+  expectation: ConfirmedTokenPrerequisiteExpectation
+) {
+  const persisted = await repositories.txIntentRepository.getByOwner(
+    expectation.ownerNyxUserId,
+    expectation.prepareId
+  );
+  if (
+    persisted === undefined ||
+    persisted.ownerNyxUserId !== expectation.ownerNyxUserId ||
+    persisted.walletId !== expectation.walletId ||
+    persisted.operation !== expectation.operation ||
+    persisted.workflowId !== expectation.workflowId ||
+    persisted.status !== "CONFIRMED" ||
+    persisted.txId !== expectation.txId
+  ) {
+    throw new Error("Token prerequisite integrity validation failed");
+  }
+  return persisted;
+}
+
+function bindConfirmedSeed(payload: PublicJsonObject, prepareId: string, txId: string): void {
+  const confirmedSeed = requireFixtureObject(payload.confirmedSeed);
+  confirmedSeed.purchasePrepareId = prepareId;
+  confirmedSeed.purchaseTxId = txId;
+}
+
+function bindConfirmedCreate(payload: PublicJsonObject, prepareId: string, txId: string): void {
+  const confirmedCreate = requireFixtureObject(payload.confirmedCreate);
+  confirmedCreate.createPrepareId = prepareId;
+  confirmedCreate.createTxId = txId;
+}
+
+function expectPersistedPrerequisiteBinding(
+  intent: {
+    domainPayloadJson?: string | null;
+    ownerNyxUserId: string;
+    workflowId?: string | null;
+  },
+  evidenceKey: "confirmedSeed" | "confirmedCreate",
+  expectation: {
+    prepareId: string;
+    txId: string;
+    workflowId: string;
+    ownerNyxUserId: string;
+  }
+): void {
+  const payload = JSON.parse(intent.domainPayloadJson ?? "null") as unknown;
+  const evidence = requireFixtureObject(requireFixtureObject(payload)[evidenceKey]);
+  expect(intent).toMatchObject({
+    ownerNyxUserId: expectation.ownerNyxUserId,
+    workflowId: expectation.workflowId
+  });
+  expect(evidence).toMatchObject(
+    evidenceKey === "confirmedSeed"
+      ? { purchasePrepareId: expectation.prepareId, purchaseTxId: expectation.txId }
+      : { createPrepareId: expectation.prepareId, createTxId: expectation.txId }
+  );
+}
+
+function tokenPrepareDriftCases(base: TokenDispatchFixture): Array<{
+  name: string;
+  fixture: TokenDispatchFixture;
+}> {
+  const drift = (
+    name: string,
+    mutate: (fixture: TokenDispatchFixture) => void
+  ) => {
+    const fixture = structuredClone(base);
+    mutate(fixture);
+    return { name, fixture };
+  };
+  return [
+    drift("quote", (fixture) => {
+      fixture.payload.quoteId = "d".repeat(64);
+    }),
+    drift("cap", (fixture) => {
+      fixture.payload.maxPayment = "1";
+    }),
+    drift("contract", (fixture) => {
+      fixture.payload.contract = tokenAdapter;
+    }),
+    drift("contract-set", (fixture) => {
+      fixture.payload.contractSetHash = "e".repeat(64);
+    })
+  ];
+}
+
+function requireFixtureObject(value: unknown): PublicJsonObject {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Token integration fixture must be an object");
+  }
+  return value as PublicJsonObject;
 }
 
 function createSdk(overrides: Pick<EoaWorkerSdk, "prepareSignedTransaction" | "submitSignedTransaction">): EoaWorkerSdk {

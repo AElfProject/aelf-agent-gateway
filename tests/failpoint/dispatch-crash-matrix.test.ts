@@ -50,6 +50,7 @@ const domainMarketContract = `ELF_${"M".repeat(48)}_AELF`;
 const tokenSymbolRegisterContract = `ELF_${"S".repeat(48)}_AELF`;
 const tokenAdapterContract = `ELF_${"D".repeat(48)}_AELF`;
 const tokenContractSetHash = "a".repeat(64);
+const tokenQuoteId = "b".repeat(64);
 
 const crashWindows = [
   { point: "after-claim", databaseState: "CLAIMED", journalState: undefined },
@@ -243,12 +244,13 @@ describe("durable dispatch crash matrix", () => {
             }
           }
         });
-        const prepareId = await createApprovedTokenIntent(
+        const preparedToken = await createApprovedTokenIntent(
           runtime.bundle,
           ownerNyxUserId,
           kind,
           point
         );
+        const prepareId = preparedToken.prepareId;
         await expect(
           runtime.dispatcher.dispatch(ownerNyxUserId, prepareId, kind)
         ).rejects.toThrow(`SIMULATED_TOKEN_CRASH:${kind}:${point}`);
@@ -298,6 +300,22 @@ describe("durable dispatch crash matrix", () => {
         expect(sdk.prepareCount).toBe(1);
         expect(sdk.submitCalls).toBe(1);
         expect(sdk.businessSubmissions).toEqual(new Set([workerRecord.txId]));
+        await expect(
+          runtime.bundle.txIntentRepository.getByOwner(
+            ownerNyxUserId,
+            preparedToken.prerequisitePrepareId
+          )
+        ).resolves.toMatchObject({
+          operation: "TOKEN_SEED_PURCHASE",
+          status: "CONFIRMED",
+          txId: preparedToken.prerequisiteTxId
+        });
+        await expect(
+          runtime.bundle.txDispatchRepository.getByOwner(
+            ownerNyxUserId,
+            preparedToken.prerequisitePrepareId
+          )
+        ).resolves.toBeUndefined();
       } finally {
         await closeTokenCrashRuntime(runtime);
         journalKey.fill(0);
@@ -732,12 +750,17 @@ async function createApprovedTokenIntent(
   ownerNyxUserId: string,
   kind: "TOKEN_SEED_APPROVE" | "TOKEN_CREATE",
   seed: string
-): Promise<string> {
+): Promise<{ prepareId: string; prerequisitePrepareId: string; prerequisiteTxId: string }> {
   const suffix = `${kind.toLowerCase()}_${seed.replaceAll("-", "_")}`;
   const prepareId = `prep_${suffix}`;
   const approvalId = `appr_${suffix}`;
   const walletId = `wallet_${suffix}`;
   const workflowId = `workflow_${suffix}`;
+  const prerequisitePrepareId = `prep_confirmed_purchase_${suffix}`;
+  const prerequisiteApprovalId = `appr_confirmed_purchase_${suffix}`;
+  const prerequisiteTxId = createHash("sha256")
+    .update(`confirmed-purchase:${suffix}`, "utf8")
+    .digest("hex");
   await bundle.walletRepository.create({
     id: walletId,
     ownerNyxUserId,
@@ -749,10 +772,89 @@ async function createApprovedTokenIntent(
     active: true,
     createdAt: fixedNow
   });
+  const prerequisiteService = new DomainIntentService(bundle.unitOfWork, {
+    now: () => fixedNow,
+    createId: (prefix) => prefix === "prep" ? prerequisitePrepareId : prerequisiteApprovalId
+  });
+  const prerequisite = await prerequisiteService.prepare({
+    ownerNyxUserId,
+    walletId,
+    chainId: "AELF",
+    fromAddress: domainOwnerAddress,
+    toAddress: tokenSymbolRegisterContract,
+    kind: "TOKEN_SEED_PURCHASE",
+    idempotencyKey: `token-crash-prerequisite-${suffix}`,
+    workflowId,
+    workflowStage: "TARGET",
+    payload: {
+      contract: tokenSymbolRegisterContract,
+      method: "Buy",
+      contractInput: { symbol: "AGENT", issueTo: domainOwnerAddress },
+      symbol: "AGENT",
+      priceSymbol: "ELF",
+      paymentAmount: "2",
+      paymentDecimals: 8,
+      maxPayment: "2",
+      issueTo: domainOwnerAddress,
+      quoteId: tokenQuoteId,
+      quotedAt: fixedNow.toISOString(),
+      quoteExpiresAt: domainExpiresAt,
+      contractSetHash: tokenContractSetHash,
+      paymentApprovalPrepareId: null
+    },
+    summary: { action: "TOKEN_SEED_PURCHASE", workflowId },
+    providerSnapshot: createProviderSnapshot({
+      provider: "eforest",
+      packageVersion: "0.4.3",
+      chainId: "AELF",
+      contracts: {
+        multiToken: domainMultiTokenContract,
+        symbolRegister: tokenSymbolRegisterContract,
+        tokenAdapter: tokenAdapterContract
+      },
+      observedAt: fixedNow.toISOString(),
+      expiresAt: domainExpiresAt,
+      quote: {
+        quoteId: tokenQuoteId,
+        contractSetHash: tokenContractSetHash,
+        maxPayment: "2",
+        symbol: "AGENT",
+        tokenType: "FT",
+        status: "AVAILABLE",
+        priceSymbol: "ELF",
+        priceAmount: "2",
+        quotedAt: fixedNow.toISOString(),
+        expiresAt: domainExpiresAt
+      }
+    }),
+    riskLevel: "HIGH",
+    expiresAt: domainExpiresAt
+  });
+  await bundle.unitOfWork.decideApprovalAndIntent({
+    ownerNyxUserId,
+    approvalId: prerequisite.approval.id,
+    decision: "APPROVE",
+    decidedAt: fixedNow
+  });
+  await bundle.txIntentRepository.updateStatus(ownerNyxUserId, prerequisite.intent.id, {
+    status: "CONFIRMED",
+    txId: prerequisiteTxId,
+    updatedAt: fixedNow
+  });
+  await expect(
+    bundle.txIntentRepository.getByOwner(ownerNyxUserId, prerequisite.intent.id)
+  ).resolves.toMatchObject({
+    ownerNyxUserId,
+    walletId,
+    operation: "TOKEN_SEED_PURCHASE",
+    workflowId,
+    status: "CONFIRMED",
+    txId: prerequisiteTxId
+  });
   const confirmedSeed = {
     chainId: "AELF",
-    purchasePrepareId: `prep_confirmed_purchase_${suffix}`,
-    purchaseTxId: `tx_confirmed_purchase_${suffix}`,
+    purchasePrepareId: prerequisite.intent.id,
+    purchaseTxId: prerequisiteTxId,
     seedSymbol: "SEED-321",
     tokenSymbol: "AGENT"
   };
@@ -827,7 +929,7 @@ async function createApprovedTokenIntent(
     decision: "APPROVE",
     decidedAt: fixedNow
   });
-  return prepareId;
+  return { prepareId, prerequisitePrepareId, prerequisiteTxId };
 }
 
 async function sendNftCollection(app: FastifyInstance, ownerNyxUserId: string, prepareId: string) {

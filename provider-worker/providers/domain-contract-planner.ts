@@ -335,11 +335,13 @@ function planTokenExactCall(
     assertTokenContext(input, "AELF", "TARGET");
     requireEqual(payload.contract, contracts.symbolRegister);
     requireEqual(payload.method, "Buy");
-    requireBoundedText(
-      payload.paymentApprovalPrepareId,
-      128,
-      "Token payment approval binding"
-    );
+    if (payload.paymentApprovalPrepareId !== null) {
+      requireBoundedText(
+        payload.paymentApprovalPrepareId,
+        128,
+        "Token payment approval binding"
+      );
+    }
     requireEqual(payload.quotedAt, input.providerSnapshot.observedAt);
     requireEqual(payload.quoteExpiresAt, input.providerSnapshot.expiresAt);
     const params = requirePublicObject(payload.contractInput, "Token SEED purchase input");

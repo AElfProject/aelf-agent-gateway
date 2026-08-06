@@ -134,15 +134,17 @@ describe("Token worker one-effect dispatch", () => {
     expect(() => planDomainContractOperation(request)).toThrow(/dispatch integrity validation failed/iu);
   });
 
-  it("fails purchase closed when the separately approved payment binding is absent", () => {
+  it("plans one Buy when reviewed allowance is sufficient and payment approval is null", () => {
     const fixture = fixtureFor("TOKEN_SEED_PURCHASE");
     const payload = structuredClone(fixture.payload);
     payload.paymentApprovalPrepareId = null;
     const request = buildTokenRequest({ ...fixture, payload });
 
-    expect(() => planDomainContractOperation(request)).toThrow(
-      /dispatch integrity validation failed/iu
-    );
+    expect(planDomainContractOperation(request)).toEqual({
+      contractAddress: symbolRegister,
+      methodName: "Buy",
+      params: { symbol: "AGENT", issueTo: ownerAddress }
+    });
   });
 
   it("rejects mutable methods, widened effects, and opaque issue args before planning", () => {
@@ -252,46 +254,169 @@ describe("Token worker one-effect dispatch", () => {
     }
   );
 
-  it("surfaces planner integrity failure without signing or submitting", async () => {
-    const dataDir = await mkdtemp(join(tmpdir(), "token-worker-invalid-"));
-    const journalKey = Buffer.alloc(32, 12);
-    const journal = await EncryptedDispatchJournal.open({ dataDir, key: journalKey });
-    const fixture = fixtureFor("TOKEN_SEED_PURCHASE");
-    const payload = structuredClone(fixture.payload);
-    payload.paymentApprovalPrepareId = null;
-    const request = buildTokenRequest({ ...fixture, payload });
-    let signCount = 0;
-    let submitCount = 0;
-    const sdk = fakeSdk({
-      async prepareSignedTransaction(input) {
-        const planned = planDomainContractOperation(input);
-        signCount += 1;
-        return {
-          txId: "d".repeat(64),
-          signedTransaction: Buffer.from(JSON.stringify(planned), "utf8")
-        };
-      },
-      async submitSignedTransaction() {
-        submitCount += 1;
-        return { txId: "d".repeat(64) };
-      }
-    });
-
-    try {
-      const provider = new EoaWorkerProvider({ journal, sdk });
-      await expect(provider.prepareDispatch(request)).rejects.toMatchObject({
-        code: "DISPATCH_INTEGRITY_ERROR",
-        retriable: false
+  it.each(tokenTamperCases())(
+    "rejects $name before signer or submit",
+    async ({ kind, mutate }) => {
+      const dataDir = await mkdtemp(join(tmpdir(), "token-worker-invalid-"));
+      const journalKey = Buffer.alloc(32, 12);
+      const journal = await EncryptedDispatchJournal.open({ dataDir, key: journalKey });
+      const request = buildTokenRequest(fixtureFor(kind));
+      mutate(request);
+      let signCount = 0;
+      let submitCount = 0;
+      const sdk = fakeSdk({
+        async prepareSignedTransaction(input) {
+          const planned = planDomainContractOperation(input);
+          signCount += 1;
+          return {
+            txId: "d".repeat(64),
+            signedTransaction: Buffer.from(JSON.stringify(planned), "utf8")
+          };
+        },
+        async submitSignedTransaction() {
+          submitCount += 1;
+          return { txId: "d".repeat(64) };
+        }
       });
-      expect(signCount).toBe(0);
-      expect(submitCount).toBe(0);
-    } finally {
-      await journal.close();
-      journalKey.fill(0);
-      await rm(dataDir, { recursive: true, force: true });
+
+      try {
+        const provider = new EoaWorkerProvider({ journal, sdk });
+        await expect(provider.prepareDispatch(request)).rejects.toMatchObject({
+          code: "DISPATCH_INTEGRITY_ERROR",
+          retriable: false
+        });
+        expect(signCount).toBe(0);
+        expect(submitCount).toBe(0);
+      } finally {
+        await journal.close();
+        journalKey.fill(0);
+        await rm(dataDir, { recursive: true, force: true });
+      }
     }
-  });
+  );
 });
+
+interface TokenTamperCase {
+  name: string;
+  kind: TokenOperationKind;
+  mutate(request: PrepareDispatchRequest): void;
+}
+
+function tokenTamperCases(): TokenTamperCase[] {
+  return [
+    {
+      name: "chain drift",
+      kind: "TOKEN_SEED_PURCHASE",
+      mutate(request) {
+        request.chainId = "tDVV";
+      }
+    },
+    {
+      name: "workflow stage drift",
+      kind: "TOKEN_CREATE",
+      mutate(request) {
+        immutableRecord(request).workflowStage = "PREREQUISITE";
+      }
+    },
+    {
+      name: "workflow id drift",
+      kind: "TOKEN_CREATE",
+      mutate(request) {
+        immutableRecord(request).workflowId = "workflow-tampered";
+      }
+    },
+    {
+      name: "summary drift",
+      kind: "TOKEN_CREATE",
+      mutate(request) {
+        readObject(immutableRecord(request).summary).action = "TOKEN_ISSUE";
+      }
+    },
+    {
+      name: "stale provider snapshot",
+      kind: "TOKEN_CREATE",
+      mutate(request) {
+        readObject(immutableRecord(request).providerSnapshot).expiresAt =
+          "2000-01-01T00:00:00.000Z";
+      }
+    },
+    {
+      name: "quote drift",
+      kind: "TOKEN_SEED_PURCHASE",
+      mutate(request) {
+        const snapshot = readObject(immutableRecord(request).providerSnapshot);
+        readObject(snapshot.quote).quoteId = "e".repeat(64);
+      }
+    },
+    {
+      name: "purchase cap drift",
+      kind: "TOKEN_SEED_PURCHASE",
+      mutate(request) {
+        readObject(immutableRecord(request).domainPayload).maxPayment = "1";
+      }
+    },
+    {
+      name: "contract-set drift",
+      kind: "TOKEN_SEED_PURCHASE",
+      mutate(request) {
+        const snapshot = readObject(immutableRecord(request).providerSnapshot);
+        readObject(snapshot.contracts).symbolRegister = syntheticAddress(10);
+      }
+    },
+    {
+      name: "payment approval spender drift",
+      kind: "TOKEN_SEED_PAYMENT_APPROVE",
+      mutate(request) {
+        readObject(immutableRecord(request).domainPayload).spender = syntheticAddress(11);
+      }
+    },
+    {
+      name: "SEED approval amount drift",
+      kind: "TOKEN_SEED_APPROVE",
+      mutate(request) {
+        const payload = readObject(immutableRecord(request).domainPayload);
+        readObject(payload.contractInput).amount = "2";
+      }
+    },
+    {
+      name: "confirmed prerequisite drift",
+      kind: "TOKEN_CREATE",
+      mutate(request) {
+        const payload = readObject(immutableRecord(request).domainPayload);
+        readObject(payload.confirmedSeed).purchasePrepareId = "prep_other_purchase";
+      }
+    },
+    {
+      name: "proxy issuer drift",
+      kind: "TOKEN_ISSUE",
+      mutate(request) {
+        const payload = readObject(immutableRecord(request).domainPayload);
+        readObject(payload.confirmedCreate).proxyIssuer = syntheticAddress(12);
+      }
+    },
+    {
+      name: "proxy hash drift",
+      kind: "TOKEN_ISSUE",
+      mutate(request) {
+        const payload = readObject(immutableRecord(request).domainPayload);
+        readObject(payload.confirmedCreate).proxyAccountHash = "f".repeat(64);
+      }
+    },
+    {
+      name: "issue recipient drift",
+      kind: "TOKEN_ISSUE",
+      mutate(request) {
+        const payload = readObject(immutableRecord(request).domainPayload);
+        const input = readObject(payload.contractInput);
+        readObject(input.issueInput).to = syntheticAddress(13);
+      }
+    }
+  ];
+}
+
+function immutableRecord(request: PrepareDispatchRequest): PublicJsonObject {
+  return request.immutablePayload as PublicJsonObject;
+}
 
 function tokenFixtures(): TokenFixture[] {
   const confirmedSeed = {
