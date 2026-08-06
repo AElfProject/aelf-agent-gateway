@@ -5,7 +5,7 @@ import type {
   EforestTokenAelfContracts,
   EforestTokenTdvvContracts
 } from "../config/domain-providers.js";
-import { parseAelfAddress } from "../domain/address.js";
+import { parseAelfAddress, resolveAelfAddressForChain } from "../domain/address.js";
 import { canonicalizePublicJson, type PublicJsonObject } from "../domain/domain-intent.js";
 import type { ChainId } from "../schemas/common.js";
 import type {
@@ -54,6 +54,7 @@ interface DomainProtobufTypes {
   createVetoProposalInput: ProtobufType;
   managerCreateTokenInput: ProtobufType;
   encodeAddress(bytes: Uint8Array): string;
+  decodeAddress(value: string): Uint8Array;
 }
 
 export interface DomainChainReadAdapterOptions {
@@ -223,7 +224,7 @@ export class DomainChainReadAdapter implements
     const issuedSupply = readIntegerText(tokenInfo, "supply", "issuedSupply", "issued");
     if (
       symbol !== input.symbol ||
-      tokenOwner !== input.ownerTdvv ||
+      !sameAelfAddress(tokenOwner, input.ownerTdvv, "tDVV") ||
       readText(tokenInfo, "tokenName") !== reviewedCreateInput.tokenName ||
       readBoundedInteger(tokenInfo, "decimals", 18) !== reviewedCreateInput.decimals ||
       readBoolean(tokenInfo, "isBurnable") !== reviewedCreateInput.isBurnable ||
@@ -234,11 +235,16 @@ export class DomainChainReadAdapter implements
     ) {
       throw tokenPrerequisiteError();
     }
+    const canonicalProxyIssuer = normalizeOfficialAddress(
+      this.protobuf,
+      proxyIssuer,
+      "tDVV"
+    );
     const proxy = await this.view(
       "tDVV",
       tdvvContracts.proxy,
       "GetProxyAccountByProxyAccountAddress",
-      { address: proxyIssuer }
+      { value: canonicalProxyIssuer.value }
     );
     const proxyAccountHash = readHashText(proxy, "proxyAccountHash");
 
@@ -247,7 +253,7 @@ export class DomainChainReadAdapter implements
       createPrepareId: input.createPrepareId,
       createTxId: input.createTxId,
       symbol,
-      proxyIssuer,
+      proxyIssuer: canonicalProxyIssuer.address,
       proxyAccountHash,
       totalSupply,
       issuedSupply
@@ -621,7 +627,10 @@ function createDaoProtobufTypes(): DomainProtobufTypes {
   const require = createRequire(import.meta.url);
   const aelfSdk = require("aelf-sdk") as {
     pbjs: { Root: { fromJSON(schema: unknown): { lookupType(name: string): ProtobufType } } };
-    utils: { encodeAddressRep(value: string): string };
+    utils: {
+      decodeAddressRep(value: string): string;
+      encodeAddressRep(value: string): string;
+    };
   };
   const root = aelfSdk.pbjs.Root.fromJSON({
     nested: {
@@ -677,8 +686,24 @@ function createDaoProtobufTypes(): DomainProtobufTypes {
     createTransferProposalInput: root.lookupType("CreateTransferProposalInput"),
     createVetoProposalInput: root.lookupType("CreateVetoProposalInput"),
     managerCreateTokenInput: root.lookupType("ManagerCreateTokenInput"),
-    encodeAddress: (bytes) => aelfSdk.utils.encodeAddressRep(Buffer.from(bytes).toString("hex"))
+    encodeAddress: (bytes) => aelfSdk.utils.encodeAddressRep(Buffer.from(bytes).toString("hex")),
+    decodeAddress: (value) => Buffer.from(aelfSdk.utils.decodeAddressRep(value), "hex")
   };
+}
+
+function normalizeOfficialAddress(
+  protobuf: DomainProtobufTypes,
+  value: string,
+  chainId: ChainId
+): Readonly<{ address: string; value: Uint8Array }> {
+  try {
+    const resolved = resolveAelfAddressForChain(value, chainId);
+    const bytes = protobuf.decodeAddress(resolved.baseAddress);
+    if (bytes.byteLength !== 32) throw tokenPrerequisiteError();
+    return Object.freeze({ address: resolved.address, value: bytes });
+  } catch {
+    throw tokenPrerequisiteError();
+  }
 }
 
 function proposalBasicInfoMessage(info: DaoProposalBasicInfo): Record<string, unknown> {

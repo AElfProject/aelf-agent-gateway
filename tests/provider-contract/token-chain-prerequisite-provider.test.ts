@@ -4,7 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { AelfNodeAdapter, AelfTransactionResult } from "../../src/adapters/aelf-node-adapter.js";
 import {
   ContractViewAdapter,
-  type ContractViewProvider,
+  OfficialAelfNodeContractViewProvider,
+  type AelfNodeContractViewSdk,
   type ContractViewProviderInput
 } from "../../src/adapters/contract-view-adapter.js";
 import { DomainChainReadAdapter } from "../../src/adapters/domain-chain-read-adapter.js";
@@ -16,13 +17,14 @@ const ownerBaseAddress = AElf.utils.encodeAddressRep(Buffer.alloc(32, 1).toStrin
 const ownerAelf = `ELF_${ownerBaseAddress}_AELF`;
 const ownerTdvv = `ELF_${ownerBaseAddress}_tDVV`;
 const otherOwnerAelf = `ELF_${AElf.utils.encodeAddressRep(Buffer.alloc(32, 2).toString("hex"))}_AELF`;
+const proxyIssuerBaseAddress = AElf.utils.encodeAddressRep(Buffer.alloc(32, 8).toString("hex"));
 const multiTokenAelf = address("B", "AELF");
 const symbolRegister = address("C", "AELF");
 const tokenAdapter = address("D", "AELF");
 const proxyAelf = address("E", "AELF");
 const multiTokenTdvv = address("F", "tDVV");
 const proxyTdvv = address("G", "tDVV");
-const proxyIssuer = address("H", "tDVV");
+const proxyIssuer = `ELF_${proxyIssuerBaseAddress}_tDVV`;
 const purchaseTxId = "1".repeat(64);
 const createTxId = "2".repeat(64);
 const proxyAccountHash = "3".repeat(64);
@@ -152,9 +154,10 @@ describe("production Token chain prerequisite reader", () => {
         chainId: "tDVV",
         contractAddress: proxyTdvv,
         methodName: "GetProxyAccountByProxyAccountAddress",
-        params: { address: proxyIssuer }
+        params: { value: Buffer.alloc(32, 8) }
       }
     ]);
+    expect(harness.proxyAddressBytes).toEqual([Buffer.alloc(32, 8)]);
   });
 
   it("rejects an unrelated confirmed TokenAdapter transaction before current-state views", async () => {
@@ -269,8 +272,9 @@ describe("production Token chain prerequisite reader", () => {
       chainId: "tDVV",
       contractAddress: proxyTdvv,
       methodName: "GetProxyAccountByProxyAccountAddress",
-      params: { address: proxyIssuer }
+      params: { value: Buffer.alloc(32, 8) }
     });
+    expect(harness.proxyAddressBytes).toEqual([Buffer.alloc(32, 8)]);
   });
 
   it.each([
@@ -295,6 +299,8 @@ describe("production Token chain prerequisite reader", () => {
         symbol: "AGENT"
       })
     ).rejects.toThrow(/confirmed Token prerequisite/u);
+    expect(harness.views.at(-1)?.methodName).toBe("GetProxyAccountByProxyAccountAddress");
+    expect(harness.proxyAddressBytes).toEqual([Buffer.alloc(32, 8)]);
   });
 
   it.each([
@@ -343,6 +349,9 @@ describe("production Token chain prerequisite reader", () => {
     ["wrong create target", { createTransaction: { to: symbolRegister } }],
     ["missing side-chain token", { tokenInfoSymbol: "OTHER" }],
     ["wrong side-chain owner", { tokenOwner: address("Z", "tDVV") }],
+    ["wrong-chain side-chain owner", { tokenOwner: ownerAelf }],
+    ["malformed proxy issuer", { proxyIssuer: "not an aelf address" }],
+    ["wrong-chain proxy issuer", { proxyIssuer: `ELF_${proxyIssuerBaseAddress}_AELF` }],
     ["wrong proxy hash", { proxyHash: "not-a-hash" }],
     ["issued above supply", { totalSupply: "99", issuedSupply: "100" }]
   ] as const)("fails closed for %s create evidence", async (_name, override) => {
@@ -451,6 +460,7 @@ function createHarness(options: {
   tokenIsBurnable?: boolean;
   tokenExternalInfo?: typeof createInput.externalInfo;
   tokenOwner?: string;
+  proxyIssuer?: string;
   proxyHash?: unknown;
   totalSupply?: string;
   issuedSupply?: string;
@@ -458,6 +468,7 @@ function createHarness(options: {
   createInput?: typeof createInput;
 } = {}) {
   const views: ContractViewProviderInput[] = [];
+  const proxyAddressBytes: Buffer[] = [];
   const node: AelfNodeAdapter = {
     getTransactionResult: vi.fn(async (input) => {
       if (input.txId === purchaseTxId) {
@@ -483,45 +494,72 @@ function createHarness(options: {
       });
     })
   };
-  const provider: ContractViewProvider = {
-    async viewContract(input) {
-      views.push(input);
+  const sdk: AelfNodeContractViewSdk = {
+    async callContractView(input) {
+      views.push({
+        chainId: input.chainId,
+        contractAddress: input.contractAddress,
+        methodName: input.methodName,
+        params: input.params
+      });
       if (input.chainId === "AELF" && input.methodName === "GetTokenInfo") {
-        return {
+        return officialViewResponse({
           symbol: options.seedInfoSymbol ?? "SEED-321",
-          issuer: ownerAelf,
+          issuer: ownerBaseAddress,
           totalSupply: "1",
           supply: "1"
-        };
+        });
       }
       if (input.chainId === "AELF" && input.methodName === "GetBalance") {
-        return { balance: options.seedBalance ?? "1" };
+        return officialViewResponse({ balance: options.seedBalance ?? "1" });
       }
       if (input.chainId === "tDVV" && input.methodName === "GetTokenInfo") {
-        return {
+        return officialViewResponse({
           symbol: options.tokenInfoSymbol ?? "AGENT",
           tokenName: options.tokenName ?? createInput.tokenName,
           decimals: options.tokenDecimals ?? createInput.decimals,
           isBurnable: options.tokenIsBurnable ?? createInput.isBurnable,
           externalInfo: options.tokenExternalInfo ?? createInput.externalInfo,
-          issuer: proxyIssuer,
-          owner: options.tokenOwner ?? ownerTdvv,
+          issuer: options.proxyIssuer ?? proxyIssuerBaseAddress,
+          owner: options.tokenOwner ?? ownerBaseAddress,
           totalSupply: options.totalSupply ?? "1000",
           supply: options.issuedSupply ?? "100"
-        };
+        });
       }
       if (input.methodName === "GetProxyAccountByProxyAccountAddress") {
-        return { proxyAccountHash: options.proxyHash ?? proxyAccountHash };
+        const encoded = encodeOfficialAddress(input.params);
+        if (encoded.byteLength !== 34) throw new Error("Official Address input encoded empty");
+        const decoded = officialAddressType.decode(encoded) as { value: Uint8Array };
+        proxyAddressBytes.push(Buffer.from(decoded.value));
+        return officialViewResponse({
+          proxyAccountHash: options.proxyHash ?? { value: Buffer.from(proxyAccountHash, "hex") }
+        });
       }
       throw new Error(`Unexpected contract view ${input.chainId}:${input.methodName}`);
     }
   };
+  const provider = new OfficialAelfNodeContractViewProvider({
+    aelfRpcUrl: "https://aelf-node.example/",
+    tdvvRpcUrl: "https://tdvv-node.example/",
+    sdk
+  });
   const adapter = new DomainChainReadAdapter({
     contractView: new ContractViewAdapter(provider),
     config: tokenProviderConfig(),
     aelfNode: node
   });
-  return { adapter, node, views };
+  return { adapter, node, views, proxyAddressBytes };
+}
+
+function officialViewResponse(data: unknown) {
+  return { ok: true, data, traceId: "official-token-view" };
+}
+
+function encodeOfficialAddress(input: Record<string, unknown>): Buffer {
+  const message = officialAddressType.fromObject(input);
+  const error = officialAddressType.verify(message);
+  if (error !== null) throw new Error(error);
+  return Buffer.from(officialAddressType.encode(message).finish());
 }
 
 function encodeCreateInput(input: typeof createInput): string {
@@ -567,6 +605,7 @@ const tokenAdapterCodec = AElf.pbjs.Root.fromJSON({
     }
   }
 });
+const officialAddressType = tokenAdapterCodec.lookupType("Address");
 
 function transaction(override: Partial<AelfTransactionResult>): AelfTransactionResult {
   return {
