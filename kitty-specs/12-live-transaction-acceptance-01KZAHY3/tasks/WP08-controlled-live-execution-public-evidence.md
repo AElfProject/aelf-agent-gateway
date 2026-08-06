@@ -38,7 +38,7 @@ subtasks:
 - T046
 - T047
 - T048
-agent: codex
+agent: "codex"
 history: []
 agent_profile: human-in-charge
 authoritative_surface: docs/
@@ -54,6 +54,7 @@ owned_files:
 - docs/live-transaction-acceptance-report.md
 role: human-in-charge
 tags: []
+shell_pid: "82955"
 ---
 
 # Work Package Prompt: WP08 – Controlled Live Execution and Public Evidence
@@ -380,3 +381,7 @@ Review this WP as high-risk human-controlled evidence, not as an ordinary docume
 10. Verify the private ledger itself is absent from Git and was reported as owner-only mode `0600` outside the repository.
 11. Confirm final runtime evidence proves writes disabled, all domain flags false, NyxID restored, and read-only doctors healthy.
 12. Reject completion if an external gap was hidden, a cap was inferred, a `PASS` was fabricated, or safe-default restoration is not independently demonstrated.
+
+## Activity Log
+
+- 2026-08-06T19:58:14Z – codex – shell_pid=82955 – Started implementation via action command
