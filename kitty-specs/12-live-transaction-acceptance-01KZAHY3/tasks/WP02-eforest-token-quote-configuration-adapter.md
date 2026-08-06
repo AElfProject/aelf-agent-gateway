@@ -21,7 +21,7 @@ subtasks:
 - T010
 - T011
 - T012
-agent: codex
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/adapters/eforest-adapter.ts
@@ -41,6 +41,7 @@ owned_files:
 - tests/provider-contract/domain-provider-bundles.test.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # WP02: eForest Token quote and configuration adapter
@@ -503,3 +504,7 @@ Finally, demand explicit evidence for the mission safety contract:
 - this WP itself produces zero on-chain effects.
 
 Reject the WP if the implementation widens provider capability for convenience, relies on floating-point cap comparisons, leaks provider-native data, silently falls back on provider defaults, or relaxes a RED test to match unsafe behavior.
+
+## Activity Log
+
+- 2026-08-06T06:07:42Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
