@@ -217,6 +217,10 @@ export interface GatewayLiveCompositionDependencies {
   loadConfig(input: NodeJS.ProcessEnv): RuntimeConfig;
   openRepositoryBundle(): Promise<RepositoryBundle>;
   createAelfNodeAdapter(): AelfNodeAdapter;
+  observeGatewayRequest?(request: {
+    readonly method: "GET" | "POST";
+    readonly url: string;
+  }): void;
   readonly appOptions?: Omit<
     BuildAppOptions,
     "runtimeConfig" | "repositoryBundle" | "aelfNodeAdapter" | "database"
@@ -590,6 +594,7 @@ async function composeGatewayLiveRuntime(
     url: string,
     payload?: Readonly<Record<string, unknown>>
   ): Promise<{ readonly statusCode: number; readonly body: Record<string, unknown> }> => {
+    dependencies.observeGatewayRequest?.({ method, url });
     const response = await app.inject({ method, url, headers, ...(payload === undefined ? {} : { payload }) });
     const body = planRecord(response.json() as unknown, "Gateway response");
     return { statusCode: response.statusCode, body };

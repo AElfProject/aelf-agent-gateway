@@ -43,6 +43,20 @@ const destination = "ELF_LIVEDESTINATION12345_tDVV";
 const txId = "c".repeat(64);
 const now = new Date("2030-01-01T00:00:00.000Z");
 
+interface RestartDurableSnapshot {
+  readonly intentCount: number;
+  readonly dispatchCount: number;
+  readonly transactionCount: number;
+  readonly effectCount: number;
+  readonly typedEffect: {
+    readonly confirmationId: string;
+    readonly valueRaw: string;
+    readonly allowanceRaw: string;
+    readonly feeRaw: string;
+    readonly effectCount: number;
+  };
+}
+
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(async (root) => rm(root, { recursive: true, force: true })));
 });
@@ -153,10 +167,45 @@ describe("production live acceptance composition", () => {
     const childReport = JSON.parse(child.stdout) as {
       readonly pid: number;
       readonly result: { readonly mode: string; readonly rollbackVerified: boolean };
+      readonly gatewayWritePosts: { readonly prepare: number; readonly send: number };
+      readonly workerNonHealthCalls: number;
+      readonly durableBefore: RestartDurableSnapshot;
+      readonly durableAfter: RestartDurableSnapshot;
+      readonly persistedControl: {
+        readonly mode: string;
+        readonly stopReason: string;
+        readonly activeDomain: string | null;
+        readonly rollbackVerified: boolean;
+      };
+      readonly restartPolicy: string;
     };
     expect(childReport.pid).not.toBe(process.pid);
     expect(childReport.result).toMatchObject({ mode: "STOPPED", rollbackVerified: true });
+    expect(childReport.gatewayWritePosts).toEqual({ prepare: 0, send: 0 });
+    expect(childReport.workerNonHealthCalls).toBe(0);
+    expect(childReport.durableBefore).toEqual({
+      intentCount: 1,
+      dispatchCount: 1,
+      transactionCount: 1,
+      effectCount: 1,
+      typedEffect: {
+        confirmationId: txId,
+        valueRaw: "800000",
+        allowanceRaw: "0",
+        feeRaw: "50000",
+        effectCount: 1
+      }
+    });
+    expect(childReport.durableAfter).toEqual(childReport.durableBefore);
+    expect(childReport.persistedControl).toEqual({
+      mode: "STOPPED",
+      stopReason: "UNKNOWN_DISPATCH",
+      activeDomain: null,
+      rollbackVerified: true
+    });
+    expect(childReport.restartPolicy).toBe("RECONCILE_ONLY");
     const recovered = await restartRepository.load();
+    expect(recovered).toMatchObject(childReport.persistedControl);
     expect(recovered.cases.find(({ caseId }) => caseId === "CORE-01")).toMatchObject({
       status: "PASS",
       dispatchState: "CONFIRMED",
@@ -622,6 +671,7 @@ async function runFreshProcess(input: {
 }): Promise<{ readonly exitCode: number | null; readonly stdout: string; readonly stderr: string }> {
   const script = `
     import { readFile } from "node:fs/promises";
+    import { closeDatabaseClient, createDatabaseClient } from "./src/db/client.ts";
     import { bootstrapRepositoryBundle } from "./src/db/migrate.ts";
     import { createDefaultLiveCliComposition, createPrivateLedgerRepository, runLiveAcceptance } from "./scripts/live-acceptance.ts";
     import { LIVE_DOMAINS } from "./src/domain/live-acceptance.ts";
@@ -631,8 +681,14 @@ async function runFreshProcess(input: {
     const runtimeConfig = ${JSON.stringify(serializableRuntimeConfig())};
     runtimeConfig.identity.adminSubjectIds = new Set([owner]);
     runtimeConfig.domainProviders = loadDomainProviderConfig({});
+    const abortController = new AbortController();
+    const gatewayWritePosts = { prepare: 0, send: 0 };
+    let workerNonHealthCalls = 0;
     const worker = { async request(request) {
-      if (request.method !== "health") throw new Error("fresh restart attempted a write");
+      if (request.method !== "health") {
+        workerNonHealthCalls += 1;
+        throw new Error("fresh restart attempted a worker write");
+      }
       return { version: 1, requestId: request.requestId, ok: true, result: { healthy: true, protocolVersion: 1, journalReady: true, methods: ["health"] } };
     }};
     const adapter = { async getTransactionResult(input) { return {
@@ -640,10 +696,45 @@ async function runFreshProcess(input: {
       transactionEffect: { schemaVersion: 1, confirmationId: txId, operation: "TRANSFER", valueRaw: "800000", allowanceRaw: "0", feeRaw: "50000", effectCount: 1, symbol: "ELF", decimals: 8 },
       rawDetails: { diagnostic: "typed-boundary-only" }
     }; }};
+    const readDurableSnapshot = async () => {
+      const database = await createDatabaseClient({
+        filename: ${JSON.stringify(input.databasePath)},
+        readonly: true
+      });
+      try {
+        const intent = await database.get("SELECT COUNT(*) AS count FROM tx_intents");
+        const dispatch = await database.get("SELECT COUNT(*) AS count FROM tx_dispatches");
+        const transaction = await database.get("SELECT COUNT(*) AS count FROM (SELECT tx_id FROM tx_intents WHERE tx_id IS NOT NULL UNION SELECT tx_id FROM tx_dispatches WHERE tx_id IS NOT NULL)");
+        const observed = await adapter.getTransactionResult({ chainId: "tDVV", txId });
+        const effect = observed.transactionEffect;
+        if (effect === undefined) throw new Error("fresh restart typed effect is unavailable");
+        return {
+          intentCount: Number(intent?.count ?? -1),
+          dispatchCount: Number(dispatch?.count ?? -1),
+          transactionCount: Number(transaction?.count ?? -1),
+          effectCount: effect.effectCount,
+          typedEffect: {
+            confirmationId: effect.confirmationId,
+            valueRaw: effect.valueRaw,
+            allowanceRaw: effect.allowanceRaw,
+            feeRaw: effect.feeRaw,
+            effectCount: effect.effectCount
+          }
+        };
+      } finally {
+        await closeDatabaseClient(database);
+      }
+    };
     const composition = createDefaultLiveCliComposition({
       loadConfig: () => runtimeConfig,
       openRepositoryBundle: () => bootstrapRepositoryBundle({ sqlite: { filename: ${JSON.stringify(input.databasePath)} } }),
       createAelfNodeAdapter: () => adapter,
+      observeGatewayRequest(request) {
+        if (request.method !== "POST") return;
+        if (request.url.endsWith("/prepare")) gatewayWritePosts.prepare += 1;
+        if (request.url.endsWith("/send")) gatewayWritePosts.send += 1;
+        if (request.url.endsWith("/prepare") || request.url.endsWith("/send")) abortController.abort();
+      },
       appOptions: {
         portkeyEoaProvider: { async createWallet() { throw new Error("not used"); }, async getBalance(input) { return { ...input, rawAmount: "100000000", decimals: 8 }; } },
         providerWorkerClient: worker,
@@ -655,13 +746,41 @@ async function runFreshProcess(input: {
     });
     const plan = JSON.parse(await readFile(${JSON.stringify(input.planPath)}, "utf8"));
     const session = await composition.composeRuntime(plan);
+    const privateRepository = createPrivateLedgerRepository({
+      ledgerPath: ${JSON.stringify(input.ledgerPath)},
+      repositoryRoot: process.cwd()
+    });
     try {
+      const durableBefore = await readDurableSnapshot();
       const result = await runLiveAcceptance({
-        request: { execute: true, runId: plan.runId, revision: plan.revision, targetChain: "tDVV", rollbackSnapshot: { gatewayWriteMode: "disabled", approvalProvider: "NYXID", domainWriteFlags: LIVE_DOMAINS.map((domain) => ({ domain, enabled: false })) }, normalCapRaw: plan.normalCapRaw, localHumanAcknowledged: true, mobileDeliveryUnusedAcknowledged: true, approvalProvider: "LOCAL", decisionOwner: owner, intentOwner: owner, cases: plan.cases },
+        request: { execute: true, runId: plan.runId, revision: plan.revision, targetChain: "tDVV", rollbackSnapshot: { gatewayWriteMode: "disabled", approvalProvider: "NYXID", domainWriteFlags: LIVE_DOMAINS.map((domain) => ({ domain, enabled: false })) }, normalCapRaw: plan.normalCapRaw, localHumanAcknowledged: true, mobileDeliveryUnusedAcknowledged: true, approvalProvider: "LOCAL", decisionOwner: owner, intentOwner: owner, cases: plan.cases, abortSignal: abortController.signal },
         runtime: session.runtime,
-        repository: createPrivateLedgerRepository({ ledgerPath: ${JSON.stringify(input.ledgerPath)}, repositoryRoot: process.cwd() })
+        repository: privateRepository
       });
-      process.stdout.write(JSON.stringify({ pid: process.pid, result }));
+      const durableAfter = await readDurableSnapshot();
+      const persisted = await privateRepository.load();
+      const persistedControl = {
+        mode: persisted.mode,
+        stopReason: persisted.stopReason,
+        activeDomain: persisted.activeDomain,
+        rollbackVerified: persisted.rollbackVerified
+      };
+      const restartPolicy = gatewayWritePosts.prepare === 0 &&
+        gatewayWritePosts.send === 0 &&
+        workerNonHealthCalls === 0 &&
+        persisted.stopReason === "UNKNOWN_DISPATCH"
+        ? "RECONCILE_ONLY"
+        : "WRITE_ATTEMPTED";
+      process.stdout.write(JSON.stringify({
+        pid: process.pid,
+        result,
+        gatewayWritePosts,
+        workerNonHealthCalls,
+        durableBefore,
+        durableAfter,
+        persistedControl,
+        restartPolicy
+      }));
     } finally { await session.close(); }
   `;
   return await new Promise((resolveResult) => {
