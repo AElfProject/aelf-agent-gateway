@@ -25,7 +25,7 @@ subtasks:
 - T040
 - T041
 - T042
-agent: "codex:gpt-5.6-sol:curator-carla:curator"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: curator-carla
 authoritative_surface: docs/
@@ -367,3 +367,5 @@ Review this package as a safety and truthfulness contract, not a prose polish ch
 ## Activity Log
 
 - 2026-08-06T18:50:25Z – codex:gpt-5.6-sol:curator-carla:curator – shell_pid=82955 – Assigned agent via action command
+- 2026-08-06T19:17:01Z – codex:gpt-5.6-sol:curator-carla:curator – shell_pid=82955 – Ready for review: exact-72 bilingual catalog, runbook, operator/checklist/workflow docs, and completion contracts complete. Focused/docs/catalog/security/typecheck/contract/completion/dependency gates pass; full release reached nyxid-approval-doctor and is externally gated by NYX_LOGIN_REQUIRED and RUNTIME_READINESS_UNAVAILABLE.
+- 2026-08-06T19:18:21Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
