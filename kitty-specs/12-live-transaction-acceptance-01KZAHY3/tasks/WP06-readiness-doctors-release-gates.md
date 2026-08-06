@@ -40,7 +40,6 @@ owned_files:
 - scripts/verify-nyxid-catalog.ts
 - tests/contract/operator-readiness-openapi.test.ts
 - tests/integration/operator-readiness.test.ts
-- tests/integration/write-mode-completeness.test.ts
 - tests/ops/domain-provider-doctor.test.ts
 - tests/ops/nyxid-approval-doctor.test.ts
 - tests/ops/release-gate.test.ts
