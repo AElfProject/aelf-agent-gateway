@@ -16,7 +16,6 @@
         "src/domain/approval-projection.ts",
         "src/domain/domain-intent.ts",
         "src/domain/token-operation.ts",
-        "tests/contract/approval-provider-contract.test.ts",
         "tests/integration/postgres-approval-delivery.test.ts",
         "tests/integration/repositories.test.ts",
         "tests/integration/repository-contract.test.ts",
@@ -88,48 +87,26 @@
       "parallel_group": 1
     },
     {
-      "lane_id": "lane-e",
-      "wp_ids": [
-        "WP05"
-      ],
-      "write_scope": [
-        "contracts/live-evidence.schema.json",
-        "package.json",
-        "scripts/live-acceptance.ts",
-        "scripts/publish-live-evidence.ts",
-        "src/domain/live-acceptance.ts",
-        "tests/ops/live-acceptance-runner.test.ts",
-        "tests/security/live-evidence-boundary.test.ts",
-        "tests/unit/live-acceptance-budget.test.ts",
-        "tests/unit/live-evidence-sanitizer.test.ts"
-      ],
-      "predicted_surfaces": [
-        "api",
-        "artifact-rendering",
-        "legacy-cleanup",
-        "workspace"
-      ],
-      "depends_on_lanes": [
-        "lane-a",
-        "lane-d"
-      ],
-      "parallel_group": 1
-    },
-    {
       "lane_id": "lane-c",
       "wp_ids": [
         "WP03"
       ],
       "write_scope": [
-        "src/app.ts",
+        "src/adapters/domain-chain-read-adapter.ts",
+        "src/adapters/token-budget-authorization-adapter.ts",
+        "src/config/env.ts",
+        "src/config/token-budget-authorization.ts",
         "src/domain/nyxid-catalog-contract.ts",
         "src/routes/token-lifecycle.ts",
         "src/schemas/token-lifecycle.ts",
         "src/services/token-lifecycle-service.ts",
+        "tests/contract/approval-provider-contract.test.ts",
         "tests/contract/nyxid-catalog.test.ts",
         "tests/contract/token-lifecycle-openapi.test.ts",
-        "tests/integration/runtime-composition.test.ts",
-        "tests/integration/token-lifecycle-prepare-send.test.ts"
+        "tests/integration/token-dispatch-exactly-once.test.ts",
+        "tests/integration/token-lifecycle-prepare-send.test.ts",
+        "tests/provider-contract/token-chain-prerequisite-provider.test.ts",
+        "tests/unit/token-budget-authorization-adapter.test.ts"
       ],
       "predicted_surfaces": [
         "api",
@@ -146,19 +123,62 @@
       "parallel_group": 2
     },
     {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "contracts/live-evidence.schema.json",
+        "package.json",
+        "scripts/live-acceptance.ts",
+        "scripts/publish-live-evidence.ts",
+        "src/adapters/aelf-node-adapter.ts",
+        "src/app.ts",
+        "src/config/write-mode.ts",
+        "src/domain/live-acceptance.ts",
+        "src/domain/transaction-effect.ts",
+        "src/plugins/write-mode.ts",
+        "src/schemas/transaction.ts",
+        "src/services/chain-query-service.ts",
+        "tests/integration/runtime-composition.test.ts",
+        "tests/integration/transaction-result.test.ts",
+        "tests/integration/write-mode-completeness.test.ts",
+        "tests/ops/live-acceptance-production-composition.test.ts",
+        "tests/ops/live-acceptance-runner.test.ts",
+        "tests/security/live-evidence-boundary.test.ts",
+        "tests/unit/aelf-node-adapter.test.ts",
+        "tests/unit/live-acceptance-budget.test.ts",
+        "tests/unit/live-evidence-sanitizer.test.ts",
+        "vitest.config.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "legacy-cleanup",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-a",
+        "lane-c",
+        "lane-d"
+      ],
+      "parallel_group": 3
+    },
+    {
       "lane_id": "lane-f",
       "wp_ids": [
         "WP06"
       ],
       "write_scope": [
         "scripts/domain-provider-doctor.ts",
+        "scripts/nyxid-approval-doctor.ts",
         "scripts/release-gate.ts",
         "scripts/verify-nyxid-catalog.ts",
         "src/services/operator-readiness-service.ts",
         "tests/contract/operator-readiness-openapi.test.ts",
         "tests/integration/operator-readiness.test.ts",
-        "tests/integration/write-mode-completeness.test.ts",
         "tests/ops/domain-provider-doctor.test.ts",
+        "tests/ops/nyxid-approval-doctor.test.ts",
         "tests/ops/release-gate.test.ts",
         "tests/security/production-readiness-boundary.test.ts"
       ],
@@ -174,7 +194,7 @@
         "lane-d",
         "lane-e"
       ],
-      "parallel_group": 3
+      "parallel_group": 4
     },
     {
       "lane_id": "lane-g",
@@ -206,7 +226,7 @@
         "lane-e",
         "lane-f"
       ],
-      "parallel_group": 4
+      "parallel_group": 5
     },
     {
       "lane_id": "lane-planning",
@@ -224,10 +244,10 @@
       "depends_on_lanes": [
         "lane-g"
       ],
-      "parallel_group": 5
+      "parallel_group": 6
     }
   ],
-  "computed_at": "2026-08-06T06:52:53.058619+00:00",
+  "computed_at": "2026-08-06T13:32:00.298516+00:00",
   "computed_from": "dependency_graph+ownership",
   "planning_artifact_wps": [
     "WP08"

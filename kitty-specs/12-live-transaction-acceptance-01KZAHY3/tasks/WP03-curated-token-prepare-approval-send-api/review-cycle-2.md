@@ -1,14 +1,3 @@
----
-affected_files: []
-cycle_number: 2
-mission_slug: 12-live-transaction-acceptance-01KZAHY3
-reproduction_command:
-reviewed_at: '2026-08-06T11:42:45Z'
-reviewer_agent: unknown
-verdict: rejected
-wp_id: WP03
----
-
 # WP03 Review Cycle 2
 
 ## Verdict: REJECTED

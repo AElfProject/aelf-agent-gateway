@@ -9,6 +9,10 @@ reviewed_at: '2026-08-06T15:05:00Z'
 reviewer_agent: reviewer-renata
 verdict: rejected
 wp_id: WP05
+review_artifact_override_at: "2026-08-06T15:38:35Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP05"
+review_artifact_override_reason: "Review passed: independent cycle 5 evidence supersedes rejected cycle 4 artifact; restart guard mutation is red, fresh child zero-write durable invariants and all WP05 gates passed"
 ---
 
 **Issue 1 [P1] - The fresh-process restart test is not deletion-sensitive to the guard that prevents restart writes.**
