@@ -1,0 +1,225 @@
+{
+  "version": 1,
+  "mission_slug": "12-live-transaction-acceptance-01KZAHY3",
+  "mission_id": "01KZAHY3SWFZQ8QCY9823MHHX6",
+  "mission_branch": "kitty/mission-12-live-transaction-acceptance-01KZAHY3",
+  "target_branch": "codex/12-live-transaction-acceptance",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "src/db/migrate.ts",
+        "src/db/schema.ts",
+        "src/domain/domain-intent.ts",
+        "src/domain/token-operation.ts",
+        "tests/integration/repositories.test.ts",
+        "tests/unit/domain-intent.test.ts",
+        "tests/unit/token-operation-policy.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "scripts/build-provider-skills.mjs",
+        "scripts/provider-skill-entrypoints/eforest.ts",
+        "src/adapters/eforest-adapter.ts",
+        "src/adapters/eforest-runtime-sdk.ts",
+        "src/config/domain-providers.ts",
+        "src/config/provider-endpoints.ts",
+        "tests/provider-contract/domain-provider-bundles.test.ts",
+        "tests/provider-contract/token-quote-provider.test.ts",
+        "tests/unit/domain-provider-config.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "provider-worker/providers/domain-contract-planner.ts",
+        "provider-worker/providers/eoa.ts",
+        "provider-worker/rpc.ts",
+        "src/adapters/provider-worker-contract.ts",
+        "tests/failpoint/dispatch-crash-matrix.test.ts",
+        "tests/integration/domain-dispatch-exactly-once.test.ts",
+        "tests/provider-contract/domain-worker-planner.test.ts",
+        "tests/provider-contract/provider-worker-rpc.test.ts",
+        "tests/provider-contract/token-worker-dispatch.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "package.json",
+        "scripts/live-acceptance.ts",
+        "scripts/publish-live-evidence.ts",
+        "src/domain/live-acceptance.ts",
+        "tests/ops/live-acceptance-runner.test.ts",
+        "tests/security/live-evidence-boundary.test.ts",
+        "tests/unit/live-acceptance-budget.test.ts",
+        "tests/unit/live-evidence-sanitizer.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "legacy-cleanup",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "src/app.ts",
+        "src/domain/nyxid-catalog-contract.ts",
+        "src/routes/token-lifecycle.ts",
+        "src/schemas/token-lifecycle.ts",
+        "src/services/token-lifecycle-service.ts",
+        "tests/contract/nyxid-catalog.test.ts",
+        "tests/contract/token-lifecycle-openapi.test.ts",
+        "tests/integration/runtime-composition.test.ts",
+        "tests/integration/token-lifecycle-prepare-send.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup",
+        "tests",
+        "tracker-integration",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-a",
+        "lane-b",
+        "lane-d"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-f",
+      "wp_ids": [
+        "WP06"
+      ],
+      "write_scope": [
+        "scripts/domain-provider-doctor.ts",
+        "scripts/release-gate.ts",
+        "scripts/verify-nyxid-catalog.ts",
+        "src/services/operator-readiness-service.ts",
+        "tests/contract/operator-readiness-openapi.test.ts",
+        "tests/integration/operator-readiness.test.ts",
+        "tests/integration/write-mode-completeness.test.ts",
+        "tests/ops/domain-provider-doctor.test.ts",
+        "tests/ops/release-gate.test.ts",
+        "tests/security/production-readiness-boundary.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "tests",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c",
+        "lane-d",
+        "lane-e"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-g",
+      "wp_ids": [
+        "WP07"
+      ],
+      "write_scope": [
+        "README.md",
+        "README.zh-CN.md",
+        "docs/live-transaction-acceptance.md",
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/output/README.md",
+        "docs/v0.3.0-agent-capabilities-live-checklist.md",
+        "docs/workflow-approval-catalog.md",
+        "docs/workflow-interaction-guide.md",
+        "scripts/generate-api-docs.ts",
+        "tests/contract/completion-audit.test.ts",
+        "tests/contract/readme-api-sync.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "app-shell",
+        "artifact-rendering",
+        "legacy-cleanup",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-c",
+        "lane-e",
+        "lane-f"
+      ],
+      "parallel_group": 4
+    },
+    {
+      "lane_id": "lane-planning",
+      "wp_ids": [
+        "WP08"
+      ],
+      "write_scope": [
+        "docs/live-transaction-acceptance-report.md",
+        "docs/live-transaction-evidence.json",
+        "docs/live-transaction-evidence.md"
+      ],
+      "predicted_surfaces": [
+        "planning"
+      ],
+      "depends_on_lanes": [
+        "lane-g"
+      ],
+      "parallel_group": 5
+    }
+  ],
+  "computed_at": "2026-08-06T04:08:01.837914+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": [
+    "WP08"
+  ]
+}
