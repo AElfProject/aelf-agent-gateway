@@ -47,7 +47,11 @@ import {
 } from "./config/approval-provider.js";
 import { loadGatewayPolicyConfig, pinoRedactionPaths, type GatewayPolicyConfig } from "./config/policy.js";
 import { defaultTxPollerConfig, loadTxPollerConfig, type TxPollerConfig } from "./config/poller.js";
-import { loadGatewayWriteMode, type GatewayWriteMode } from "./config/write-mode.js";
+import {
+  loadGatewayWriteMode,
+  resolveGatewayWriteDomain,
+  type GatewayWriteMode
+} from "./config/write-mode.js";
 import { loadTokenBudgetAuthorizationConfig } from "./config/token-budget-authorization.js";
 import {
   loadReadProviderEndpointConfig,
@@ -722,7 +726,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await registerOpenApiPlugin(app);
   await registerMetricsPlugin(app);
   await registerAuthPlugin(app, config, identityService);
-  await registerWriteModePlugin(app, writeMode);
+  await registerWriteModePlugin(
+    app,
+    writeMode,
+    runtimeConfig !== undefined || config.nodeEnv === "production" || !hasProviderWriteEnabled(domainProviderConfig)
+      ? resolveGatewayWriteDomain(writeMode, domainProviderConfig)
+      : undefined
+  );
   app.decorate("extensionSeams", extensionSeams);
   registerAuditService(app, auditService);
   registerAuditHooks(app);
@@ -749,6 +759,15 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await registerTransactionRoutes(app, createChainQueryService(aelfNodeAdapter));
 
   return app;
+}
+
+function hasProviderWriteEnabled(config: DomainProviderConfig): boolean {
+  return [
+    ...Object.values(config.awaken.chains),
+    ...Object.values(config.tomorrowDao.chains),
+    ...Object.values(config.eforest.chains),
+    ...Object.values(config.eforest.token?.chains ?? {})
+  ].some(({ writeEnabled }) => writeEnabled);
 }
 
 interface DisposableReadProvider {

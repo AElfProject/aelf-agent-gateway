@@ -5,6 +5,7 @@ import {
   type AelfTransactionResult
 } from "../adapters/aelf-node-adapter.js";
 import { redactSecrets } from "../domain/secret-redaction.js";
+import { copyConfirmedTransactionEffect } from "../domain/transaction-effect.js";
 import { chainIdValues, type ChainId } from "../schemas/common.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 
@@ -74,6 +75,13 @@ function redactTransactionResult(result: AelfTransactionResult): AelfTransaction
   assignIfPresent(redacted, "from", redactedString(result.from));
   assignIfPresent(redacted, "to", redactedString(result.to));
   assignIfPresent(redacted, "errorMessage", redactedString(result.errorMessage));
+  assignIfPresent(
+    redacted,
+    "transactionEffect",
+    result.transactionEffect === undefined
+      ? undefined
+      : copyConfirmedTransactionEffect(result.transactionEffect)
+  );
 
   return redacted;
 }
