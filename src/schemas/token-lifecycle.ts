@@ -88,8 +88,6 @@ export interface TokenIntentPublic {
   status: string;
   operation: TokenLifecycleOperation;
   stage: "PREREQUISITE" | "TARGET";
-  workflowId?: string;
-  walletId: string;
   chainId: ChainId;
   riskLevel: "HIGH";
   approvalRequired: boolean;
@@ -328,6 +326,53 @@ const tokenOperationSchema = {
   ]
 } as const;
 
+const tokenIntentPublicSummarySchema = {
+  type: "object",
+  properties: {
+    symbol: tokenSymbolSchema,
+    priceSymbol: { type: "string", const: "ELF" },
+    paymentAmount: canonicalPositiveDecimalSchema,
+    paymentDecimals: { type: "integer", minimum: 0, maximum: 18 },
+    allowanceMode: { type: "string", const: "exact" },
+    quoteId: digestSchema,
+    quotedAt: dateTimeSchema,
+    quoteExpiresAt: dateTimeSchema,
+    contractSetHash: digestSchema,
+    maximumPayment: canonicalPositiveDecimalSchema,
+    approvedTokenCap: canonicalPositiveDecimalSchema,
+    projectedExposure: canonicalPositiveDecimalSchema,
+    expectedFee: canonicalPositiveDecimalSchema,
+    reserve: canonicalPositiveDecimalSchema,
+    expectedPrerequisiteCount: { type: "integer", minimum: 0, maximum: 4 },
+    prerequisitePrepareId: {
+      anyOf: [identifierSchema, { type: "null" }]
+    },
+    deadline: dateTimeSchema,
+    tokenName: { type: "string", minLength: 1, maxLength: 128 },
+    seedSymbol: {
+      type: "string",
+      minLength: 6,
+      maxLength: 21,
+      pattern: "^SEED-[1-9][0-9]{0,15}$"
+    },
+    totalSupply: canonicalPositiveIntegerSchema,
+    decimals: { type: "integer", minimum: 0, maximum: 18 },
+    isBurnable: { type: "boolean" },
+    issueChain: { type: "string", const: "tDVV" },
+    purchasePrepareId: identifierSchema,
+    amount: canonicalPositiveIntegerSchema,
+    maxIssueAmount: canonicalPositiveIntegerSchema,
+    remainingSupply: {
+      type: "string",
+      minLength: 1,
+      maxLength: 20,
+      pattern: "^(?:0|[1-9][0-9]*)$"
+    },
+    createPrepareId: identifierSchema
+  },
+  additionalProperties: false
+} as const;
+
 const tokenIntentResponseSchema = {
   type: "object",
   required: [
@@ -335,7 +380,6 @@ const tokenIntentResponseSchema = {
     "status",
     "operation",
     "stage",
-    "walletId",
     "chainId",
     "riskLevel",
     "approvalRequired",
@@ -361,8 +405,6 @@ const tokenIntentResponseSchema = {
     },
     operation: tokenOperationSchema,
     stage: { type: "string", enum: ["PREREQUISITE", "TARGET"] },
-    workflowId: identifierSchema,
-    walletId: identifierSchema,
     chainId: { type: "string", enum: ["AELF", "tDVV"] },
     riskLevel: { type: "string", const: "HIGH" },
     approvalRequired: { type: "boolean" },
@@ -382,7 +424,7 @@ const tokenIntentResponseSchema = {
         operation: tokenOperationSchema,
         stage: { type: "string", enum: ["PREREQUISITE", "TARGET"] },
         chainId: { type: "string", enum: ["AELF", "tDVV"] },
-        summary: { type: "object", additionalProperties: true },
+        summary: tokenIntentPublicSummarySchema,
         payloadHash: digestSchema,
         riskLevel: { type: "string", const: "HIGH" },
         expiresAt: dateTimeSchema

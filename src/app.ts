@@ -4,6 +4,7 @@ import { ContractViewAdapter, type ContractViewProvider } from "./adapters/contr
 import { ContractWriteAdapter, type ContractWriteProvider } from "./adapters/contract-write-adapter.js";
 import { AwakenAdapter, type AwakenNetworkConfig } from "./adapters/awaken-adapter.js";
 import { DomainChainReadAdapter } from "./adapters/domain-chain-read-adapter.js";
+import { FileTokenBudgetAuthorizationAdapter } from "./adapters/token-budget-authorization-adapter.js";
 import { EforestAdapter, type EforestReadSdk } from "./adapters/eforest-adapter.js";
 import { EforestRuntimeSdk } from "./adapters/eforest-runtime-sdk.js";
 import { TomorrowDaoAdapter } from "./adapters/tomorrowdao-adapter.js";
@@ -47,6 +48,7 @@ import {
 import { loadGatewayPolicyConfig, pinoRedactionPaths, type GatewayPolicyConfig } from "./config/policy.js";
 import { defaultTxPollerConfig, loadTxPollerConfig, type TxPollerConfig } from "./config/poller.js";
 import { loadGatewayWriteMode, type GatewayWriteMode } from "./config/write-mode.js";
+import { loadTokenBudgetAuthorizationConfig } from "./config/token-budget-authorization.js";
 import {
   loadReadProviderEndpointConfig,
   resolveAelfNodeRpcUrl,
@@ -105,7 +107,6 @@ import { registerTransferRoutes } from "./routes/transfers.js";
 import { registerTokenLifecycleRoutes } from "./routes/token-lifecycle.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import type { ChainId, GatewayConfig } from "./schemas/common.js";
-import { GatewayHttpError } from "./schemas/errors.js";
 import {
   createRepositoryAuditService,
   createInMemoryAuditService,
@@ -379,12 +380,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     options.domainProviderConfig ?? runtimeConfig?.domainProviders ?? loadDomainProviderConfig(process.env);
   const readProviderEndpointConfig =
     options.readProviderEndpointConfig ?? loadReadProviderEndpointConfig(process.env);
+  const aelfNodeAdapter = options.aelfNodeAdapter ?? createHttpAelfNodeAdapterFromEnv();
   const domainChainReadAdapter =
     options.domainChainReadAdapter ??
     new DomainChainReadAdapter({
       contractView: contractViewAdapter,
       config: domainProviderConfig,
-      rpcUrls: collectDomainRpcUrls(readProviderEndpointConfig)
+      rpcUrls: collectDomainRpcUrls(readProviderEndpointConfig),
+      aelfNode: aelfNodeAdapter
     });
   const awakenAdapter =
     options.awakenAdapter ??
@@ -403,7 +406,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     options.portfolioProvider ??
     (isPortfolioProvider(eoaProvider) ? eoaProvider : createUnavailablePortfolioProvider());
   const aelfscanAdapter = options.aelfscanAdapter ?? createHttpAelfScanAdapterFromEnv();
-  const aelfNodeAdapter = options.aelfNodeAdapter ?? createHttpAelfNodeAdapterFromEnv();
   const internallyOwnedReadProviders = collectInternallyOwnedReadProviders(options, {
     contractViewAdapter,
     portfolioProvider,
@@ -552,7 +554,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       domainIntentService,
       quoteReader: eforestAdapter,
       chainReader: options.tokenLifecycleChainReader ?? domainChainReadAdapter,
-      budgetAuthorizer: options.tokenBudgetAuthorizer ?? denyTokenBudgetAuthorizer,
+      budgetAuthorizer:
+        options.tokenBudgetAuthorizer ??
+        new FileTokenBudgetAuthorizationAdapter(
+          runtimeConfig?.tokenBudgetAuthorization ??
+            loadTokenBudgetAuthorizationConfig(process.env)
+        ),
+      isGlobalWriteEnabled: () => writeMode === "enabled",
       sender: dispatchService,
       maxIssueAmount: domainProviderConfig.eforest.maxSupply
     },
@@ -715,7 +723,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await registerMetricsPlugin(app);
   await registerAuthPlugin(app, config, identityService);
   await registerWriteModePlugin(app, writeMode);
-  registerTokenWriteModeGuard(app, writeMode);
   app.decorate("extensionSeams", extensionSeams);
   registerAuditService(app, auditService);
   registerAuditHooks(app);
@@ -852,37 +859,6 @@ function createEforestAdapter(
     timeoutMs: config.eforest.timeoutMs,
     circuitFailureThreshold: config.eforest.circuitFailureThreshold,
     circuitOpenMs: config.eforest.circuitOpenMs
-  });
-}
-
-const denyTokenBudgetAuthorizer: TokenBudgetAuthorizer = {
-  async getAuthorization() {
-    return undefined;
-  }
-};
-
-const tokenMutationPaths = new Set([
-  "/tokens/seeds/purchase/prepare",
-  "/tokens/seeds/purchase/send",
-  "/tokens/create/prepare",
-  "/tokens/create/send",
-  "/tokens/issues/prepare",
-  "/tokens/issues/send"
-]);
-
-function registerTokenWriteModeGuard(app: FastifyInstance, mode: GatewayWriteMode): void {
-  app.addHook("onRequest", async (request) => {
-    if (
-      mode === "disabled" &&
-      request.method === "POST" &&
-      tokenMutationPaths.has(request.routeOptions.url ?? "")
-    ) {
-      throw new GatewayHttpError("Gateway writes are temporarily disabled", {
-        code: "WRITES_DISABLED",
-        statusCode: 423,
-        retriable: false
-      });
-    }
   });
 }
 

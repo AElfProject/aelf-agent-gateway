@@ -99,6 +99,64 @@ describe("Mission 12 curated Token lifecycle OpenAPI contract", () => {
     }
   });
 
+  it("publishes identity-free prepare DTOs with a closed summary allowlist", () => {
+    const expectedSummaryFields = [
+      "allowanceMode",
+      "amount",
+      "approvedTokenCap",
+      "contractSetHash",
+      "createPrepareId",
+      "deadline",
+      "decimals",
+      "expectedFee",
+      "expectedPrerequisiteCount",
+      "isBurnable",
+      "issueChain",
+      "maximumPayment",
+      "maxIssueAmount",
+      "paymentAmount",
+      "paymentDecimals",
+      "priceSymbol",
+      "prerequisitePrepareId",
+      "projectedExposure",
+      "purchasePrepareId",
+      "quotedAt",
+      "quoteExpiresAt",
+      "quoteId",
+      "remainingSupply",
+      "reserve",
+      "seedSymbol",
+      "symbol",
+      "tokenName",
+      "totalSupply"
+    ];
+
+    for (const path of [
+      "/tokens/seeds/purchase/prepare",
+      "/tokens/create/prepare",
+      "/tokens/issues/prepare"
+    ] as const) {
+      const responseSchema = requireResponseSchema(
+        requireOperation(document, "post", path),
+        "201"
+      );
+      expect(responseSchema.required).not.toEqual(
+        expect.arrayContaining(["walletId", "workflowId"])
+      );
+      expect(responseSchema.properties).not.toHaveProperty("walletId");
+      expect(responseSchema.properties).not.toHaveProperty("workflowId");
+
+      const summary = responseSchema.properties?.preview?.properties?.summary;
+      expect(summary?.additionalProperties).toBe(false);
+      expect(Object.keys(summary?.properties ?? {}).sort()).toEqual(
+        [...expectedSummaryFields].sort()
+      );
+      expect(JSON.stringify(responseSchema)).not.toMatch(
+        /walletId|workflowId|owner|issuer|recipient|proxyIssuer|proxyAccount|spender|issueTo|fromAddress|toAddress/iu
+      );
+    }
+  });
+
   it("exposes no generic provider, raw transaction, approval shortcut, or mutable send field", () => {
     const serializedTokenSurface = JSON.stringify(
       Object.fromEntries(
@@ -161,7 +219,18 @@ interface OpenApiOperation {
   operationId?: string;
   parameters?: OpenApiParameter[];
   requestBody?: { content?: { "application/json"?: { schema?: OpenApiSchema } } };
-  responses?: Record<string, unknown>;
+  responses?: Record<string, {
+    content?: { "application/json"?: { schema?: OpenApiSchema } };
+  }>;
+}
+
+function requireResponseSchema(
+  operation: OpenApiOperation,
+  status: string
+): OpenApiSchema {
+  const schema = operation.responses?.[status]?.content?.["application/json"]?.schema;
+  if (schema === undefined) throw new Error(`Missing ${status} JSON response schema`);
+  return schema;
 }
 
 interface OpenApiDocument {

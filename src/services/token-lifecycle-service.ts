@@ -17,6 +17,7 @@ import type {
 import type { TokenOperationKind } from "../domain/token-operation.js";
 import {
   assertPersistedDomainIntentMetadata,
+  canonicalizePublicJson,
   createProviderSnapshot,
   type PublicJsonObject
 } from "../domain/domain-intent.js";
@@ -124,7 +125,8 @@ export interface TokenLifecycleChainReader {
     tokenSymbol: string;
   }): Promise<ConfirmedSeedResolution>;
   resolveConfirmedCreate?(input: {
-    owner: string;
+    ownerAelf: string;
+    ownerTdvv: string;
     walletId: string;
     createPrepareId: string;
     createTxId: string;
@@ -150,6 +152,7 @@ export interface TokenLifecycleServiceDependencies {
   quoteReader: TokenLifecycleQuoteReader;
   chainReader: TokenLifecycleChainReader;
   budgetAuthorizer: TokenBudgetAuthorizer;
+  isGlobalWriteEnabled(): boolean;
   sender: TokenLifecycleSender;
   maxIssueAmount: string;
 }
@@ -358,6 +361,7 @@ export class TokenLifecycleService {
       expectedFee: authorization.expectedFee,
       reserve: authorization.reserve,
       expectedPrerequisiteCount: authorization.expectedPrerequisiteCount,
+      budgetExpiresAt: authorization.expiresAt,
       prerequisitePrepareId: confirmedPaymentApproval?.intent.id ?? null,
       deadline: quote.expiresAt
     } satisfies PublicJsonObject;
@@ -468,17 +472,22 @@ export class TokenLifecycleService {
     if (purchase.payload.symbol !== request.symbol) {
       throw prerequisiteError("SYMBOL");
     }
-    const resolveSeed = this.dependencies.chainReader.resolveConfirmedSeed;
-    if (resolveSeed === undefined) {
+    const chainReader = this.dependencies.chainReader;
+    if (chainReader.resolveConfirmedSeed === undefined) {
       throw blockedExternalPrerequisite();
     }
-    const confirmedSeed = await resolveSeed({
-      owner: context.ownerAelf,
-      walletId: request.walletId,
-      purchasePrepareId: purchase.intent.id,
-      purchaseTxId: purchase.txId,
-      tokenSymbol: request.symbol
-    });
+    let confirmedSeed: ConfirmedSeedResolution;
+    try {
+      confirmedSeed = await chainReader.resolveConfirmedSeed({
+        owner: context.ownerAelf,
+        walletId: request.walletId,
+        purchasePrepareId: purchase.intent.id,
+        purchaseTxId: purchase.txId,
+        tokenSymbol: request.symbol
+      });
+    } catch {
+      throw blockedExternalPrerequisite();
+    }
     assertConfirmedSeedResolution(confirmedSeed, {
       purchasePrepareId: purchase.intent.id,
       purchaseTxId: purchase.txId,
@@ -598,6 +607,8 @@ export class TokenLifecycleService {
       seedSymbol: confirmedSeed.seedSymbol,
       totalSupply: request.totalSupply,
       decimals: request.decimals,
+      isBurnable: request.isBurnable,
+      externalInformation: request.externalInformation,
       owner: context.ownerAelf,
       issuer: request.issuer,
       issueChain: "tDVV",
@@ -689,17 +700,23 @@ export class TokenLifecycleService {
     if (createInput.symbol !== request.symbol) {
       throw prerequisiteError("SYMBOL");
     }
-    const resolveCreate = this.dependencies.chainReader.resolveConfirmedCreate;
-    if (resolveCreate === undefined) {
+    const chainReader = this.dependencies.chainReader;
+    if (chainReader.resolveConfirmedCreate === undefined) {
       throw blockedExternalPrerequisite();
     }
-    const confirmedCreate = await resolveCreate({
-      owner: context.ownerTdvv,
-      walletId: request.walletId,
-      createPrepareId: create.intent.id,
-      createTxId: create.txId,
-      symbol: request.symbol
-    });
+    let confirmedCreate: ConfirmedCreateResolution;
+    try {
+      confirmedCreate = await chainReader.resolveConfirmedCreate({
+        ownerAelf: context.ownerAelf,
+        ownerTdvv: context.ownerTdvv,
+        walletId: request.walletId,
+        createPrepareId: create.intent.id,
+        createTxId: create.txId,
+        symbol: request.symbol
+      });
+    } catch {
+      throw blockedExternalPrerequisite();
+    }
     assertConfirmedCreateResolution(confirmedCreate, {
       createPrepareId: create.intent.id,
       createTxId: create.txId,
@@ -765,6 +782,7 @@ export class TokenLifecycleService {
       createPrepareId: create.intent.id,
       createTxId: create.txId,
       contractSetHash,
+      memo: request.memo ?? null,
       deadline
     } satisfies PublicJsonObject;
     const approvalEvidence = {
@@ -899,6 +917,7 @@ export class TokenLifecycleService {
         409
       );
     }
+    this.requireSendReadiness();
     const durableDispatch = await this.dependencies.txDispatchRepository.getByOwner(
       ownerNyxUserId,
       prepareId
@@ -1051,11 +1070,16 @@ export class TokenLifecycleService {
     summary: Record<string, unknown>
   ): Promise<void> {
     const budgetReference = requiredReference(summary.budgetReference, "budgetReference");
-    const authorization = await this.dependencies.budgetAuthorizer.getAuthorization({
-      ownerNyxUserId,
-      walletId: intent.walletId,
-      authorizationId: budgetReference
-    });
+    let authorization: TokenBudgetAuthorization | undefined;
+    try {
+      authorization = await this.dependencies.budgetAuthorizer.getAuthorization({
+        ownerNyxUserId,
+        walletId: intent.walletId,
+        authorizationId: budgetReference
+      });
+    } catch {
+      throw tokenCapNotApproved();
+    }
     if (
       authorization === undefined ||
       authorization.status !== "APPROVED" ||
@@ -1070,13 +1094,19 @@ export class TokenLifecycleService {
       authorization.expectedFee !== summary.expectedFee ||
       authorization.reserve !== summary.reserve ||
       authorization.expectedPrerequisiteCount !== summary.expectedPrerequisiteCount ||
+      authorization.expiresAt !== summary.budgetExpiresAt ||
+      compareDecimals(authorization.approvedCap, authorization.projectedExposure) < 0 ||
+      compareDecimals(
+        authorization.projectedExposure,
+        addDecimals(
+          authorization.paymentAmount,
+          authorization.expectedFee,
+          authorization.reserve
+        )
+      ) < 0 ||
       Date.parse(authorization.expiresAt) <= this.now().getTime()
     ) {
-      throw tokenError(
-        "The persisted Token budget cap is no longer approved",
-        "TOKEN_CAP_NOT_APPROVED",
-        403
-      );
+      throw tokenCapNotApproved();
     }
   }
 
@@ -1241,6 +1271,8 @@ export class TokenLifecycleService {
       summary.tokenName !== request.tokenName ||
       summary.totalSupply !== request.totalSupply ||
       summary.decimals !== request.decimals ||
+      summary.isBurnable !== request.isBurnable ||
+      !samePublicJson(summary.externalInformation, request.externalInformation) ||
       summary.issuer !== request.issuer ||
       summary.purchasePrepareId !== request.purchasePrepareId ||
       summary.prerequisitePrepareId !== (request.prerequisitePrepareId ?? null)
@@ -1261,6 +1293,7 @@ export class TokenLifecycleService {
       summary.symbol !== request.symbol ||
       summary.amount !== request.amount ||
       summary.recipient !== request.recipient ||
+      summary.memo !== (request.memo ?? null) ||
       summary.createPrepareId !== request.createPrepareId
     ) {
       throw idempotencyMismatch();
@@ -1348,6 +1381,17 @@ export class TokenLifecycleService {
     return token as typeof token & { contractSet: NonNullable<typeof token.contractSet> };
   }
 
+  private requireSendReadiness(): void {
+    if (!this.dependencies.isGlobalWriteEnabled()) {
+      throw tokenError(
+        "Gateway writes are temporarily disabled",
+        "WRITES_DISABLED",
+        423
+      );
+    }
+    this.requireTokenConfig(true);
+  }
+
   private assertPurchaseQuote(
     quote: TokenSeedQuotePublic,
     request: ReturnType<typeof normalizePurchaseRequest>
@@ -1374,11 +1418,16 @@ export class TokenLifecycleService {
     request: ReturnType<typeof normalizePurchaseRequest>,
     quote: TokenSeedQuotePublic
   ): Promise<TokenBudgetAuthorization> {
-    const authorization = await this.dependencies.budgetAuthorizer.getAuthorization({
-      ownerNyxUserId,
-      walletId: request.walletId,
-      authorizationId: request.tokenBudget.authorizationId
-    });
+    let authorization: TokenBudgetAuthorization | undefined;
+    try {
+      authorization = await this.dependencies.budgetAuthorizer.getAuthorization({
+        ownerNyxUserId,
+        walletId: request.walletId,
+        authorizationId: request.tokenBudget.authorizationId
+      });
+    } catch {
+      throw tokenCapNotApproved();
+    }
     const requested = request.tokenBudget;
     if (
       authorization === undefined ||
@@ -1402,11 +1451,7 @@ export class TokenLifecycleService {
         addDecimals(requireQuotePrice(quote), authorization.expectedFee, authorization.reserve)
       ) < 0
     ) {
-      throw tokenError(
-        "The complete Token budget cap has not been approved for this owner and quote",
-        "TOKEN_CAP_NOT_APPROVED",
-        403
-      );
+      throw tokenCapNotApproved();
     }
     return authorization;
   }
@@ -1432,6 +1477,10 @@ export class TokenLifecycleService {
       summary.budgetReference !== request.tokenBudget.authorizationId ||
       summary.approvedTokenCap !== request.tokenBudget.approvedCap ||
       summary.projectedExposure !== request.tokenBudget.projectedExposure ||
+      summary.expectedFee !== request.tokenBudget.expectedFee ||
+      summary.reserve !== request.tokenBudget.reserve ||
+      summary.expectedPrerequisiteCount !== request.tokenBudget.expectedPrerequisiteCount ||
+      summary.budgetExpiresAt !== request.tokenBudget.expiresAt ||
       summary.prerequisitePrepareId !== (request.prerequisitePrepareId ?? null)
     ) {
       throw idempotencyMismatch();
@@ -1447,7 +1496,10 @@ export class TokenLifecycleService {
         true
       );
     }
-    const summary = parseRecord(intent.summaryJson, "Token intent summary") as PublicJsonObject;
+    const summary = toPublicTokenSummary(
+      intent.operation,
+      parseRecord(intent.summaryJson, "Token intent summary")
+    );
     const stage = intent.workflowStage;
     if (stage !== "PREREQUISITE" && stage !== "TARGET") {
       throw tokenError(
@@ -1462,7 +1514,6 @@ export class TokenLifecycleService {
       status: intent.status,
       operation: intent.operation,
       stage,
-      walletId: intent.walletId,
       chainId: intent.chainId,
       riskLevel,
       approvalRequired: intent.status === "PENDING_APPROVAL",
@@ -1485,9 +1536,6 @@ export class TokenLifecycleService {
       );
       if (approvalUrl !== undefined) result.approvalUrl = approvalUrl;
     }
-    if (intent.workflowId !== null && intent.workflowId !== undefined) {
-      result.workflowId = intent.workflowId;
-    }
     return result;
   }
 
@@ -1497,6 +1545,111 @@ export class TokenLifecycleService {
 
   private now(): Date {
     return this.options.now?.() ?? new Date();
+  }
+}
+
+const publicTokenSummaryKeys: Readonly<Record<TokenOperationKind, readonly string[]>> = {
+  TOKEN_SEED_PAYMENT_APPROVE: [
+    "symbol",
+    "priceSymbol",
+    "paymentAmount",
+    "paymentDecimals",
+    "allowanceMode",
+    "quoteId",
+    "quotedAt",
+    "quoteExpiresAt",
+    "contractSetHash",
+    "maximumPayment",
+    "approvedTokenCap",
+    "projectedExposure",
+    "expectedFee",
+    "reserve",
+    "expectedPrerequisiteCount",
+    "prerequisitePrepareId",
+    "deadline"
+  ],
+  TOKEN_SEED_PURCHASE: [
+    "symbol",
+    "priceSymbol",
+    "paymentAmount",
+    "paymentDecimals",
+    "allowanceMode",
+    "quoteId",
+    "quotedAt",
+    "quoteExpiresAt",
+    "contractSetHash",
+    "maximumPayment",
+    "approvedTokenCap",
+    "projectedExposure",
+    "expectedFee",
+    "reserve",
+    "expectedPrerequisiteCount",
+    "prerequisitePrepareId",
+    "deadline"
+  ],
+  TOKEN_SEED_APPROVE: [
+    "symbol",
+    "tokenName",
+    "seedSymbol",
+    "totalSupply",
+    "decimals",
+    "isBurnable",
+    "issueChain",
+    "purchasePrepareId",
+    "contractSetHash",
+    "prerequisitePrepareId",
+    "deadline"
+  ],
+  TOKEN_CREATE: [
+    "symbol",
+    "tokenName",
+    "seedSymbol",
+    "totalSupply",
+    "decimals",
+    "isBurnable",
+    "issueChain",
+    "purchasePrepareId",
+    "contractSetHash",
+    "prerequisitePrepareId",
+    "deadline"
+  ],
+  TOKEN_ISSUE: [
+    "symbol",
+    "amount",
+    "maxIssueAmount",
+    "remainingSupply",
+    "issueChain",
+    "createPrepareId",
+    "contractSetHash",
+    "deadline"
+  ]
+};
+
+function toPublicTokenSummary(
+  operation: TokenOperationKind,
+  persisted: Record<string, unknown>
+): PublicJsonObject {
+  const result: PublicJsonObject = {};
+  for (const key of publicTokenSummaryKeys[operation]) {
+    const value = persisted[key];
+    if (
+      value === null ||
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      result[key] = value;
+    }
+  }
+  canonicalizePublicJson(result);
+  return result;
+}
+
+function samePublicJson(left: unknown, right: unknown): boolean {
+  try {
+    return canonicalizePublicJson(left) === canonicalizePublicJson(right);
+  } catch {
+    return false;
   }
 }
 
@@ -2050,6 +2203,14 @@ function idempotencyMismatch(): GatewayHttpError {
     "Idempotency key is bound to a different Token payload",
     "IDEMPOTENCY_PAYLOAD_MISMATCH",
     409
+  );
+}
+
+function tokenCapNotApproved(): GatewayHttpError {
+  return tokenError(
+    "The complete Token budget cap is not approved",
+    "TOKEN_CAP_NOT_APPROVED",
+    403
   );
 }
 

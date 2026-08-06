@@ -122,7 +122,6 @@ function registerPrepareRoute(
         request.body as Record<string, unknown>
       );
       setAuditMetadata(request, {
-        walletId: result.walletId,
         chainId: result.chainId,
         riskLevel: result.riskLevel
       });

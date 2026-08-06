@@ -1,8 +1,17 @@
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import type { DomainProviderConfig } from "../config/domain-providers.js";
+import type {
+  DomainProviderConfig,
+  EforestTokenAelfContracts,
+  EforestTokenTdvvContracts
+} from "../config/domain-providers.js";
+import { parseAelfAddress } from "../domain/address.js";
 import { canonicalizePublicJson, type PublicJsonObject } from "../domain/domain-intent.js";
 import type { ChainId } from "../schemas/common.js";
+import type {
+  ConfirmedCreateResolution,
+  ConfirmedSeedResolution
+} from "../services/token-lifecycle-service.js";
 import type {
   AwakenAllowanceInput,
   AwakenAllowanceResult
@@ -30,6 +39,7 @@ import type {
 } from "../services/nft-write-service.js";
 import type { NyxIdentityContext } from "../services/nyx-identity-service.js";
 import type { AwakenViewInvoker } from "./awaken-adapter.js";
+import type { AelfNodeAdapter, AelfTransactionResult } from "./aelf-node-adapter.js";
 import { ContractViewAdapter } from "./contract-view-adapter.js";
 
 interface ProtobufType {
@@ -47,6 +57,7 @@ interface DomainProtobufTypes {
 export interface DomainChainReadAdapterOptions {
   contractView: ContractViewAdapter;
   config: DomainProviderConfig;
+  aelfNode?: AelfNodeAdapter;
   rpcUrls?: Partial<Record<ChainId, string>>;
 }
 
@@ -93,6 +104,105 @@ export class DomainChainReadAdapter implements
       symbol: input.symbol
     });
     return { ...input, decimals: readBoundedInteger(result, "decimals", 18) };
+  }
+
+  async resolveConfirmedSeed(input: {
+    owner: string;
+    walletId: string;
+    purchasePrepareId: string;
+    purchaseTxId: string;
+    tokenSymbol: string;
+  }): Promise<ConfirmedSeedResolution> {
+    assertTokenPrerequisiteIdentifier(input.walletId);
+    assertTokenPrerequisiteIdentifier(input.purchasePrepareId);
+    assertTransactionId(input.purchaseTxId);
+    if (!/^[A-Z]{1,10}$/u.test(input.tokenSymbol)) throw tokenPrerequisiteError();
+
+    const contracts = this.requireTokenContracts("AELF");
+    const transaction = await this.readConfirmedTransaction({
+      chainId: "AELF",
+      txId: input.purchaseTxId,
+      owner: input.owner,
+      target: contracts.symbolRegister
+    });
+    const seedSymbol = readSeedSymbolFromBuyLogs(transaction.rawDetails);
+    const [tokenInfo, balance] = await Promise.all([
+      this.view("AELF", contracts.multiToken, "GetTokenInfo", { symbol: seedSymbol }),
+      this.view("AELF", contracts.multiToken, "GetBalance", {
+        owner: input.owner,
+        symbol: seedSymbol
+      })
+    ]);
+    if (
+      readText(tokenInfo, "symbol") !== seedSymbol ||
+      BigInt(readIntegerText(balance, "balance", "amount")) < 1n
+    ) {
+      throw tokenPrerequisiteError();
+    }
+
+    return Object.freeze({
+      chainId: "AELF",
+      purchasePrepareId: input.purchasePrepareId,
+      purchaseTxId: input.purchaseTxId,
+      seedSymbol,
+      tokenSymbol: input.tokenSymbol
+    });
+  }
+
+  async resolveConfirmedCreate(input: {
+    ownerAelf: string;
+    ownerTdvv: string;
+    walletId: string;
+    createPrepareId: string;
+    createTxId: string;
+    symbol: string;
+  }): Promise<ConfirmedCreateResolution> {
+    assertTokenPrerequisiteIdentifier(input.walletId);
+    assertTokenPrerequisiteIdentifier(input.createPrepareId);
+    assertTransactionId(input.createTxId);
+    if (!/^[A-Z]{1,10}$/u.test(input.symbol)) throw tokenPrerequisiteError();
+
+    const aelfContracts = this.requireTokenContracts("AELF");
+    const tdvvContracts = this.requireTokenContracts("tDVV");
+    await this.readConfirmedTransaction({
+      chainId: "AELF",
+      txId: input.createTxId,
+      owner: input.ownerAelf,
+      target: aelfContracts.tokenAdapter
+    });
+    const tokenInfo = await this.view("tDVV", tdvvContracts.multiToken, "GetTokenInfo", {
+      symbol: input.symbol
+    });
+    const symbol = readText(tokenInfo, "symbol");
+    const proxyIssuer = readText(tokenInfo, "issuer");
+    const tokenOwner = readText(tokenInfo, "owner");
+    const totalSupply = readIntegerText(tokenInfo, "totalSupply");
+    const issuedSupply = readIntegerText(tokenInfo, "supply", "issuedSupply", "issued");
+    if (
+      symbol !== input.symbol ||
+      tokenOwner !== input.ownerTdvv ||
+      BigInt(issuedSupply) > BigInt(totalSupply)
+    ) {
+      throw tokenPrerequisiteError();
+    }
+    const proxy = await this.view(
+      "tDVV",
+      tdvvContracts.proxy,
+      "GetProxyAccountByProxyAccountAddress",
+      { address: proxyIssuer }
+    );
+    const proxyAccountHash = readHashText(proxy, "proxyAccountHash");
+
+    return Object.freeze({
+      chainId: "tDVV",
+      createPrepareId: input.createPrepareId,
+      createTxId: input.createTxId,
+      symbol,
+      proxyIssuer,
+      proxyAccountHash,
+      totalSupply,
+      issuedSupply
+    });
   }
 
   async getActiveListingAllowance(input: {
@@ -398,6 +508,64 @@ export class DomainChainReadAdapter implements
     }
     return contracts;
   }
+
+  private requireTokenContracts(chainId: "AELF"): EforestTokenAelfContracts;
+  private requireTokenContracts(chainId: "tDVV"): EforestTokenTdvvContracts;
+  private requireTokenContracts(
+    chainId: "AELF" | "tDVV"
+  ): EforestTokenAelfContracts | EforestTokenTdvvContracts {
+    const contracts = this.options.config.eforest.token?.chains[chainId].contracts;
+    if (contracts === undefined) throw tokenPrerequisiteError();
+    return contracts;
+  }
+
+  private async readConfirmedTransaction(input: {
+    chainId: "AELF";
+    txId: string;
+    owner: string;
+    target: string;
+  }): Promise<AelfTransactionResult> {
+    const node = this.options.aelfNode;
+    if (node === undefined) throw tokenPrerequisiteError();
+    let transaction: AelfTransactionResult;
+    try {
+      transaction = await node.getTransactionResult({
+        chainId: input.chainId,
+        txId: input.txId
+      });
+    } catch {
+      throw tokenPrerequisiteError();
+    }
+    if (
+      transaction.chainId !== input.chainId ||
+      transaction.txId !== input.txId ||
+      transaction.status !== "CONFIRMED" ||
+      !sameAelfAddress(transaction.from, input.owner, input.chainId) ||
+      !sameAelfAddress(transaction.to, input.target, input.chainId)
+    ) {
+      throw tokenPrerequisiteError();
+    }
+    return transaction;
+  }
+}
+
+function sameAelfAddress(
+  actual: string | undefined,
+  expected: string,
+  chainId: ChainId
+): boolean {
+  if (actual === undefined) return false;
+  try {
+    const actualAddress = parseAelfAddress(actual);
+    const expectedAddress = parseAelfAddress(expected);
+    return (
+      (actualAddress.chainId === undefined || actualAddress.chainId === chainId) &&
+      (expectedAddress.chainId === undefined || expectedAddress.chainId === chainId) &&
+      actualAddress.baseAddress === expectedAddress.baseAddress
+    );
+  } catch {
+    return false;
+  }
 }
 
 function createDaoProtobufTypes(): DomainProtobufTypes {
@@ -539,6 +707,17 @@ function readIntegerText(record: Record<string, unknown>, ...keys: string[]): st
   }
   throw new Error(`${keys[0]} is not an integer amount`);
 }
+function readHashText(record: Record<string, unknown>, ...keys: string[]): string {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && /^[a-f0-9]{64}$/u.test(value)) return value;
+    if (isRecord(value)) {
+      const nested = value.value;
+      if (typeof nested === "string" && /^[a-f0-9]{64}$/u.test(nested)) return nested;
+    }
+  }
+  throw tokenPrerequisiteError();
+}
 function readNumber(record: Record<string, unknown>, key: string): number {
   const value = record[key];
   if (!Number.isSafeInteger(value)) throw new Error(`${key} is not an integer`);
@@ -566,4 +745,50 @@ function hasPositiveAmount(record: Record<string, unknown>): boolean {
     }
   }
   return false;
+}
+
+function readSeedSymbolFromBuyLogs(rawDetails: Record<string, unknown>): string {
+  const logs = findTransactionLogs(rawDetails, 0);
+  for (const entry of logs) {
+    if (!isRecord(entry)) continue;
+    const name = optionalText(entry.Name) ?? optionalText(entry.name);
+    if (name !== "SeedCreated" && name !== "TokenCreated") continue;
+    const indexed = Array.isArray(entry.Indexed)
+      ? entry.Indexed
+      : Array.isArray(entry.indexed)
+        ? entry.indexed
+        : [];
+    const nonIndexed = entry.NonIndexed ?? entry.nonIndexed;
+    for (const encoded of [...indexed, nonIndexed]) {
+      if (typeof encoded !== "string" || encoded.length === 0 || encoded.length > 8_192) continue;
+      const decoded = Buffer.from(encoded, "base64").toString("utf8");
+      const match = /SEED-[1-9][0-9]{0,15}/u.exec(decoded);
+      if (match !== null) return match[0];
+    }
+  }
+  throw tokenPrerequisiteError();
+}
+
+function findTransactionLogs(value: unknown, depth: number): unknown[] {
+  if (!isRecord(value) || depth > 3) return [];
+  for (const key of ["Logs", "logs"]) {
+    if (Array.isArray(value[key])) return value[key] as unknown[];
+  }
+  for (const key of ["data", "Data", "result", "Result", "transactionResult", "TransactionResult"]) {
+    const nested = findTransactionLogs(value[key], depth + 1);
+    if (nested.length > 0) return nested;
+  }
+  return [];
+}
+
+function assertTokenPrerequisiteIdentifier(value: string): void {
+  if (!/^[A-Za-z0-9._:-]{1,128}$/u.test(value)) throw tokenPrerequisiteError();
+}
+
+function assertTransactionId(value: string): void {
+  if (!/^[a-f0-9]{64}$/u.test(value)) throw tokenPrerequisiteError();
+}
+
+function tokenPrerequisiteError(): Error {
+  return new Error("confirmed Token prerequisite chain evidence is invalid");
 }

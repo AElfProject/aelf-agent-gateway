@@ -293,7 +293,9 @@ describe("approval provider contract", () => {
       "getAelfNftItem", "getAelfNftMarketDetail", "getAelfNftPriceQuote",
       "prepareAelfNftCollectionCreate", "sendAelfNftCollectionCreate", "prepareAelfNftItemCreate",
       "sendAelfNftItemCreate", "prepareAelfNftListing", "sendAelfNftListing",
-      "prepareAelfNftPurchase", "sendAelfNftPurchase", "prepareAelfNftTransfer", "sendAelfNftTransfer"
+      "prepareAelfNftPurchase", "sendAelfNftPurchase", "prepareAelfNftTransfer", "sendAelfNftTransfer",
+      "getAelfTokenSeedQuote", "prepareAelfTokenSeedPurchase", "sendAelfTokenSeedPurchase",
+      "prepareAelfTokenCreate", "sendAelfTokenCreate", "prepareAelfTokenIssue", "sendAelfTokenIssue"
     ]);
   });
 });

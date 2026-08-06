@@ -227,6 +227,103 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
     expect(harness.sender.dispatch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["expectedFee", (input: PrepareTokenSeedPurchaseInput) => { input.tokenBudget.expectedFee = "0.11"; }],
+    ["reserve", (input: PrepareTokenSeedPurchaseInput) => { input.tokenBudget.reserve = "0.21"; }],
+    ["expectedPrerequisiteCount", (input: PrepareTokenSeedPurchaseInput) => {
+      input.tokenBudget.expectedPrerequisiteCount = 2;
+    }],
+    ["budget expiry", (input: PrepareTokenSeedPurchaseInput) => {
+      input.tokenBudget.expiresAt = "2030-01-01T00:04:00.000Z";
+    }]
+  ] as const)("rejects purchase idempotency replay when material %s changes", async (_field, mutate) => {
+    const harness = createHarness({ allowance: "200000000" });
+    await harness.service.prepareSeedPurchase(identity(), purchaseInput());
+    const changed = purchaseInput();
+    mutate(changed);
+
+    await expect(harness.service.prepareSeedPurchase(identity(), changed)).rejects.toMatchObject({
+      code: "IDEMPOTENCY_PAYLOAD_MISMATCH",
+      retriable: false
+    });
+    expect(await countOwnerIntents()).toBe(1);
+  });
+
+  it.each([
+    ["burnability", (input: PrepareTokenCreateInput) => { input.isBurnable = false; }],
+    ["external information", (input: PrepareTokenCreateInput) => {
+      input.externalInformation = { website: "https://changed.example.invalid/token" };
+    }]
+  ] as const)("rejects create idempotency replay when material %s changes", async (_field, mutate) => {
+    const purchase = await persistPrerequisite("purchase", "valid");
+    const harness = createHarness();
+    await harness.service.prepareTokenCreate(identity(), createInput(purchase.prepareId));
+    const changed = createInput(purchase.prepareId);
+    mutate(changed);
+
+    await expect(harness.service.prepareTokenCreate(identity(), changed)).rejects.toMatchObject({
+      code: "IDEMPOTENCY_PAYLOAD_MISMATCH",
+      retriable: false
+    });
+  });
+
+  it("rejects issue idempotency replay when its memo changes", async () => {
+    const create = await persistPrerequisite("create", "valid");
+    const harness = createHarness();
+    await harness.service.prepareTokenIssue(identity(), issueInput(create.prepareId));
+    const changed = issueInput(create.prepareId);
+    changed.memo = "Changed issue memo";
+
+    await expect(harness.service.prepareTokenIssue(identity(), changed)).rejects.toMatchObject({
+      code: "IDEMPOTENCY_PAYLOAD_MISMATCH",
+      retriable: false
+    });
+  });
+
+  it("returns identity-free allowlisted public prepare projections for purchase, create, and issue", async () => {
+    const harness = createHarness({ allowance: "200000000" });
+    const purchasePublic = await harness.service.prepareSeedPurchase(identity(), purchaseInput());
+    const confirmedPurchase = await persistPrerequisite(
+      "purchase",
+      "valid",
+      "token-workflow-public-projection"
+    );
+    const createPublic = await harness.service.prepareTokenCreate(
+      identity(),
+      createInput(confirmedPurchase.prepareId)
+    );
+    const confirmedCreate = await persistPrerequisite("create", "valid");
+    const issuePublic = await harness.service.prepareTokenIssue(
+      identity(),
+      issueInput(confirmedCreate.prepareId)
+    );
+
+    for (const projection of [purchasePublic, createPublic, issuePublic]) {
+      expect(projection).not.toHaveProperty("walletId");
+      expect(projection).not.toHaveProperty("workflowId");
+      const serialized = JSON.stringify(projection);
+      for (const privateIdentity of [
+        walletId,
+        owner,
+        ownerAelf,
+        ownerTdvv,
+        issueTo,
+        tokenAdapter,
+        symbolRegister,
+        proxyAelf,
+        proxyTdvv,
+        tokenProxyHash,
+        purchaseTxId,
+        createTxId
+      ]) {
+        expect(serialized).not.toContain(privateIdentity);
+      }
+      expect(Object.keys(projection.preview.summary)).not.toEqual(
+        expect.arrayContaining(["walletId", "owner", "issuer", "recipient", "proxyIssuer", "spender"])
+      );
+    }
+  });
+
   it("prepares a fresh purchase target only after the exact payment allowance is confirmed", async () => {
     const prerequisiteHarness = createHarness({ allowance: "0" });
     const prerequisite = await prerequisiteHarness.service.prepareSeedPurchase(
@@ -244,10 +341,14 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
 
     expect(target).toMatchObject({
       operation: "TOKEN_SEED_PURCHASE",
-      stage: "TARGET",
-      workflowId: prerequisite.workflowId
+      stage: "TARGET"
     });
     const persisted = await bundle.txIntentRepository.getByOwner(owner, target.prepareId);
+    const prerequisitePersisted = await bundle.txIntentRepository.getByOwner(
+      owner,
+      prerequisite.prepareId
+    );
+    expect(persisted?.workflowId).toBe(prerequisitePersisted?.workflowId);
     expect(JSON.parse(persisted?.domainPayloadJson ?? "{}")).toMatchObject({
       paymentApprovalPrepareId: prerequisite.prepareId
     });
@@ -266,10 +367,10 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
     expect(prepared).toMatchObject({
       operation: "TOKEN_CREATE",
       stage: "TARGET",
-      chainId: "AELF",
-      workflowId: "token-workflow-AGENT"
+      chainId: "AELF"
     });
     const persisted = await bundle.txIntentRepository.getByOwner(owner, prepared.prepareId);
+    expect(persisted?.workflowId).toBe("token-workflow-AGENT");
     expect(JSON.parse(persisted?.domainPayloadJson ?? "{}")).toMatchObject({
       method: "CreateToken",
       confirmedSeed: {
@@ -280,6 +381,26 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
       },
       issueChain: "tDVV"
     });
+    expect(harness.sender.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("maps SEED resolver failures to an identity-free blocked prerequisite", async () => {
+    const prerequisite = await persistPrerequisite("purchase", "valid");
+    const harness = createHarness({ seedAllowance: "1" });
+    harness.chainReader.resolveConfirmedSeed = vi.fn(async () => {
+      throw new Error(`private provider failure for ${ownerAelf} and ${walletId}`);
+    });
+
+    const error = await harness.service
+      .prepareTokenCreate(identity(), createInput(prerequisite.prepareId))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      code: "TOKEN_EXTERNAL_PREREQUISITE_BLOCKED",
+      retriable: true
+    });
+    expect(JSON.stringify(error)).not.toContain(ownerAelf);
+    expect(JSON.stringify(error)).not.toContain(walletId);
     expect(harness.sender.dispatch).not.toHaveBeenCalled();
   });
 
@@ -305,9 +426,14 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
 
     expect(target).toMatchObject({
       operation: "TOKEN_CREATE",
-      stage: "TARGET",
-      workflowId: prerequisite.workflowId
+      stage: "TARGET"
     });
+    const targetPersisted = await bundle.txIntentRepository.getByOwner(owner, target.prepareId);
+    const prerequisitePersisted = await bundle.txIntentRepository.getByOwner(
+      owner,
+      prerequisite.prepareId
+    );
+    expect(targetPersisted?.workflowId).toBe(prerequisitePersisted?.workflowId);
     expect(targetHarness.effects).toEqual({ claim: 0, sign: 0, submit: 0, broadcast: 0 });
   });
 
@@ -323,10 +449,10 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
     expect(prepared).toMatchObject({
       operation: "TOKEN_ISSUE",
       stage: "TARGET",
-      chainId: "tDVV",
-      workflowId: "token-workflow-AGENT"
+      chainId: "tDVV"
     });
     const persisted = await bundle.txIntentRepository.getByOwner(owner, prepared.prepareId);
+    expect(persisted?.workflowId).toBe("token-workflow-AGENT");
     expect(JSON.parse(persisted?.domainPayloadJson ?? "{}")).toMatchObject({
       method: "ForwardCall",
       confirmedCreate: {
@@ -337,6 +463,26 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
       },
       maxIssueAmount: "500"
     });
+    expect(harness.sender.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("maps create resolver failures to an identity-free blocked prerequisite", async () => {
+    const prerequisite = await persistPrerequisite("create", "valid");
+    const harness = createHarness();
+    harness.chainReader.resolveConfirmedCreate = vi.fn(async () => {
+      throw new Error(`private provider failure for ${ownerTdvv} and ${tokenProxyHash}`);
+    });
+
+    const error = await harness.service
+      .prepareTokenIssue(identity(), issueInput(prerequisite.prepareId))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      code: "TOKEN_EXTERNAL_PREREQUISITE_BLOCKED",
+      retriable: true
+    });
+    expect(JSON.stringify(error)).not.toContain(ownerTdvv);
+    expect(JSON.stringify(error)).not.toContain(tokenProxyHash);
     expect(harness.sender.dispatch).not.toHaveBeenCalled();
   });
 
@@ -424,6 +570,27 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
     await expect(
       harness.service.sendSeedPurchase(identity(), { prepareId: prepared.prepareId })
     ).rejects.toMatchObject({ code: "TOKEN_CAP_NOT_APPROVED", retriable: false });
+    expect(harness.effects).toEqual({ claim: 0, sign: 0, submit: 0, broadcast: 0 });
+  });
+
+  it("rechecks current global and provider write readiness before WP04 dispatch", async () => {
+    const harness = createHarness({ allowance: "200000000" });
+    const prepared = await harness.service.prepareSeedPurchase(identity(), purchaseInput());
+    await approvePrepared(prepared);
+
+    harness.setGlobalWriteEnabled(false);
+    await expect(
+      harness.service.sendSeedPurchase(identity(), { prepareId: prepared.prepareId })
+    ).rejects.toMatchObject({ code: "WRITES_DISABLED", statusCode: 423 });
+    expect(harness.sender.dispatch).not.toHaveBeenCalled();
+
+    harness.setGlobalWriteEnabled(true);
+    const tokenConfig = harness.config.token;
+    if (tokenConfig === undefined) throw new Error("Token test configuration is missing");
+    tokenConfig.chains.AELF.writeEnabled = false;
+    await expect(
+      harness.service.sendSeedPurchase(identity(), { prepareId: prepared.prepareId })
+    ).rejects.toMatchObject({ code: "TOKEN_LIFECYCLE_DISABLED", statusCode: 503 });
     expect(harness.effects).toEqual({ claim: 0, sign: 0, submit: 0, broadcast: 0 });
   });
 
@@ -601,9 +768,11 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
     const budgetAuthorizer = {
       getAuthorization: vi.fn(async () => authorizationValue)
     };
+    const config = tokenConfig();
+    let globalWriteEnabled = true;
     const service = new TokenLifecycleService(
       {
-        config: tokenConfig(),
+        config,
         walletRepository: bundle.walletRepository,
         txIntentRepository: bundle.txIntentRepository,
         txDispatchRepository: bundle.txDispatchRepository,
@@ -615,6 +784,7 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
         quoteReader,
         chainReader,
         budgetAuthorizer,
+        isGlobalWriteEnabled: () => globalWriteEnabled,
         sender,
         maxIssueAmount: "500"
       },
@@ -623,7 +793,18 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
         workflowIdFactory: () => `token-workflow-${requestedSymbol}`
       }
     );
-    return { service, quoteReader, chainReader, sender, budgetAuthorizer, effects };
+    return {
+      service,
+      quoteReader,
+      chainReader,
+      sender,
+      budgetAuthorizer,
+      effects,
+      config,
+      setGlobalWriteEnabled(value: boolean) {
+        globalWriteEnabled = value;
+      }
+    };
   }
 
   async function approvePrepared(prepared: { approvalId?: string }): Promise<void> {
@@ -758,7 +939,8 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
 
   async function persistPrerequisite(
     family: "purchase" | "create",
-    variant: (typeof prerequisiteCases)[number][0] | "valid"
+    variant: (typeof prerequisiteCases)[number][0] | "valid",
+    requestedWorkflowId = "token-workflow-AGENT"
   ): Promise<{ prepareId: string }> {
     const expected = prerequisiteFixture(family);
     const wrongKind = family === "purchase"
@@ -774,7 +956,7 @@ describe("Token lifecycle quote, prepare, prerequisite, and exactly-once send", 
     const rowWallet = variant === "wrong owner"
       ? `${walletId}-other-owner`
       : walletId;
-    const workflowId = "token-workflow-AGENT";
+    const workflowId = requestedWorkflowId;
     const summaryWorkflowId = variant === "wrong workflow"
       ? "token-workflow-other"
       : workflowId;
