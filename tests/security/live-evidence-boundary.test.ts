@@ -67,6 +67,9 @@ describe("live evidence public/private boundary", () => {
     expect(firstJson).not.toBe(privateJson);
     expect(firstJson).not.toContain("rollbackSnapshot");
     expect(firstMarkdown).not.toContain("rollbackSnapshot");
+    expect(firstJson).not.toContain("openingConfiguration");
+    expect(firstJson).not.toContain("rollbackAudit");
+    expect(firstMarkdown).not.toContain("rollbackBindingDigest");
     expect(JSON.parse(firstJson)).toMatchObject({ revision: "abcdef1234567890" });
 
     const stdout: string[] = [];

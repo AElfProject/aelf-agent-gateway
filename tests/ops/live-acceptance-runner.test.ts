@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   LIVE_DOMAINS,
   approveTokenBudget,
+  computeLiveConfigurationDigest,
   confirmNormalReservation,
   createInitialLiveLedger,
   createUnapprovedTokenBudget,
@@ -19,12 +20,15 @@ import {
   createPrivateLedgerRepository,
   installLiveSignalHandlers,
   parseLiveAcceptanceArgs,
+  parseReviewedCasePlan,
   runLiveAcceptance,
   runLiveAcceptanceCli,
   type LiveAcceptanceRequest,
+  type LiveCliComposition,
   type LiveExecutionCase,
   type LiveRuntimeBoundary,
-  type PrivateLedgerRepository
+  type PrivateLedgerRepository,
+  type ReviewedLiveCasePlan
 } from "../../scripts/live-acceptance.js";
 
 const temporaryRoots: string[] = [];
@@ -82,7 +86,25 @@ describe("owner-only private live ledger", () => {
       mode: "STOPPED" as const,
       updatedAt: "2030-01-01T00:01:00.000Z",
       stopReason: "OPERATOR_STOP" as const,
-      normalBudget: confirmed
+      normalBudget: confirmed,
+      cases: initial.cases.map((entry) => entry.caseId === "CORE-01" ? {
+        ...entry,
+        executedAt: "2030-01-01T00:01:00.000Z",
+        status: "PASS" as const,
+        dispatchState: "CONFIRMED" as const,
+        observationCode: "CONFIRMED_ON_CHAIN" as const,
+        prepareId: "prepare-core-01",
+        transactionReference: "c".repeat(64),
+        confirmedEffects: {
+          confirmationId: "confirmation-core-01",
+          valueRaw: "700000",
+          allowanceRaw: "50000",
+          feeRaw: "50000",
+          effectCount: 1,
+          symbol: "ELF",
+          decimals: 8
+        }
+      } : entry)
     };
 
     await firstProcess.save(stopped);
@@ -185,35 +207,24 @@ describe("read-only-first one-domain live runner", () => {
     expect(stdout.join("\n")).toMatch(/--execute.*explicit/iu);
   });
 
-  it("parses explicit CLI acknowledgements without inventing a live case plan", async () => {
-    const snapshot = JSON.stringify(safeSnapshot());
+  it("parses only explicit ledger/case-plan paths and current-run acknowledgements", async () => {
     expect(parseLiveAcceptanceArgs([
+      "--",
       "--execute",
-      "--run-id", "run-2030-cli",
-      "--revision", revision,
-      "--target-chain", "tDVV",
-      "--normal-cap-raw", "200000000",
-      "--approval-provider", "LOCAL",
-      "--decision-owner", "operator-owner",
-      "--intent-owner", "operator-owner",
-      "--rollback-snapshot-json", snapshot,
+      "--ledger", "/tmp/private-live-ledger.json",
+      "--case-plan", "/tmp/reviewed-live-plan.json",
       "--ack-local-owner",
       "--ack-no-mobile"
-    ])).toMatchObject({
+    ])).toEqual({
       execute: true,
-      runId: "run-2030-cli",
-      revision,
-      targetChain: "tDVV",
-      normalCapRaw: "200000000",
-      approvalProvider: "LOCAL",
+      ledgerPath: "/tmp/private-live-ledger.json",
+      casePlanPath: "/tmp/reviewed-live-plan.json",
       localHumanAcknowledged: true,
-      mobileDeliveryUnusedAcknowledged: true,
-      rollbackSnapshot: safeSnapshot()
+      mobileDeliveryUnusedAcknowledged: true
     });
     expect(() => parseLiveAcceptanceArgs(["--unknown", "value"])).toThrow(/unknown argument/iu);
     expect(() => parseLiveAcceptanceArgs(["--run-id"])).toThrow(/value is missing/iu);
     expect(() => parseLiveAcceptanceArgs(["not-a-flag", "value"])).toThrow(/arguments are invalid/iu);
-    expect(() => parseLiveAcceptanceArgs(["--rollback-snapshot-json", "not-json"])).toThrow(/snapshot is invalid/iu);
 
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -221,12 +232,123 @@ describe("read-only-first one-domain live runner", () => {
       stdout: (message) => stdout.push(message),
       stderr: (message) => stderr.push(message)
     })).toBe(0);
-    expect(stdout.join("\n")).toMatch(/incomplete.*zero writes/iu);
+    expect(await runLiveAcceptanceCli(["--", "--execute"], {
+      stdout: (message) => stdout.push(message),
+      stderr: (message) => stderr.push(message)
+    })).toBe(0);
+    expect(stdout.join("\n")).toMatch(/missing.*zero.*writes/iu);
     expect(await runLiveAcceptanceCli(["--unknown", "value"], {
       stdout: (message) => stdout.push(message),
       stderr: (message) => stderr.push(message)
     })).toBe(1);
     expect(stderr.join("\n")).toMatch(/LIVE_LEDGER_FORMAT_INVALID/iu);
+  });
+
+  it("black-box composes the shipped CLI through reserve, prepare, persisted approval, send, reconcile, and rollback", async () => {
+    const root = await temporaryRoot();
+    const ledgerPath = join(root, "cli-private-ledger.json");
+    const casePlanPath = join(root, "reviewed-case-plan.json");
+    await writeFile(casePlanPath, "reviewed privately", { mode: 0o600 });
+    const runtime = fakeRuntime();
+    const lifecycle: string[] = [];
+    const composition: LiveCliComposition = {
+      repositoryRoot: process.cwd(),
+      clock: fixedClock(),
+      async loadCasePlan(path) {
+        lifecycle.push(`load:${path}`);
+        return reviewedPlan();
+      },
+      async composeRuntime() {
+        lifecycle.push("compose");
+        return {
+          runtime,
+          async close() {
+            lifecycle.push("close");
+          }
+        };
+      }
+    };
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+
+    const exitCode = await runLiveAcceptanceCli([
+      "--execute",
+      "--ledger", ledgerPath,
+      "--case-plan", casePlanPath,
+      "--ack-local-owner",
+      "--ack-no-mobile"
+    ], {
+      stdout: (message) => stdout.push(message),
+      stderr: (message) => stderr.push(message)
+    }, composition);
+
+    expect(exitCode).toBe(0);
+    expect(stderr).toEqual([]);
+    expect(lifecycle).toEqual([`load:${casePlanPath}`, "compose", "close"]);
+    expect(runtime.calls).toEqual(expect.arrayContaining([
+      "setDomain:CORE:true",
+      "prepare",
+      "requestLocalApproval",
+      "sendPrepared:prepare-core-01",
+      "reconcile:prepare-core-01",
+      "rollbackToSafeDefaults"
+    ]));
+    expect((await repository(ledgerPath).load()).cases.find(({ caseId }) => caseId === "CORE-01")).toMatchObject({
+      status: "PASS",
+      dispatchState: "CONFIRMED"
+    });
+    expect(stdout.join("\n")).toMatch(/mode=COMPLETE.*rollbackVerified=true/iu);
+  });
+
+  it("keeps every missing CLI acknowledgement read-only without composing runtime or creating a ledger", async () => {
+    const root = await temporaryRoot();
+    const ledgerPath = join(root, "must-not-exist.json");
+    let composed = 0;
+    const composition: LiveCliComposition = {
+      repositoryRoot: process.cwd(),
+      clock: fixedClock(),
+      async loadCasePlan() {
+        composed += 1;
+        return reviewedPlan();
+      },
+      async composeRuntime() {
+        composed += 1;
+        return { runtime: fakeRuntime(), close: async () => undefined };
+      }
+    };
+    for (const args of [
+      ["--execute", "--ledger", ledgerPath, "--case-plan", join(root, "plan.json")],
+      ["--execute", "--ledger", ledgerPath, "--case-plan", join(root, "plan.json"), "--ack-local-owner"],
+      ["--execute", "--ledger", ledgerPath, "--case-plan", join(root, "plan.json"), "--ack-no-mobile"]
+    ]) {
+      expect(await runLiveAcceptanceCli(args, { stdout: () => undefined, stderr: () => undefined }, composition)).toBe(0);
+    }
+    expect(composed).toBe(0);
+    await expect(lstat(ledgerPath)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("accepts only an exact reviewed case-plan envelope and case-to-route mapping", () => {
+    const plan = reviewedPlan();
+    expect(parseReviewedCasePlan(plan)).toEqual(plan);
+    expect(() => parseReviewedCasePlan({ ...plan, unknown: true })).toThrow(/unknown/iu);
+    expect(() => parseReviewedCasePlan({ ...plan, normalCapRaw: "200000001" })).toThrow(/bounds/iu);
+    expect(() => parseReviewedCasePlan({ ...plan, decisionOwner: "different-owner" })).toThrow(/bounds/iu);
+    expect(() => parseReviewedCasePlan({
+      ...plan,
+      cases: plan.cases.map((entry) => ({ ...entry, preparePath: "/contracts/write/prepare" }))
+    })).toThrow(/route/iu);
+    expect(() => parseReviewedCasePlan({
+      ...plan,
+      cases: plan.cases.map((entry) => ({ ...entry, providerPayload: "forbidden-extra" }))
+    })).toThrow(/unknown/iu);
+    const readPlan = parseReviewedCasePlan({ ...plan, cases: [reviewedTokenReadCase()] });
+    expect(readPlan.cases[0]).toMatchObject({
+      caseId: "TOKEN-01",
+      valueRaw: "0",
+      allowanceRaw: "0",
+      feeCapRaw: "0",
+      operatorCaseCapRaw: "0"
+    });
   });
 
   it("turns SIGINT/SIGTERM into a bounded abort signal and removes listeners", () => {
@@ -244,7 +366,11 @@ describe("read-only-first one-domain live runner", () => {
   });
 
   it("parses no arguments and every incomplete execution request as read-only preflight", async () => {
-    expect(parseLiveAcceptanceArgs([])).toEqual({ execute: false });
+    expect(parseLiveAcceptanceArgs([])).toEqual({
+      execute: false,
+      localHumanAcknowledged: false,
+      mobileDeliveryUnusedAcknowledged: false
+    });
     const complete = executionRequest([coreTransferCase()]);
     const incomplete: LiveAcceptanceRequest[] = [
       { ...complete, runId: undefined },
@@ -375,10 +501,7 @@ describe("read-only-first one-domain live runner", () => {
     const runtime = fakeRuntime();
     const ledger = memoryLedger(liveLedger());
     const result = await runLiveAcceptance({
-      request: executionRequest([{
-        ...tokenCreateCase(),
-        tokenQuote: { ...tokenQuote(), checkedAt: "2030-01-01T00:01:00.000Z" }
-      }]),
+      request: executionRequest([tokenCreateCase()]),
       runtime,
       repository: ledger
     });
@@ -396,6 +519,41 @@ describe("read-only-first one-domain live runner", () => {
     });
   });
 
+  it("records a fresh typed Token quote as a private verified read while publishing no candidate facts", async () => {
+    const runtime = fakeRuntime();
+    const ledger = memoryLedger(liveLedger());
+    const result = await runLiveAcceptance({
+      request: executionRequest([tokenReadCase()]),
+      runtime,
+      repository: ledger,
+      clock: fixedClock()
+    });
+
+    expect(result.mode).toBe("COMPLETE");
+    expect(runtime.calls).toContain("readTokenQuote:TOKEN-01");
+    expect(runtime.calls).not.toContain("prepare");
+    expect(runtime.calls.some((entry) => entry.startsWith("sendPrepared:"))).toBe(false);
+    const saved = await ledger.load();
+    expect(saved.tokenBudget).toMatchObject({
+      status: "UNAPPROVED",
+      quoteObservation: {
+        quoteSymbol: "ABCDE",
+        priceRaw: "200000000",
+        quoteObservedAt: timestamp,
+        quoteExpiresAt: "2030-01-01T00:05:00.000Z"
+      }
+    });
+    expect(saved.cases.find(({ caseId }) => caseId === "TOKEN-01")).toMatchObject({
+      status: "PASS",
+      dispatchState: "CONFIRMED",
+      verifiedRead: { observationDigest: "a".repeat(64) }
+    });
+    const publicArtifact = JSON.stringify(sanitizeLiveEvidence(saved));
+    expect(publicArtifact).toContain("Budget class: TOKEN");
+    expect(publicArtifact).not.toContain("ABCDE");
+    expect(publicArtifact).not.toContain("200000000");
+  });
+
   it("accounts approved Token stages against the Token cap without consuming normal budget", async () => {
     const runtime = fakeRuntime({ tokenReconciliations: true });
     const initial = liveLedger();
@@ -408,9 +566,9 @@ describe("read-only-first one-domain live runner", () => {
     const ledger = memoryLedger({ ...initial, tokenBudget: approved });
     const result = await runLiveAcceptance({
       request: executionRequest([
-        { ...tokenPurchaseCase(), tokenQuote: { ...tokenQuote(), checkedAt: "2030-01-01T00:01:00.000Z" } },
-        { ...tokenCreateCase(), tokenQuote: { ...tokenQuote(), checkedAt: "2030-01-01T00:01:00.000Z" } },
-        { ...tokenIssueCase(), tokenQuote: { ...tokenQuote(), checkedAt: "2030-01-01T00:01:00.000Z" } }
+        tokenPurchaseCase(),
+        tokenCreateCase(),
+        tokenIssueCase()
       ]),
       runtime,
       repository: ledger
@@ -425,8 +583,37 @@ describe("read-only-first one-domain live runner", () => {
       confirmations: [{ caseId: "TOKEN-02" }, { caseId: "TOKEN-03" }, { caseId: "TOKEN-04" }]
     });
     expect(sanitizeLiveEvidence(saved).cases.find(({ caseId }) => caseId === "TOKEN-04")?.boundedValue).toBe(
-      "separate Token cap"
+      "Confirmed 0.005 ELF <= separately approved 2.02 ELF"
     );
+  });
+
+  it("invalidates an approved Token cap against a fresh runtime quote or contract-set drift", async () => {
+    for (const quoteDrift of [
+      { priceRaw: "200000001" },
+      { contractSetHash: "d".repeat(64) }
+    ]) {
+      const initial = liveLedger();
+      const observed = recordTokenQuoteObservation(createUnapprovedTokenBudget(initial.runId), tokenQuote());
+      const approved = approveTokenBudget(observed, {
+        ...tokenQuote(),
+        approvedCapRaw: "202000000",
+        approvedAt: timestamp
+      });
+      const runtime = fakeRuntime({ tokenQuoteOverride: { ...tokenQuote(), ...quoteDrift } });
+      const ledger = memoryLedger({ ...initial, tokenBudget: approved });
+
+      const result = await runLiveAcceptance({
+        request: executionRequest([tokenCreateCase()]),
+        runtime,
+        repository: ledger,
+        clock: fixedClock()
+      });
+
+      expect(result.mode).toBe("COMPLETE");
+      expect(runtime.calls).toContain("readTokenQuote:TOKEN-03");
+      expect(runtime.calls).not.toContain("prepare");
+      expect((await ledger.load()).tokenBudget).toEqual({ status: "UNAPPROVED", runId: initial.runId });
+    }
   });
 
   it("records every external gap against the original case without a substitute write", async () => {
@@ -548,12 +735,99 @@ describe("read-only-first one-domain live runner", () => {
     expect(signalRuntime.calls).toContain("rollbackToSafeDefaults");
   });
 
+  it("persists PREPARED, APPROVED, or PENDING before honoring an abort after awaited write boundaries", async () => {
+    for (const boundary of ["prepare", "approval", "send"] as const) {
+      const controller = new AbortController();
+      const runtime = fakeRuntime({
+        onPrepare: boundary === "prepare" ? () => controller.abort() : undefined,
+        onApproval: boundary === "approval" ? () => controller.abort() : undefined,
+        onSend: boundary === "send" ? () => controller.abort() : undefined
+      });
+      const ledger = memoryLedger(liveLedger());
+      const result = await runLiveAcceptance({
+        request: { ...executionRequest([coreTransferCase()]), abortSignal: controller.signal },
+        runtime,
+        repository: ledger,
+        clock: fixedClock()
+      });
+      const saved = await ledger.load();
+      expect(result.mode).toBe("STOPPED");
+      expect(saved.stopReason).toBe("SIGNAL");
+      expect(saved.cases.find(({ caseId }) => caseId === "CORE-01")?.dispatchState).toBe(
+        boundary === "prepare" ? "PREPARED" : boundary === "approval" ? "APPROVED" : "PENDING"
+      );
+      if (boundary === "prepare") expect(runtime.calls).not.toContain("requestLocalApproval");
+      if (boundary === "send") expect(runtime.calls).not.toContain("reconcile:prepare-core-01");
+    }
+  });
+
+  it("reconciles persisted in-flight work atomically on restart with zero new prepare or send", async () => {
+    const initial = liveLedger();
+    const normalBudget = reserveNormalBudget(initial.normalBudget, {
+      reservationId: "reservation-core-01",
+      caseId: "CORE-01",
+      operatorCaseCapRaw: "1000000",
+      valueRaw: "800000",
+      allowanceRaw: "100000",
+      feeRaw: "100000",
+      symbol: "ELF",
+      decimals: 8
+    });
+    const pending = {
+      ...initial,
+      mode: "EXECUTING" as const,
+      normalBudget,
+      cases: initial.cases.map((entry) => entry.caseId === "CORE-01" ? {
+        ...entry,
+        dispatchState: "PENDING" as const,
+        observationCode: "NOT_EXECUTED" as const,
+        prepareId: "prepare-core-01"
+      } : entry)
+    };
+    const runtime = fakeRuntime();
+    const repository = memoryLedger(pending);
+
+    const result = await runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime,
+      repository,
+      clock: fixedClock()
+    });
+
+    expect(result.mode).toBe("STOPPED");
+    expect(runtime.calls).toContain("reconcile:prepare-core-01");
+    expect(runtime.calls).not.toContain("prepare");
+    expect(runtime.calls.some((entry) => entry.startsWith("sendPrepared:"))).toBe(false);
+    const saved = await repository.load();
+    expect(saved.cases.find(({ caseId }) => caseId === "CORE-01")).toMatchObject({
+      status: "PASS",
+      dispatchState: "CONFIRMED"
+    });
+    expect(saved.normalBudget).toMatchObject({ reservations: [], confirmations: [{ caseId: "CORE-01" }] });
+    expect(saved.rollbackAudit).toMatchObject({
+      bindingDigest: saved.rollbackBindingDigest,
+      outcome: "VERIFIED"
+    });
+  });
+
   it("treats a completed run as immutable and never reuses its approvals", async () => {
     const runtime = fakeRuntime();
+    const complete = liveLedger();
     const repository = memoryLedger({
-      ...liveLedger(),
+      ...complete,
       mode: "COMPLETE",
-      rollbackVerified: true
+      rollbackVerified: true,
+      rollbackAudit: {
+        bindingDigest: complete.rollbackBindingDigest,
+        attemptedAt: timestamp,
+        verifiedAt: timestamp,
+        outcome: "VERIFIED",
+        observedSafeConfigDigest: computeLiveConfigurationDigest({
+          gatewayWriteMode: "disabled",
+          enabledDomains: [],
+          approvalProvider: "NYXID"
+        })
+      }
     });
     const result = await runLiveAcceptance({
       request: executionRequest([coreTransferCase()]),
@@ -604,6 +878,39 @@ function executionRequest(cases: readonly LiveExecutionCase[]): LiveAcceptanceRe
   };
 }
 
+function reviewedPlan(): ReviewedLiveCasePlan {
+  return {
+    schemaVersion: 1,
+    runId: "run-2030-wp05",
+    revision,
+    targetChain: "tDVV",
+    normalCapRaw: "200000000",
+    approvalProvider: "LOCAL",
+    decisionOwner: "operator-owner",
+    intentOwner: "operator-owner",
+    cases: [{
+      ...coreTransferCase(),
+      preparePath: "/transfers/prepare",
+      sendPath: "/transfers/send",
+      prepareBody: {
+        fromWalletId: "private-disposable-wallet",
+        to: "private-disposable-recipient",
+        symbol: "ELF",
+        amount: "0.008",
+        chainId: "tDVV",
+        idempotencyKey: "run-2030-wp05-core-01"
+      }
+    }]
+  };
+}
+
+function fixedClock() {
+  return {
+    now: () => new Date(timestamp),
+    sleep: async () => undefined
+  };
+}
+
 function coreTransferCase(): LiveExecutionCase {
   return {
     caseId: "CORE-01",
@@ -636,6 +943,28 @@ function tokenPurchaseCase(): LiveExecutionCase {
     risk: "explicit-token-purchase",
     payloadHash: "b".repeat(64)
   };
+}
+
+function tokenReadCase(): LiveExecutionCase {
+  return {
+    caseId: "TOKEN-01",
+    chainId: "AELF",
+    domain: "TOKEN",
+    contract: "AElf.ContractNames.TokenHolder",
+    method: "GetSeedQuote",
+    valueRaw: "0",
+    allowanceRaw: "0",
+    feeCapRaw: "0",
+    operatorCaseCapRaw: "0",
+    expiresAt: "2030-01-01T00:05:00.000Z",
+    risk: "read-only-token-quote",
+    payloadHash: "9".repeat(64)
+  };
+}
+
+function reviewedTokenReadCase() {
+  const { valueRaw: _value, allowanceRaw: _allowance, feeCapRaw: _fee, operatorCaseCapRaw: _cap, ...reviewed } = tokenReadCase();
+  return reviewed;
 }
 
 function tokenCreateCase(): LiveExecutionCase {
@@ -746,6 +1075,10 @@ function fakeRuntime(variation: {
   rollbackVerificationFails?: boolean;
   reconcileReference?: string;
   tokenReconciliations?: boolean;
+  onPrepare?: (() => void) | undefined;
+  onApproval?: (() => void) | undefined;
+  onSend?: (() => void) | undefined;
+  tokenQuoteOverride?: ReturnType<typeof tokenQuote> | null | undefined;
 } = {}): LiveRuntimeBoundary & { calls: string[]; receivedSendBodies: Array<{ prepareId: string }> } {
   const calls: string[] = [];
   const receivedSendBodies: Array<{ prepareId: string }> = [];
@@ -777,6 +1110,11 @@ function fakeRuntime(variation: {
         ? { status: "READY" as const }
         : { status: "BLOCKED_EXTERNAL" as const, prerequisiteCode: variation.caseGate };
     },
+    async readTokenQuote(caseId) {
+      calls.push(`readTokenQuote:${caseId}`);
+      if (!caseId.startsWith("TOKEN-") || variation.tokenQuoteOverride === null) return undefined;
+      return variation.tokenQuoteOverride ?? tokenQuote();
+    },
     async setDomain(domain, enabled) {
       calls.push(`setDomain:${domain}:${String(enabled)}`);
       enabledDomains = enabled
@@ -788,15 +1126,18 @@ function fakeRuntime(variation: {
     async prepare(input) {
       calls.push("prepare");
       if (variation.prepareError === true) throw new Error("provider failure with private context");
+      variation.onPrepare?.();
       return { prepareId: `prepare-${input.caseId.toLowerCase()}`, preview: { ...input } };
     },
     async requestLocalApproval() {
       calls.push("requestLocalApproval");
+      variation.onApproval?.();
       return { approved: true, decisionOwner: "operator-owner", provider: "LOCAL" as const };
     },
     async sendPrepared(body) {
       calls.push(`sendPrepared:${body.prepareId}`);
       receivedSendBodies.push(body);
+      variation.onSend?.();
       return { prepareId: body.prepareId, status: "IN_PROGRESS" as const, duplicateEffectCount: 0 };
     },
     async reconcile({ prepareId }) {

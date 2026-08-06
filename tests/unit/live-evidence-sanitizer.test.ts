@@ -1,15 +1,22 @@
 import { describe, expect, it } from "vitest";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import {
+  DISPATCH_OBSERVATIONS,
   LIVE_CASE_CATALOG,
+  LIVE_RUN_MODES,
+  PUBLIC_EVIDENCE_STATUSES,
   approveTokenBudget,
   assertPublicArtifactText,
   assertPublicEvidenceBoundary,
   confirmNormalReservation,
+  confirmTokenReservation,
   createInitialLiveLedger,
   createUnapprovedTokenBudget,
   parsePrivateLiveLedger,
   recordTokenQuoteObservation,
   reserveNormalBudget,
+  reserveTokenBudget,
   sanitizeLiveEvidence,
   type PrivateLiveCase,
   type PrivateLiveLedger
@@ -23,6 +30,41 @@ const timestamp = "2030-01-01T00:00:00.000Z";
 const transactionReference = "c".repeat(64);
 
 describe("strict allowlist live evidence sanitizer", () => {
+  it("mirrors the shipped closed JSON schema root, row, status, and chain sets exactly", async () => {
+    const schema = JSON.parse(
+      await readFile(join(process.cwd(), "contracts/live-evidence.schema.json"), "utf8")
+    ) as {
+      additionalProperties: boolean;
+      required: string[];
+      properties: {
+        cases: {
+          items: {
+            additionalProperties: boolean;
+            required: string[];
+            properties: Record<string, { enum?: string[] }>;
+          };
+        };
+      };
+    };
+    const row = schema.properties.cases.items;
+
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.required).toEqual(["revision", "generatedAt", "cases"]);
+    expect(Object.keys(schema.properties)).toEqual(["revision", "generatedAt", "cases"]);
+    expect(row.additionalProperties).toBe(false);
+    expect(row.required).toEqual(["caseId", "executedAt", "chainId", "status", "observation"]);
+    expect(Object.keys(row.properties)).toEqual([
+      "caseId", "executedAt", "chainId", "status", "boundedValue", "effectCount",
+      "transactionReference", "observation", "prerequisite"
+    ]);
+    expect(row.properties.status?.enum).toEqual([...PUBLIC_EVIDENCE_STATUSES]);
+    expect(row.properties.chainId?.enum).toEqual(["AELF", "tDVV", "n/a"]);
+    expect(LIVE_RUN_MODES).toEqual(["PREFLIGHT", "EXECUTING", "STOPPED", "COMPLETE"]);
+    expect(DISPATCH_OBSERVATIONS).toEqual([
+      "NOT_STARTED", "PREPARED", "APPROVED", "PENDING", "CONFIRMED", "FAILED", "UNKNOWN"
+    ]);
+  });
+
   it("projects only schema fields in deterministic catalog order", () => {
     const evidence = sanitizeLiveEvidence(initialLedger());
 
@@ -38,7 +80,7 @@ describe("strict allowlist live evidence sanitizer", () => {
   });
 
   it("publishes a write PASS only from confirmed reconciliation with a canonical public reference", () => {
-    const ledger = replaceCase(initialLedger(), "CORE-01", confirmedCase("CORE-01"));
+    const ledger = settledLedger(confirmedCase("CORE-01"));
     const evidence = sanitizeLiveEvidence(ledger);
     const row = evidence.cases.find(({ caseId }) => caseId === "CORE-01");
 
@@ -65,9 +107,28 @@ describe("strict allowlist live evidence sanitizer", () => {
       { observationCode: "NOT_EXECUTED" as const }
     ]) {
       expect(() =>
-        sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", { ...base, ...patch }))
+        sanitizeLiveEvidence(replaceCase(settledLedger(base), "CORE-01", { ...base, ...patch }))
       ).toThrow(/PASS|confirmed|transaction/iu);
     }
+  });
+
+  it("rejects a synthetic write PASS without exactly one matching settled budget confirmation", () => {
+    expect(() => sanitizeLiveEvidence(
+      replaceCase(initialLedger(), "CORE-01", confirmedCase("CORE-01"))
+    )).toThrow(/settled|confirmation|coherence/iu);
+  });
+
+  it("requires a private verified observation for every read PASS", () => {
+    const tokenRead = {
+      ...initialLedger().cases.find(({ caseId }) => caseId === "TOKEN-01")!,
+      status: "PASS" as const,
+      dispatchState: "CONFIRMED" as const,
+      observationCode: "READ_ONLY_CONFIRMED" as const
+    };
+
+    expect(() => sanitizeLiveEvidence(replaceCase(initialLedger(), "TOKEN-01", tokenRead))).toThrow(
+      /verified observation/iu
+    );
   });
 
   it("keeps unresolved UNKNOWN truthful and requires a bounded prerequisite for external gaps", () => {
@@ -112,10 +173,13 @@ describe("strict allowlist live evidence sanitizer", () => {
     expect(() => sanitizeLiveEvidence({ ...initial, unknownSchemaField: true })).toThrow(/unknown/iu);
     expect(() => sanitizeLiveEvidence({ ...initial, revision: "main" })).toThrow(/revision/iu);
     expect(() => sanitizeLiveEvidence({ ...initial, updatedAt: "not-utc" })).toThrow(/timestamp|UTC/iu);
-    expect(() => sanitizeLiveEvidence(replaceCase(initial, "CORE-01", {
+    const invalidEffects = {
       ...confirmedCase("CORE-01"),
       confirmedEffects: { ...confirmedCase("CORE-01").confirmedEffects!, effectCount: 17 }
-    }))).toThrow(/effect count/iu);
+    };
+    expect(() => sanitizeLiveEvidence(replaceCase(
+      settledLedger(confirmedCase("CORE-01")), "CORE-01", invalidEffects
+    ))).toThrow(/effect|PASS/iu);
   });
 
   it("rejects forbidden key and value classes instead of redacting them", () => {
@@ -164,16 +228,16 @@ describe("strict allowlist live evidence sanitizer", () => {
       "operator:password@aelfscan.io/tx/" + transactionReference,
       "../private-ledger.json"
     ]) {
-      expect(() => sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", {
+      expect(() => sanitizeLiveEvidence(replaceCase(settledLedger(confirmedCase("CORE-01")), "CORE-01", {
         ...confirmedCase("CORE-01"),
         transactionReference: reference
       })), reference).toThrow(/transaction|forbidden|reference/iu);
     }
-    expect(() => sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", confirmedCase("CORE-01")))).not.toThrow();
+    expect(() => sanitizeLiveEvidence(settledLedger(confirmedCase("CORE-01")))).not.toThrow();
   });
 
   it("renders byte-stable schema JSON and bilingual Markdown from the same projection", () => {
-    const evidence = sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", confirmedCase("CORE-01")));
+    const evidence = sanitizeLiveEvidence(settledLedger(confirmedCase("CORE-01")));
     const firstJson = renderEvidenceJson(evidence);
     const secondJson = renderEvidenceJson(evidence);
     const firstMarkdown = renderEvidenceMarkdown(evidence);
@@ -213,20 +277,11 @@ describe("strict allowlist live evidence sanitizer", () => {
       activeDomain: "CORE",
       normalBudget: { reservations: [{ caseId: "CORE-01" }] }
     });
-    const confirmed = confirmNormalReservation(reserved, {
-      reservationId: "reservation-core-01",
-      confirmationId: "confirmation-core-01",
-      valueRaw: "700000",
-      allowanceRaw: "50000",
-      feeRaw: "50000",
-      symbol: "ELF",
-      decimals: 8
-    });
+    const settled = settledLedger(confirmedCase("CORE-01"));
     expect(parsePrivateLiveLedger({
-      ...initial,
+      ...settled,
       mode: "STOPPED",
       stopReason: "OPERATOR_STOP",
-      normalBudget: confirmed
     })).toMatchObject({ mode: "STOPPED", stopReason: "OPERATOR_STOP" });
 
     const quote = {
@@ -298,6 +353,9 @@ describe("strict allowlist live evidence sanitizer", () => {
       { ...initial, rollbackVerified: 1 },
       { ...initial, tokenBudget: { status: "UNAPPROVED", runId: "run-other" } },
       { ...initial, rollbackSnapshot: { ...initial.rollbackSnapshot, domainWriteFlags: [] } },
+      { ...initial, openingConfiguration: { ...initial.openingConfiguration, gatewayWriteMode: "enabled" } },
+      { ...initial, rollbackBindingDigest: "e".repeat(64) },
+      { ...initial, rollbackVerified: true },
       { ...initial, rollbackSnapshot: {
         ...initial.rollbackSnapshot,
         domainWriteFlags: initial.rollbackSnapshot.domainWriteFlags.map((entry) => ({ ...entry, domain: "CORE" }))
@@ -346,7 +404,8 @@ describe("strict allowlist live evidence sanitizer", () => {
       ...initialLedger().cases.find(({ caseId }) => caseId === "TOKEN-01")!,
       status: "PASS" as const,
       dispatchState: "CONFIRMED" as const,
-      observationCode: "READ_ONLY_CONFIRMED" as const
+      observationCode: "READ_ONLY_CONFIRMED" as const,
+      verifiedRead: verifiedRead()
     };
     expect(sanitizeLiveEvidence(replaceCase(initialLedger(), "TOKEN-01", tokenRead)).cases.find(({ caseId }) => caseId === "TOKEN-01")).toMatchObject({
       status: "PASS",
@@ -371,11 +430,18 @@ describe("strict allowlist live evidence sanitizer", () => {
 
     const nft = {
       ...confirmedCase("NFT-01"),
-      confirmedEffects: { ...confirmedCase("NFT-01").confirmedEffects!, valueRaw: "1", decimals: 0 }
+      confirmedEffects: {
+        ...confirmedCase("NFT-01").confirmedEffects!,
+        publicValueRaw: "1",
+        publicSymbol: "PRIVATECANDIDATE",
+        publicDecimals: 0
+      }
     };
-    expect(sanitizeLiveEvidence(replaceCase(initialLedger(), "NFT-01", nft)).cases.find(({ caseId }) => caseId === "NFT-01")?.boundedValue).toBe(
-      "1 ELF; quantity <= 1"
+    const nftEvidence = sanitizeLiveEvidence(settledLedger(nft));
+    expect(nftEvidence.cases.find(({ caseId }) => caseId === "NFT-01")?.boundedValue).toBe(
+      "0.007 ELF; quantity <= 1"
     );
+    expect(JSON.stringify(nftEvidence)).not.toContain("PRIVATECANDIDATE");
     const tokenIssue = {
       ...confirmedCase("TOKEN-04"),
       confirmedEffects: {
@@ -386,13 +452,17 @@ describe("strict allowlist live evidence sanitizer", () => {
         publicDecimals: 8
       }
     };
-    expect(sanitizeLiveEvidence(replaceCase(initialLedger(), "TOKEN-04", tokenIssue)).cases.find(({ caseId }) => caseId === "TOKEN-04")?.boundedValue).toBe(
-      "separate Token cap"
+    const tokenEvidence = sanitizeLiveEvidence(settledLedger(tokenIssue));
+    expect(tokenEvidence.cases.find(({ caseId }) => caseId === "TOKEN-04")?.boundedValue).toBe(
+      "Confirmed 0.001 ELF <= separately approved 2.02 ELF"
     );
-    expect(() => sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", {
+    const tokenArtifact = `${renderEvidenceJson(tokenEvidence)}\n${renderEvidenceMarkdown(tokenEvidence)}`;
+    expect(tokenArtifact).not.toContain("WP05");
+    expect(tokenArtifact).not.toContain("ABCDE");
+    expect(() => sanitizeLiveEvidence(replaceCase(settledLedger(confirmedCase("CORE-01")), "CORE-01", {
       ...confirmedCase("CORE-01"),
       confirmedEffects: { ...confirmedCase("CORE-01").confirmedEffects!, symbol: "bad-symbol" }
-    }))).toThrow(/unit/iu);
+    }))).toThrow(/unit|match/iu);
   });
 
   it("validates the public schema and rendered text boundary independently", () => {
@@ -459,6 +529,71 @@ function confirmedCase(caseId: string): PrivateLiveCase {
       decimals: 8
     }
   };
+}
+
+function verifiedRead() {
+  return {
+    verificationId: "verification-token-01",
+    observedAt: timestamp,
+    observationDigest: "d".repeat(64)
+  } as const;
+}
+
+function settledLedger(privateCase: PrivateLiveCase): PrivateLiveLedger {
+  const initial = initialLedger();
+  const effects = privateCase.confirmedEffects!;
+  const reservation = {
+    reservationId: `reservation-${privateCase.caseId.toLowerCase()}`,
+    caseId: privateCase.caseId,
+    operatorCaseCapRaw: "202000000",
+    valueRaw: "800000",
+    allowanceRaw: "100000",
+    feeRaw: "100000",
+    symbol: "ELF",
+    decimals: 8
+  } as const;
+  const confirmation = {
+    reservationId: reservation.reservationId,
+    confirmationId: effects.confirmationId,
+    valueRaw: effects.valueRaw,
+    allowanceRaw: effects.allowanceRaw,
+    feeRaw: effects.feeRaw,
+    symbol: effects.symbol,
+    decimals: effects.decimals
+  } as const;
+
+  if (privateCase.caseId.startsWith("TOKEN-")) {
+    const quote = {
+      runId: initial.runId,
+      quoteDigest: "a".repeat(64),
+      contractSetHash: "b".repeat(64),
+      chainId: "AELF",
+      quoteStatus: "AVAILABLE",
+      quoteSymbol: "ABCDE",
+      quoteObservedAt: timestamp,
+      quoteExpiresAt: "2030-01-01T00:05:00.000Z",
+      priceRaw: "200000000",
+      feeEstimateRaw: "300000",
+      reserveRaw: "700000",
+      prerequisiteCount: 2,
+      symbol: "ELF",
+      decimals: 8
+    } as const;
+    const observed = recordTokenQuoteObservation(createUnapprovedTokenBudget(initial.runId), quote);
+    const approved = approveTokenBudget(observed, {
+      ...quote,
+      approvedCapRaw: "202000000",
+      approvedAt: timestamp
+    });
+    const tokenBudget = confirmTokenReservation(reserveTokenBudget(approved, reservation), confirmation);
+    return replaceCase({ ...initial, tokenBudget }, privateCase.caseId, privateCase);
+  }
+
+  const normalBudget = confirmNormalReservation(
+    reserveNormalBudget(initial.normalBudget, { ...reservation, operatorCaseCapRaw: "1000000" }),
+    confirmation
+  );
+  return replaceCase({ ...initial, normalBudget }, privateCase.caseId, privateCase);
 }
 
 function replaceCase(

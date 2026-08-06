@@ -402,9 +402,7 @@ interface TokenApprovalInput extends TokenQuoteBinding {
   readonly approvedAt: string;
 }
 
-export interface TokenRevalidationInput extends TokenQuoteBinding {
-  readonly checkedAt: string;
-}
+export type TokenRevalidationInput = TokenQuoteBinding;
 
 export function createUnapprovedTokenBudget(runId: string): UnapprovedTokenBudget {
   assertBoundedIdentifier(runId, "run ID");
@@ -606,13 +604,14 @@ export function tokenBudgetSnapshot(state: ApprovedTokenBudget): NormalBudgetSna
 
 export function revalidateTokenBudget(
   state: TokenBudgetState,
-  input: TokenRevalidationInput
+  input: TokenRevalidationInput,
+  checkedAt: string
 ): TokenBudgetState {
   if (input.chainId !== "AELF") {
     return createUnapprovedTokenBudget(input.runId);
   }
   validateTokenBinding(input);
-  parseUtc(input.checkedAt, "Token quote check timestamp");
+  parseUtc(checkedAt, "Token quote check timestamp");
   if (state.status === "UNAPPROVED") return state;
 
   const matches =
@@ -630,7 +629,7 @@ export function revalidateTokenBudget(
     state.prerequisiteCount === input.prerequisiteCount &&
     state.symbol === input.symbol &&
     state.decimals === input.decimals &&
-    parseUtc(input.checkedAt, "Token quote check timestamp").getTime() <
+    parseUtc(checkedAt, "Token quote check timestamp").getTime() <
       parseUtc(input.quoteExpiresAt, "Token quote expiry").getTime();
 
   return matches ? state : createUnapprovedTokenBudget(input.runId);
@@ -818,6 +817,20 @@ export interface RollbackSnapshot {
   readonly domainWriteFlags: readonly RollbackDomainFlag[];
 }
 
+export interface LiveConfigurationSnapshot {
+  readonly gatewayWriteMode: "disabled" | "enabled";
+  readonly enabledDomains: readonly LiveDomain[];
+  readonly approvalProvider: "LOCAL" | "NYXID";
+}
+
+export interface RollbackAudit {
+  readonly bindingDigest: string;
+  readonly attemptedAt: string;
+  readonly verifiedAt: string;
+  readonly outcome: "VERIFIED" | "FAILED";
+  readonly observedSafeConfigDigest: string;
+}
+
 export interface ConfirmedCaseEffects extends ExactUnit {
   readonly confirmationId: string;
   readonly valueRaw: string;
@@ -827,6 +840,12 @@ export interface ConfirmedCaseEffects extends ExactUnit {
   readonly publicValueRaw?: string | undefined;
   readonly publicSymbol?: string | undefined;
   readonly publicDecimals?: number | undefined;
+}
+
+export interface VerifiedReadObservation {
+  readonly verificationId: string;
+  readonly observedAt: string;
+  readonly observationDigest: string;
 }
 
 export interface PrivateLiveCase {
@@ -841,6 +860,7 @@ export interface PrivateLiveCase {
   readonly transactionReference?: string | undefined;
   readonly traceId?: string | undefined;
   readonly confirmedEffects?: ConfirmedCaseEffects | undefined;
+  readonly verifiedRead?: VerifiedReadObservation | undefined;
 }
 
 export interface PrivateLiveLedger {
@@ -853,7 +873,10 @@ export interface PrivateLiveLedger {
   readonly activeDomain: LiveDomain | null;
   readonly normalBudget: NormalBudgetState;
   readonly tokenBudget: TokenBudgetState;
+  readonly openingConfiguration: LiveConfigurationSnapshot;
   readonly rollbackSnapshot: RollbackSnapshot;
+  readonly rollbackBindingDigest: string;
+  readonly rollbackAudit: RollbackAudit | null;
   readonly cases: readonly PrivateLiveCase[];
   readonly degraded: boolean;
   readonly rollbackVerified: boolean;
@@ -866,6 +889,7 @@ interface InitialLiveLedgerInput {
   readonly timestamp: string;
   readonly normalCapRaw: string;
   readonly rollbackSnapshot: RollbackSnapshot;
+  readonly openingConfiguration?: LiveConfigurationSnapshot | undefined;
 }
 
 export function createInitialLiveLedger(input: InitialLiveLedgerInput): PrivateLiveLedger {
@@ -873,6 +897,8 @@ export function createInitialLiveLedger(input: InitialLiveLedgerInput): PrivateL
   assertRevision(input.revision);
   parseLedgerUtc(input.timestamp, "ledger timestamp");
   assertRollbackSnapshot(input.rollbackSnapshot);
+  const openingConfiguration = input.openingConfiguration ?? configurationFromRollback(input.rollbackSnapshot);
+  assertLiveConfigurationSnapshot(openingConfiguration);
   return {
     schemaVersion: 1,
     runId: input.runId,
@@ -883,7 +909,10 @@ export function createInitialLiveLedger(input: InitialLiveLedgerInput): PrivateL
     activeDomain: null,
     normalBudget: createNormalBudget({ symbol: "ELF", decimals: 8, capRaw: input.normalCapRaw }),
     tokenBudget: createUnapprovedTokenBudget(input.runId),
+    openingConfiguration,
     rollbackSnapshot: input.rollbackSnapshot,
+    rollbackBindingDigest: computeRollbackBindingDigest(openingConfiguration, input.rollbackSnapshot),
+    rollbackAudit: null,
     cases: LIVE_CASE_CATALOG.map((entry) => ({
       caseId: entry.caseId,
       executedAt: input.timestamp,
@@ -909,7 +938,10 @@ export function parsePrivateLiveLedger(value: unknown): PrivateLiveLedger {
     "activeDomain",
     "normalBudget",
     "tokenBudget",
+    "openingConfiguration",
     "rollbackSnapshot",
+    "rollbackBindingDigest",
+    "rollbackAudit",
     "cases",
     "degraded",
     "rollbackVerified"
@@ -936,8 +968,35 @@ export function parsePrivateLiveLedger(value: unknown): PrivateLiveLedger {
 
   const normalBudget = parseNormalBudget(root.normalBudget);
   const tokenBudget = parseTokenBudget(root.tokenBudget, runId);
+  const openingConfiguration = parseLiveConfigurationSnapshot(root.openingConfiguration);
   const rollbackSnapshot = parseRollbackSnapshot(root.rollbackSnapshot);
+  const rollbackBindingDigest = requireString(root.rollbackBindingDigest, "rollback binding digest");
+  assertDigest(rollbackBindingDigest, "rollback binding digest");
+  if (computeRollbackBindingDigest(openingConfiguration, rollbackSnapshot) !== rollbackBindingDigest) {
+    ledgerFormatError("Rollback binding digest does not match the opening configuration and snapshot");
+  }
+  const rollbackAudit = root.rollbackAudit === null ? null : parseRollbackAudit(root.rollbackAudit);
+  if (rollbackAudit !== null && rollbackAudit.bindingDigest !== rollbackBindingDigest) {
+    ledgerFormatError("Rollback audit does not match the opening configuration binding");
+  }
+  if (rollbackVerified !== (rollbackAudit?.outcome === "VERIFIED")) {
+    ledgerFormatError("Rollback verification flag requires one matching verified recovery audit");
+  }
+  if (
+    rollbackAudit?.outcome === "VERIFIED" &&
+    rollbackAudit.observedSafeConfigDigest !== computeLiveConfigurationDigest({
+      gatewayWriteMode: "disabled",
+      enabledDomains: [],
+      approvalProvider: "NYXID"
+    })
+  ) {
+    ledgerFormatError("Verified rollback audit does not prove safe defaults");
+  }
+  if (mode === "COMPLETE" && rollbackAudit?.outcome !== "VERIFIED") {
+    ledgerFormatError("Complete ledger requires a verified recovery audit");
+  }
   const cases = parsePrivateCases(root.cases);
+  assertCaseBudgetCoherence(cases, normalBudget, tokenBudget);
 
   return {
     schemaVersion: 1,
@@ -949,7 +1008,10 @@ export function parsePrivateLiveLedger(value: unknown): PrivateLiveLedger {
     activeDomain,
     normalBudget,
     tokenBudget,
+    openingConfiguration,
     rollbackSnapshot,
+    rollbackBindingDigest,
+    rollbackAudit,
     cases,
     degraded,
     rollbackVerified,
@@ -1130,12 +1192,110 @@ function assertRollbackSnapshot(snapshot: RollbackSnapshot): void {
   }
 }
 
+export function computeRollbackBindingDigest(
+  openingConfiguration: LiveConfigurationSnapshot,
+  rollbackSnapshot: RollbackSnapshot
+): string {
+  assertLiveConfigurationSnapshot(openingConfiguration);
+  assertRollbackSnapshot(rollbackSnapshot);
+  return canonicalDigest({
+    openingConfiguration: normalizeConfiguration(openingConfiguration),
+    rollbackSnapshot: {
+      gatewayWriteMode: rollbackSnapshot.gatewayWriteMode,
+      approvalProvider: rollbackSnapshot.approvalProvider,
+      domainWriteFlags: [...rollbackSnapshot.domainWriteFlags]
+        .sort((left, right) => left.domain.localeCompare(right.domain))
+        .map(({ domain, enabled }) => ({ domain, enabled }))
+    }
+  });
+}
+
+export function computeLiveConfigurationDigest(configuration: LiveConfigurationSnapshot): string {
+  assertLiveConfigurationSnapshot(configuration);
+  return canonicalDigest(normalizeConfiguration(configuration));
+}
+
+function configurationFromRollback(snapshot: RollbackSnapshot): LiveConfigurationSnapshot {
+  return {
+    gatewayWriteMode: snapshot.gatewayWriteMode,
+    enabledDomains: snapshot.domainWriteFlags.filter(({ enabled }) => enabled).map(({ domain }) => domain),
+    approvalProvider: snapshot.approvalProvider
+  };
+}
+
+function normalizeConfiguration(configuration: LiveConfigurationSnapshot) {
+  return {
+    gatewayWriteMode: configuration.gatewayWriteMode,
+    enabledDomains: [...configuration.enabledDomains].sort(),
+    approvalProvider: configuration.approvalProvider
+  } as const;
+}
+
+function assertLiveConfigurationSnapshot(configuration: LiveConfigurationSnapshot): void {
+  if (
+    !["disabled", "enabled"].includes(configuration.gatewayWriteMode) ||
+    !["LOCAL", "NYXID"].includes(configuration.approvalProvider) ||
+    !Array.isArray(configuration.enabledDomains) ||
+    configuration.enabledDomains.some((domain) => !LIVE_DOMAINS.includes(domain)) ||
+    new Set(configuration.enabledDomains).size !== configuration.enabledDomains.length
+  ) {
+    ledgerFormatError("Live configuration snapshot is invalid");
+  }
+}
+
+function parseLiveConfigurationSnapshot(value: unknown): LiveConfigurationSnapshot {
+  const record = requireRecord(value, "opening live configuration");
+  assertExactKeys(record, ["gatewayWriteMode", "enabledDomains", "approvalProvider"]);
+  const configuration: LiveConfigurationSnapshot = {
+    gatewayWriteMode: requireEnum(record.gatewayWriteMode, ["disabled", "enabled"] as const, "opening write mode"),
+    enabledDomains: requireArray(record.enabledDomains, "opening enabled domains").map((domain) =>
+      requireEnum(domain, LIVE_DOMAINS, "opening enabled domain")
+    ),
+    approvalProvider: requireEnum(record.approvalProvider, ["LOCAL", "NYXID"] as const, "opening approval provider")
+  };
+  assertLiveConfigurationSnapshot(configuration);
+  return configuration;
+}
+
+function parseRollbackAudit(value: unknown): RollbackAudit {
+  const record = requireRecord(value, "rollback audit");
+  assertExactKeys(record, [
+    "bindingDigest", "attemptedAt", "verifiedAt", "outcome", "observedSafeConfigDigest"
+  ]);
+  const audit: RollbackAudit = {
+    bindingDigest: requireString(record.bindingDigest, "rollback audit binding digest"),
+    attemptedAt: requireString(record.attemptedAt, "rollback attempt timestamp"),
+    verifiedAt: requireString(record.verifiedAt, "rollback verification timestamp"),
+    outcome: requireEnum(record.outcome, ["VERIFIED", "FAILED"] as const, "rollback audit outcome"),
+    observedSafeConfigDigest: requireString(record.observedSafeConfigDigest, "observed safe configuration digest")
+  };
+  assertDigest(audit.bindingDigest, "rollback audit binding digest");
+  assertDigest(audit.observedSafeConfigDigest, "observed safe configuration digest");
+  parseLedgerUtc(audit.attemptedAt, "rollback attempt timestamp");
+  parseLedgerUtc(audit.verifiedAt, "rollback verification timestamp");
+  if (Date.parse(audit.verifiedAt) < Date.parse(audit.attemptedAt)) {
+    ledgerFormatError("Rollback audit timestamps are inconsistent");
+  }
+  return audit;
+}
+
+function canonicalDigest(value: unknown): string {
+  return createHash("sha256").update(canonicalJson(value)).digest("hex");
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
+}
+
 function parsePrivateCases(value: unknown): readonly PrivateLiveCase[] {
   const entries = requireArray(value, "live cases").map((entry) => {
     const record = requireRecord(entry, "live case");
     assertExactKeys(record, [
       "caseId", "executedAt", "chainId", "status", "dispatchState", "observationCode"
-    ], ["prerequisiteCode", "prepareId", "transactionReference", "traceId", "confirmedEffects"]);
+    ], ["prerequisiteCode", "prepareId", "transactionReference", "traceId", "confirmedEffects", "verifiedRead"]);
     const caseId = requireString(record.caseId, "case ID");
     const descriptor = requireCaseDescriptor(caseId);
     const chainId = requireEnum(record.chainId, ["AELF", "tDVV", "n/a"] as const, "case chain");
@@ -1157,7 +1317,8 @@ function parsePrivateCases(value: unknown): readonly PrivateLiveCase[] {
         transactionReference: requireString(record.transactionReference, "transaction reference")
       }),
       ...(record.traceId === undefined ? {} : { traceId: requireOpaqueReference(record.traceId, "trace ID") }),
-      ...(record.confirmedEffects === undefined ? {} : { confirmedEffects: parseConfirmedEffects(record.confirmedEffects) })
+      ...(record.confirmedEffects === undefined ? {} : { confirmedEffects: parseConfirmedEffects(record.confirmedEffects) }),
+      ...(record.verifiedRead === undefined ? {} : { verifiedRead: parseVerifiedRead(record.verifiedRead) })
     };
     return result;
   });
@@ -1168,6 +1329,87 @@ function parsePrivateCases(value: unknown): readonly PrivateLiveCase[] {
     ledgerFormatError("Ledger case inventory is incomplete");
   }
   return entries;
+}
+
+function parseVerifiedRead(value: unknown): VerifiedReadObservation {
+  const record = requireRecord(value, "verified read observation");
+  assertExactKeys(record, ["verificationId", "observedAt", "observationDigest"]);
+  const observation: VerifiedReadObservation = {
+    verificationId: requireOpaqueReference(record.verificationId, "read verification ID"),
+    observedAt: requireString(record.observedAt, "read observation timestamp"),
+    observationDigest: requireString(record.observationDigest, "read observation digest")
+  };
+  parseLedgerUtc(observation.observedAt, "read observation timestamp");
+  assertDigest(observation.observationDigest, "read observation digest");
+  return observation;
+}
+
+function assertCaseBudgetCoherence(
+  cases: readonly PrivateLiveCase[],
+  normalBudget: NormalBudgetState,
+  tokenBudget: TokenBudgetState
+): void {
+  const tokenReservations = tokenBudget.status === "APPROVED" ? tokenBudget.reservations : [];
+  const tokenConfirmations = tokenBudget.status === "APPROVED" ? tokenBudget.confirmations : [];
+
+  for (const entry of cases) {
+    const descriptor = requireCaseDescriptor(entry.caseId);
+    const expectedReservations = descriptor.budgetClass === "NORMAL"
+      ? normalBudget.reservations.filter(({ caseId }) => caseId === entry.caseId)
+      : tokenReservations.filter(({ caseId }) => caseId === entry.caseId);
+    const expectedConfirmations = descriptor.budgetClass === "NORMAL"
+      ? normalBudget.confirmations.filter(({ caseId }) => caseId === entry.caseId)
+      : tokenConfirmations.filter(({ caseId }) => caseId === entry.caseId);
+    const wrongConfirmations = descriptor.budgetClass === "NORMAL"
+      ? tokenConfirmations.filter(({ caseId }) => caseId === entry.caseId)
+      : normalBudget.confirmations.filter(({ caseId }) => caseId === entry.caseId);
+
+    if (descriptor.classification === "READ") {
+      if (entry.status === "PASS" && entry.verifiedRead === undefined) {
+        ledgerFormatError("Read-only PASS requires a private verified observation");
+      }
+      if (entry.status !== "PASS" && entry.verifiedRead !== undefined) {
+        ledgerFormatError("Private verified observation requires a read PASS");
+      }
+      if (
+        entry.confirmedEffects !== undefined ||
+        expectedReservations.length > 0 ||
+        expectedConfirmations.length > 0 ||
+        wrongConfirmations.length > 0
+      ) {
+        ledgerFormatError("Read-only case cannot consume a write budget");
+      }
+      continue;
+    }
+
+    if (entry.verifiedRead !== undefined) {
+      ledgerFormatError("Write case cannot contain a read observation");
+    }
+    if (entry.status !== "PASS") {
+      if (expectedConfirmations.length > 0 || wrongConfirmations.length > 0) {
+        ledgerFormatError("Settled budget confirmation requires exactly one coherent PASS");
+      }
+      continue;
+    }
+    if (entry.confirmedEffects === undefined || entry.confirmedEffects.effectCount !== 1) {
+      ledgerFormatError("Write PASS requires exactly one confirmed effect");
+    }
+    if (expectedReservations.length !== 0 || expectedConfirmations.length !== 1 || wrongConfirmations.length !== 0) {
+      ledgerFormatError("Write PASS requires exactly one matching settled budget confirmation and no reservation");
+    }
+    const confirmation = expectedConfirmations[0]!;
+    const effects = entry.confirmedEffects;
+    if (
+      confirmation.confirmationId !== effects.confirmationId ||
+      confirmation.valueRaw !== effects.valueRaw ||
+      confirmation.allowanceRaw !== effects.allowanceRaw ||
+      confirmation.feeRaw !== effects.feeRaw ||
+      confirmation.symbol !== effects.symbol ||
+      confirmation.decimals !== effects.decimals
+    ) {
+      ledgerFormatError("Write PASS effects do not match the settled budget confirmation");
+    }
+  }
 }
 
 function parseConfirmedEffects(value: unknown): ConfirmedCaseEffects {
@@ -1326,7 +1568,7 @@ export function sanitizeLiveEvidence(source: unknown): PublicLiveEvidence {
   const cases = LIVE_CASE_CATALOG.map((descriptor) => {
     const privateCase = ledger.cases.find(({ caseId }) => caseId === descriptor.caseId);
     if (privateCase === undefined) return ledgerFormatError("Ledger case inventory is incomplete");
-    return projectPublicCase(descriptor, privateCase);
+    return projectPublicCase(descriptor, privateCase, ledger.tokenBudget);
   });
   const evidence: PublicLiveEvidence = {
     revision: ledger.revision,
@@ -1392,11 +1634,16 @@ export function assertPublicArtifactText(value: string): void {
 
 function projectPublicCase(
   descriptor: LiveCaseDescriptor,
-  entry: PrivateLiveCase
+  entry: PrivateLiveCase,
+  tokenBudget: TokenBudgetState
 ): PublicEvidenceRow {
   if (entry.status === "PASS") {
     if (descriptor.classification === "READ") {
-      if (entry.dispatchState !== "CONFIRMED" || entry.observationCode !== "READ_ONLY_CONFIRMED") {
+      if (
+        entry.dispatchState !== "CONFIRMED" ||
+        entry.observationCode !== "READ_ONLY_CONFIRMED" ||
+        entry.verifiedRead === undefined
+      ) {
         return ledgerFormatError("Read-only PASS requires a verified read observation");
       }
       return {
@@ -1416,10 +1663,10 @@ function projectPublicCase(
       return ledgerFormatError("Write PASS requires confirmed effects and a public transaction reference");
     }
     assertPublicTransactionReference(entry.transactionReference);
-    if (entry.confirmedEffects.effectCount < 1 || entry.confirmedEffects.effectCount > 16) {
-      return ledgerFormatError("PASS effect count is out of bounds");
+    if (entry.confirmedEffects.effectCount !== 1) {
+      return ledgerFormatError("PASS must contain exactly one confirmed effect");
     }
-    const boundedValue = formatBoundedValue(entry.confirmedEffects, descriptor);
+    const boundedValue = formatBoundedValue(entry.confirmedEffects, descriptor, tokenBudget);
     return {
       caseId: entry.caseId,
       executedAt: entry.executedAt,
@@ -1467,17 +1714,31 @@ function projectPublicCase(
   };
 }
 
-function formatBoundedValue(effects: ConfirmedCaseEffects, descriptor: LiveCaseDescriptor): string {
-  if (descriptor.budgetClass === "TOKEN") return "separate Token cap";
-  const raw = parseRaw(effects.publicValueRaw ?? effects.valueRaw, "confirmed value", true).toString();
-  const symbol = effects.publicSymbol ?? effects.symbol;
-  const decimals = effects.publicDecimals ?? effects.decimals;
-  if (!/^[A-Z][A-Z0-9]{1,15}$/u.test(symbol) || !Number.isInteger(decimals) || decimals < 0 || decimals > 18) {
-    return ledgerFormatError("Confirmed public value unit is invalid");
+function formatBoundedValue(
+  effects: ConfirmedCaseEffects,
+  descriptor: LiveCaseDescriptor,
+  tokenBudget: TokenBudgetState
+): string {
+  if (descriptor.budgetClass === "TOKEN") {
+    if (tokenBudget.status !== "APPROVED") {
+      return ledgerFormatError("Token PASS requires a separately approved Token budget");
+    }
+    const exposureRaw = checkedAdd(
+      parseRaw(effects.valueRaw, "confirmed Token value", true),
+      parseRaw(effects.allowanceRaw, "confirmed Token allowance", true),
+      parseRaw(effects.feeRaw, "confirmed Token fee", true)
+    ).toString();
+    const formatted = `Confirmed ${formatRawDecimal(exposureRaw, 8)} ELF <= separately approved ${formatRawDecimal(tokenBudget.approvedCapRaw, 8)} ELF`;
+    assertBoundedPublicText(formatted, "bounded value", 1, 64);
+    return formatted;
   }
-  const amount = formatRawDecimal(raw, decimals);
+  const raw = parseRaw(effects.valueRaw, "confirmed value", true).toString();
+  if (effects.symbol !== "ELF" || effects.decimals !== 8) {
+    return ledgerFormatError("Confirmed public budget unit is invalid");
+  }
+  const amount = formatRawDecimal(raw, 8);
   const quantity = descriptor.quantityCap === undefined ? "" : `; quantity <= ${descriptor.quantityCap}`;
-  const formatted = `${amount} ${symbol}${quantity}`;
+  const formatted = `${amount} ELF${quantity}`;
   assertBoundedPublicText(formatted, "bounded value", 1, 64);
   return formatted;
 }
@@ -1545,3 +1806,4 @@ function inspectPublicContent(
   }
   seen.delete(value);
 }
+import { createHash } from "node:crypto";

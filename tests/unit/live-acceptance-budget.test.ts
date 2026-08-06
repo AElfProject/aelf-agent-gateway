@@ -325,7 +325,7 @@ describe("independent Token live budget", () => {
       remainingRaw: "201000000",
       reservedRaw: "0"
     });
-    expect(revalidateTokenBudget(approved, { ...quote, checkedAt: "2030-01-01T00:01:00.000Z" })).toEqual(approved);
+    expect(revalidateTokenBudget(approved, quote, "2030-01-01T00:01:00.000Z")).toEqual(approved);
   });
 
   it("reserves and settles Token stages against one independent aggregate cap", () => {
@@ -399,12 +399,14 @@ describe("independent Token live budget", () => {
       { quoteStatus: "UNKNOWN" as const },
       { checkedAt: "2030-01-01T00:05:00.000Z" }
     ]) {
+      const checkedAt = "checkedAt" in drift ? drift.checkedAt : "2030-01-01T00:01:00.000Z";
+      const bindingDrift = { ...drift } as Record<string, unknown>;
+      delete bindingDrift.checkedAt;
       expect(
         revalidateTokenBudget(approved, {
           ...quote,
-          checkedAt: "2030-01-01T00:01:00.000Z",
-          ...drift
-        }),
+          ...bindingDrift
+        }, checkedAt),
         JSON.stringify(drift)
       ).toEqual({ status: "UNAPPROVED", runId: drift.runId ?? quote.runId });
     }
@@ -459,6 +461,6 @@ describe("independent Token live budget", () => {
       ...quote,
       quoteExpiresAt: "2030-02-30T00:05:00.000Z",
     })).toThrow(/valid UTC/iu);
-    expect(revalidateTokenBudget(initial, { ...quote, checkedAt: "2030-01-01T00:01:00.000Z" })).toBe(initial);
+    expect(revalidateTokenBudget(initial, quote, "2030-01-01T00:01:00.000Z")).toBe(initial);
   });
 });
