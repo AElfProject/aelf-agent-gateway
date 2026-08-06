@@ -44,10 +44,6 @@ owned_files:
 - tests/ops/nyxid-approval-doctor.test.ts
 - tests/ops/release-gate.test.ts
 - tests/security/production-readiness-boundary.test.ts
-- README.md
-- README_EN.md
-- scripts/generate-api-docs.ts
-- tests/contract/readme-api-sync.test.ts
 - src/adapters/eforest-adapter.ts
 - src/app.ts
 - src/schemas/admin.ts
@@ -58,7 +54,7 @@ shell_pid: "82955"
 
 # WP06: Readiness Doctors and Release Gates
 
-Cycle 2 ownership correction: WP06 temporarily owns the existing bilingual README pair, API documentation generator, and README sync contract so its mandatory full release suite can prove the exact 72-operation catalog. After WP06 approval, these sequentially shared files transfer back to WP07 for the complete public-documentation revision.
+Cycle 2 ownership correction completed: WP06 used the existing bilingual README pair, API documentation generator, and README sync contract to prove the mandatory exact-72 full release gate. After approval these sequentially shared files transferred to WP07 for the complete public-documentation revision.
 
 Cycle 3 ownership correction: WP06 takes sequential ownership of the eForest adapter, application composer, and admin readiness schema so Token quote/contract attestation is delivered through the real typed and serialized production path. The scope is limited to a closed, sanitized readiness projection; provider payloads, budget authorization, and transaction behavior remain unchanged.
 
