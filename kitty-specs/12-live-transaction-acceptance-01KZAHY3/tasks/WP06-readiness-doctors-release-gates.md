@@ -25,7 +25,7 @@ subtasks:
 - T034
 - T035
 - T036
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: scripts/
@@ -44,12 +44,18 @@ owned_files:
 - tests/ops/nyxid-approval-doctor.test.ts
 - tests/ops/release-gate.test.ts
 - tests/security/production-readiness-boundary.test.ts
+- README.md
+- README_EN.md
+- scripts/generate-api-docs.ts
+- tests/contract/readme-api-sync.test.ts
 role: implementer
 tags: []
 shell_pid: "82955"
 ---
 
 # WP06: Readiness Doctors and Release Gates
+
+Cycle 2 ownership correction: WP06 temporarily owns the existing bilingual README pair, API documentation generator, and README sync contract so its mandatory full release suite can prove the exact 72-operation catalog. After WP06 approval, these sequentially shared files transfer back to WP07 for the complete public-documentation revision.
 
 ## ⚡ Do This First: Load Agent Profile
 
@@ -415,3 +421,5 @@ Finally, run the focused suite and inspect the safe-close evidence. WP08 cannot 
 - 2026-08-06T15:42:03Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
 - 2026-08-06T16:50:58Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review: exact 72-operation readiness, read-only Token doctor, secret-safe 22-stage release gates, final-evidence validation, and privacy boundaries verified
 - 2026-08-06T16:52:31Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T17:11:13Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T17:17:10Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
