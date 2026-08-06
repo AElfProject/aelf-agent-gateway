@@ -19,8 +19,10 @@ import type {
 } from "../../src/adapters/provider-worker-contract.js";
 import {
   buildDomainIntentMetadata,
+  canonicalizePublicJson,
   createProviderSnapshot,
   type DomainWorkflowStage,
+  type ProviderSnapshotInput,
   type PublicJsonObject
 } from "../../src/domain/domain-intent.js";
 import {
@@ -108,32 +110,6 @@ describe("Token worker one-effect dispatch", () => {
     }
   });
 
-  it.each(tokenOperationKinds)("rejects missing, extra, or drifted contracts for %s", (kind) => {
-    const fixture = fixtureFor(kind);
-    const withExtraContract = {
-      ...fixture,
-      contracts: { ...fixture.contracts, arbitraryProviderWrite: syntheticAddress(9) }
-    };
-
-    expect(() => planDomainContractOperation(buildTokenRequest(withExtraContract))).toThrow(
-      /dispatch integrity validation failed/iu
-    );
-
-    const requiredContract = Object.keys(fixture.contracts)[0];
-    if (requiredContract === undefined) {
-      throw new Error("Token fixture must contain a reviewed contract");
-    }
-    const missingContracts = { ...fixture.contracts };
-    delete missingContracts[requiredContract];
-    expect(() =>
-      planDomainContractOperation(buildTokenRequest({ ...fixture, contracts: missingContracts }))
-    ).toThrow(/reviewed snapshot contract|snapshot contract|dispatch integrity validation failed/iu);
-
-    const request = buildTokenRequest(fixture);
-    request.payloadHash = "f".repeat(64);
-    expect(() => planDomainContractOperation(request)).toThrow(/dispatch integrity validation failed/iu);
-  });
-
   it("plans one Buy when reviewed allowance is sufficient and payment approval is null", () => {
     const fixture = fixtureFor("TOKEN_SEED_PURCHASE");
     const payload = structuredClone(fixture.payload);
@@ -145,39 +121,6 @@ describe("Token worker one-effect dispatch", () => {
       methodName: "Buy",
       params: { symbol: "AGENT", issueTo: ownerAddress }
     });
-  });
-
-  it("rejects mutable methods, widened effects, and opaque issue args before planning", () => {
-    const cases: Array<{ kind: TokenOperationKind; mutate(payload: PublicJsonObject): void }> = [
-      {
-        kind: "TOKEN_SEED_PURCHASE",
-        mutate(payload) {
-          payload.method = "ApproveAndBuy";
-        }
-      },
-      {
-        kind: "TOKEN_CREATE",
-        mutate(payload) {
-          payload.backendSave = true;
-        }
-      },
-      {
-        kind: "TOKEN_ISSUE",
-        mutate(payload) {
-          const input = readObject(payload.contractInput);
-          input.args = "opaque-client-bytes";
-        }
-      }
-    ];
-
-    for (const candidate of cases) {
-      const fixture = fixtureFor(candidate.kind);
-      const payload = structuredClone(fixture.payload);
-      candidate.mutate(payload);
-      expect(() => buildTokenRequest({ ...fixture, payload })).toThrow(
-        /unexpected|must be|forbidden|method/iu
-      );
-    }
   });
 
   it.each(tokenOperationKinds)(
@@ -256,12 +199,15 @@ describe("Token worker one-effect dispatch", () => {
 
   it.each(tokenTamperCases())(
     "rejects $name before signer or submit",
-    async ({ kind, mutate }) => {
+    async ({ kind, mutate, rebuildMetadata }) => {
       const dataDir = await mkdtemp(join(tmpdir(), "token-worker-invalid-"));
       const journalKey = Buffer.alloc(32, 12);
       const journal = await EncryptedDispatchJournal.open({ dataDir, key: journalKey });
       const request = buildTokenRequest(fixtureFor(kind));
       mutate(request);
+      if (rebuildMetadata === true) {
+        rebuildTamperedMetadata(request);
+      }
       let signCount = 0;
       let submitCount = 0;
       const sdk = fakeSdk({
@@ -299,21 +245,41 @@ describe("Token worker one-effect dispatch", () => {
 interface TokenTamperCase {
   name: string;
   kind: TokenOperationKind;
+  rebuildMetadata?: boolean;
   mutate(request: PrepareDispatchRequest): void;
 }
 
 function tokenTamperCases(): TokenTamperCase[] {
   return [
     {
-      name: "chain drift",
+      name: "valid operation drift",
       kind: "TOKEN_SEED_PURCHASE",
       mutate(request) {
+        request.operation = "TOKEN_CREATE";
+      }
+    },
+    {
+      name: "valid domain-kind drift",
+      kind: "TOKEN_SEED_PURCHASE",
+      mutate(request) {
+        immutableRecord(request).domainKind = "TOKEN_CREATE";
+      }
+    },
+    {
+      name: "chain drift",
+      kind: "TOKEN_SEED_PURCHASE",
+      rebuildMetadata: true,
+      mutate(request) {
         request.chainId = "tDVV";
+        const record = immutableRecord(request);
+        record.chainId = "tDVV";
+        readObject(record.providerSnapshot).chainId = "tDVV";
       }
     },
     {
       name: "workflow stage drift",
       kind: "TOKEN_CREATE",
+      rebuildMetadata: true,
       mutate(request) {
         immutableRecord(request).workflowStage = "PREREQUISITE";
       }
@@ -335,14 +301,51 @@ function tokenTamperCases(): TokenTamperCase[] {
     {
       name: "stale provider snapshot",
       kind: "TOKEN_CREATE",
+      rebuildMetadata: true,
       mutate(request) {
-        readObject(immutableRecord(request).providerSnapshot).expiresAt =
-          "2000-01-01T00:00:00.000Z";
+        const snapshot = readObject(immutableRecord(request).providerSnapshot);
+        snapshot.observedAt = "1999-12-31T23:00:00.000Z";
+        snapshot.expiresAt = "2000-01-01T00:00:00.000Z";
+      }
+    },
+    {
+      name: "payload hash drift",
+      kind: "TOKEN_CREATE",
+      mutate(request) {
+        request.payloadHash = "f".repeat(64);
+      }
+    },
+    {
+      name: "missing required contract",
+      kind: "TOKEN_SEED_PURCHASE",
+      rebuildMetadata: true,
+      mutate(request) {
+        delete readObject(readObject(immutableRecord(request).providerSnapshot).contracts)
+          .tokenAdapter;
+      }
+    },
+    {
+      name: "extra provider contract",
+      kind: "TOKEN_SEED_PURCHASE",
+      rebuildMetadata: true,
+      mutate(request) {
+        readObject(readObject(immutableRecord(request).providerSnapshot).contracts)
+          .arbitraryProviderWrite = syntheticAddress(9);
+      }
+    },
+    {
+      name: "changed reviewed contract",
+      kind: "TOKEN_SEED_PURCHASE",
+      rebuildMetadata: true,
+      mutate(request) {
+        readObject(readObject(immutableRecord(request).providerSnapshot).contracts)
+          .symbolRegister = syntheticAddress(10);
       }
     },
     {
       name: "quote drift",
       kind: "TOKEN_SEED_PURCHASE",
+      rebuildMetadata: true,
       mutate(request) {
         const snapshot = readObject(immutableRecord(request).providerSnapshot);
         readObject(snapshot.quote).quoteId = "e".repeat(64);
@@ -351,28 +354,42 @@ function tokenTamperCases(): TokenTamperCase[] {
     {
       name: "purchase cap drift",
       kind: "TOKEN_SEED_PURCHASE",
+      rebuildMetadata: true,
       mutate(request) {
-        readObject(immutableRecord(request).domainPayload).maxPayment = "1";
+        readObject(immutableRecord(request).domainPayload).maxPayment = "3";
       }
     },
     {
-      name: "contract-set drift",
+      name: "purchase mutable method",
       kind: "TOKEN_SEED_PURCHASE",
+      rebuildMetadata: true,
+      mutate(request) {
+        readObject(immutableRecord(request).domainPayload).method = "ApproveAndBuy";
+      }
+    },
+    {
+      name: "contract-set binding drift",
+      kind: "TOKEN_CREATE",
+      rebuildMetadata: true,
       mutate(request) {
         const snapshot = readObject(immutableRecord(request).providerSnapshot);
-        readObject(snapshot.contracts).symbolRegister = syntheticAddress(10);
+        readObject(snapshot.simulation).contractSetHash = "e".repeat(64);
       }
     },
     {
       name: "payment approval spender drift",
       kind: "TOKEN_SEED_PAYMENT_APPROVE",
+      rebuildMetadata: true,
       mutate(request) {
-        readObject(immutableRecord(request).domainPayload).spender = syntheticAddress(11);
+        const payload = readObject(immutableRecord(request).domainPayload);
+        payload.spender = syntheticAddress(11);
+        readObject(payload.contractInput).spender = syntheticAddress(11);
       }
     },
     {
       name: "SEED approval amount drift",
       kind: "TOKEN_SEED_APPROVE",
+      rebuildMetadata: true,
       mutate(request) {
         const payload = readObject(immutableRecord(request).domainPayload);
         readObject(payload.contractInput).amount = "2";
@@ -397,9 +414,37 @@ function tokenTamperCases(): TokenTamperCase[] {
     {
       name: "proxy hash drift",
       kind: "TOKEN_ISSUE",
+      rebuildMetadata: true,
       mutate(request) {
         const payload = readObject(immutableRecord(request).domainPayload);
         readObject(payload.confirmedCreate).proxyAccountHash = "f".repeat(64);
+      }
+    },
+    {
+      name: "proxy target contract drift",
+      kind: "TOKEN_ISSUE",
+      rebuildMetadata: true,
+      mutate(request) {
+        const payload = readObject(immutableRecord(request).domainPayload);
+        readObject(payload.contractInput).contractAddress = syntheticAddress(13);
+      }
+    },
+    {
+      name: "proxy inner method drift",
+      kind: "TOKEN_ISSUE",
+      rebuildMetadata: true,
+      mutate(request) {
+        const payload = readObject(immutableRecord(request).domainPayload);
+        readObject(payload.contractInput).methodName = "Transfer";
+      }
+    },
+    {
+      name: "opaque issue args field",
+      kind: "TOKEN_ISSUE",
+      rebuildMetadata: true,
+      mutate(request) {
+        const payload = readObject(immutableRecord(request).domainPayload);
+        readObject(payload.contractInput).args = "opaque-client-bytes";
       }
     },
     {
@@ -410,8 +455,62 @@ function tokenTamperCases(): TokenTamperCase[] {
         const input = readObject(payload.contractInput);
         readObject(input.issueInput).to = syntheticAddress(13);
       }
+    },
+    {
+      name: "issue symbol drift",
+      kind: "TOKEN_ISSUE",
+      rebuildMetadata: true,
+      mutate(request) {
+        const payload = readObject(immutableRecord(request).domainPayload);
+        readObject(readObject(payload.contractInput).issueInput).symbol = "OTHER";
+      }
+    },
+    {
+      name: "issue amount above cap",
+      kind: "TOKEN_ISSUE",
+      rebuildMetadata: true,
+      mutate(request) {
+        const payload = readObject(immutableRecord(request).domainPayload);
+        readObject(readObject(payload.contractInput).issueInput).amount =
+          "500000000000000001";
+      }
+    },
+    {
+      name: "forbidden private key field",
+      kind: "TOKEN_CREATE",
+      mutate(request) {
+        const forbiddenKey = ["private", "Key"].join("");
+        readObject(immutableRecord(request).domainPayload)[forbiddenKey] = "synthetic-forbidden";
+      }
+    },
+    {
+      name: "widened backend effect field",
+      kind: "TOKEN_CREATE",
+      rebuildMetadata: true,
+      mutate(request) {
+        readObject(immutableRecord(request).domainPayload).backendSave = true;
+      }
     }
   ];
+}
+
+function rebuildTamperedMetadata(request: PrepareDispatchRequest): void {
+  const record = immutableRecord(request);
+  const snapshot = readObject(record.providerSnapshot);
+  const { digest: _digest, ...snapshotInput } = snapshot;
+  const rebuiltSnapshot = createProviderSnapshot(
+    snapshotInput as unknown as ProviderSnapshotInput
+  );
+  record.providerSnapshot = rebuiltSnapshot as unknown as PublicJsonObject;
+  request.payloadHash = sha256(Buffer.from(canonicalizePublicJson({
+    kind: record.domainKind,
+    chainId: record.chainId,
+    workflowId: record.workflowId,
+    workflowStage: record.workflowStage,
+    payload: record.domainPayload,
+    summary: record.summary,
+    providerSnapshot: rebuiltSnapshot
+  }), "utf8"));
 }
 
 function immutableRecord(request: PrepareDispatchRequest): PublicJsonObject {

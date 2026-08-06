@@ -231,7 +231,7 @@ describe("durable dispatch crash matrix", () => {
       let runtime: TokenCrashRuntime | undefined;
 
       try {
-        let armed = true;
+        let armed = false;
         runtime = await openTokenCrashRuntime({
           databasePath,
           dataDir,
@@ -245,12 +245,13 @@ describe("durable dispatch crash matrix", () => {
           }
         });
         const preparedToken = await createApprovedTokenIntent(
-          runtime.bundle,
+          runtime,
           ownerNyxUserId,
           kind,
           point
         );
         const prepareId = preparedToken.prepareId;
+        armed = true;
         await expect(
           runtime.dispatcher.dispatch(ownerNyxUserId, prepareId, kind)
         ).rejects.toThrow(`SIMULATED_TOKEN_CRASH:${kind}:${point}`);
@@ -297,9 +298,15 @@ describe("durable dispatch crash matrix", () => {
           expect(workerRecord.txId).toBe(beforeWorker.txId);
           expect(workerRecord.signedDigest).toBe(beforeWorker.signedDigest);
         }
-        expect(sdk.prepareCount).toBe(1);
-        expect(sdk.submitCalls).toBe(1);
-        expect(sdk.businessSubmissions).toEqual(new Set([workerRecord.txId]));
+        expect(sdk.prepareCount).toBe(2);
+        expect(sdk.submitCalls).toBe(2);
+        expect(sdk.prepareCountsById.get(preparedToken.prerequisitePrepareId)).toBe(1);
+        expect(sdk.submitCountsById.get(preparedToken.prerequisitePrepareId)).toBe(1);
+        expect(sdk.prepareCountsById.get(prepareId)).toBe(1);
+        expect(sdk.submitCountsById.get(prepareId)).toBe(1);
+        expect(sdk.businessSubmissions).toEqual(
+          new Set([preparedToken.prerequisiteTxId, workerRecord.txId])
+        );
         await expect(
           runtime.bundle.txIntentRepository.getByOwner(
             ownerNyxUserId,
@@ -307,6 +314,7 @@ describe("durable dispatch crash matrix", () => {
           )
         ).resolves.toMatchObject({
           operation: "TOKEN_SEED_PURCHASE",
+          workflowStage: "TARGET",
           status: "CONFIRMED",
           txId: preparedToken.prerequisiteTxId
         });
@@ -315,7 +323,10 @@ describe("durable dispatch crash matrix", () => {
             ownerNyxUserId,
             preparedToken.prerequisitePrepareId
           )
-        ).resolves.toBeUndefined();
+        ).resolves.toEqual(preparedToken.prerequisiteDispatch);
+        await expect(
+          runtime.worker.getDispatch(preparedToken.prerequisiteDispatch.workerDispatchRef)
+        ).resolves.toEqual(preparedToken.prerequisiteJournal);
       } finally {
         await closeTokenCrashRuntime(runtime);
         journalKey.fill(0);
@@ -746,11 +757,18 @@ async function createApprovedDomainIntent(
 }
 
 async function createApprovedTokenIntent(
-  bundle: RepositoryBundle,
+  runtime: TokenCrashRuntime,
   ownerNyxUserId: string,
   kind: "TOKEN_SEED_APPROVE" | "TOKEN_CREATE",
   seed: string
-): Promise<{ prepareId: string; prerequisitePrepareId: string; prerequisiteTxId: string }> {
+): Promise<{
+  prepareId: string;
+  prerequisitePrepareId: string;
+  prerequisiteTxId: string;
+  prerequisiteDispatch: TxDispatch;
+  prerequisiteJournal: PreparedDispatchResult;
+}> {
+  const bundle = runtime.bundle;
   const suffix = `${kind.toLowerCase()}_${seed.replaceAll("-", "_")}`;
   const prepareId = `prep_${suffix}`;
   const approvalId = `appr_${suffix}`;
@@ -758,9 +776,6 @@ async function createApprovedTokenIntent(
   const workflowId = `workflow_${suffix}`;
   const prerequisitePrepareId = `prep_confirmed_purchase_${suffix}`;
   const prerequisiteApprovalId = `appr_confirmed_purchase_${suffix}`;
-  const prerequisiteTxId = createHash("sha256")
-    .update(`confirmed-purchase:${suffix}`, "utf8")
-    .digest("hex");
   await bundle.walletRepository.create({
     id: walletId,
     ownerNyxUserId,
@@ -836,6 +851,25 @@ async function createApprovedTokenIntent(
     decision: "APPROVE",
     decidedAt: fixedNow
   });
+  await expect(
+    runtime.dispatcher.dispatch(
+      ownerNyxUserId,
+      prerequisite.intent.id,
+      "TOKEN_SEED_PURCHASE"
+    )
+  ).resolves.toMatchObject({ prepareId: prerequisite.intent.id, status: "SENT" });
+  const prerequisiteDispatch = await readBundleDispatch(
+    bundle,
+    ownerNyxUserId,
+    prerequisite.intent.id
+  );
+  const prerequisiteJournal = await runtime.worker.getDispatch(
+    prerequisiteDispatch.workerDispatchRef
+  );
+  const prerequisiteTxId = prerequisiteDispatch.txId;
+  if (prerequisiteTxId === null) {
+    throw new Error("Dispatched Token purchase prerequisite must persist txId");
+  }
   await bundle.txIntentRepository.updateStatus(ownerNyxUserId, prerequisite.intent.id, {
     status: "CONFIRMED",
     txId: prerequisiteTxId,
@@ -848,6 +882,7 @@ async function createApprovedTokenIntent(
     walletId,
     operation: "TOKEN_SEED_PURCHASE",
     workflowId,
+    workflowStage: "TARGET",
     status: "CONFIRMED",
     txId: prerequisiteTxId
   });
@@ -929,7 +964,13 @@ async function createApprovedTokenIntent(
     decision: "APPROVE",
     decidedAt: fixedNow
   });
-  return { prepareId, prerequisitePrepareId, prerequisiteTxId };
+  return {
+    prepareId,
+    prerequisitePrepareId,
+    prerequisiteTxId,
+    prerequisiteDispatch,
+    prerequisiteJournal
+  };
 }
 
 async function sendNftCollection(app: FastifyInstance, ownerNyxUserId: string, prepareId: string) {
@@ -973,6 +1014,8 @@ async function readBundleDispatch(
 class CrashMatrixEoaSdk implements EoaWorkerSdk {
   prepareCount = 0;
   submitCalls = 0;
+  readonly prepareCountsById = new Map<string, number>();
+  readonly submitCountsById = new Map<string, number>();
   readonly businessSubmissions = new Set<string>();
 
   async createWallet() {
@@ -1008,6 +1051,10 @@ class CrashMatrixEoaSdk implements EoaWorkerSdk {
       planDomainContractOperation(input);
     }
     this.prepareCount += 1;
+    this.prepareCountsById.set(
+      input.prepareId,
+      (this.prepareCountsById.get(input.prepareId) ?? 0) + 1
+    );
     return {
       txId: digest(`tx:${input.prepareId}`),
       signedTransaction: Buffer.from(`signed:${input.prepareId}:${input.payloadHash}`, "utf8")
@@ -1016,7 +1063,16 @@ class CrashMatrixEoaSdk implements EoaWorkerSdk {
 
   async submitSignedTransaction(input: { signedTransaction: Buffer; txId: string }) {
     this.submitCalls += 1;
-    const expectedDigest = digest(input.signedTransaction.toString("utf8").replace(/^signed:/u, "tx:").split(":").slice(0, 2).join(":"));
+    const signedText = input.signedTransaction.toString("utf8");
+    const prepareId = signedText.split(":")[1];
+    if (prepareId === undefined) {
+      throw new Error("Crash matrix signed fixture must bind prepareId");
+    }
+    this.submitCountsById.set(
+      prepareId,
+      (this.submitCountsById.get(prepareId) ?? 0) + 1
+    );
+    const expectedDigest = digest(signedText.replace(/^signed:/u, "tx:").split(":").slice(0, 2).join(":"));
     if (input.txId !== expectedDigest) {
       throw new Error("Crash matrix SDK received mismatched signed bytes");
     }
