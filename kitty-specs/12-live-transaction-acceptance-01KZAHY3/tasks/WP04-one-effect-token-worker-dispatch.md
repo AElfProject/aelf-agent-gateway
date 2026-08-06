@@ -294,7 +294,7 @@ Demonstrate that concurrent sends, process interruption, journal recovery, and r
 3. Dispatch 100 concurrent calls for the same approved `prepareId` and assert one durable claim, one signer call, one submit call, one txId, and one signed digest.
 4. Assert the remaining concurrent calls return the existing durable outcome or `SEND_IN_PROGRESS`; none may create a second dispatch row or journal record.
 5. Show that a later-stage failure never sends an earlier confirmed prerequisite again: create references confirmed purchase, and issue references confirmed create.
-6. Verify wrong-owner, wrong-prerequisite, unconfirmed-prerequisite, changed cap/quote, changed contract set, and changed immutable payload fail before signing.
+6. At the WP04 worker/signer boundary, verify coherent prerequisite-reference, cap/quote, contract-set, and immutable-payload drift fail before signing, including rebuilt canonical metadata/hash cases rather than outer-hash-only mutations.
 7. Preserve the public send contract in integration helpers: send only `{ prepareId }`; never include operation, provider payload, contract, method, value, signed bytes, or credentials.
 8. Extend `tests/failpoint/dispatch-crash-matrix.test.ts` for a representative Token prerequisite and target intent at every existing dispatch crash window.
 9. Cover `after-claim`, `after-worker-prepare`, `after-signed-persistence`, `after-submit`, and `before-final-db-update` using the established matrix.
@@ -314,6 +314,7 @@ Demonstrate that concurrent sends, process interruption, journal recovery, and r
 - Every crash window recovers the same txId/signed digest and one business effect.
 - Confirmed prerequisites remain durable and are never recreated by a later stage.
 - `UNKNOWN` halts automation and does not trigger re-sign, re-submit with new bytes, or a higher-value substitute.
+- Cross-row prerequisite authorization is intentionally owned by WP03 `TokenLifecycleService`: its production repository matrix must reject wrong owner, wallet, workflow, kind, `workflowStage`, confirmation status, and txId before invoking WP04. WP04 must not duplicate that lookup in the generic dispatch service.
 
 ## Definition of Done
 
