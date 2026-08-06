@@ -293,6 +293,7 @@ describe("SQLite repository persistence", () => {
   it("round-trips five immutable Token intents with owner isolation and one dispatch identity", async () => {
     const walletRepository = createWalletProfileRepository(db);
     const intentRepository = createTxIntentRepository(db);
+    const approvalRepository = createApprovalEventRepository(db);
     const dispatchRepository = createTxDispatchRepository(db);
     const wallet = await walletRepository.create(walletInput("wlt_token_roundtrip", "nyx_token", true));
     const inputs = tokenIntentInputs(wallet);
@@ -348,9 +349,39 @@ describe("SQLite repository persistence", () => {
     ).rejects.toThrow();
 
     const issueIntent = persisted[4]!;
+    const pendingApproval = await approvalRepository.create({
+      id: "appr_token_issue",
+      txIntentId: issueIntent.id,
+      approverNyxUserId: issueIntent.ownerNyxUserId,
+      provider: "LOCAL",
+      channel: "LOCAL",
+      expiresAt: tokenExpiresAt,
+      createdAt: tokenObservedAt
+    });
+    const approved = await approvalRepository.transitionStatus(
+      pendingApproval.id,
+      "APPROVED",
+      "2030-01-01T00:01:00.000Z"
+    );
+    expect(approved).toMatchObject({
+      id: "appr_token_issue",
+      txIntentId: issueIntent.id,
+      approverNyxUserId: issueIntent.ownerNyxUserId,
+      status: "APPROVED"
+    });
+    await intentRepository.attachApproval(
+      issueIntent.ownerNyxUserId,
+      issueIntent.id,
+      pendingApproval.id,
+      "2030-01-01T00:01:00.000Z"
+    );
     await intentRepository.updateStatus(issueIntent.ownerNyxUserId, issueIntent.id, {
       status: "APPROVED",
       updatedAt: "2030-01-01T00:01:00.000Z"
+    });
+    await expect(intentRepository.getByOwner(issueIntent.ownerNyxUserId, issueIntent.id)).resolves.toMatchObject({
+      approvalId: pendingApproval.id,
+      status: "APPROVED"
     });
     const dispatch = await dispatchRepository.create({
       prepareId: issueIntent.id,
@@ -376,6 +407,61 @@ describe("SQLite repository persistence", () => {
         workerDispatchRef: "dispatch-ref-issue-duplicate"
       })
     ).rejects.toThrow();
+  });
+
+  it("rejects nested credential-shaped Token metadata at the repository boundary", async () => {
+    const wallet = await createWalletProfileRepository(db).create(
+      walletInput("wlt_token_secret_negative", "nyx_token_secret_negative", true)
+    );
+    const repository = createTxIntentRepository(db);
+    const valid = tokenIntentInputs(wallet)[3]!;
+    const payload = JSON.parse(valid.domainPayloadJson ?? "{}") as PublicJsonObject;
+    const contractInput = payload.contractInput as PublicJsonObject;
+    const externalInfo = contractInput.externalInfo as PublicJsonObject;
+    const sensitiveValue = "sensitive-test-fixture-repository-token";
+    const maliciousPayload = {
+      ...payload,
+      contractInput: {
+        ...contractInput,
+        externalInfo: {
+          ...externalInfo,
+          value: { website: "https://example.invalid/token", token: sensitiveValue }
+        }
+      }
+    } satisfies PublicJsonObject;
+    const domainPayloadJson = canonicalizeUnsafeFixture(maliciousPayload);
+    const providerSnapshot = JSON.parse(valid.providerSnapshotJson ?? "{}") as PublicJsonObject;
+    const summary = JSON.parse(valid.summaryJson ?? "{}") as PublicJsonObject;
+    const payloadHash = sha256(canonicalizeUnsafeFixture({
+      kind: valid.operation,
+      chainId: valid.chainId,
+      workflowId: valid.workflowId ?? null,
+      workflowStage: valid.workflowStage,
+      payload: maliciousPayload,
+      summary,
+      providerSnapshot
+    }));
+    let thrown: unknown;
+
+    try {
+      await repository.create({
+        ...valid,
+        id: "prep_token_secret_negative",
+        idempotencyKey: "idem-token-secret-negative",
+        domainPayloadJson,
+        payloadHash
+      });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect(String(thrown)).not.toContain(sensitiveValue);
+    expect(await db.get("SELECT id FROM tx_intents WHERE id = 'prep_token_secret_negative'")).toBeUndefined();
+    const persistedJson = await db.all<Array<{ domainPayloadJson: string | null }>>(
+      "SELECT domain_payload_json AS domainPayloadJson FROM tx_intents"
+    );
+    expect(JSON.stringify(persistedJson)).not.toContain(sensitiveValue);
   });
 
   it("migrates Mission 11 rows expand-only, records one ledger entry, and reruns as a no-op", async () => {
@@ -458,6 +544,7 @@ describe("SQLite repository persistence", () => {
       chainId: "AELF",
       status: "SUCCESS"
     });
+    await seedMission11DomainRows(db, wallet, dispatchRepository);
 
     const before = await readMission11Rows(db);
     await downgradeTokenConstraintsToMission11(db);
@@ -472,6 +559,18 @@ describe("SQLite repository persistence", () => {
       "0008_m12_token_operation_inventory"
     );
     const afterFirst = await readMission11Rows(db);
+    const migratedTokenOperations = [];
+    for (const tokenInput of tokenIntentInputs(wallet)) {
+      const created = await intentRepository.create(tokenInput);
+      migratedTokenOperations.push(created.operation);
+    }
+    expect(migratedTokenOperations).toEqual([
+      "TOKEN_SEED_PAYMENT_APPROVE",
+      "TOKEN_SEED_PURCHASE",
+      "TOKEN_SEED_APPROVE",
+      "TOKEN_CREATE",
+      "TOKEN_ISSUE"
+    ]);
     await migrateDatabase(db);
     const secondLedger = await db.get<{ appliedAt: string }>(
       "SELECT applied_at AS appliedAt FROM schema_migrations WHERE id = ?",
@@ -482,6 +581,19 @@ describe("SQLite repository persistence", () => {
     expect(afterFirst).toEqual(before);
     expect(afterSecond).toEqual(before);
     expect(secondLedger).toEqual(firstLedger);
+    const exactLedger = await db.all<Array<{ id: string }>>(
+      "SELECT id FROM schema_migrations ORDER BY id"
+    );
+    expect(exactLedger.map(({ id }) => id)).toEqual([
+      "0001_wp03_persistence_repositories",
+      "0002_wp02_atomic_persistence_unit_of_work",
+      "0003_v030_domain_intent_metadata",
+      "0004_m11_external_approval_delivery",
+      "0005_m11_external_approval_poll_fencing",
+      "0006_m11_approval_provider_convergence",
+      "0007_m11_external_approval_constraint_convergence",
+      "0008_m12_token_operation_inventory"
+    ]);
     expect(await db.get<{ count: number }>(
       "SELECT COUNT(*) AS count FROM schema_migrations WHERE id = ?",
       "0008_m12_token_operation_inventory"
@@ -492,6 +604,40 @@ describe("SQLite repository persistence", () => {
       "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('tx_intents', 'tx_dispatches')"
     );
     expect(indexes.map((index) => index.name)).toContain("tx_intents_token_target_workflow_idx");
+  });
+
+  it("repairs a drifted SQLite schema when a middle Token operation marker is missing", async () => {
+    await driftTokenConstraintsMissingMiddleMarker(db);
+    const beforeIntent = await db.get<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tx_intents'"
+    );
+    const beforeDispatch = await db.get<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tx_dispatches'"
+    );
+    for (const sql of [beforeIntent?.sql, beforeDispatch?.sql]) {
+      expect(sql).toContain("TOKEN_SEED_PAYMENT_APPROVE");
+      expect(sql).toContain("TOKEN_ISSUE");
+      expect(sql).not.toContain("TOKEN_CREATE");
+    }
+
+    await migrateDatabase(db);
+
+    const afterIntent = await db.get<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tx_intents'"
+    );
+    const afterDispatch = await db.get<{ sql: string }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tx_dispatches'"
+    );
+    for (const operation of [
+      "TOKEN_SEED_PAYMENT_APPROVE",
+      "TOKEN_SEED_PURCHASE",
+      "TOKEN_SEED_APPROVE",
+      "TOKEN_CREATE",
+      "TOKEN_ISSUE"
+    ]) {
+      expect(afterIntent?.sql, operation).toContain(operation);
+      expect(afterDispatch?.sql, operation).toContain(operation);
+    }
   });
 
   it("rolls back the Token migration when legacy foreign-key integrity is invalid", async () => {
@@ -938,15 +1084,35 @@ function tokenIssueSnapshot() {
 
 async function readMission11Rows(db: SqliteDatabase) {
   return {
-    intent: await db.get("SELECT * FROM tx_intents WHERE id = 'prep_m11_transfer'"),
+    intents: await db.all(
+      "SELECT * FROM tx_intents WHERE id LIKE 'prep_m11_%' ORDER BY id"
+    ),
     approval: await db.get("SELECT * FROM approval_events WHERE id = 'appr_m11_transfer'"),
     delivery: await db.get("SELECT * FROM external_approval_deliveries WHERE id = 'delivery_m11_transfer'"),
-    dispatch: await db.get("SELECT * FROM tx_dispatches WHERE prepare_id = 'prep_m11_transfer'"),
+    dispatches: await db.all(
+      "SELECT * FROM tx_dispatches WHERE prepare_id LIKE 'prep_m11_%' ORDER BY prepare_id"
+    ),
     audit: await db.get("SELECT * FROM audit_events WHERE id = 'audit_m11_transfer'")
   };
 }
 
 async function downgradeTokenConstraintsToMission11(db: SqliteDatabase): Promise<void> {
+  await rebuildTokenConstraintTables(db, stripTokenOperationValues, true);
+}
+
+async function driftTokenConstraintsMissingMiddleMarker(db: SqliteDatabase): Promise<void> {
+  await rebuildTokenConstraintTables(
+    db,
+    (tableSql) => tableSql.replaceAll(", 'TOKEN_CREATE'", ""),
+    false
+  );
+}
+
+async function rebuildTokenConstraintTables(
+  db: SqliteDatabase,
+  transformTableSql: (tableSql: string) => string,
+  removeTokenLedger: boolean
+): Promise<void> {
   const intentTable = await db.get<{ sql: string }>(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tx_intents'"
   );
@@ -956,8 +1122,8 @@ async function downgradeTokenConstraintsToMission11(db: SqliteDatabase): Promise
   if (intentTable?.sql === undefined || dispatchTable?.sql === undefined) {
     throw new Error("Expected current Token tables before Mission 11 fixture downgrade");
   }
-  const legacyIntentSql = stripTokenOperationValues(intentTable.sql);
-  const legacyDispatchSql = stripTokenOperationValues(dispatchTable.sql);
+  const legacyIntentSql = transformTableSql(intentTable.sql);
+  const legacyDispatchSql = transformTableSql(dispatchTable.sql);
   const intentColumns = [
     "id", "owner_nyx_user_id", "wallet_id", "operation", "chain_id", "from_address",
     "to_address", "symbol", "human_amount", "raw_amount", "memo", "payload_hash",
@@ -1000,7 +1166,9 @@ async function downgradeTokenConstraintsToMission11(db: SqliteDatabase): Promise
     await db.exec(`CREATE UNIQUE INDEX tx_intents_nft_collection_target_workflow_idx
       ON tx_intents(owner_nyx_user_id, workflow_id)
       WHERE operation = 'NFT_COLLECTION_CREATE' AND workflow_stage = 'TARGET' AND workflow_id IS NOT NULL`);
-    await db.run("DELETE FROM schema_migrations WHERE id = ?", "0008_m12_token_operation_inventory");
+    if (removeTokenLedger) {
+      await db.run("DELETE FROM schema_migrations WHERE id = ?", "0008_m12_token_operation_inventory");
+    }
     await db.exec("COMMIT");
   } catch (error) {
     await db.exec("ROLLBACK");
@@ -1019,4 +1187,86 @@ function stripTokenOperationValues(tableSql: string): string {
     "TOKEN_CREATE",
     "TOKEN_ISSUE"
   ].reduce((sql, operation) => sql.replaceAll(`, '${operation}'`, ""), tableSql);
+}
+
+async function seedMission11DomainRows(
+  db: SqliteDatabase,
+  wallet: WalletProfile,
+  dispatchRepository: ReturnType<typeof createTxDispatchRepository>
+): Promise<void> {
+  const fixtures = [
+    { operation: "AWAKEN_SWAP", suffix: "awaken", chainId: "tDVV" },
+    { operation: "DAO_VOTE", suffix: "dao", chainId: "tDVV" },
+    { operation: "NFT_TRANSFER", suffix: "nft", chainId: "tDVV" }
+  ] as const;
+
+  for (const fixture of fixtures) {
+    const id = `prep_m11_${fixture.suffix}`;
+    const payloadHash = sha256(`${id}:payload`);
+    await db.run(
+      `INSERT INTO tx_intents (
+         id, owner_nyx_user_id, wallet_id, operation, chain_id, from_address, to_address,
+         payload_hash, idempotency_key, status, risk_level, estimated_fee_json, domain_kind,
+         workflow_id, workflow_stage, domain_payload_json, provider_snapshot_json, summary_json,
+         expires_at, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'APPROVED', 'HIGH', ?, ?, ?, 'TARGET', ?, ?, ?, ?, ?, ?)`,
+      [
+        id,
+        wallet.ownerNyxUserId,
+        wallet.id,
+        fixture.operation,
+        fixture.chainId,
+        wallet.tdvvAddress,
+        `ELF_${fixture.operation}_tDVV`,
+        payloadHash,
+        `idem-m11-${fixture.suffix}`,
+        canonicalizeUnsafeFixture({ symbol: "LEGACY", effectCount: 1 }),
+        fixture.operation,
+        `workflow-m11-${fixture.suffix}`,
+        canonicalizeUnsafeFixture({ legacyOperation: fixture.operation, effectCount: 1 }),
+        canonicalizeUnsafeFixture({
+          provider:
+            fixture.operation === "AWAKEN_SWAP"
+              ? "awaken"
+              : fixture.operation === "DAO_VOTE"
+                ? "tomorrowdao"
+                : "eforest",
+          chainId: fixture.chainId,
+          observedAt: tokenObservedAt
+        }),
+        canonicalizeUnsafeFixture({ action: fixture.operation, effectCount: 1 }),
+        tokenExpiresAt,
+        tokenObservedAt,
+        "2030-01-01T00:01:00.000Z"
+      ]
+    );
+    await dispatchRepository.create({
+      prepareId: id,
+      ownerNyxUserId: wallet.ownerNyxUserId,
+      walletId: wallet.id,
+      walletType: "EOA",
+      operation: fixture.operation,
+      chainId: fixture.chainId,
+      payloadHash,
+      workerDispatchRef: `dispatch-m11-${fixture.suffix}`,
+      claimedAt: "2030-01-01T00:01:00.000Z"
+    });
+  }
+}
+
+function canonicalizeUnsafeFixture(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((entry) => canonicalizeUnsafeFixture(entry)).join(",")}]`;
+  }
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalizeUnsafeFixture(entry)}`);
+    return `{${entries.join(",")}}`;
+  }
+  const primitive = JSON.stringify(value);
+  if (primitive === undefined) {
+    throw new Error("Unsafe fixture canonicalizer received an unsupported value");
+  }
+  return primitive;
 }

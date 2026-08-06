@@ -557,6 +557,40 @@ describe("domain intent canonical model", () => {
       })
     ).toThrow(/snapshot digest/iu);
   });
+
+  it("rejects nested Token credential keys before canonical metadata can be persisted", () => {
+    const create = tokenCreatePayload();
+    const contractInput = create.contractInput as PublicJsonObject;
+    const externalInfo = contractInput.externalInfo as PublicJsonObject;
+    const sensitiveValue = "sensitive-test-fixture-token-value";
+    let thrown: unknown;
+
+    try {
+      buildDomainIntentMetadata({
+        kind: "TOKEN_CREATE",
+        chainId: "AELF",
+        workflowId: "workflow-token-secret-negative",
+        workflowStage: "TARGET",
+        payload: {
+          ...create,
+          contractInput: {
+            ...contractInput,
+            externalInfo: {
+              ...externalInfo,
+              value: { website: "https://example.invalid/token", token: sensitiveValue }
+            }
+          }
+        },
+        summary: { action: "Create Token" },
+        providerSnapshot: tokenAelfCreateSnapshot()
+      });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect(String(thrown)).not.toContain(sensitiveValue);
+  });
 });
 
 const tokenContractSetHash = "a".repeat(64);

@@ -211,6 +211,39 @@ describe("Token operation policy", () => {
     }
   });
 
+  it("rejects exact nested credential keys without rejecting legitimate Token field names", () => {
+    const create = validPayloads().TOKEN_CREATE;
+    const createInput = create.contractInput as PublicJsonObject;
+    const forbiddenKeys = [
+      "privateKey",
+      "token",
+      "authToken",
+      "access_token",
+      "credential",
+      "journal"
+    ] as const;
+
+    expect(() => assertTokenOperationPayload("TOKEN_CREATE", create)).not.toThrow();
+    for (const key of forbiddenKeys) {
+      const sensitiveValue = `sensitive-test-fixture-${key}`;
+      let thrown: unknown;
+      try {
+        assertTokenOperationPayload("TOKEN_CREATE", {
+          ...create,
+          contractInput: {
+            ...createInput,
+            externalInfo: { value: { website: "https://example.invalid/token", [key]: sensitiveValue } }
+          }
+        });
+      } catch (error) {
+        thrown = error;
+      }
+
+      expect(thrown, key).toBeInstanceOf(Error);
+      expect(String(thrown), key).not.toContain(sensitiveValue);
+    }
+  });
+
   it("enforces the exact chain and prerequisite/target stage policy", () => {
     expect(() =>
       assertTokenOperationContext("TOKEN_SEED_PAYMENT_APPROVE", "AELF", "PREREQUISITE", "workflow-1")
