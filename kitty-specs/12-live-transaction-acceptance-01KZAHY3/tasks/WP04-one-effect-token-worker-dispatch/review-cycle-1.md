@@ -41,3 +41,4 @@ Verification evidence:
 - `pnpm typecheck`, `pnpm lint`, `pnpm worker:build`, `pnpm build`, `pnpm secret:scan` — PASS.
 - `pnpm test:provider` — PASS, 297 passed / 1 skipped.
 - `pnpm test:security`, `pnpm audit:dependencies`, `pnpm docs:api:check` — PASS.
+
