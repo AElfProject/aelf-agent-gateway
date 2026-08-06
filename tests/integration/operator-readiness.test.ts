@@ -214,6 +214,55 @@ describe("HTTP integration boundary: operator readiness", () => {
     expect(body.audit.recentSuccessCount).toBeGreaterThanOrEqual(1);
   });
 
+  it("keeps only the closed Token quote and contract attestation through the runtime sanitizer", async () => {
+    const rawSentinels = {
+      symbol: "PRIVATE-TOKEN-SYMBOL",
+      quoteId: "private-token-quote-id",
+      contractSetHash: "private-contract-set-hash",
+      provider: "private-provider-payload",
+      rawResponse: "private-raw-response",
+      address: "ELF_PRIVATE_READINESS_ADDRESS_AELF",
+      path: "/private/operator/readiness.json"
+    };
+    const runtime = {
+      ...readyRuntimeReadiness(),
+      token: {
+        status: "ready",
+        quote: { status: "fresh", ...rawSentinels },
+        contracts: { status: "ready", ...rawSentinels },
+        ...rawSentinels
+      }
+    } as unknown as OperatorRuntimeReadiness;
+
+    const snapshot = await readServiceSnapshot(repositoryBundle, runtime);
+
+    expect(snapshot.token).toEqual({
+      status: "ready",
+      quote: { status: "fresh" },
+      contracts: { status: "ready" }
+    });
+    const serialized = JSON.stringify(snapshot);
+    for (const sentinel of Object.values(rawSentinels)) {
+      expect(serialized).not.toContain(sentinel);
+    }
+  });
+
+  it.each([
+    ["missing quote", { status: "degraded", quote: { status: "missing" }, contracts: { status: "ready" } }],
+    ["unknown quote", { status: "degraded", quote: { status: "unknown" }, contracts: { status: "ready" } }],
+    ["stale quote", { status: "degraded", quote: { status: "stale" }, contracts: { status: "ready" } }],
+    ["expired quote", { status: "degraded", quote: { status: "expired" }, contracts: { status: "ready" } }],
+    ["incomplete contracts", { status: "degraded", quote: { status: "fresh" }, contracts: { status: "incomplete" } }]
+  ])("degrades sanitized runtime readiness for %s", async (_case, token) => {
+    const snapshot = await readServiceSnapshot(repositoryBundle, {
+      ...readyRuntimeReadiness(),
+      token
+    } as OperatorRuntimeReadiness);
+
+    expect(snapshot.status).toBe("degraded");
+    expect(snapshot.token).toEqual(token);
+  });
+
   it("reports the configured transaction poller as ready", async () => {
     await app.close();
     app = await buildOperatorApp(repositoryBundle, {
@@ -825,6 +874,11 @@ function readyRuntimeReadiness(): OperatorRuntimeReadiness {
       reconcilerEnabled: true,
       unknownCount: 0,
       status: "ready"
+    },
+    token: {
+      status: "ready",
+      quote: { status: "fresh" },
+      contracts: { status: "ready" }
     },
     domainProviders: {
       awaken: disabledDomainProviderReadiness,

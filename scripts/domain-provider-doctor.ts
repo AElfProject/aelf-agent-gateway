@@ -173,8 +173,7 @@ export async function runDomainProviderDoctor(
           runtime.readiness,
           configuration.domainConfig,
           configuration.writeMode,
-          configuration.workerMode,
-          now
+          configuration.workerMode
         )
       };
       activationCheck = runtimeActivationCheck(runtime.readiness, configuration.domainConfig);
@@ -545,8 +544,7 @@ function runtimeTokenReadiness(
   readiness: RuntimeReadiness,
   config: DomainProviderConfig | undefined,
   writeMode: "enabled" | "disabled" | undefined,
-  workerMode: "disabled" | "managed" | "external" | undefined,
-  now: Date
+  workerMode: "disabled" | "managed" | "external" | undefined
 ): DomainPhaseDoctorReport {
   const configured = staticTokenReadiness(config, writeMode, workerMode);
   if (configured.read.status !== "PASS") {
@@ -555,15 +553,8 @@ function runtimeTokenReadiness(
   const token = readOptionalRecord(readiness.token);
   const quote = readOptionalRecord(token?.quote);
   const contracts = readOptionalRecord(token?.contracts);
-  const expiresAt = typeof quote?.expiresAt === "string" ? Date.parse(quote.expiresAt) : Number.NaN;
-  const quoteFresh =
-    quote?.status === "fresh" &&
-    Number.isFinite(expiresAt) &&
-    expiresAt > now.getTime();
-  const contractsReady =
-    contracts?.status === "ready" &&
-    contracts.AELF === "ready" &&
-    contracts.tDVV === "ready";
+  const quoteFresh = token?.status === "ready" && quote?.status === "fresh";
+  const contractsReady = contracts?.status === "ready";
   if (!quoteFresh || !contractsReady) {
     return blockedDomain(
       "Runtime Token quote freshness and exact AELF/tDVV contract attestation are required"

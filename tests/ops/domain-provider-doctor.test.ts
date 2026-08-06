@@ -1,4 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { buildApp } from "../../src/app.js";
+import {
+  EforestAdapter,
+  type EforestReadSdk
+} from "../../src/adapters/eforest-adapter.js";
+import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
 import {
   formatDomainProviderDoctorReport,
   hasBlockingDoctorCheck,
@@ -293,10 +299,11 @@ describe("domain provider doctor read-only boundary", () => {
   });
 
   it.each([
-    ["stale", "stale", "2030-01-01T00:01:00.000Z"],
-    ["unknown", "unknown", "2030-01-01T00:01:00.000Z"],
-    ["expired", "fresh", "2029-12-31T23:59:59.000Z"]
-  ])("blocks every prepare and send for a %s Token quote", async (_case, status, expiresAt) => {
+    ["missing", "missing"],
+    ["stale", "stale"],
+    ["unknown", "unknown"],
+    ["expired", "expired"]
+  ])("blocks every prepare and send for a %s Token quote", async (_case, status) => {
     const rawQuoteSentinel = "private-token-quote-provider-response";
     const io = passingIo(async (url) => {
       if (url.pathname === "/openapi.json") return openApiFixture();
@@ -304,7 +311,6 @@ describe("domain provider doctor read-only boundary", () => {
         const readiness = readinessFixture();
         readiness.token.quote = {
           status,
-          expiresAt,
           rawProviderResponse: rawQuoteSentinel
         } as unknown as typeof readiness.token.quote;
         return readiness;
@@ -331,6 +337,47 @@ describe("domain provider doctor read-only boundary", () => {
     expect(formatDomainProviderDoctorReport(report)).not.toContain(rawQuoteSentinel);
     expect(JSON.stringify(report)).not.toContain(rawQuoteSentinel);
   });
+
+  it.each([
+    ["fresh", "fresh", "ready", "PASS"],
+    ["no quote", "missing", "ready", "BLOCKED_EXTERNAL"],
+    ["unknown", "unknown", "ready", "BLOCKED_EXTERNAL"],
+    ["stale", "stale", "ready", "BLOCKED_EXTERNAL"],
+    ["expired", "expired", "ready", "BLOCKED_EXTERNAL"],
+    ["incomplete contracts", "fresh", "incomplete", "BLOCKED_EXTERNAL"]
+  ] as const)(
+    "uses the production-composed serialized readiness path for a %s Token attestation",
+    async (scenario, expectedQuote, expectedContracts, expectedRead) => {
+      const result = await productionTokenReadinessScenario(scenario);
+      try {
+        expect(result.readiness.token).toEqual({
+          status: expectedRead === "PASS" ? "ready" : "degraded",
+          quote: { status: expectedQuote },
+          contracts: { status: expectedContracts }
+        });
+        expect(result.report.domains.token.read.status).toBe(expectedRead);
+        expect(result.report.checks).toContainEqual(expect.objectContaining({
+          id: "token-runtime-readiness",
+          status: expectedRead
+        }));
+        if (expectedRead === "BLOCKED_EXTERNAL") {
+          for (const domain of Object.values(result.report.domains)) {
+            expect(domain.prepare.status).toBe("BLOCKED_EXTERNAL");
+            expect(domain.send.status).toBe("BLOCKED_EXTERNAL");
+          }
+        }
+
+        for (const forbidden of result.forbiddenSentinels) {
+          expect(JSON.stringify(result.readiness)).not.toContain(forbidden);
+          expect(JSON.stringify(result.report)).not.toContain(forbidden);
+          expect(formatDomainProviderDoctorReport(result.report)).not.toContain(forbidden);
+        }
+      } finally {
+        await result.app.close();
+        result.adapter.dispose();
+      }
+    }
+  );
 
   it("keeps adversarial dependency failures out of reports", async () => {
     const sentinels = [
@@ -424,8 +471,9 @@ function readinessFixture() {
     },
     dispatch: { status: "ready", unknownCount: 0 },
     token: {
-      quote: { status: "fresh", expiresAt: "2030-01-01T00:01:00.000Z" },
-      contracts: { status: "ready", AELF: "ready", tDVV: "ready" }
+      status: "ready",
+      quote: { status: "fresh" },
+      contracts: { status: "ready" }
     },
     domainProviders: {
       awaken: structuredClone(readyDomainReadiness),
@@ -468,3 +516,144 @@ function functions(names: readonly string[]): Record<string, unknown> {
 
 const address = (marker: string, chainId: "AELF" | "tDVV") =>
   `ELF_${marker.repeat(48)}_${chainId}`;
+
+type ProductionTokenScenario =
+  | "fresh"
+  | "no quote"
+  | "unknown"
+  | "stale"
+  | "expired"
+  | "incomplete contracts";
+
+async function productionTokenReadinessScenario(scenario: ProductionTokenScenario) {
+  let now = new Date("2030-01-01T00:00:00.000Z");
+  const env = configuredEnvironment();
+  const adminToken = env.DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN;
+  if (adminToken === undefined) throw new Error("production doctor test token is required");
+  const domainProviderConfig = loadDomainProviderConfig(env);
+  const tokenLifecycle = structuredClone(domainProviderConfig.eforest.token);
+  const rawProviderSentinel = "private-token-provider-response-sentinel";
+  const providerPathSentinel = "/private/provider/token-quote.json";
+  const providerAddressSentinel = address("Z", "AELF");
+  const sdk = tokenReadSdk(async (_apiBaseUrl, symbol) => ({
+    symbol,
+    tokenType: "FT",
+    status: scenario === "unknown" ? 99 : 0,
+    tokenPrice: { symbol: "ELF", amount: 2 },
+    ...(scenario === "stale" ? { expiresAt: now.toISOString() } : {}),
+    rawProviderResponse: rawProviderSentinel,
+    providerPath: providerPathSentinel,
+    providerAddress: providerAddressSentinel
+  }));
+  const adapter = new EforestAdapter({
+    apiBaseUrl: domainProviderConfig.eforest.apiBaseUrl!,
+    sdk,
+    tokenLifecycle,
+    now: () => now,
+    timeoutMs: 1_000,
+    circuitFailureThreshold: 2,
+    circuitOpenMs: 1_000
+  });
+  const app = await buildApp({
+    config: {
+      host: "127.0.0.1",
+      port: 8_787,
+      logLevel: "silent",
+      nodeEnv: "test",
+      gatewayBearerToken: adminToken
+    },
+    identityConfig: {
+      mode: "trusted_headers",
+      adminSubjectIds: new Set(["production-doctor-admin"])
+    },
+    writeMode: "enabled",
+    domainProviderConfig,
+    eforestAdapter: adapter,
+    tokenLifecycleNow: () => now
+  });
+  await app.ready();
+
+  if (scenario !== "no quote") {
+    const quote = await app.inject({
+      method: "GET",
+      url: "/tokens/seeds/quote?symbol=AGENT",
+      headers: productionUserHeaders(adminToken)
+    });
+    if (scenario === "stale") {
+      expect(quote.statusCode).toBeGreaterThanOrEqual(400);
+    } else {
+      expect(quote.statusCode).toBe(200);
+    }
+  }
+  if (scenario === "expired") {
+    now = new Date("2030-01-01T00:02:00.000Z");
+  }
+  if (scenario === "incomplete contracts") {
+    delete tokenLifecycle.contractSet;
+  }
+
+  const readinessResponse = await app.inject({
+    method: "GET",
+    url: "/admin/operator-readiness",
+    headers: productionAdminHeaders(adminToken)
+  });
+  expect(readinessResponse.statusCode).toBe(200);
+  const readiness = readinessResponse.json<Record<string, unknown>>() as ReturnType<typeof readinessFixture>;
+  const report = await runDomainProviderDoctor({
+    env,
+    now: () => now,
+    io: passingIo(async (url, request) => {
+      const response = await app.inject({
+        method: request.method,
+        url: url.pathname,
+        headers: {
+          ...(request.authorization === undefined ? {} : { authorization: request.authorization }),
+          "x-nyxid-user-id": "production-doctor-admin",
+          "x-nyxid-scopes": "audit:read gateway:admin"
+        }
+      });
+      if (response.statusCode >= 400) throw new Error("production route unavailable");
+      return response.json();
+    })
+  });
+
+  return {
+    adapter,
+    app,
+    readiness,
+    report,
+    forbiddenSentinels: [
+      "AGENT",
+      rawProviderSentinel,
+      providerPathSentinel,
+      providerAddressSentinel
+    ]
+  };
+}
+
+function tokenReadSdk(
+  getTokenSeedQuote: NonNullable<EforestReadSdk["getTokenSeedQuote"]>
+): EforestReadSdk {
+  return {
+    async getCollection() { return {}; },
+    async getItem() { return {}; },
+    async getMarketDetail() { return {}; },
+    async getPriceQuote() { return {}; },
+    getTokenSeedQuote
+  };
+}
+
+function productionUserHeaders(token: string) {
+  return {
+    authorization: `Bearer ${token}`,
+    "x-nyxid-user-id": "production-doctor-user"
+  };
+}
+
+function productionAdminHeaders(token: string) {
+  return {
+    ...productionUserHeaders(token),
+    "x-nyxid-user-id": "production-doctor-admin",
+    "x-nyxid-scopes": "audit:read gateway:admin"
+  };
+}

@@ -52,6 +52,19 @@ export interface EforestTokenSeedQuote {
   expiresAt: string;
 }
 
+export type EforestTokenQuoteReadinessStatus =
+  | "missing"
+  | "fresh"
+  | "stale"
+  | "expired"
+  | "unknown";
+
+export interface EforestTokenReadinessAttestation {
+  status: "ready" | "degraded" | "disabled";
+  quote: { status: EforestTokenQuoteReadinessStatus };
+  contracts: { status: "ready" | "incomplete" };
+}
+
 export interface EforestCollection {
   chainId: ChainId;
   symbol: string;
@@ -135,6 +148,10 @@ export interface EforestAdapterOptions extends DomainProviderExecutorOptions {
 
 export class EforestAdapter {
   private readonly executor: DomainProviderExecutor;
+  private tokenQuoteReadiness: {
+    status: Exclude<EforestTokenQuoteReadinessStatus, "expired">;
+    expiresAtMs?: number;
+  } = { status: "missing" };
 
   constructor(private readonly options: EforestAdapterOptions) {
     this.executor = new DomainProviderExecutor("eforest", options);
@@ -245,6 +262,7 @@ export class EforestAdapter {
     if (this.options.sdk.getTokenSeedQuote === undefined) {
       throw tokenQuoteUnavailable("eForest Token quote reader is unavailable");
     }
+    this.tokenQuoteReadiness = { status: "unknown" };
 
     const record = await this.call("token-seed-quote", "AELF", async () => {
       try {
@@ -253,17 +271,20 @@ export class EforestAdapter {
         throw new Error("eForest Token quote request failed");
       }
     });
+    const quotedAtDate = this.options.now?.() ?? new Date();
+    if (!Number.isFinite(quotedAtDate.getTime())) {
+      throw malformed("eforest", "Token quote clock is invalid");
+    }
     const symbol = matchingSymbol(record, input.symbol);
     if (record.tokenType !== undefined && record.tokenType !== "FT") {
       throw malformed("eforest", "Provider tokenType does not match FT");
     }
 
     const status = normalizeTokenSeedStatus(record.status);
-    const quotedAtDate = this.options.now?.() ?? new Date();
-    if (!Number.isFinite(quotedAtDate.getTime())) {
-      throw malformed("eforest", "Token quote clock is invalid");
-    }
     const quotedAt = quotedAtDate.toISOString();
+    if (providerQuoteIsStale(record.expiresAt, quotedAtDate)) {
+      this.tokenQuoteReadiness = { status: "stale" };
+    }
     const expiresAt = boundedQuoteExpiry(record.expiresAt, quotedAtDate, token.quoteTtlMs);
     const contractSetHash = sha256(token.contractSet);
 
@@ -305,7 +326,26 @@ export class EforestAdapter {
       quotedAt,
       expiresAt
     };
+    this.tokenQuoteReadiness = status === "UNKNOWN"
+      ? { status: "unknown" }
+      : { status: "fresh", expiresAtMs: Date.parse(expiresAt) };
     return Object.freeze(quote);
+  }
+
+  getTokenReadinessAttestation(): EforestTokenReadinessAttestation {
+    const enabled = this.options.tokenLifecycle?.quoteEnabled === true;
+    const contractsStatus = this.tokenContractsStatus();
+    const quoteStatus = this.currentTokenQuoteStatus();
+    const status = !enabled
+      ? "disabled"
+      : quoteStatus === "fresh" && contractsStatus === "ready"
+        ? "ready"
+        : "degraded";
+    return Object.freeze({
+      status,
+      quote: Object.freeze({ status: quoteStatus }),
+      contracts: Object.freeze({ status: contractsStatus })
+    });
   }
 
   async getActiveListingAllowance(input: {
@@ -375,6 +415,27 @@ export class EforestAdapter {
     return token as EforestTokenLifecycleConfig & {
       contractSet: NonNullable<EforestTokenLifecycleConfig["contractSet"]>;
     };
+  }
+
+  private tokenContractsStatus(): EforestTokenReadinessAttestation["contracts"]["status"] {
+    try {
+      this.requireTokenQuoteConfig();
+      return "ready";
+    } catch {
+      return "incomplete";
+    }
+  }
+
+  private currentTokenQuoteStatus(): EforestTokenQuoteReadinessStatus {
+    if (this.tokenQuoteReadiness.status !== "fresh") {
+      return this.tokenQuoteReadiness.status;
+    }
+    const now = (this.options.now?.() ?? new Date()).getTime();
+    return Number.isFinite(now) &&
+      this.tokenQuoteReadiness.expiresAtMs !== undefined &&
+      this.tokenQuoteReadiness.expiresAtMs > now
+      ? "fresh"
+      : "expired";
   }
 
   private async call(
@@ -489,6 +550,12 @@ function boundedQuoteExpiry(value: unknown, quotedAt: Date, quoteTtlMs: number):
     throw malformed("eforest", "Provider Token quote is stale");
   }
   return new Date(Math.min(providerExpiry, gatewayExpiry)).toISOString();
+}
+
+function providerQuoteIsStale(value: unknown, quotedAt: Date): boolean {
+  if (typeof value !== "string") return false;
+  const providerExpiry = Date.parse(value);
+  return Number.isFinite(providerExpiry) && providerExpiry <= quotedAt.getTime();
 }
 
 function sha256(value: unknown): string {

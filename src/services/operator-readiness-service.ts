@@ -2,6 +2,7 @@ import type { NyxIdIdentityMode } from "../config/identity.js";
 import type { ProviderWorkerMode } from "../config/provider-worker.js";
 import type { GatewayWriteMode } from "../config/write-mode.js";
 import type { AelfNodeRoutingMode } from "../config/provider-endpoints.js";
+import type { EforestTokenReadinessAttestation } from "../adapters/eforest-adapter.js";
 import type { StorageBackendDiagnostics } from "../db/client.js";
 import type {
   ApprovalEventRepository,
@@ -118,6 +119,7 @@ export interface OperatorRuntimeReadiness {
     status: OperatorCapabilityStatus;
     errorCode?: "DISPATCH_READINESS_UNAVAILABLE";
   };
+  token: EforestTokenReadinessAttestation;
   domainProviders?: OperatorDomainProviderReadiness;
 }
 
@@ -404,7 +406,8 @@ function calculateOverallStatus(
     runtime.nodes.status,
     runtime.aelfscan.status,
     runtime.identity.status,
-    runtime.dispatch.status
+    runtime.dispatch.status,
+    runtime.token.status
   ];
   if (runtime.domainProviders !== undefined) {
     for (const provider of Object.values(runtime.domainProviders)) {
@@ -602,6 +605,7 @@ function sanitizeRuntimeReadiness(value: unknown): RuntimeReadinessResult {
   const aelfscan = sanitizeAelfscan(value.aelfscan, invalid);
   const identity = sanitizeIdentity(value.identity, invalid);
   const dispatch = sanitizeDispatch(value.dispatch, invalid);
+  const token = sanitizeTokenReadiness(value.token, invalid);
   const domainProviders = sanitizeDomainProviders(value.domainProviders, invalid);
 
   return {
@@ -614,6 +618,7 @@ function sanitizeRuntimeReadiness(value: unknown): RuntimeReadinessResult {
       aelfscan,
       identity,
       dispatch,
+      token,
       ...(domainProviders === undefined ? {} : { domainProviders })
     },
     valid
@@ -806,6 +811,41 @@ function sanitizeDispatch(value: unknown, invalid: () => void): OperatorRuntimeR
   };
 }
 
+function sanitizeTokenReadiness(
+  value: unknown,
+  invalid: () => void
+): EforestTokenReadinessAttestation {
+  const source = readRecord(value);
+  const quote = readRecord(source?.quote);
+  const contracts = readRecord(source?.contracts);
+  if (
+    source === undefined ||
+    !isOneOf(source.status, ["ready", "degraded", "disabled"] as const) ||
+    quote === undefined ||
+    !isOneOf(quote.status, ["missing", "fresh", "stale", "expired", "unknown"] as const) ||
+    contracts === undefined ||
+    !isOneOf(contracts.status, ["ready", "incomplete"] as const) ||
+    (source.status === "ready" &&
+      (quote.status !== "fresh" || contracts.status !== "ready"))
+  ) {
+    invalid();
+    return degradedTokenReadiness();
+  }
+  return {
+    status: source.status,
+    quote: { status: quote.status },
+    contracts: { status: contracts.status }
+  };
+}
+
+function degradedTokenReadiness(): EforestTokenReadinessAttestation {
+  return {
+    status: "degraded",
+    quote: { status: "unknown" },
+    contracts: { status: "incomplete" }
+  };
+}
+
 function sanitizeDomainProviders(
   value: unknown,
   invalid: () => void
@@ -896,6 +936,7 @@ function unavailableRuntimeReadiness(): OperatorRuntimeReadiness {
       status: "degraded",
       errorCode: "DISPATCH_READINESS_UNAVAILABLE"
     },
+    token: degradedTokenReadiness(),
     domainProviders: {
       awaken: degradedDomainProviderReadiness(),
       tomorrowDao: degradedDomainProviderReadiness(),

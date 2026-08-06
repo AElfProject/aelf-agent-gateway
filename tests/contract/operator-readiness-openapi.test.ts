@@ -56,6 +56,7 @@ describe("OpenAPI contract boundary: operator readiness", () => {
       "aelfscan",
       "identity",
       "dispatch",
+      "token",
       "domainProviders"
     ]);
     expect(operation.responses["200"].content["application/json"].schema.properties.storage.required).toEqual([
@@ -76,6 +77,40 @@ describe("OpenAPI contract boundary: operator readiness", () => {
     expect(
       operation.responses["200"].content["application/json"].schema.properties.domainProviders.required
     ).toEqual(["awaken", "tomorrowDao", "eforest"]);
+    const tokenReadiness =
+      operation.responses["200"].content["application/json"].schema.properties.token;
+    expect(tokenReadiness).toMatchObject({
+      required: ["status", "quote", "contracts"],
+      additionalProperties: false,
+      properties: {
+        status: { enum: ["ready", "degraded", "disabled"] },
+        quote: {
+          required: ["status"],
+          additionalProperties: false,
+          properties: {
+            status: { enum: ["missing", "fresh", "stale", "expired", "unknown"] }
+          }
+        },
+        contracts: {
+          required: ["status"],
+          additionalProperties: false,
+          properties: { status: { enum: ["ready", "incomplete"] } }
+        }
+      }
+    });
+    const serializedTokenReadiness = JSON.stringify(tokenReadiness).toLowerCase();
+    for (const forbidden of [
+      "symbol",
+      "quoteid",
+      "contractsethash",
+      "provider",
+      "raw",
+      "address",
+      "path",
+      "url"
+    ]) {
+      expect(serializedTokenReadiness).not.toContain(forbidden);
+    }
     const approvalProvider =
       operation.responses["200"].content["application/json"].schema.properties.approvalProvider;
     expect(approvalProvider.required).toEqual([
@@ -132,6 +167,9 @@ describe("OpenAPI contract boundary: operator readiness", () => {
       readinessSchema.properties.aelfscan,
       readinessSchema.properties.identity,
       readinessSchema.properties.dispatch,
+      readinessSchema.properties.token,
+      readinessSchema.properties.token.properties.quote,
+      readinessSchema.properties.token.properties.contracts,
       readinessSchema.properties.domainProviders,
       readinessSchema.properties.domainProviders.properties.awaken,
       readinessSchema.properties.domainProviders.properties.awaken.properties.read,
