@@ -7,7 +7,9 @@ import {
   type WorkerPublicError,
   type WorkerPublicErrorCode,
   type WorkerRequestFor,
-  type WorkerResultFor
+  type WorkerResultFor,
+  type TokenWorkerDispatchOperation,
+  tokenWorkerDispatchOperationValues
 } from "../src/adapters/provider-worker-contract.js";
 import { WalletTypeSignerRouter } from "../src/adapters/wallet-type-signer.js";
 import { WorkerJournalError } from "./journal.js";
@@ -83,7 +85,12 @@ export function createProviderWorkerRpcRouter(
       await requireCa(ca).submitCaProof(payload as never),
     getCaAuthorization: async (payload) =>
       await requireCa(ca).getCaAuthorization(readStringField(payload, "sessionId")),
-    prepareDispatch: async (payload) => await signer.prepareDispatch(payload),
+    prepareDispatch: async (payload) => {
+      if (isTokenOperation(payload.operation) && payload.walletType !== "EOA") {
+        throw new WorkerRpcError("METHOD_NOT_SUPPORTED", false);
+      }
+      return await signer.prepareDispatch(payload);
+    },
     submitDispatch: async (payload) =>
       await resolveAcrossWalletProviders(
         async () => await eoa.submitDispatch(payload),
@@ -158,4 +165,8 @@ function isMissingProviderRecord(error: unknown): boolean {
       (error.code === "RESOURCE_NOT_FOUND" || error.code === "DISPATCH_NOT_FOUND")) ||
     (error instanceof WorkerJournalError && error.code === "DISPATCH_NOT_FOUND")
   );
+}
+
+function isTokenOperation(value: string): value is TokenWorkerDispatchOperation {
+  return tokenWorkerDispatchOperationValues.includes(value as TokenWorkerDispatchOperation);
 }
