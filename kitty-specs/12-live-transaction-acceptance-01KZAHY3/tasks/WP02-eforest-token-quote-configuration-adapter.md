@@ -21,7 +21,7 @@ subtasks:
 - T010
 - T011
 - T012
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/adapters/eforest-adapter.ts
@@ -514,3 +514,4 @@ Reject the WP if the implementation widens provider capability for convenience, 
 - 2026-08-06T07:04:10Z – user – shell_pid=82955 – Live provider symbol contract mismatch discovered after approval
 - 2026-08-06T07:05:35Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
 - 2026-08-06T07:12:15Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Cycle 2 ready: aligned eForest FT symbols to ^[A-Z]{1,10}$ with 1/10-letter positive and pre-SDK digit/11-letter negative tests; focused provider/config/security gates pass. Global typecheck/build remains blocked only by WP04-owned dispatch integration errors.
+- 2026-08-06T07:14:06Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
