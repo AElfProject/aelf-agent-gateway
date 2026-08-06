@@ -33,7 +33,13 @@ export const guardedMutationRouteKeys = Object.freeze([
   "POST /nfts/purchases/prepare",
   "POST /nfts/purchases/send",
   "POST /nfts/transfers/prepare",
-  "POST /nfts/transfers/send"
+  "POST /nfts/transfers/send",
+  "POST /tokens/seeds/purchase/prepare",
+  "POST /tokens/seeds/purchase/send",
+  "POST /tokens/create/prepare",
+  "POST /tokens/create/send",
+  "POST /tokens/issues/prepare",
+  "POST /tokens/issues/send"
 ] as const);
 
 const guardedMutationRoutes: ReadonlySet<string> = new Set(guardedMutationRouteKeys);

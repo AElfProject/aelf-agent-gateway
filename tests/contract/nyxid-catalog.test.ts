@@ -30,6 +30,7 @@ const frozenCatalogOperationIds = [
   "getAelfOperatorReadiness",
   "getAelfPortfolio",
   "getAelfTokenList",
+  "getAelfTokenSeedQuote",
   "getAelfTransactionResult",
   "getAelfWallet",
   "getAelfWalletProvisioning",
@@ -56,6 +57,9 @@ const frozenCatalogOperationIds = [
   "prepareAelfNftListing",
   "prepareAelfNftPurchase",
   "prepareAelfNftTransfer",
+  "prepareAelfTokenCreate",
+  "prepareAelfTokenIssue",
+  "prepareAelfTokenSeedPurchase",
   "prepareAelfTransfer",
   "searchAelfscan",
   "sendAelfAwakenSwap",
@@ -70,6 +74,9 @@ const frozenCatalogOperationIds = [
   "sendAelfNftListing",
   "sendAelfNftPurchase",
   "sendAelfNftTransfer",
+  "sendAelfTokenCreate",
+  "sendAelfTokenIssue",
+  "sendAelfTokenSeedPurchase",
   "sendAelfTransfer",
   "setAelfActiveWallet",
   "startAelfCaAuthorization",
@@ -78,15 +85,15 @@ const frozenCatalogOperationIds = [
 ] as const;
 
 describe("NyxID catalog contract validation", () => {
-  it("pins the literal sorted 65-operation catalog independently of the generator", () => {
+  it("pins the literal sorted 72-operation catalog independently of the generator", () => {
     const generated = nyxIdV030RequiredCatalogOperations
       .map((operation) => operation.operationId)
       .sort();
 
-    expect(frozenCatalogOperationIds).toHaveLength(65);
+    expect(frozenCatalogOperationIds).toHaveLength(72);
     expect([...frozenCatalogOperationIds]).toEqual([...frozenCatalogOperationIds].sort());
     expect(generated).toEqual(frozenCatalogOperationIds);
-    expect(new Set(generated).size).toBe(65);
+    expect(new Set(generated).size).toBe(72);
     expect(generated.some((operationId) =>
       /Nyx|ApprovalProfile|ApprovalToken|SessionRefresh|DeviceManagement|ExternalRequest|GenericTool/u.test(operationId)
     )).toBe(false);
@@ -95,7 +102,7 @@ describe("NyxID catalog contract validation", () => {
   it("accepts a catalog containing the approved Gateway operationIds and safe send body", () => {
     const result = validateNyxIdCatalogContract(buildCatalogDocument());
 
-    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(65);
+    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(72);
 
     expect(nyxIdV030RequiredCatalogOperations).toContainEqual({
       method: "get",
@@ -115,7 +122,14 @@ describe("NyxID catalog contract validation", () => {
           path: "/explorer/contracts/{contractAddress}/events",
           operationId: "listAelfscanContractEvents"
         },
-        { method: "get", path: "/admin/audit-events/export", operationId: "exportAelfAuditEvents" }
+        { method: "get", path: "/admin/audit-events/export", operationId: "exportAelfAuditEvents" },
+        { method: "get", path: "/tokens/seeds/quote", operationId: "getAelfTokenSeedQuote" },
+        { method: "post", path: "/tokens/seeds/purchase/prepare", operationId: "prepareAelfTokenSeedPurchase" },
+        { method: "post", path: "/tokens/seeds/purchase/send", operationId: "sendAelfTokenSeedPurchase" },
+        { method: "post", path: "/tokens/create/prepare", operationId: "prepareAelfTokenCreate" },
+        { method: "post", path: "/tokens/create/send", operationId: "sendAelfTokenCreate" },
+        { method: "post", path: "/tokens/issues/prepare", operationId: "prepareAelfTokenIssue" },
+        { method: "post", path: "/tokens/issues/send", operationId: "sendAelfTokenIssue" }
       ])
     );
     expect(result).toMatchObject({
@@ -307,6 +321,18 @@ describe("NyxID catalog contract validation", () => {
     ]);
   });
 
+  it("fails loudly for generic provider-native Token operationIds", () => {
+    const document = buildCatalogDocument();
+    document.paths["/tokens/raw"] = {
+      post: { operationId: "rawAelfTokenTransaction" }
+    };
+
+    const result = validateNyxIdCatalogContract(document);
+
+    expect(result.valid).toBe(false);
+    expect(result.unexpectedForbiddenOperationIds).toEqual(["rawAelfTokenTransaction"]);
+  });
+
   it("builds the scriptable verifier app in local-safe test mode", async () => {
     expect(catalogVerifierGatewayConfig.nodeEnv).toBe("test");
 
@@ -406,7 +432,8 @@ function isPrepareIdOnlySendOperation(operationId: string): boolean {
   ].includes(operationId) ||
     operationId.startsWith("sendAelfAwaken") ||
     operationId.startsWith("sendAelfDao") ||
-    operationId.startsWith("sendAelfNft");
+    operationId.startsWith("sendAelfNft") ||
+    operationId.startsWith("sendAelfToken");
 }
 
 function readSendSchema(document: ReturnType<typeof buildCatalogDocument>, path: string): {

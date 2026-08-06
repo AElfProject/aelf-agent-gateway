@@ -4,6 +4,7 @@ import { ContractViewAdapter, type ContractViewProvider } from "./adapters/contr
 import { ContractWriteAdapter, type ContractWriteProvider } from "./adapters/contract-write-adapter.js";
 import { AwakenAdapter, type AwakenNetworkConfig } from "./adapters/awaken-adapter.js";
 import { DomainChainReadAdapter } from "./adapters/domain-chain-read-adapter.js";
+import { FileTokenBudgetAuthorizationAdapter } from "./adapters/token-budget-authorization-adapter.js";
 import { EforestAdapter, type EforestReadSdk } from "./adapters/eforest-adapter.js";
 import { EforestRuntimeSdk } from "./adapters/eforest-runtime-sdk.js";
 import { TomorrowDaoAdapter } from "./adapters/tomorrowdao-adapter.js";
@@ -47,6 +48,7 @@ import {
 import { loadGatewayPolicyConfig, pinoRedactionPaths, type GatewayPolicyConfig } from "./config/policy.js";
 import { defaultTxPollerConfig, loadTxPollerConfig, type TxPollerConfig } from "./config/poller.js";
 import { loadGatewayWriteMode, type GatewayWriteMode } from "./config/write-mode.js";
+import { loadTokenBudgetAuthorizationConfig } from "./config/token-budget-authorization.js";
 import {
   loadReadProviderEndpointConfig,
   resolveAelfNodeRpcUrl,
@@ -102,6 +104,7 @@ import { registerNftWriteRoutes } from "./routes/nft-write.js";
 import { registerPortfolioRoutes } from "./routes/portfolio.js";
 import { registerTransactionRoutes } from "./routes/transactions.js";
 import { registerTransferRoutes } from "./routes/transfers.js";
+import { registerTokenLifecycleRoutes } from "./routes/token-lifecycle.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import type { ChainId, GatewayConfig } from "./schemas/common.js";
 import {
@@ -166,6 +169,11 @@ import {
   type NftWriteReader
 } from "./services/nft-write-service.js";
 import { TxPollerService } from "./services/tx-poller-service.js";
+import {
+  TokenLifecycleService,
+  type TokenBudgetAuthorizer,
+  type TokenLifecycleChainReader
+} from "./services/token-lifecycle-service.js";
 import { SpendHistoryService } from "./services/spend-history-service.js";
 import { WalletService } from "./services/wallet-service.js";
 import {
@@ -250,6 +258,10 @@ export interface BuildAppOptions {
   tomorrowDaoAdapter?: TomorrowDaoAdapter;
   eforestAdapter?: EforestAdapter;
   domainChainReadAdapter?: DomainChainReadAdapter;
+  tokenLifecycleChainReader?: TokenLifecycleChainReader;
+  tokenBudgetAuthorizer?: TokenBudgetAuthorizer;
+  tokenLifecycleNow?: () => Date;
+  tokenWorkflowIdFactory?: () => string;
   eforestReadSdk?: EforestReadSdk;
   portfolioProvider?: PortfolioProvider;
   aelfscanAdapter?: AelfScanAdapter;
@@ -368,12 +380,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     options.domainProviderConfig ?? runtimeConfig?.domainProviders ?? loadDomainProviderConfig(process.env);
   const readProviderEndpointConfig =
     options.readProviderEndpointConfig ?? loadReadProviderEndpointConfig(process.env);
+  const aelfNodeAdapter = options.aelfNodeAdapter ?? createHttpAelfNodeAdapterFromEnv();
   const domainChainReadAdapter =
     options.domainChainReadAdapter ??
     new DomainChainReadAdapter({
       contractView: contractViewAdapter,
       config: domainProviderConfig,
-      rpcUrls: collectDomainRpcUrls(readProviderEndpointConfig)
+      rpcUrls: collectDomainRpcUrls(readProviderEndpointConfig),
+      aelfNode: aelfNodeAdapter
     });
   const awakenAdapter =
     options.awakenAdapter ??
@@ -392,7 +406,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     options.portfolioProvider ??
     (isPortfolioProvider(eoaProvider) ? eoaProvider : createUnavailablePortfolioProvider());
   const aelfscanAdapter = options.aelfscanAdapter ?? createHttpAelfScanAdapterFromEnv();
-  const aelfNodeAdapter = options.aelfNodeAdapter ?? createHttpAelfNodeAdapterFromEnv();
   const internallyOwnedReadProviders = collectInternallyOwnedReadProviders(options, {
     contractViewAdapter,
     portfolioProvider,
@@ -531,6 +544,34 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     allowanceReader: domainChainReadAdapter,
     sender: dispatchService
   });
+  const tokenLifecycleService = new TokenLifecycleService(
+    {
+      config: domainProviderConfig.eforest,
+      walletRepository,
+      txIntentRepository,
+      txDispatchRepository,
+      approvalEventRepository,
+      domainIntentService,
+      quoteReader: eforestAdapter,
+      chainReader: options.tokenLifecycleChainReader ?? domainChainReadAdapter,
+      budgetAuthorizer:
+        options.tokenBudgetAuthorizer ??
+        new FileTokenBudgetAuthorizationAdapter(
+          runtimeConfig?.tokenBudgetAuthorization ??
+            loadTokenBudgetAuthorizationConfig(process.env)
+        ),
+      isGlobalWriteEnabled: () => writeMode === "enabled",
+      sender: dispatchService,
+      maxIssueAmount: domainProviderConfig.eforest.maxSupply
+    },
+    {
+      ...(options.tokenLifecycleNow === undefined ? {} : { now: options.tokenLifecycleNow }),
+      ...(options.tokenWorkflowIdFactory === undefined
+        ? {}
+        : { workflowIdFactory: options.tokenWorkflowIdFactory }),
+      ...(options.approvalBaseUrl === undefined ? {} : { approvalBaseUrl: options.approvalBaseUrl })
+    }
+  );
   const transferOptions = buildTransferOptions(
     options,
     eoaProvider,
@@ -697,6 +738,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await registerDaoWriteRoutes(app, daoWriteService);
   await registerNftReadRoutes(app, nftReadService);
   await registerNftWriteRoutes(app, nftWriteService);
+  await registerTokenLifecycleRoutes(app, tokenLifecycleService);
   await registerContractViewRoutes(app, contractViewService);
   await registerTransferRoutes(app, transferService);
   await registerContractWriteRoutes(app, contractWriteService);
@@ -811,6 +853,9 @@ function createEforestAdapter(
   return new EforestAdapter({
     apiBaseUrl: config.eforest.apiBaseUrl ?? "http://provider-disabled.invalid/",
     sdk,
+    ...(config.eforest.token === undefined
+      ? {}
+      : { tokenLifecycle: config.eforest.token }),
     timeoutMs: config.eforest.timeoutMs,
     circuitFailureThreshold: config.eforest.circuitFailureThreshold,
     circuitOpenMs: config.eforest.circuitOpenMs
