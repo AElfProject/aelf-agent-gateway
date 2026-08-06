@@ -1,0 +1,299 @@
+work_packages:
+  - id: WP01
+    title: "Token intent and persistence foundation"
+    dependencies: []
+    owned_files:
+      - "src/domain/token-operation.ts"
+      - "src/domain/domain-intent.ts"
+      - "src/db/schema.ts"
+      - "src/db/migrate.ts"
+      - "tests/unit/token-operation-policy.test.ts"
+      - "tests/unit/domain-intent.test.ts"
+      - "tests/integration/repositories.test.ts"
+    requirement_refs:
+      - FR-004
+      - FR-006
+      - FR-007
+      - FR-008
+      - FR-009
+      - C-003
+      - C-004
+    plan_concern_refs:
+      - IC-01
+      - IC-03
+    subtasks:
+      - T001
+      - T002
+      - T003
+      - T004
+      - T005
+      - T006
+    prompt_file: "tasks/WP01-token-intent-persistence-foundation.md"
+
+  - id: WP02
+    title: "eForest Token quote and configuration adapter"
+    dependencies:
+      - WP01
+    owned_files:
+      - "src/adapters/eforest-adapter.ts"
+      - "src/adapters/eforest-runtime-sdk.ts"
+      - "src/config/domain-providers.ts"
+      - "src/config/provider-endpoints.ts"
+      - "scripts/provider-skill-entrypoints/eforest.ts"
+      - "scripts/build-provider-skills.mjs"
+      - "tests/unit/domain-provider-config.test.ts"
+      - "tests/provider-contract/token-quote-provider.test.ts"
+      - "tests/provider-contract/domain-provider-bundles.test.ts"
+    requirement_refs:
+      - FR-003
+      - FR-006
+      - FR-007
+      - FR-010
+      - C-002
+      - C-003
+    plan_concern_refs:
+      - IC-01
+      - IC-02
+    subtasks:
+      - T007
+      - T008
+      - T009
+      - T010
+      - T011
+      - T012
+    prompt_file: "tasks/WP02-eforest-token-quote-configuration-adapter.md"
+
+  - id: WP03
+    title: "Curated Token prepare approval and send API"
+    dependencies:
+      - WP01
+      - WP02
+      - WP04
+    owned_files:
+      - "src/schemas/token-lifecycle.ts"
+      - "src/routes/token-lifecycle.ts"
+      - "src/services/token-lifecycle-service.ts"
+      - "src/domain/nyxid-catalog-contract.ts"
+      - "src/app.ts"
+      - "tests/contract/token-lifecycle-openapi.test.ts"
+      - "tests/contract/nyxid-catalog.test.ts"
+      - "tests/integration/token-lifecycle-prepare-send.test.ts"
+      - "tests/integration/runtime-composition.test.ts"
+    requirement_refs:
+      - FR-004
+      - FR-005
+      - FR-006
+      - FR-007
+      - FR-008
+      - FR-009
+      - FR-010
+      - NFR-001
+      - C-003
+      - C-004
+    plan_concern_refs:
+      - IC-01
+      - IC-03
+    subtasks:
+      - T013
+      - T014
+      - T015
+      - T016
+      - T017
+      - T018
+    prompt_file: "tasks/WP03-curated-token-prepare-approval-send-api.md"
+
+  - id: WP04
+    title: "One-effect Token worker dispatch"
+    dependencies:
+      - WP01
+    owned_files:
+      - "src/adapters/provider-worker-contract.ts"
+      - "provider-worker/providers/domain-contract-planner.ts"
+      - "provider-worker/providers/eoa.ts"
+      - "provider-worker/rpc.ts"
+      - "tests/provider-contract/token-worker-dispatch.test.ts"
+      - "tests/provider-contract/domain-worker-planner.test.ts"
+      - "tests/provider-contract/provider-worker-rpc.test.ts"
+      - "tests/integration/domain-dispatch-exactly-once.test.ts"
+      - "tests/failpoint/dispatch-crash-matrix.test.ts"
+    requirement_refs:
+      - FR-004
+      - FR-006
+      - FR-008
+      - FR-009
+      - NFR-001
+      - C-004
+    plan_concern_refs:
+      - IC-02
+      - IC-03
+    subtasks:
+      - T019
+      - T020
+      - T021
+      - T022
+      - T023
+      - T024
+    prompt_file: "tasks/WP04-one-effect-token-worker-dispatch.md"
+
+  - id: WP05
+    title: "Bounded live runner and evidence sanitizer"
+    dependencies:
+      - WP01
+    owned_files:
+      - "src/domain/live-acceptance.ts"
+      - "scripts/live-acceptance.ts"
+      - "scripts/publish-live-evidence.ts"
+      - "package.json"
+      - "tests/unit/live-acceptance-budget.test.ts"
+      - "tests/unit/live-evidence-sanitizer.test.ts"
+      - "tests/ops/live-acceptance-runner.test.ts"
+      - "tests/security/live-evidence-boundary.test.ts"
+    requirement_refs:
+      - FR-001
+      - FR-002
+      - FR-003
+      - FR-004
+      - FR-005
+      - FR-010
+      - FR-011
+      - FR-013
+      - FR-014
+      - NFR-002
+      - NFR-003
+      - NFR-004
+      - NFR-006
+      - C-001
+      - C-002
+      - C-005
+    plan_concern_refs:
+      - IC-04
+      - IC-05
+    subtasks:
+      - T025
+      - T026
+      - T027
+      - T028
+      - T029
+      - T030
+    prompt_file: "tasks/WP05-bounded-live-runner-evidence-sanitizer.md"
+
+  - id: WP06
+    title: "Readiness doctors and release gates"
+    dependencies:
+      - WP02
+      - WP03
+      - WP04
+      - WP05
+    owned_files:
+      - "src/services/operator-readiness-service.ts"
+      - "scripts/domain-provider-doctor.ts"
+      - "scripts/release-gate.ts"
+      - "scripts/verify-nyxid-catalog.ts"
+      - "tests/contract/operator-readiness-openapi.test.ts"
+      - "tests/integration/operator-readiness.test.ts"
+      - "tests/integration/write-mode-completeness.test.ts"
+      - "tests/ops/domain-provider-doctor.test.ts"
+      - "tests/ops/release-gate.test.ts"
+      - "tests/security/production-readiness-boundary.test.ts"
+    requirement_refs:
+      - FR-001
+      - FR-003
+      - FR-007
+      - FR-010
+      - FR-013
+      - NFR-004
+      - NFR-005
+    plan_concern_refs:
+      - IC-04
+      - IC-06
+    subtasks:
+      - T031
+      - T032
+      - T033
+      - T034
+      - T035
+      - T036
+    prompt_file: "tasks/WP06-readiness-doctors-release-gates.md"
+
+  - id: WP07
+    title: "Public documentation and acceptance catalog"
+    dependencies:
+      - WP03
+      - WP05
+      - WP06
+    owned_files:
+      - "README.md"
+      - "README.zh-CN.md"
+      - "docs/live-transaction-acceptance.md"
+      - "docs/nyxid-aelf-gateway-operator-guide.md"
+      - "docs/v0.3.0-agent-capabilities-live-checklist.md"
+      - "docs/workflow-approval-catalog.md"
+      - "docs/workflow-interaction-guide.md"
+      - "docs/output/README.md"
+      - "scripts/generate-api-docs.ts"
+      - "tests/contract/readme-api-sync.test.ts"
+      - "tests/contract/completion-audit.test.ts"
+    requirement_refs:
+      - FR-001
+      - FR-005
+      - FR-006
+      - FR-011
+      - FR-012
+      - FR-013
+      - NFR-003
+      - NFR-006
+    plan_concern_refs:
+      - IC-01
+      - IC-05
+      - IC-06
+    subtasks:
+      - T037
+      - T038
+      - T039
+      - T040
+      - T041
+      - T042
+    prompt_file: "tasks/WP07-public-documentation-acceptance-catalog.md"
+
+  - id: WP08
+    title: "Controlled live execution and public evidence"
+    dependencies:
+      - WP07
+    owned_files:
+      - "docs/live-transaction-evidence.md"
+      - "docs/live-transaction-evidence.json"
+      - "docs/live-transaction-acceptance-report.md"
+    requirement_refs:
+      - FR-001
+      - FR-002
+      - FR-003
+      - FR-004
+      - FR-005
+      - FR-007
+      - FR-008
+      - FR-009
+      - FR-010
+      - FR-011
+      - FR-013
+      - FR-014
+      - NFR-001
+      - NFR-002
+      - NFR-003
+      - NFR-004
+      - NFR-005
+      - NFR-006
+      - C-001
+      - C-002
+      - C-003
+      - C-004
+      - C-005
+    plan_concern_refs:
+      - IC-06
+    subtasks:
+      - T043
+      - T044
+      - T045
+      - T046
+      - T047
+      - T048
+    prompt_file: "tasks/WP08-controlled-live-execution-public-evidence.md"
