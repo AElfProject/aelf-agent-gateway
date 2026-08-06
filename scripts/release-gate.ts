@@ -163,8 +163,8 @@ function environmentForGate(releaseGate: ReleaseGate, env: NodeJS.ProcessEnv): N
   }
   if (releaseGate.id !== "nyxid-approval-doctor") {
     delete scoped.NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN;
-    delete scoped.NYXID_APPROVAL_DOCTOR_BASE_URL;
-    delete scoped.NYXID_APPROVAL_DOCTOR_URL;
+    delete scoped.NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL;
+    delete scoped.NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL;
   }
   delete scoped.GATEWAY_BEARER_TOKEN;
   return scoped;

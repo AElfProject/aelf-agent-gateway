@@ -273,7 +273,7 @@ describe("domain provider doctor read-only boundary", () => {
         }
       })
     ]
-  ])("blocks every send for %s", async (_case, fixture) => {
+  ])("blocks every prepare and send for %s", async (_case, fixture) => {
     const io = passingIo(async (url) => {
       if (url.pathname === "/openapi.json") return openApiFixture();
       if (url.pathname === "/admin/operator-readiness") return fixture();
@@ -287,8 +287,49 @@ describe("domain provider doctor read-only boundary", () => {
       status: "BLOCKED_EXTERNAL"
     }));
     for (const domain of Object.values(report.domains)) {
-      expect(domain.send.status).not.toBe("PASS");
+      expect(domain.prepare.status).toBe("BLOCKED_EXTERNAL");
+      expect(domain.send.status).toBe("BLOCKED_EXTERNAL");
     }
+  });
+
+  it.each([
+    ["stale", "stale", "2030-01-01T00:01:00.000Z"],
+    ["unknown", "unknown", "2030-01-01T00:01:00.000Z"],
+    ["expired", "fresh", "2029-12-31T23:59:59.000Z"]
+  ])("blocks every prepare and send for a %s Token quote", async (_case, status, expiresAt) => {
+    const rawQuoteSentinel = "private-token-quote-provider-response";
+    const io = passingIo(async (url) => {
+      if (url.pathname === "/openapi.json") return openApiFixture();
+      if (url.pathname === "/admin/operator-readiness") {
+        const readiness = readinessFixture();
+        readiness.token.quote = {
+          status,
+          expiresAt,
+          rawProviderResponse: rawQuoteSentinel
+        } as unknown as typeof readiness.token.quote;
+        return readiness;
+      }
+      return { ok: true };
+    });
+
+    const report = await runDomainProviderDoctor({
+      env: configuredEnvironment(),
+      io,
+      now: () => new Date("2030-01-01T00:00:00.000Z")
+    });
+
+    expect(report.domains.token.read.status).toBe("BLOCKED_EXTERNAL");
+    expect(report.checks).toContainEqual(expect.objectContaining({
+      id: "token-runtime-readiness",
+      status: "BLOCKED_EXTERNAL"
+    }));
+    for (const domain of Object.values(report.domains)) {
+      expect(domain.prepare.status).toBe("BLOCKED_EXTERNAL");
+      expect(domain.send.status).toBe("BLOCKED_EXTERNAL");
+    }
+    expect(hasBlockingDoctorCheck(report)).toBe(true);
+    expect(formatDomainProviderDoctorReport(report)).not.toContain(rawQuoteSentinel);
+    expect(JSON.stringify(report)).not.toContain(rawQuoteSentinel);
   });
 
   it("keeps adversarial dependency failures out of reports", async () => {
@@ -382,6 +423,10 @@ function readinessFixture() {
       forbiddenOperationIdsPresent: 0
     },
     dispatch: { status: "ready", unknownCount: 0 },
+    token: {
+      quote: { status: "fresh", expiresAt: "2030-01-01T00:01:00.000Z" },
+      contracts: { status: "ready", AELF: "ready", tDVV: "ready" }
+    },
     domainProviders: {
       awaken: structuredClone(readyDomainReadiness),
       tomorrowDao: structuredClone(readOnlyDomain),

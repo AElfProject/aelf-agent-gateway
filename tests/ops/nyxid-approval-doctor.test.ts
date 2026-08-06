@@ -11,11 +11,13 @@ import {
   createDefaultNyxApprovalDoctorDependencies,
   renderNyxApprovalDoctorReport,
   runNyxApprovalDoctor,
-  type NyxApprovalDoctorDependencies
+  type NyxApprovalDoctorDependencies,
+  type NyxApprovalDoctorRuntimeSnapshot
 } from "../../scripts/nyxid-approval-doctor.js";
 import { buildApp } from "../../src/app.js";
 import type { NyxIdIdentityConfig } from "../../src/config/identity.js";
 import { NyxIdentityService } from "../../src/services/nyx-identity-service.js";
+import { nyxIdV030RequiredCatalogOperations } from "../../src/domain/nyxid-catalog-contract.js";
 
 const gatewayBackendToken = ["gateway", "backend", "token"].join("-");
 const proxyCallerToken = ["nyx", "proxy", "caller", "token"].join("-");
@@ -128,7 +130,7 @@ describe("read-only NyxID approval doctor", () => {
       NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN: proxyCallerToken
     }, async (input, init) => {
       calls.push(init === undefined ? { url: String(input) } : { url: String(input), init });
-      return readyRuntimeResponse();
+      return runtimeDoctorResponse(input);
     });
 
     const result = await runNyxApprovalDoctor({
@@ -138,8 +140,9 @@ describe("read-only NyxID approval doctor", () => {
     });
 
     expect(result.exitCode).toBe(0);
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(2);
     expect(calls[0]?.url).toBe("https://gateway.example.test/admin/operator-readiness");
+    expect(calls[1]?.url).toBe("https://gateway.example.test/openapi.json");
     expect(calls[0]?.init?.method).toBe("GET");
     expect(new Headers(calls[0]?.init?.headers).get("authorization"))
       .toBe(`Bearer ${proxyCallerToken}`);
@@ -151,28 +154,35 @@ describe("read-only NyxID approval doctor", () => {
     const fetchSpy = vi.fn(async (
       _input: Parameters<typeof fetch>[0],
       _init?: RequestInit
-    ) => readyRuntimeResponse());
+    ) => runtimeDoctorResponse(_input));
     const dependencies = createDefaultNyxApprovalDoctorDependencies({
       NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL:
         "https://proxy.example.test/nyx/gateway/admin/operator-readiness",
       NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN: proxyCallerToken
     }, fetchSpy);
 
-    await expect(dependencies.readRuntime()).resolves.toEqual({
+    const snapshot = await dependencies.readRuntime();
+    expect(snapshot).toMatchObject({
       worker: "ready",
       poller: "ready",
       catalogOperationCount: 72,
+      catalogAttested: true,
       ambiguousCount: 0
     });
+    expect(new Set(snapshot.catalogOperationIds)).toEqual(
+      new Set(nyxIdV030RequiredCatalogOperations.map(({ operationId }) => operationId))
+    );
     expect(String(fetchSpy.mock.calls[0]?.[0]))
       .toBe("https://proxy.example.test/nyx/gateway/admin/operator-readiness");
+    expect(String(fetchSpy.mock.calls[1]?.[0]))
+      .toBe("https://proxy.example.test/nyx/gateway/openapi.json");
   });
 
   it("allows exact loopback HTTP without relaxing non-loopback transport", async () => {
     const fetchSpy = vi.fn(async (
       _input: Parameters<typeof fetch>[0],
       _init?: RequestInit
-    ) => readyRuntimeResponse());
+    ) => runtimeDoctorResponse(_input));
     const dependencies = createDefaultNyxApprovalDoctorDependencies({
       NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL:
         "http://127.0.0.1:8788/internal/admin/operator-readiness",
@@ -182,6 +192,8 @@ describe("read-only NyxID approval doctor", () => {
     await expect(dependencies.readRuntime()).resolves.toMatchObject({ worker: "ready" });
     expect(String(fetchSpy.mock.calls[0]?.[0]))
       .toBe("http://127.0.0.1:8788/internal/admin/operator-readiness");
+    expect(String(fetchSpy.mock.calls[1]?.[0]))
+      .toBe("http://127.0.0.1:8788/internal/openapi.json");
   });
 
   it("proves bearer-only doctor traffic is rejected by a real JWT Gateway", async () => {
@@ -243,10 +255,13 @@ describe("read-only NyxID approval doctor", () => {
       NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN: proxyCallerToken
     }, async (input, init) => {
       outerAuthorization = new Headers(init?.headers).get("authorization");
+      const path = new URL(String(input)).pathname.endsWith("/openapi.json")
+        ? "/openapi.json"
+        : "/admin/operator-readiness";
       return await injectDoctorRequest(app, input, {
         ...init,
         headers: injectedHeaders
-      }, "/admin/operator-readiness");
+      }, path);
     });
 
     const result = await runNyxApprovalDoctor({
@@ -256,13 +271,42 @@ describe("read-only NyxID approval doctor", () => {
     });
 
     expect(outerAuthorization).toBe(`Bearer ${proxyCallerToken}`);
-    expect(result.exitCode).toBe(0);
+    expect(result.exitCode, JSON.stringify(result.report)).toBe(0);
     expect(result.report.status).toBe("ready");
     const stdout = renderNyxApprovalDoctorReport(result.report, "human");
     expect(stdout).not.toContain(proxyCallerToken);
     expect(stdout).not.toContain(gatewayBackendToken);
     expect(stdout).not.toContain(String(injectedIdentity["x-nyxid-identity-token"]));
     expect(stdout).not.toContain(String(injectedIdentity["x-nyxid-delegation-token"]));
+  });
+
+  it("rejects a count-preserving catalog operation replacement", async () => {
+    const operationIds = nyxIdV030RequiredCatalogOperations.map(({ operationId }, index) =>
+      index === 0 ? "unexpectedReplacementOperation" : operationId
+    );
+    const dependencies = healthyDependencies([]);
+    dependencies.readRuntime = vi.fn(async () => ({
+      worker: "ready",
+      poller: "ready",
+      catalogOperationCount: 72,
+      catalogOperationIds: operationIds,
+      catalogAttested: true,
+      ambiguousCount: 0
+    } as NyxApprovalDoctorRuntimeSnapshot));
+
+    const result = await runNyxApprovalDoctor({
+      traceId: "doctor-catalog-mutation",
+      config: approvalConfig(),
+      dependencies
+    });
+
+    expect(operationIds).toHaveLength(72);
+    expect(result.exitCode).toBe(2);
+    expect(result.report.checks).toContainEqual({
+      code: "CATALOG_COVERAGE",
+      status: "fail",
+      remediation: "CATALOG_SYNC_REQUIRED"
+    });
   });
 
   it.each([
@@ -351,8 +395,10 @@ function healthyDependencies(calls: string[]): NyxApprovalDoctorDependencies {
         worker: "ready" as const,
         poller: "ready" as const,
         catalogOperationCount: 72,
+        catalogOperationIds: nyxIdV030RequiredCatalogOperations.map(({ operationId }) => operationId),
+        catalogAttested: true,
         ambiguousCount: 0
-      };
+      } as NyxApprovalDoctorRuntimeSnapshot;
     })
   };
 }
@@ -380,6 +426,42 @@ function readyRuntimeResponse(): Response {
     },
     catalog: { requiredOperationIds: 72 }
   }), { status: 200, headers: { "content-type": "application/json" } });
+}
+
+function readyOpenApiResponse(): Response {
+  const paths: Record<string, Record<string, unknown>> = {};
+  for (const operation of nyxIdV030RequiredCatalogOperations) {
+    paths[operation.path] ??= {};
+    paths[operation.path]![operation.method] = {
+      operationId: operation.operationId,
+      ...(operation.operationId.startsWith("sendAelf")
+        ? {
+            requestBody: {
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["prepareId"],
+                    properties: { prepareId: { type: "string" } }
+                  }
+                }
+              }
+            }
+          }
+        : {})
+    };
+  }
+  return new Response(JSON.stringify({ paths }), {
+    status: 200,
+    headers: { "content-type": "application/json" }
+  });
+}
+
+function runtimeDoctorResponse(input: Parameters<typeof fetch>[0]): Response {
+  return new URL(String(input)).pathname.endsWith("/openapi.json")
+    ? readyOpenApiResponse()
+    : readyRuntimeResponse();
 }
 
 async function createDoctorGateway(

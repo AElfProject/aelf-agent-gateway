@@ -9,7 +9,7 @@ import {
 import { nyxIdV030RequiredCatalogOperations } from "../../src/domain/nyxid-catalog-contract.js";
 
 describe("README runtime API catalog synchronization", () => {
-  it("matches the exact generated 65-operation v0.3 runtime OpenAPI catalog in both languages", async () => {
+  it("matches the exact generated 72-operation v0.3 runtime OpenAPI catalog in both languages", async () => {
     const readmes = await Promise.all([
       readFile("README.md", "utf8"),
       readFile("README_EN.md", "utf8")
@@ -25,7 +25,7 @@ describe("README runtime API catalog synchronization", () => {
     expect(generated.match(/^\| (?:GET|POST|PUT|PATCH|DELETE) \|/gmu)).toHaveLength(
       nyxIdV030RequiredCatalogOperations.length
     );
-    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(65);
+    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(72);
   });
 
   it("fails when one documented operationId is mutated", async () => {

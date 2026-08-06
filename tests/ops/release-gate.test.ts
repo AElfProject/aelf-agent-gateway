@@ -178,7 +178,9 @@ describe("release quality gates", () => {
         DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN: "domain-doctor-secret",
         DOMAIN_PROVIDER_DOCTOR_BASE_URL: "https://gateway.invalid",
         NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN: "nyxid-doctor-secret",
-        NYXID_APPROVAL_DOCTOR_BASE_URL: "https://approval.invalid",
+        NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL: "https://private-gateway-sentinel.invalid",
+        NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL:
+          "https://private-readiness-sentinel.invalid/admin/operator-readiness",
         GATEWAY_BEARER_TOKEN: "ambient-gateway-secret"
       }
     });
@@ -189,13 +191,25 @@ describe("release quality gates", () => {
     expect(seen.get("load-smoke")?.GATEWAY_POSTGRES_TEST_DSN).toBe("postgresql://configured");
     expect(seen.get("full-test")?.DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN).toBeUndefined();
     expect(seen.get("full-test")?.NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN).toBeUndefined();
+    expect(seen.get("full-test")?.NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL).toBeUndefined();
+    expect(seen.get("full-test")?.NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL).toBeUndefined();
     expect(seen.get("full-test")?.GATEWAY_BEARER_TOKEN).toBeUndefined();
     expect(seen.get("domain-provider-doctor")?.DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN)
       .toBe("domain-doctor-secret");
     expect(seen.get("domain-provider-doctor")?.NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN).toBeUndefined();
     expect(seen.get("nyxid-approval-doctor")?.NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN)
       .toBe("nyxid-doctor-secret");
+    expect(seen.get("nyxid-approval-doctor")?.NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL)
+      .toBe("https://private-gateway-sentinel.invalid");
+    expect(seen.get("nyxid-approval-doctor")?.NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL)
+      .toBe("https://private-readiness-sentinel.invalid/admin/operator-readiness");
     expect(seen.get("nyxid-approval-doctor")?.DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN).toBeUndefined();
+    for (const [gateId, childEnv] of seen) {
+      if (gateId === "nyxid-approval-doctor") continue;
+      expect(childEnv.NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN).toBeUndefined();
+      expect(childEnv.NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL).toBeUndefined();
+      expect(childEnv.NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL).toBeUndefined();
+    }
   });
 
   it("aggregates the original and approval Postgres suites in the release database stage", async () => {

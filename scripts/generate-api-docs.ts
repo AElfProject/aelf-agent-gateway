@@ -10,6 +10,7 @@ import { buildCatalogVerifierApp } from "./verify-nyxid-catalog.js";
 const beginMarker = "<!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->";
 const endMarker = "<!-- END GENERATED:NYXID_OPENAPI_CATALOG -->";
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
+const mission12OperationCount = 72;
 const defaultReadmePaths = [
   resolve(repositoryRoot, "README.md"),
   resolve(repositoryRoot, "README_EN.md")
@@ -46,6 +47,9 @@ export async function generateRuntimeApiSection(): Promise<string> {
       }
       return `| ${operation.method.toUpperCase()} | \`${operation.path}\` | \`${operation.operationId}\` |`;
     });
+    if (rows.length !== mission12OperationCount) {
+      throw new Error("Runtime OpenAPI is not the exact Mission 12 operation count");
+    }
 
     return [
       beginMarker,

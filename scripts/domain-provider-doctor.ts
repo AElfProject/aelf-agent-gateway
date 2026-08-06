@@ -58,6 +58,7 @@ interface RuntimeReadiness {
   catalog?: unknown;
   dispatch?: unknown;
   domainProviders?: unknown;
+  token?: unknown;
 }
 
 interface RuntimePhaseReadiness {
@@ -132,6 +133,7 @@ export async function runDomainProviderDoctor(
   const rootDir = resolve(options.rootDir ?? repositoryRoot);
   const env = options.env ?? process.env;
   const io = options.io ?? defaultIo;
+  const now = (options.now ?? (() => new Date()))();
   const checks: DoctorCheck[] = [];
 
   checks.push(await checkDependencyPins(rootDir, io));
@@ -167,27 +169,44 @@ export async function runDomainProviderDoctor(
       workerCheck = runtimeWorkerCheck(runtime.readiness);
       domains = {
         ...runtimeDomainReadiness(runtime.readiness, workerCheck.status === "PASS"),
-        token: staticTokenReadiness(
+        token: runtimeTokenReadiness(
+          runtime.readiness,
           configuration.domainConfig,
           configuration.writeMode,
-          configuration.workerMode
+          configuration.workerMode,
+          now
         )
       };
       activationCheck = runtimeActivationCheck(runtime.readiness, configuration.domainConfig);
     }
   }
 
-  const sendBlocked = [catalogCheck, endpointCheck, workerCapabilitiesCheck, workerCheck, activationCheck]
+  const tokenCheck = summarizeTokenReadiness(domains.token);
+  const writesBlocked = [
+    catalogCheck,
+    endpointCheck,
+    workerCapabilitiesCheck,
+    workerCheck,
+    activationCheck,
+    tokenCheck
+  ]
     .some((check) => check.status === "BLOCKED_EXTERNAL");
-  if (sendBlocked) {
-    domains = blockAllSends(domains);
+  if (writesBlocked) {
+    domains = blockAllWritePhases(domains);
   }
 
-  checks.push(catalogCheck, endpointCheck, workerCapabilitiesCheck, workerCheck, activationCheck);
+  checks.push(
+    catalogCheck,
+    endpointCheck,
+    workerCapabilitiesCheck,
+    workerCheck,
+    tokenCheck,
+    activationCheck
+  );
 
   return {
     readOnly: true,
-    generatedAt: (options.now ?? (() => new Date()))().toISOString(),
+    generatedAt: now.toISOString(),
     checks,
     domains
   };
@@ -522,6 +541,55 @@ function staticTokenReadiness(
   return { read, prepare, send };
 }
 
+function runtimeTokenReadiness(
+  readiness: RuntimeReadiness,
+  config: DomainProviderConfig | undefined,
+  writeMode: "enabled" | "disabled" | undefined,
+  workerMode: "disabled" | "managed" | "external" | undefined,
+  now: Date
+): DomainPhaseDoctorReport {
+  const configured = staticTokenReadiness(config, writeMode, workerMode);
+  if (configured.read.status !== "PASS") {
+    return configured;
+  }
+  const token = readOptionalRecord(readiness.token);
+  const quote = readOptionalRecord(token?.quote);
+  const contracts = readOptionalRecord(token?.contracts);
+  const expiresAt = typeof quote?.expiresAt === "string" ? Date.parse(quote.expiresAt) : Number.NaN;
+  const quoteFresh =
+    quote?.status === "fresh" &&
+    Number.isFinite(expiresAt) &&
+    expiresAt > now.getTime();
+  const contractsReady =
+    contracts?.status === "ready" &&
+    contracts.AELF === "ready" &&
+    contracts.tDVV === "ready";
+  if (!quoteFresh || !contractsReady) {
+    return blockedDomain(
+      "Runtime Token quote freshness and exact AELF/tDVV contract attestation are required"
+    );
+  }
+  return configured;
+}
+
+function summarizeTokenReadiness(token: DomainPhaseDoctorReport): DoctorCheck {
+  if (token.read.status === "PASS") {
+    return pass("token-runtime-readiness", "Runtime Token quote and contract attestation are current");
+  }
+  if (token.read.status === "NOT_RUN") {
+    return notRun(
+      "token-runtime-readiness",
+      "Runtime Token readiness was not required",
+      token.read.prerequisite ?? "Token lifecycle is disabled"
+    );
+  }
+  return blocked(
+    "token-runtime-readiness",
+    "Runtime Token readiness is stale, unknown, or incomplete",
+    "Restore a current quote and exact chain contracts before any prepare or send"
+  );
+}
+
 function staticDomain(
   domain: string,
   enabled: boolean,
@@ -718,7 +786,7 @@ function configuredWriteFamilies(config: DomainProviderConfig): string[] {
   return active;
 }
 
-function blockAllSends(
+function blockAllWritePhases(
   domains: DomainProviderDoctorReport["domains"]
 ): DomainProviderDoctorReport["domains"] {
   return Object.fromEntries(
@@ -726,10 +794,15 @@ function blockAllSends(
       name,
       {
         ...domain,
+        prepare: blocked(
+          `${name}.prepare`,
+          "Prepare is blocked by a required readiness gate",
+          "Resolve every blocking catalog, worker, dispatch, Token, and activation check before prepare"
+        ),
         send: blocked(
           `${name}.send`,
           "Send is blocked by a required readiness gate",
-          "Resolve every blocking catalog, worker, dispatch, and activation check before send"
+          "Resolve every blocking catalog, worker, dispatch, Token, and activation check before send"
         )
       }
     ])

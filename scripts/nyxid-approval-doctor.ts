@@ -7,6 +7,10 @@ import {
   loadApprovalProviderConfig,
   type ApprovalProviderConfig
 } from "../src/config/approval-provider.js";
+import {
+  nyxIdRequiredOperationIds,
+  validateNyxIdCatalogContract
+} from "../src/domain/nyxid-catalog-contract.js";
 
 export type DoctorCheckStatus = "pass" | "warn" | "fail";
 
@@ -42,6 +46,8 @@ export interface NyxApprovalDoctorRuntimeSnapshot {
   worker: "ready" | "degraded" | "unknown";
   poller: "ready" | "degraded" | "unknown";
   catalogOperationCount: number;
+  catalogOperationIds: readonly string[];
+  catalogAttested: boolean;
   ambiguousCount: number;
 }
 
@@ -142,7 +148,7 @@ async function appendRuntimeChecks(
     checks.push(runtime.poller === "ready"
       ? check("RUNTIME_POLLER", "pass")
       : check("RUNTIME_POLLER", "fail", "APPROVAL_POLLER_RESTART_REQUIRED"));
-    checks.push(runtime.catalogOperationCount === 72
+    checks.push(hasExactCatalogAttestation(runtime)
       ? check("CATALOG_COVERAGE", "pass")
       : check("CATALOG_COVERAGE", "fail", "CATALOG_SYNC_REQUIRED"));
     checks.push(runtime.ambiguousCount === 0
@@ -154,6 +160,18 @@ async function appendRuntimeChecks(
     checks.push(check("CATALOG_COVERAGE", "fail", "RUNTIME_READINESS_UNAVAILABLE"));
     checks.push(check("AMBIGUITY", "fail", "RUNTIME_READINESS_UNAVAILABLE"));
   }
+}
+
+function hasExactCatalogAttestation(runtime: NyxApprovalDoctorRuntimeSnapshot): boolean {
+  const expected = new Set<string>(nyxIdRequiredOperationIds);
+  const actual = new Set(runtime.catalogOperationIds);
+  return (
+    runtime.catalogOperationCount === nyxIdRequiredOperationIds.length &&
+    runtime.catalogAttested &&
+    runtime.catalogOperationIds.length === nyxIdRequiredOperationIds.length &&
+    actual.size === nyxIdRequiredOperationIds.length &&
+    [...actual].every((operationId) => expected.has(operationId))
+  );
 }
 
 function appendUnavailableSessionChecks(
@@ -187,6 +205,7 @@ function check(
 const runtimeReadinessRelativePath = "admin/operator-readiness";
 const runtimeReadinessPathSuffix = `/${runtimeReadinessRelativePath}`;
 const maxRuntimeResponseBytes = 64 * 1024;
+const maxCatalogResponseBytes = 2 * 1024 * 1024;
 const controlCharacterPattern = /[\u0000-\u001f\u007f]/u;
 const encodedControlCharacterPattern = /%(?:0[0-9a-f]|1[0-9a-f]|7f)/iu;
 
@@ -212,25 +231,19 @@ export function createDefaultNyxApprovalDoctorDependencies(
           accept: "application/json",
           authorization: `Bearer ${runtimeConfig.edgeToken}`
         });
-        const response = await fetchImpl(runtimeConfig.endpointUrl, {
+        const readinessText = await readDoctorResponse(fetchImpl, runtimeConfig.endpointUrl, {
           method: "GET",
           headers,
           redirect: "error",
           signal: controller.signal
-        });
-        if (response.status >= 300 && response.status < 400) {
-          throw new Error("Runtime readiness redirect rejected");
-        }
-        if (!response.ok) throw new Error("Runtime readiness request failed");
-        const declaredLength = Number(response.headers.get("content-length"));
-        if (Number.isFinite(declaredLength) && declaredLength > maxRuntimeResponseBytes) {
-          throw new Error("Runtime readiness response is too large");
-        }
-        const text = await response.text();
-        if (Buffer.byteLength(text, "utf8") > maxRuntimeResponseBytes) {
-          throw new Error("Runtime readiness response is too large");
-        }
-        return parseRuntimeReadiness(text);
+        }, maxRuntimeResponseBytes);
+        const catalogText = await readDoctorResponse(fetchImpl, runtimeConfig.catalogUrl, {
+          method: "GET",
+          headers,
+          redirect: "error",
+          signal: controller.signal
+        }, maxCatalogResponseBytes);
+        return parseRuntimeReadiness(readinessText, parseRuntimeCatalog(catalogText));
       } catch {
         throw new Error("Runtime readiness source is unavailable");
       } finally {
@@ -242,6 +255,7 @@ export function createDefaultNyxApprovalDoctorDependencies(
 
 function readDoctorRuntimeConfig(env: NodeJS.ProcessEnv): Readonly<{
   endpointUrl: URL;
+  catalogUrl: URL;
   edgeToken: string;
   timeoutMs: number;
 }> | undefined {
@@ -271,7 +285,36 @@ function readDoctorRuntimeConfig(env: NodeJS.ProcessEnv): Readonly<{
     ? parseDoctorRuntimeUrl(rawExactUrl ?? "", "exact")
     : new URL(runtimeReadinessRelativePath, parseDoctorRuntimeUrl(rawBaseUrl ?? "", "root"));
   const timeoutMs = readDoctorTimeout(env.NYXID_APPROVAL_DOCTOR_TIMEOUT_MS);
-  return { endpointUrl, edgeToken, timeoutMs };
+  return { endpointUrl, catalogUrl: catalogUrlFor(endpointUrl), edgeToken, timeoutMs };
+}
+
+function catalogUrlFor(endpointUrl: URL): URL {
+  const catalogUrl = new URL(endpointUrl);
+  const prefix = catalogUrl.pathname.slice(0, -runtimeReadinessPathSuffix.length);
+  catalogUrl.pathname = `${prefix}/openapi.json`;
+  return catalogUrl;
+}
+
+async function readDoctorResponse(
+  fetchImpl: typeof fetch,
+  url: URL,
+  init: RequestInit,
+  maxResponseBytes: number
+): Promise<string> {
+  const response = await fetchImpl(url, init);
+  if (response.status >= 300 && response.status < 400) {
+    throw new Error("Runtime readiness redirect rejected");
+  }
+  if (!response.ok) throw new Error("Runtime readiness request failed");
+  const declaredLength = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declaredLength) && declaredLength > maxResponseBytes) {
+    throw new Error("Runtime readiness response is too large");
+  }
+  const text = await response.text();
+  if (Buffer.byteLength(text, "utf8") > maxResponseBytes) {
+    throw new Error("Runtime readiness response is too large");
+  }
+  return text;
 }
 
 function parseDoctorRuntimeUrl(raw: string, kind: "exact" | "root"): URL {
@@ -325,7 +368,10 @@ function readDoctorTimeout(raw: string | undefined): number {
   return value;
 }
 
-function parseRuntimeReadiness(text: string): NyxApprovalDoctorRuntimeSnapshot {
+function parseRuntimeReadiness(
+  text: string,
+  catalogAttestation: Readonly<{ operationIds: readonly string[]; attested: boolean }>
+): NyxApprovalDoctorRuntimeSnapshot {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -359,7 +405,25 @@ function parseRuntimeReadiness(text: string): NyxApprovalDoctorRuntimeSnapshot {
     worker: worker as NyxApprovalDoctorRuntimeSnapshot["worker"],
     poller: pollerStatus === "ready" && freshness === "fresh" ? "ready" : "degraded",
     catalogOperationCount: Number(catalogOperationCount),
+    catalogOperationIds: catalogAttestation.operationIds,
+    catalogAttested: catalogAttestation.attested,
     ambiguousCount: Number(ambiguousCount)
+  };
+}
+
+function parseRuntimeCatalog(
+  text: string
+): Readonly<{ operationIds: readonly string[]; attested: boolean }> {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { operationIds: [], attested: false };
+  }
+  const validation = validateNyxIdCatalogContract(value);
+  return {
+    operationIds: validation.generatedOperationIds,
+    attested: validation.valid
   };
 }
 
