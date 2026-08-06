@@ -1,7 +1,7 @@
 {
-  "event_count": 27,
-  "last_event_id": "01KZATZ2VCXT13MFYE2V1QGAJ8",
-  "materialized_at": "2026-08-06T06:07:59.340430+00:00",
+  "event_count": 31,
+  "last_event_id": "01KZAWJ01M9BVWQSA3W4VFPDWC",
+  "materialized_at": "2026-08-06T06:35:47.636564+00:00",
   "mission_number": "12",
   "mission_slug": "12-live-transaction-acceptance-01KZAHY3",
   "mission_type": "software-dev",
@@ -13,8 +13,8 @@
     "done": 0,
     "for_review": 0,
     "in_progress": 2,
-    "in_review": 0,
-    "planned": 5
+    "in_review": 1,
+    "planned": 4
   },
   "work_packages": {
     "WP01": {
@@ -39,18 +39,18 @@
       "last_transition_at": "2026-08-06T04:07:56.671637+00:00"
     },
     "WP04": {
+      "actor": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "force_count": 0,
+      "lane": "in_review",
+      "last_event_id": "01KZAWJ01M9BVWQSA3W4VFPDWC",
+      "last_transition_at": "2026-08-06T06:35:47.636564+00:00"
+    },
+    "WP05": {
       "actor": "codex:gpt-5.6-sol:node-norris:implementer",
       "force_count": 0,
       "lane": "in_progress",
-      "last_event_id": "01KZATZ2VCXT13MFYE2V1QGAJ8",
-      "last_transition_at": "2026-08-06T06:07:59.340430+00:00"
-    },
-    "WP05": {
-      "actor": "finalize-tasks",
-      "force_count": 0,
-      "lane": "planned",
-      "last_event_id": "01KZAM3AQMZY2FW9EP76VZ4YZS",
-      "last_transition_at": "2026-08-06T04:07:58.452675+00:00"
+      "last_event_id": "01KZATZ9PRKTNCJT2RZ803WWTC",
+      "last_transition_at": "2026-08-06T06:08:06.359958+00:00"
     },
     "WP06": {
       "actor": "finalize-tasks",

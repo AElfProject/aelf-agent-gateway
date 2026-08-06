@@ -31,7 +31,7 @@ subtasks:
 - T028
 - T029
 - T030
-agent: codex
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: scripts/
@@ -56,6 +56,7 @@ owned_files:
 - tests/security/live-evidence-boundary.test.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # WP05: Bounded live runner and evidence sanitizer
@@ -353,3 +354,7 @@ spec-kitty agent action implement WP05 --agent codex
 ```
 
 独立执行 focused tests、typecheck、lint、build、secret scan，并核对 `git diff --name-only` 只包含本 WP 的八个 owned paths。不要运行 live transaction，也不要 push。
+
+## Activity Log
+
+- 2026-08-06T06:08:08Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
