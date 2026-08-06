@@ -35,6 +35,8 @@ create_intent:
 execution_mode: code_change
 model: ''
 owned_files:
+- README.md
+- README_EN.md
 - README.zh-CN.md
 - docs/live-transaction-acceptance.md
 - docs/nyxid-aelf-gateway-operator-guide.md
@@ -42,6 +44,8 @@ owned_files:
 - docs/workflow-approval-catalog.md
 - docs/workflow-interaction-guide.md
 - docs/output/README.md
+- scripts/generate-api-docs.ts
+- tests/contract/readme-api-sync.test.ts
 - tests/contract/completion-audit.test.ts
 role: curator
 tags: []
@@ -49,7 +53,7 @@ tags: []
 
 # WP07: Public Documentation and Acceptance Catalog
 
-Sequential ownership note: the existing README pair, API documentation generator, and README sync contract are temporarily owned by WP06 until its mandatory exact-72 release gate is approved. They transfer back to WP07 before implementation; do not edit them while WP06 is active.
+Sequential ownership note: WP06's mandatory exact-72 release gate is approved. The existing README pair, compatibility README, API documentation generator, and README sync contract now belong to WP07 for the complete bilingual public-documentation revision.
 
 ## ⚡ Do This First: Load Agent Profile
 
