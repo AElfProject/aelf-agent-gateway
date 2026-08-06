@@ -6,7 +6,7 @@
 
 核心安全原则：private key、mnemonic、wallet password、raw keystore、raw signed transaction 和 signer internals 不进入 NyxID，不出现在 agent-facing API、日志或审计导出中。
 
-> 当前交付状态：v0.3.0 runtime/catalog 已扩展到 65 个 curated operation，包含 Awaken、TomorrowDAO 与 eForest 的 Gateway-owned read/prepare/send 边界。自动化证据不等于外部权限：缺少受资助 tDVV wallet、DAO proposer/voter 权限或 NFT creator/owner/market asset 时，live evidence 明确标为 `BLOCKED_EXTERNAL` 或 `NOT_RUN`，不会伪造 fixture。v0.2.0 hosted NyxID + tDVV EOA 证据仍见[发布证据](docs/v0.2.0-release-evidence.md)，v0.3.0 状态见[能力证据](docs/v0.3.0-agent-capabilities-live-evidence.md)。
+> 当前交付状态：v0.3.0 runtime/catalog 已扩展到 72 个 curated operation，包含 Awaken、TomorrowDAO、eForest 与 Token lifecycle 的 Gateway-owned read/prepare/send 边界。自动化证据不等于外部权限：缺少受资助 tDVV wallet、DAO proposer/voter 权限或 NFT creator/owner/market asset 时，live evidence 明确标为 `BLOCKED_EXTERNAL` 或 `NOT_RUN`，不会伪造 fixture。v0.2.0 hosted NyxID + tDVV EOA 证据仍见[发布证据](docs/v0.2.0-release-evidence.md)，v0.3.0 状态见[能力证据](docs/v0.3.0-agent-capabilities-live-evidence.md)。
 
 ## 架构
 
@@ -32,7 +32,7 @@ prepare -> human approval -> send(prepareId only) -> transaction polling
 | 能力 | 当前状态 | 说明 |
 | --- | --- | --- |
 | Fastify REST API、OpenAPI 3.1、Swagger UI | 已实现 | `/openapi.json`、`/docs` |
-| NyxID operation catalog | 已实现 | 65 个 operationId exact allowlist；保留原 38 个 operationId 兼容性；未知工具 fail closed |
+| NyxID operation catalog | 已实现 | 72 个 operationId exact allowlist；保留原 38 个 operationId 兼容性；未知工具 fail closed |
 | Bearer auth、NyxID JWT/delegation、owner isolation | 已实现 | production 强制验签 signature、issuer、audience、scope、expiry；伪造 headers 不授予身份或 admin |
 | SQLite persistence | 已实现 | 默认 `data/aelf-agent-gateway.sqlite` |
 | Postgres persistence | 已实现并通过真实 DB 测试 | PostgreSQL 16.14 repository contract 与两个 Gateway 实例 single-dispatch 通过；release gate 禁止 skip |
@@ -110,11 +110,11 @@ export NYXID_APPROVAL_PROFILE_DIR=/srv/aelf-gateway/nyxid-approval-profile
 pnpm doctor:nyxid-approval
 ```
 
-Profile 目录必须仅 owner 可访问、不能是 symlink；`access_token`、`refresh_token`、`user_id`、`base_url` 必须是同 owner 的 regular file，权限为 `0600` 或更严格。不要把 token 值、profile 内容或真实路径复制进配置示例、日志或 evidence。启用 write 前，read-only doctor 必须同时确认 provider/profile/session/owner/Push、delivery worker、poller、exact 65-operation catalog 和零 ambiguity；`degraded` 或 exit `2` 只允许 read-only 路由继续，不允许 write。
+Profile 目录必须仅 owner 可访问、不能是 symlink；`access_token`、`refresh_token`、`user_id`、`base_url` 必须是同 owner 的 regular file，权限为 `0600` 或更严格。不要把 token 值、profile 内容或真实路径复制进配置示例、日志或 evidence。启用 write 前，read-only doctor 必须同时确认 provider/profile/session/owner/Push、delivery worker、poller、exact 72-operation catalog 和零 ambiguity；`degraded` 或 exit `2` 只允许 read-only 路由继续，不允许 write。
 
 Hosted authenticated edge 使用 exact `NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL`，path 必须以 `/admin/operator-readiness` 结尾，并配套从 secret management 注入 target-edge bearer `NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN`；hosted Nyx proxy 使用其短期 caller token。Legacy `NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL` 只适用于 authenticated reverse proxy 或 direct loopback development，两个 URL 变量不能同时设置。Direct JWT/trusted-header Gateway 不能只凭 doctor bearer 建立 admin identity；生产环境应由 edge 注入 verified identity/delegation。Doctor 拒绝 credential、query、fragment、redirect 与 template/braces，且不会读取或输出 identity/delegation JWT。
 
-当前 sanitized evidence 已确认 private Mission 11 candidate 经 hosted proxy/Credential Node 的 read-only doctor 为 `ready`、exit `0`、9/9 checks PASS（catalog `65`、ambiguity `0`）。Service-list `proxy_url` UUID template 不应盲用；应从已批准的 hosted service slug route 构造或复制已经验证的 exact readiness URL。受控 expiry fail-closed 场景已验证为 `PASS`：未收到 Mobile 决定的 Nyx-bound prepare 过期后，原始 send 返回 `APPROVAL_EXPIRED`，无 dispatch/signer/broadcast effect。Mobile approve/send、deny、duplicate 与 restart 尚未完成，继续为 `BLOCKED_EXTERNAL`。
+历史 Mission 11 sanitized evidence 曾确认 private candidate 在当时的 65-operation contract 下由 read-only doctor 返回 `ready`、exit `0`、9/9 checks PASS；该历史结果不能替代 Mission 12 的 exact 72-operation OpenAPI attestation。Service-list `proxy_url` UUID template 不应盲用；应从已批准的 hosted service slug route 构造或复制已经验证的 exact readiness URL。受控 expiry fail-closed 场景已验证为 `PASS`：未收到 Mobile 决定的 Nyx-bound prepare 过期后，原始 send 返回 `APPROVAL_EXPIRED`，无 dispatch/signer/broadcast effect。Mobile approve/send、deny、duplicate 与 restart 尚未完成，继续为 `BLOCKED_EXTERNAL`。
 
 Nyx-bound write 的顺序固定为：
 
@@ -224,7 +224,7 @@ bash scripts/nyxid-remote-doctor.sh
 
 doctor 会脱敏检查登录、Credential Node route、38/38 catalog、JWT/JWKS、worker、real EOA、Postgres、AELF/tDVV、AelfScan、dispatch reconciler 与 poller，不会创建钱包、审批、签名或发送交易。安装、MCP 配置、read checks、tDVV EOA prepare -> approve -> send -> duplicate-send 验收和故障处理见 [NyxID 远程机器验收手册](docs/nyxid-remote-acceptance.md)。
 
-v0.3.0 domain provider doctor 是另一个严格只读检查：它读取 dependency pins、import 已构建的 read-only bundles，并校验 endpoint/config 与 65-operation contract。只有显式设置 `DOMAIN_PROVIDER_DOCTOR_BASE_URL` 时，它才向 Gateway 发出 `GET /health`、`GET /openapi.json` 和 `GET /admin/operator-readiness`。它不启动 Gateway、不迁移数据库、不创建 wallet/intent/approval/transaction，也不调用 prepare/send；admin token 仅进入 request header，永不输出。
+v0.3.0 domain provider doctor 是另一个严格只读检查：它读取 dependency pins、import 已构建的 read-only bundles，并校验 endpoint/config 与 exact 72-operation contract。只有显式设置 `DOMAIN_PROVIDER_DOCTOR_BASE_URL` 时，它才向 Gateway 发出 `GET /health`、`GET /openapi.json` 和 `GET /admin/operator-readiness`。它不启动 Gateway、不迁移数据库、不创建 wallet/intent/approval/transaction，也不调用 prepare/send；admin token 仅进入 request header，永不输出。
 
 ```bash
 pnpm build:provider-skills
@@ -243,7 +243,7 @@ pnpm doctor:domain-providers
 下表由 `scripts/generate-api-docs.ts` 从运行时 OpenAPI 与 exact catalog contract 生成。NyxID 使用 `operationId` 生成 typed MCP tool，CI 会拒绝文档漂移。
 
 <!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->
-### NyxID Exact Catalog (65)
+### NyxID Exact Catalog (72)
 
 | Method | Path | operationId |
 | --- | --- | --- |
@@ -312,13 +312,20 @@ pnpm doctor:domain-providers
 | POST | `/nfts/purchases/send` | `sendAelfNftPurchase` |
 | POST | `/nfts/transfers/prepare` | `prepareAelfNftTransfer` |
 | POST | `/nfts/transfers/send` | `sendAelfNftTransfer` |
+| GET | `/tokens/seeds/quote` | `getAelfTokenSeedQuote` |
+| POST | `/tokens/seeds/purchase/prepare` | `prepareAelfTokenSeedPurchase` |
+| POST | `/tokens/seeds/purchase/send` | `sendAelfTokenSeedPurchase` |
+| POST | `/tokens/create/prepare` | `prepareAelfTokenCreate` |
+| POST | `/tokens/create/send` | `sendAelfTokenCreate` |
+| POST | `/tokens/issues/prepare` | `prepareAelfTokenIssue` |
+| POST | `/tokens/issues/send` | `sendAelfTokenIssue` |
 <!-- END GENERATED:NYXID_OPENAPI_CATALOG -->
 
 所有 agent-facing `send` operation 的 request body 都只允许 `prepareId`，并设置 `additionalProperties: false`。每个 write 都必须经过 immutable prepare、同 owner 人工审批和 durable send；agent 不能在 send 时替换 route、contract、amount、recipient 或 provider payload。Provider 运行条件、admin identity 和 live 验证边界见 Operator Guide。
 
 `POST /wallets` 和所有 write `*/prepare` 都要求 `idempotencyKey`。同步 EOA 创建返回 `201`；异步或 CA 注册返回 `202 provisioning`，随后查询 `getAelfWalletProvisioning`。并发调用同一 `prepareId` 的 `*/send` 返回 `202 SEND_IN_PROGRESS`，不会再次签名。CA write 还要求绑定该 prepare target 的 `READY` authorization session；`verificationCode` 和 guardian proof 为 `writeOnly` 单次输入，不进入 Gateway DB、日志、审计或 worker response。
 
-65 个 operationId 均由 Gateway exact catalog 管理。固定 provider 版本包括 `@portkey/eoa-agent-skills@1.2.6`、`@portkey/ca-agent-skills@2.3.0`、`@blockchain-forever/aelf-node-skill@0.1.3`、`@aelfscan/agent-skills@0.2.2`、`@awaken-finance/agent-kit@1.2.4`、`@tomorrowdao/agent-skills@0.2.0` 和 `@eforest-finance/agent-skills@0.4.3`。Legacy `nyxIdRequiredCatalogOperations` 只保留 v0.2 的前 38 项兼容语义；runtime 与本文生成表使用 v0.3 的 65 项 contract。
+72 个 operationId 均由 Gateway exact catalog 管理。固定 provider 版本包括 `@portkey/eoa-agent-skills@1.2.6`、`@portkey/ca-agent-skills@2.3.0`、`@blockchain-forever/aelf-node-skill@0.1.3`、`@aelfscan/agent-skills@0.2.2`、`@awaken-finance/agent-kit@1.2.4`、`@tomorrowdao/agent-skills@0.2.0` 和 `@eforest-finance/agent-skills@0.4.3`。Legacy `nyxIdRequiredCatalogOperations` 只保留 v0.2 的前 38 项兼容语义；runtime 与本文生成表使用 v0.3 的 72 项 contract。
 
 ### 仅本地路由
 

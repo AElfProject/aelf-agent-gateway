@@ -5,6 +5,13 @@ import { bootstrapRepositoryBundle } from "../../src/db/migrate.js";
 import { ProviderWorkerClient } from "../../src/adapters/provider-worker-client.js";
 import { workerMethodValues } from "../../src/adapters/provider-worker-contract.js";
 import { ProviderWorkerSupervisor } from "../../src/workers/provider-worker-supervisor.js";
+import { createInMemoryAuditService } from "../../src/services/audit-service.js";
+import {
+  OperatorReadinessService,
+  type ApprovalProviderRuntimeReadiness,
+  type OperatorReadinessServiceOptions,
+  type OperatorRuntimeReadiness
+} from "../../src/services/operator-readiness-service.js";
 
 const gatewayToken = "test-gateway-token";
 const authHeader = { authorization: `Bearer ${gatewayToken}` };
@@ -143,8 +150,9 @@ describe("HTTP integration boundary: operator readiness", () => {
       },
       catalog: {
         status: "ready",
-        requiredOperationIds: 65,
+        requiredOperationIds: 72,
         forbiddenOperationIdsPresent: 0,
+        requiredOperationCount: 72,
         operatorOperationIds: ["getAelfOperatorReadiness"],
         operatorOperationsInRequiredCatalog: ["getAelfOperatorReadiness"]
       },
@@ -204,6 +212,55 @@ describe("HTTP integration boundary: operator readiness", () => {
     });
     expect(body.audit.recentSuccess).toBe(body.audit.recentSuccessCount);
     expect(body.audit.recentSuccessCount).toBeGreaterThanOrEqual(1);
+  });
+
+  it("keeps only the closed Token quote and contract attestation through the runtime sanitizer", async () => {
+    const rawSentinels = {
+      symbol: "PRIVATE-TOKEN-SYMBOL",
+      quoteId: "private-token-quote-id",
+      contractSetHash: "private-contract-set-hash",
+      provider: "private-provider-payload",
+      rawResponse: "private-raw-response",
+      address: "ELF_PRIVATE_READINESS_ADDRESS_AELF",
+      path: "/private/operator/readiness.json"
+    };
+    const runtime = {
+      ...readyRuntimeReadiness(),
+      token: {
+        status: "ready",
+        quote: { status: "fresh", ...rawSentinels },
+        contracts: { status: "ready", ...rawSentinels },
+        ...rawSentinels
+      }
+    } as unknown as OperatorRuntimeReadiness;
+
+    const snapshot = await readServiceSnapshot(repositoryBundle, runtime);
+
+    expect(snapshot.token).toEqual({
+      status: "ready",
+      quote: { status: "fresh" },
+      contracts: { status: "ready" }
+    });
+    const serialized = JSON.stringify(snapshot);
+    for (const sentinel of Object.values(rawSentinels)) {
+      expect(serialized).not.toContain(sentinel);
+    }
+  });
+
+  it.each([
+    ["missing quote", { status: "degraded", quote: { status: "missing" }, contracts: { status: "ready" } }],
+    ["unknown quote", { status: "degraded", quote: { status: "unknown" }, contracts: { status: "ready" } }],
+    ["stale quote", { status: "degraded", quote: { status: "stale" }, contracts: { status: "ready" } }],
+    ["expired quote", { status: "degraded", quote: { status: "expired" }, contracts: { status: "ready" } }],
+    ["incomplete contracts", { status: "degraded", quote: { status: "fresh" }, contracts: { status: "incomplete" } }]
+  ])("degrades sanitized runtime readiness for %s", async (_case, token) => {
+    const snapshot = await readServiceSnapshot(repositoryBundle, {
+      ...readyRuntimeReadiness(),
+      token
+    } as OperatorRuntimeReadiness);
+
+    expect(snapshot.status).toBe("degraded");
+    expect(snapshot.token).toEqual(token);
   });
 
   it("reports the configured transaction poller as ready", async () => {
@@ -423,6 +480,325 @@ describe("HTTP integration boundary: operator readiness", () => {
       dispatch: { status: "degraded" }
     });
   });
+
+  it.each([
+    {
+      name: "more than one active write family",
+      runtime: () => {
+        const runtime = readyRuntimeReadiness();
+        const domains = runtime.domainProviders!;
+        runtime.domainProviders = {
+          awaken: readyDomainProviderReadiness,
+          tomorrowDao: readyDomainProviderReadiness,
+          eforest: domains.eforest
+        };
+        return runtime;
+      }
+    },
+    {
+      name: "missing required domain readiness",
+      runtime: () => ({
+        ...readyRuntimeReadiness(),
+        domainProviders: undefined
+      } as unknown as OperatorRuntimeReadiness)
+    },
+    {
+      name: "malformed durable dispatch count",
+      runtime: () => ({
+        ...readyRuntimeReadiness(),
+        dispatch: { ...readyRuntimeReadiness().dispatch, unknownCount: Number.NaN }
+      })
+    }
+  ])("fails closed for $name", async ({ runtime }) => {
+    const snapshot = await readServiceSnapshot(repositoryBundle, runtime());
+
+    expect(snapshot.status).toBe("degraded");
+  });
+
+  it("fails closed and sanitizes a rejected runtime readiness source", async () => {
+    const forbidden = [
+      "runtime-provider-body-sentinel",
+      "runtime-private-endpoint-sentinel",
+      "runtime-owner-id-sentinel"
+    ];
+    const snapshot = await readServiceSnapshot(repositoryBundle, async () => {
+      throw new Error(forbidden.join(" "));
+    });
+
+    expect(snapshot.status).toBe("degraded");
+    expect(snapshot.dispatch).toMatchObject({
+      status: "degraded",
+      errorCode: "DISPATCH_READINESS_UNAVAILABLE"
+    });
+    for (const sentinel of forbidden) {
+      expect(JSON.stringify(snapshot)).not.toContain(sentinel);
+    }
+  });
+
+  it("serializes only bounded runtime fields when dependencies return adversarial extras", async () => {
+    const sentinels = [
+      "ELF_RUNTIME_ADDRESS_SENTINEL",
+      "runtime-wallet-id-sentinel",
+      "runtime-owner-id-sentinel",
+      ["https://runtime-private", "invalid/provider"].join("."),
+      ["/Users/runtime", "private/ledger.json"].join("/"),
+      ["Bearer", "runtime-credential-sentinel"].join(" "),
+      "runtime-provider-body-sentinel",
+      "runtime-raw-response-sentinel",
+      "runtime-signed-bytes-sentinel"
+    ];
+    const runtime = {
+      ...readyRuntimeReadiness(),
+      providerPayload: sentinels,
+      dispatch: {
+        ...readyRuntimeReadiness().dispatch,
+        rawFailure: sentinels.join("|")
+      }
+    } as OperatorRuntimeReadiness;
+
+    const snapshot = await readServiceSnapshot(repositoryBundle, runtime);
+    const serialized = JSON.stringify(snapshot);
+
+    expect(snapshot.status).toBe("ready");
+    for (const sentinel of sentinels) {
+      expect(serialized).not.toContain(sentinel);
+    }
+  });
+
+  it("fails closed when persistence and approval readiness dependencies reject", async () => {
+    const sentinel = "dependency-private-response-sentinel";
+    const snapshot = await readServiceSnapshot(
+      repositoryBundle,
+      readyRuntimeReadiness(),
+      readyLocalApprovalReadiness,
+      {
+        auditService: {
+          ...createInMemoryAuditService(),
+          async list() { throw new Error(sentinel); }
+        },
+        approvalEventRepository: {
+          ...repositoryBundle.approvalEventRepository,
+          async getReadinessSnapshot() { throw new Error(sentinel); }
+        },
+        txDispatchRepository: {
+          ...repositoryBundle.txDispatchRepository,
+          async countByState() { throw new Error(sentinel); }
+        },
+        async readApprovalProviderReadiness() { throw new Error(sentinel); }
+      }
+    );
+
+    expect(snapshot).toMatchObject({
+      status: "degraded",
+      audit: { status: "degraded", errorCode: "AUDIT_READINESS_UNAVAILABLE" },
+      approvals: { status: "degraded", errorCode: "APPROVAL_READINESS_UNAVAILABLE" },
+      approvalProvider: {
+        provider: "NYXID",
+        status: "degraded",
+        writeReady: false,
+        remediationCodes: ["APPROVAL_PROVIDER_UNAVAILABLE"]
+      },
+      dispatch: { status: "degraded", errorCode: "DISPATCH_READINESS_UNAVAILABLE" }
+    });
+    expect(JSON.stringify(snapshot)).not.toContain(sentinel);
+  });
+
+  it("bounds malformed persisted counters without exposing dependency values", async () => {
+    const snapshot = await readServiceSnapshot(
+      repositoryBundle,
+      readyRuntimeReadiness(),
+      readyLocalApprovalReadiness,
+      {
+        approvalEventRepository: {
+          ...repositoryBundle.approvalEventRepository,
+          async getReadinessSnapshot() {
+            return { pendingCount: -1, expiredCount: Number.NaN, terminalCount: Number.POSITIVE_INFINITY };
+          }
+        },
+        txDispatchRepository: {
+          ...repositoryBundle.txDispatchRepository,
+          async countByState() { return -1; }
+        }
+      }
+    );
+
+    expect(snapshot).toMatchObject({
+      status: "degraded",
+      approvals: {
+        status: "degraded",
+        pendingCount: 0,
+        expiredCount: 0,
+        terminalCount: 0,
+        errorCode: "APPROVAL_READINESS_UNAVAILABLE"
+      },
+      dispatch: { unknownCount: 0, errorCode: "DISPATCH_READINESS_UNAVAILABLE" }
+    });
+  });
+
+  it.each([
+    ["non-record runtime", null],
+    ["missing runtime sections", {}],
+    [
+      "malformed nested runtime sections",
+      {
+        ...readyRuntimeReadiness(),
+        writeMode: { mode: "enabled", status: "disabled" },
+        worker: { ...readyRuntimeReadiness().worker, status: "unknown" },
+        eoa: { ...readyRuntimeReadiness().eoa, status: "unknown" },
+        ca: { ...readyRuntimeReadiness().ca, status: "unknown" },
+        nodes: {
+          ...readyRuntimeReadiness().nodes,
+          status: "unknown",
+          chains: {
+            AELF: { configured: true, status: "unknown" },
+            tDVV: readyRuntimeReadiness().nodes.chains.tDVV
+          }
+        },
+        aelfscan: { ...readyRuntimeReadiness().aelfscan, runtimeMode: "private-client" },
+        identity: { ...readyRuntimeReadiness().identity, status: "unknown" },
+        dispatch: {
+          ...readyRuntimeReadiness().dispatch,
+          errorCode: "PRIVATE_DISPATCH_FAILURE"
+        },
+        domainProviders: {
+          awaken: { ...readyDomainProviderReadiness, enabled: "yes" },
+          tomorrowDao: {
+            enabled: true,
+            read: { configured: true, status: "unknown" },
+            prepare: { configured: true, status: "unknown" },
+            send: { configured: true, status: "unknown" }
+          },
+          eforest: readyDomainProviderReadiness
+        }
+      }
+    ]
+  ])("fails closed for %s", async (_name, runtime) => {
+    const snapshot = await readServiceSnapshot(
+      repositoryBundle,
+      runtime as unknown as OperatorRuntimeReadiness
+    );
+
+    expect(snapshot.status).toBe("degraded");
+    expect(snapshot.writeMode).toMatchObject({ status: expect.stringMatching(/disabled|ready/u) });
+    expect(JSON.stringify(snapshot)).not.toContain("PRIVATE_DISPATCH_FAILURE");
+  });
+
+  it("sanitizes invalid approval details and defaults an omitted provider source to LOCAL", async () => {
+    const invalid = await readServiceSnapshot(
+      repositoryBundle,
+      readyRuntimeReadiness(),
+      { providerPayload: "approval-private-response-sentinel" } as unknown as ApprovalProviderRuntimeReadiness
+    );
+    const bounded = await readServiceSnapshot(
+      repositoryBundle,
+      readyRuntimeReadiness(),
+      {
+        ...readyNyxApprovalReadiness,
+        status: "degraded",
+        lastSuccessAgeSeconds: -1,
+        remediationCodes: [
+          "APPROVAL_POLLER_STALE",
+          "APPROVAL_POLLER_STALE",
+          "PRIVATE_REMEDIATION_CODE"
+        ]
+      } as unknown as ApprovalProviderRuntimeReadiness
+    );
+    const local = await readServiceSnapshotWithoutApprovalSource(repositoryBundle);
+
+    expect(invalid.approvalProvider).toMatchObject({
+      provider: "NYXID",
+      status: "degraded",
+      writeReady: false
+    });
+    expect(JSON.stringify(invalid)).not.toContain("approval-private-response-sentinel");
+    expect(bounded.approvalProvider).toMatchObject({
+      status: "degraded",
+      writeReady: false,
+      lastSuccessAgeSeconds: 0,
+      remediationCodes: ["APPROVAL_POLLER_STALE"]
+    });
+    expect(local.approvalProvider).toMatchObject({
+      provider: "LOCAL",
+      status: "ready",
+      writeReady: true
+    });
+  });
+
+  it("degrades an incomplete postgres storage configuration", async () => {
+    const snapshot = await readServiceSnapshot(
+      repositoryBundle,
+      readyRuntimeReadiness(),
+      readyLocalApprovalReadiness,
+      {
+        storageDiagnostics: {
+          backend: "postgres",
+          postgres: {
+            configured: false,
+            connection: "host",
+            sslMode: "require",
+            maxPoolSize: 5,
+            statementTimeoutMs: 10_000
+          }
+        }
+      }
+    );
+
+    expect(snapshot.storage).toMatchObject({
+      backend: "postgres",
+      status: "degraded",
+      ready: false,
+      migrationStatus: "unknown",
+      postgres: { configured: false }
+    });
+  });
+
+  it("keeps explicit same-owner LOCAL readiness distinct from safe NyxID closeout", async () => {
+    const local = await readServiceSnapshot(
+      repositoryBundle,
+      readyRuntimeReadiness(),
+      readyLocalApprovalReadiness
+    );
+    const finalRuntime = readyRuntimeReadiness();
+    finalRuntime.writeMode = { mode: "disabled", status: "disabled" };
+    finalRuntime.dispatch = {
+      enabled: false,
+      configured: false,
+      reconcilerEnabled: false,
+      unknownCount: 0,
+      status: "disabled"
+    };
+    finalRuntime.domainProviders = {
+      awaken: disabledDomainProviderReadiness,
+      tomorrowDao: disabledDomainProviderReadiness,
+      eforest: disabledDomainProviderReadiness
+    };
+    const closeout = await readServiceSnapshot(
+      repositoryBundle,
+      finalRuntime,
+      readyNyxApprovalReadiness
+    );
+
+    expect(local).toMatchObject({
+      status: "ready",
+      approvalProvider: {
+        provider: "LOCAL",
+        writeReady: true,
+        session: { status: "ready", ownerMatch: "verified" },
+        push: { required: false, status: "disabled" }
+      }
+    });
+    expect(closeout).toMatchObject({
+      status: "degraded",
+      writeMode: { mode: "disabled", status: "disabled" },
+      approvalProvider: { provider: "NYXID", status: "ready" },
+      dispatch: { enabled: false, unknownCount: 0, status: "disabled" },
+      domainProviders: {
+        awaken: disabledDomainProviderReadiness,
+        tomorrowDao: disabledDomainProviderReadiness,
+        eforest: disabledDomainProviderReadiness
+      }
+    });
+  });
 });
 
 const disabledDomainProviderReadiness = {
@@ -431,6 +807,118 @@ const disabledDomainProviderReadiness = {
   prepare: { configured: false, status: "disabled" },
   send: { configured: false, status: "disabled" }
 } as const;
+
+const readyDomainProviderReadiness = {
+  enabled: true,
+  read: { configured: true, status: "ready" },
+  prepare: { configured: true, status: "ready" },
+  send: { configured: true, status: "ready" }
+} as const;
+
+const readyLocalApprovalReadiness: ApprovalProviderRuntimeReadiness = {
+  provider: "LOCAL",
+  status: "ready",
+  readOnlyReady: true,
+  writeReady: true,
+  session: { status: "ready", ownerMatch: "verified" },
+  push: { required: false, status: "disabled", deviceRegistered: false },
+  worker: { status: "disabled" },
+  poller: { status: "disabled", freshness: "disabled" },
+  queue: { status: "ready", queued: 0, retry: 0, ambiguous: 0 },
+  remediationCodes: []
+};
+
+const readyNyxApprovalReadiness: ApprovalProviderRuntimeReadiness = {
+  provider: "NYXID",
+  status: "ready",
+  readOnlyReady: true,
+  writeReady: true,
+  session: { status: "ready", ownerMatch: "verified" },
+  push: { required: true, status: "ready", deviceRegistered: true },
+  worker: { status: "ready" },
+  poller: { status: "ready", freshness: "fresh" },
+  queue: { status: "ready", queued: 0, retry: 0, ambiguous: 0 },
+  remediationCodes: []
+};
+
+function readyRuntimeReadiness(): OperatorRuntimeReadiness {
+  return {
+    writeMode: { mode: "enabled", status: "ready" },
+    worker: {
+      mode: "external",
+      enabled: true,
+      configured: true,
+      healthy: true,
+      status: "ready"
+    },
+    eoa: { enabled: false, configured: false, providerMode: "mock", status: "disabled" },
+    ca: { enabled: false, configured: false, status: "disabled" },
+    nodes: {
+      mode: "strict",
+      status: "ready",
+      chains: {
+        AELF: { configured: true, status: "ready" },
+        tDVV: { configured: true, status: "ready" }
+      }
+    },
+    aelfscan: {
+      enabled: true,
+      configured: true,
+      status: "ready",
+      runtimeMode: "official-sdk"
+    },
+    identity: { mode: "trusted_headers", configured: true, jwksConfigured: false, status: "ready" },
+    dispatch: {
+      enabled: true,
+      configured: true,
+      reconcilerEnabled: true,
+      unknownCount: 0,
+      status: "ready"
+    },
+    token: {
+      status: "ready",
+      quote: { status: "fresh" },
+      contracts: { status: "ready" }
+    },
+    domainProviders: {
+      awaken: disabledDomainProviderReadiness,
+      tomorrowDao: disabledDomainProviderReadiness,
+      eforest: disabledDomainProviderReadiness
+    }
+  };
+}
+
+async function readServiceSnapshot(
+  repositoryBundle: RepositoryBundle,
+  runtime: OperatorRuntimeReadiness | (() => Promise<OperatorRuntimeReadiness>),
+  approvalProvider: ApprovalProviderRuntimeReadiness = readyLocalApprovalReadiness,
+  overrides: Partial<OperatorReadinessServiceOptions> = {}
+) {
+  const readRuntimeReadiness = typeof runtime === "function"
+    ? runtime
+    : async () => runtime;
+  return await new OperatorReadinessService({
+    storageDiagnostics: repositoryBundle.diagnostics,
+    auditService: createInMemoryAuditService(),
+    approvalEventRepository: repositoryBundle.approvalEventRepository,
+    txDispatchRepository: repositoryBundle.txDispatchRepository,
+    readRuntimeReadiness,
+    readApprovalProviderReadiness: async () => approvalProvider,
+    now: () => new Date("2030-01-01T00:00:00.000Z"),
+    ...overrides
+  }).getReadiness();
+}
+
+async function readServiceSnapshotWithoutApprovalSource(repositoryBundle: RepositoryBundle) {
+  return await new OperatorReadinessService({
+    storageDiagnostics: repositoryBundle.diagnostics,
+    auditService: createInMemoryAuditService(),
+    approvalEventRepository: repositoryBundle.approvalEventRepository,
+    txDispatchRepository: repositoryBundle.txDispatchRepository,
+    readRuntimeReadiness: async () => readyRuntimeReadiness(),
+    now: () => new Date("2030-01-01T00:00:00.000Z")
+  }).getReadiness();
+}
 
 async function buildOperatorApp(
   repositoryBundle: RepositoryBundle,

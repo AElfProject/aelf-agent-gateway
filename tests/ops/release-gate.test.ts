@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -13,12 +13,44 @@ import {
   type DependencyAuditAllowlist
 } from "../../scripts/dependency-audit.js";
 import { auditOriginalPlan } from "../../scripts/audit-original-plan.js";
+import { createPrivateLedgerRepository } from "../../scripts/live-acceptance.js";
+import {
+  computeLiveConfigurationDigest,
+  createInitialLiveLedger,
+  type PrivateLiveLedger
+} from "../../src/domain/live-acceptance.js";
 import {
   releaseGates,
   runReleaseGates,
   verifyApprovalCoverage,
+  verifyFinalEvidence,
   type ReleaseGateRunner
 } from "../../scripts/release-gate.js";
+
+const exactReleaseGateIds = [
+  "build",
+  "lint",
+  "typecheck",
+  "worker-build",
+  "full-test",
+  "contract-test",
+  "provider-contract",
+  "provider-runtime",
+  "security-test",
+  "ops-test",
+  "exact-catalog",
+  "architecture-security",
+  "coverage",
+  "coverage-thresholds",
+  "postgres",
+  "load-smoke",
+  "domain-provider-doctor",
+  "nyxid-approval-doctor",
+  "api-docs-sync",
+  "completion-audit",
+  "dependency-audit",
+  "secret-scan"
+] as const;
 
 const ellipticAllowlist: DependencyAuditAllowlist = {
   schemaVersion: 1,
@@ -83,26 +115,9 @@ describe("release quality gates", () => {
       completed: releaseGates.map((gate) => gate.id),
       stages: releaseGates.map((gate) => ({ id: gate.id, status: "passed", durationMs: 0 }))
     });
-    expect(calls).toEqual(releaseGates.map((gate) => gate.id));
+    expect(releaseGates.map((gate) => gate.id)).toEqual(exactReleaseGateIds);
+    expect(calls).toEqual(exactReleaseGateIds);
     expect(calls[0]).toBe("build");
-    expect(calls).toEqual(
-      expect.arrayContaining([
-        "full-test",
-        "contract-test",
-        "security-test",
-        "ops-test",
-        "provider-contract",
-        "provider-runtime",
-        "exact-catalog",
-        "api-docs-sync",
-        "completion-audit",
-        "approval-load-smoke",
-        "approval-coverage",
-        "approval-coverage-thresholds",
-        "approval-postgres",
-        "dependency-audit"
-      ])
-    );
   });
 
   it("stops at the first failed child gate and preserves its failure", async () => {
@@ -116,7 +131,10 @@ describe("release quality gates", () => {
 
     await expect(runReleaseGates(releaseGates, runner, {
       env: { GATEWAY_POSTGRES_TEST_DSN: "postgresql://configured" }
-    })).rejects.toThrow("child gate failed");
+    })).rejects.toMatchObject({
+      code: "RELEASE_GATE_FAILED",
+      gateId: "lint"
+    });
     expect(attempted).toEqual(releaseGates.slice(0, 2).map((gate) => gate.id));
   });
 
@@ -130,7 +148,7 @@ describe("release quality gates", () => {
       runReleaseGates([
         { id: "child-failure", command: process.execPath, args: ["-e", "process.exit(7)"] }
       ])
-    ).rejects.toThrow("exit code 7");
+    ).rejects.toMatchObject({ code: "RELEASE_GATE_FAILED", gateId: "child-failure" });
   });
 
   it("requires real Postgres evidence and never prints the configured DSN", async () => {
@@ -138,7 +156,7 @@ describe("release quality gates", () => {
     await expect(runReleaseGates(releaseGates, vi.fn(), { env: {} }))
       .rejects.toThrow("GATEWAY_POSTGRES_TEST_DSN is required");
     await expect(runReleaseGates([
-      { id: "approval-postgres", command: process.execPath, args: ["-e", "process.exit(1)"] }
+      { id: "postgres", command: process.execPath, args: ["-e", "process.exit(1)"] }
     ], undefined, { env: { GATEWAY_POSTGRES_TEST_DSN: secretDsn } }))
       .rejects.not.toThrow(secretDsn);
   });
@@ -147,28 +165,58 @@ describe("release quality gates", () => {
     const seen = new Map<string, NodeJS.ProcessEnv>();
     await runReleaseGates([
       { id: "full-test", command: "pnpm", args: ["test"] },
-      { id: "approval-postgres", command: "pnpm", args: ["test:postgres:release"] },
-      { id: "approval-load-smoke", command: "pnpm", args: ["smoke:approval-load"] }
+      { id: "postgres", command: "pnpm", args: ["test:postgres:release"] },
+      { id: "load-smoke", command: "pnpm", args: ["smoke:approval-load"] },
+      { id: "domain-provider-doctor", command: "pnpm", args: ["doctor:domain-providers"] },
+      { id: "nyxid-approval-doctor", command: "pnpm", args: ["doctor:nyxid-approval"] }
     ], async (gate, context) => {
       seen.set(gate.id, context.env);
     }, {
       env: {
         GATEWAY_POSTGRES_TEST_DSN: "postgresql://configured",
-        GATEWAY_REQUIRE_POSTGRES_TESTS: "true"
+        GATEWAY_REQUIRE_POSTGRES_TESTS: "true",
+        DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN: "domain-doctor-secret",
+        DOMAIN_PROVIDER_DOCTOR_BASE_URL: "https://gateway.invalid",
+        NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN: "nyxid-doctor-secret",
+        NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL: "https://private-gateway-sentinel.invalid",
+        NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL:
+          "https://private-readiness-sentinel.invalid/admin/operator-readiness",
+        GATEWAY_BEARER_TOKEN: "ambient-gateway-secret"
       }
     });
 
     expect(seen.get("full-test")?.GATEWAY_POSTGRES_TEST_DSN).toBeUndefined();
     expect(seen.get("full-test")?.GATEWAY_REQUIRE_POSTGRES_TESTS).toBeUndefined();
-    expect(seen.get("approval-postgres")?.GATEWAY_POSTGRES_TEST_DSN).toBe("postgresql://configured");
-    expect(seen.get("approval-load-smoke")?.GATEWAY_POSTGRES_TEST_DSN).toBe("postgresql://configured");
+    expect(seen.get("postgres")?.GATEWAY_POSTGRES_TEST_DSN).toBe("postgresql://configured");
+    expect(seen.get("load-smoke")?.GATEWAY_POSTGRES_TEST_DSN).toBe("postgresql://configured");
+    expect(seen.get("full-test")?.DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN).toBeUndefined();
+    expect(seen.get("full-test")?.NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN).toBeUndefined();
+    expect(seen.get("full-test")?.NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL).toBeUndefined();
+    expect(seen.get("full-test")?.NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL).toBeUndefined();
+    expect(seen.get("full-test")?.GATEWAY_BEARER_TOKEN).toBeUndefined();
+    expect(seen.get("domain-provider-doctor")?.DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN)
+      .toBe("domain-doctor-secret");
+    expect(seen.get("domain-provider-doctor")?.NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN).toBeUndefined();
+    expect(seen.get("nyxid-approval-doctor")?.NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN)
+      .toBe("nyxid-doctor-secret");
+    expect(seen.get("nyxid-approval-doctor")?.NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL)
+      .toBe("https://private-gateway-sentinel.invalid");
+    expect(seen.get("nyxid-approval-doctor")?.NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL)
+      .toBe("https://private-readiness-sentinel.invalid/admin/operator-readiness");
+    expect(seen.get("nyxid-approval-doctor")?.DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN).toBeUndefined();
+    for (const [gateId, childEnv] of seen) {
+      if (gateId === "nyxid-approval-doctor") continue;
+      expect(childEnv.NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN).toBeUndefined();
+      expect(childEnv.NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL).toBeUndefined();
+      expect(childEnv.NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL).toBeUndefined();
+    }
   });
 
   it("aggregates the original and approval Postgres suites in the release database stage", async () => {
     const packageJson = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as {
       scripts?: Record<string, string>;
     };
-    const postgresGate = releaseGates.find((entry) => entry.id === "approval-postgres");
+    const postgresGate = releaseGates.find((entry) => entry.id === "postgres");
 
     expect(postgresGate?.args).toEqual(["test:postgres:release"]);
     expect(packageJson.scripts?.["test:postgres:release"]).toContain("pnpm test:postgres");
@@ -193,7 +241,7 @@ describe("release quality gates", () => {
         args: ["-e", "setInterval(() => undefined, 1000)"]
       }
     ], undefined, { timeoutMs: 50 }))
-      .rejects.toThrow("Release gate bounded-timeout timed out");
+      .rejects.toMatchObject({ code: "RELEASE_GATE_TIMED_OUT", gateId: "bounded-timeout" });
   });
 
   it("fails closed for missing or below-threshold sensitive coverage modules", async () => {
@@ -202,8 +250,8 @@ describe("release quality gates", () => {
       const report = join(root, "coverage-summary.json");
       await writeFile(report, JSON.stringify(coverageSummary(96, 91)), "utf8");
       await expect(verifyApprovalCoverage(report)).resolves.toMatchObject({
-        global: { lines: 96, branches: 91 },
-        sensitiveModules: 5
+        global: { lines: 96, functions: 96, statements: 96, branches: 91 },
+        sensitiveModules: 9
       });
 
       const low = coverageSummary(96, 91);
@@ -227,11 +275,89 @@ describe("release quality gates", () => {
             args: ["-e", "process.kill(process.pid, 'SIGTERM')"]
           }
         ])
-      ).rejects.toThrow("from signal SIGTERM");
+      ).rejects.toMatchObject({ code: "RELEASE_GATE_SIGNALED", gateId: "child-signal" });
     }
     await expect(
       runReleaseGates([{ id: "child-missing", command: "/definitely/missing/release-gate", args: [] }])
-    ).rejects.toMatchObject({ code: "ENOENT" });
+    ).rejects.toMatchObject({ code: "RELEASE_GATE_SPAWN_FAILED", gateId: "child-missing" });
+  });
+
+  it("validates synthetic final evidence through the WP05 ledger and sanitizer seams", async () => {
+    const root = await mkdtemp(join(tmpdir(), "final-evidence-release-"));
+    const ledgerPath = join(root, "private-ledger.json");
+    try {
+      await createPrivateLedgerRepository({ ledgerPath, repositoryRoot: process.cwd() })
+        .create(completeLedger());
+
+      await expect(verifyFinalEvidence({
+        ledgerPath,
+        repositoryRoot: process.cwd()
+      })).resolves.toEqual({
+        status: "passed",
+        revision: "abcdef1",
+        caseCount: 14,
+        passCount: 0,
+        blockedExternalCount: 0,
+        notRunCount: 14
+      });
+
+      await chmod(ledgerPath, 0o644);
+      await expect(verifyFinalEvidence({
+        ledgerPath,
+        repositoryRoot: process.cwd()
+      })).rejects.toMatchObject({ code: "FINAL_EVIDENCE_INVALID" });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    [
+      "fabricated PASS",
+      (ledger: PrivateLiveLedger) => ({
+        ...ledger,
+        cases: ledger.cases.map((entry, index) => index === 0
+          ? { ...entry, status: "PASS" as const }
+          : entry)
+      })
+    ],
+    [
+      "unresolved UNKNOWN",
+      (ledger: PrivateLiveLedger) => ({
+        ...ledger,
+        cases: ledger.cases.map((entry, index) => index === 0
+          ? {
+              ...entry,
+              dispatchState: "UNKNOWN" as const,
+              observationCode: "STOPPED_PENDING_RECONCILIATION" as const
+            }
+          : entry)
+      })
+    ],
+    [
+      "incomplete closeout",
+      (ledger: PrivateLiveLedger) => ({
+        ...ledger,
+        mode: "PREFLIGHT" as const,
+        rollbackAudit: null,
+        rollbackVerified: false
+      })
+    ]
+  ])("rejects %s without leaking the ledger path", async (_case, mutate) => {
+    const root = await mkdtemp(join(tmpdir(), "invalid-final-evidence-"));
+    const ledgerPath = join(root, "private-ledger.json");
+    try {
+      await writeFile(ledgerPath, JSON.stringify(mutate(completeLedger())), { mode: 0o600 });
+      const failure = await verifyFinalEvidence({
+        ledgerPath,
+        repositoryRoot: process.cwd()
+      }).catch((error: unknown) => error);
+
+      expect(failure).toMatchObject({ code: "FINAL_EVIDENCE_INVALID" });
+      expect(JSON.stringify(failure)).not.toContain(ledgerPath);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("executes the canonical original-plan audit without stale evidence", async () => {
@@ -258,15 +384,60 @@ describe("release quality gates", () => {
 });
 
 function coverageSummary(lines: number, branches: number) {
-  const metric = () => ({ total: 100, covered: 100, skipped: 0, pct: lines });
-  const entry = () => ({ lines: metric(), branches: { ...metric(), pct: branches } });
+  const metric = (pct = lines) => ({ total: 100, covered: 100, skipped: 0, pct });
+  const entry = () => ({
+    lines: metric(),
+    functions: metric(),
+    statements: metric(),
+    branches: metric(branches)
+  });
   return {
     total: entry(),
     "/workspace/src/domain/approval-provider.ts": entry(),
     "/workspace/src/adapters/nyxid-approval-session.ts": entry(),
     "/workspace/src/services/approval-delivery-service.ts": entry(),
     "/workspace/src/workers/approval-delivery-worker.ts": entry(),
-    "/workspace/src/domain/secret-redaction.ts": entry()
+    "/workspace/src/domain/secret-redaction.ts": entry(),
+    "/workspace/src/domain/live-acceptance.ts": entry(),
+    "/workspace/src/services/operator-readiness-service.ts": entry(),
+    "/workspace/src/services/dispatch-service.ts": entry(),
+    "/workspace/src/plugins/auth.ts": entry()
+  };
+}
+
+function completeLedger(): PrivateLiveLedger {
+  const timestamp = "2030-01-01T00:00:00.000Z";
+  const initial = createInitialLiveLedger({
+    runId: "release-final-evidence",
+    revision: "abcdef1",
+    timestamp,
+    normalCapRaw: "200000000",
+    rollbackSnapshot: {
+      gatewayWriteMode: "disabled",
+      approvalProvider: "NYXID",
+      domainWriteFlags: ["CORE", "AWAKEN", "DAO", "NFT", "TOKEN"].map((domain) => ({
+        domain: domain as "CORE" | "AWAKEN" | "DAO" | "NFT" | "TOKEN",
+        enabled: false
+      }))
+    }
+  });
+  return {
+    ...initial,
+    mode: "COMPLETE",
+    activeDomain: null,
+    rollbackAudit: {
+      bindingDigest: initial.rollbackBindingDigest,
+      attemptedAt: timestamp,
+      verifiedAt: timestamp,
+      outcome: "VERIFIED",
+      observedSafeConfigDigest: computeLiveConfigurationDigest({
+        gatewayWriteMode: "disabled",
+        enabledDomains: [],
+        approvalProvider: "NYXID"
+      })
+    },
+    rollbackVerified: true,
+    degraded: false
   };
 }
 

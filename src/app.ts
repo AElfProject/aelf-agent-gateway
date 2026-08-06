@@ -664,7 +664,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
         aelfscanAdapter,
         identityService,
         dispatchReconcilerWorker,
-        domainProviderConfig
+        domainProviderConfig,
+        eforestAdapter
       })
   });
   app.addHook("onReady", async () => {
@@ -941,6 +942,7 @@ interface OperatorRuntimeReadinessInput {
   identityService: NyxIdentityService;
   dispatchReconcilerWorker: DispatchReconcilerWorker;
   domainProviderConfig: DomainProviderConfig;
+  eforestAdapter: EforestAdapter;
 }
 
 async function readOperatorRuntimeReadiness(
@@ -1010,6 +1012,7 @@ async function readOperatorRuntimeReadiness(
           : "degraded"
         : "disabled"
     },
+    token: input.eforestAdapter.getTokenReadinessAttestation(),
     domainProviders: readDomainProviderReadiness(
       input.domainProviderConfig,
       input.writeMode,

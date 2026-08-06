@@ -6,7 +6,7 @@ aelf Agent Gateway is a local or private-network query and execution gateway for
 
 Security boundary: private keys, mnemonics, wallet passwords, raw keystores, raw signed transactions, and signer internals never enter NyxID and are never returned by agent-facing APIs, logs, or audit exports.
 
-> Release status: the v0.3.0 runtime/catalog now has 65 curated operations, including Gateway-owned read/prepare/send boundaries for Awaken, TomorrowDAO, and eForest. Automated evidence does not grant external rights. Without a funded tDVV wallet, DAO proposer/voter authority, or NFT creator/owner/market assets, live evidence is explicitly `BLOCKED_EXTERNAL` or `NOT_RUN`; fixtures are never invented. See the [v0.2.0 release evidence](docs/v0.2.0-release-evidence.md) and [v0.3.0 capability evidence](docs/v0.3.0-agent-capabilities-live-evidence.md).
+> Release status: the v0.3.0 runtime/catalog now has 72 curated operations, including Gateway-owned read/prepare/send boundaries for Awaken, TomorrowDAO, eForest, and the Token lifecycle. Automated evidence does not grant external rights. Without a funded tDVV wallet, DAO proposer/voter authority, or NFT creator/owner/market assets, live evidence is explicitly `BLOCKED_EXTERNAL` or `NOT_RUN`; fixtures are never invented. See the [v0.2.0 release evidence](docs/v0.2.0-release-evidence.md) and [v0.3.0 capability evidence](docs/v0.3.0-agent-capabilities-live-evidence.md).
 
 ## Architecture
 
@@ -32,7 +32,7 @@ prepare -> human approval -> send(prepareId only) -> transaction polling
 | Capability | Status | Notes |
 | --- | --- | --- |
 | Fastify REST API, OpenAPI 3.1, Swagger UI | Implemented | `/openapi.json`, `/docs` |
-| NyxID operation catalog | Implemented | Exact allowlist of 65 operationIds; the original 38 operationIds remain compatible; unknown tools fail closed |
+| NyxID operation catalog | Implemented | Exact allowlist of 72 operationIds; the original 38 operationIds remain compatible; unknown tools fail closed |
 | Bearer auth, NyxID JWT/delegation, owner isolation | Implemented | Production verifies signature, issuer, audience, scope, and expiry |
 | SQLite persistence | Implemented | Default: `data/aelf-agent-gateway.sqlite` |
 | Postgres persistence | Tested with a real database | Repository contract and two-instance single-dispatch tests pass |
@@ -109,11 +109,11 @@ export NYXID_APPROVAL_PROFILE_DIR=/srv/aelf-gateway/nyxid-approval-profile
 pnpm doctor:nyxid-approval
 ```
 
-The profile directory must be owner-only and must not be a symlink. `access_token`, `refresh_token`, `user_id`, and `base_url` must be same-owner regular files with mode `0600` or stricter. Never copy token values, profile contents, or a real local path into examples, logs, or evidence. Before enabling writes, the read-only doctor must confirm provider/profile/session/owner/Push, the delivery worker, poller, exact 65-operation catalog, and zero ambiguity. A `degraded` report or exit `2` permits read-only routes only, not writes.
+The profile directory must be owner-only and must not be a symlink. `access_token`, `refresh_token`, `user_id`, and `base_url` must be same-owner regular files with mode `0600` or stricter. Never copy token values, profile contents, or a real local path into examples, logs, or evidence. Before enabling writes, the read-only doctor must confirm provider/profile/session/owner/Push, the delivery worker, poller, exact 72-operation catalog, and zero ambiguity. A `degraded` report or exit `2` permits read-only routes only, not writes.
 
 For a hosted authenticated edge, use the exact `NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL`; its path must end in `/admin/operator-readiness`, with target-edge bearer `NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN` injected from secret management. A hosted Nyx proxy uses its short-lived caller token. Legacy `NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL` is only for an authenticated reverse proxy or direct loopback development; never configure both URL variables. A direct JWT/trusted-header Gateway cannot establish admin identity from the doctor bearer alone, so production uses an edge that injects verified identity/delegation. The doctor rejects credentials, query, fragment, redirect, and template/braces, and never reads or emits identity/delegation JWTs.
 
-Current sanitized evidence confirms that the read-only doctor reached a private Mission 11 candidate through the hosted proxy/Credential Node and returned `ready`, exit `0`, with 9/9 checks passing (catalog `65`, ambiguity `0`). Do not blindly use a service-list `proxy_url` UUID template; construct or copy the verified exact readiness URL from the approved hosted service slug route. The controlled expiry fail-closed scenario is `PASS`: after a Nyx-bound prepare received no Mobile decision and expired, sending its original identifier returned `APPROVAL_EXPIRED` with no dispatch, signer, or broadcaster effect. Mobile approve/send, deny, duplicate, and restart remain `BLOCKED_EXTERNAL`.
+Historical Mission 11 sanitized evidence confirmed that a private candidate returned `ready`, exit `0`, with 9/9 checks passing under the then-current 65-operation contract. That historical result does not replace Mission 12's exact 72-operation OpenAPI attestation. Do not blindly use a service-list `proxy_url` UUID template; construct or copy the verified exact readiness URL from the approved hosted service slug route. The controlled expiry fail-closed scenario is `PASS`: after a Nyx-bound prepare received no Mobile decision and expired, sending its original identifier returned `APPROVAL_EXPIRED` with no dispatch, signer, or broadcaster effect. Mobile approve/send, deny, duplicate, and restart remain `BLOCKED_EXTERNAL`.
 
 The Nyx-bound write sequence is fixed:
 
@@ -226,7 +226,7 @@ pnpm run doctor:nyxid-remote
 
 The doctor performs redacted checks for login, Credential Node routing, the 38/38 catalog, JWT/JWKS, worker, real EOA, Postgres, AELF/tDVV, AelfScan, dispatch reconciliation, and transaction polling. It does not create wallets, approve requests, sign, or send transactions. See the [NyxID Remote Machine Acceptance Guide](docs/nyxid-remote-acceptance.md) for setup, MCP configuration, read checks, the tDVV write acceptance flow, and troubleshooting.
 
-The v0.3.0 domain-provider doctor is a separate, strictly read-only check. It reads dependency pins, imports already-built read-only bundles, and validates endpoint/configuration plus the 65-operation contract. Only when `DOMAIN_PROVIDER_DOCTOR_BASE_URL` is explicitly set does it issue `GET /health`, `GET /openapi.json`, and `GET /admin/operator-readiness`. It never starts the Gateway, migrates a database, creates a wallet/intent/approval/transaction, or invokes prepare/send. The admin token is used only as a request header and is never printed.
+The v0.3.0 domain-provider doctor is a separate, strictly read-only check. It reads dependency pins, imports already-built read-only bundles, and validates endpoint/configuration plus the exact 72-operation contract. Only when `DOMAIN_PROVIDER_DOCTOR_BASE_URL` is explicitly set does it issue `GET /health`, `GET /openapi.json`, and `GET /admin/operator-readiness`. It never starts the Gateway, migrates a database, creates a wallet/intent/approval/transaction, or invokes prepare/send. The admin token is used only as a request header and is never printed.
 
 ```bash
 pnpm build:provider-skills
@@ -245,7 +245,7 @@ Every domain reports `read`, `prepare`, and `send` separately. `NOT_RUN` means t
 The section below is generated from the runtime OpenAPI document and the exact catalog contract. NyxID turns each `operationId` into a typed MCP tool. CI rejects drift in either language README.
 
 <!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->
-### NyxID Exact Catalog (65)
+### NyxID Exact Catalog (72)
 
 | Method | Path | operationId |
 | --- | --- | --- |
@@ -314,6 +314,13 @@ The section below is generated from the runtime OpenAPI document and the exact c
 | POST | `/nfts/purchases/send` | `sendAelfNftPurchase` |
 | POST | `/nfts/transfers/prepare` | `prepareAelfNftTransfer` |
 | POST | `/nfts/transfers/send` | `sendAelfNftTransfer` |
+| GET | `/tokens/seeds/quote` | `getAelfTokenSeedQuote` |
+| POST | `/tokens/seeds/purchase/prepare` | `prepareAelfTokenSeedPurchase` |
+| POST | `/tokens/seeds/purchase/send` | `sendAelfTokenSeedPurchase` |
+| POST | `/tokens/create/prepare` | `prepareAelfTokenCreate` |
+| POST | `/tokens/create/send` | `sendAelfTokenCreate` |
+| POST | `/tokens/issues/prepare` | `prepareAelfTokenIssue` |
+| POST | `/tokens/issues/send` | `sendAelfTokenIssue` |
 <!-- END GENERATED:NYXID_OPENAPI_CATALOG -->
 
 Every agent-facing `send` operation accepts only `prepareId` and rejects additional properties. Every write passes through immutable prepare, same-owner human approval, and durable send; an agent cannot replace route, contract, amount, recipient, or provider payload at send time. Concurrent sends for one `prepareId` return `202 SEND_IN_PROGRESS` without signing again. CA writes additionally require a `READY` authorization session bound to the same prepare target. Verification codes and guardian proofs are write-only, single-request inputs and never enter the Gateway database, logs, audit events, or worker responses.
@@ -328,7 +335,7 @@ Pinned provider versions:
 - `@tomorrowdao/agent-skills@0.2.0`
 - `@eforest-finance/agent-skills@0.4.3`
 
-The legacy `nyxIdRequiredCatalogOperations` alias intentionally retains the first 38 v0.2 operations. Runtime validation and the generated list above use the v0.3 65-operation contract.
+The legacy `nyxIdRequiredCatalogOperations` alias intentionally retains the first 38 v0.2 operations. Runtime validation and the generated list above use the v0.3 72-operation contract.
 
 ### Local-Only Routes
 

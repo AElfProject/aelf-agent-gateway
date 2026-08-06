@@ -56,6 +56,7 @@ describe("OpenAPI contract boundary: operator readiness", () => {
       "aelfscan",
       "identity",
       "dispatch",
+      "token",
       "domainProviders"
     ]);
     expect(operation.responses["200"].content["application/json"].schema.properties.storage.required).toEqual([
@@ -76,6 +77,40 @@ describe("OpenAPI contract boundary: operator readiness", () => {
     expect(
       operation.responses["200"].content["application/json"].schema.properties.domainProviders.required
     ).toEqual(["awaken", "tomorrowDao", "eforest"]);
+    const tokenReadiness =
+      operation.responses["200"].content["application/json"].schema.properties.token;
+    expect(tokenReadiness).toMatchObject({
+      required: ["status", "quote", "contracts"],
+      additionalProperties: false,
+      properties: {
+        status: { enum: ["ready", "degraded", "disabled"] },
+        quote: {
+          required: ["status"],
+          additionalProperties: false,
+          properties: {
+            status: { enum: ["missing", "fresh", "stale", "expired", "unknown"] }
+          }
+        },
+        contracts: {
+          required: ["status"],
+          additionalProperties: false,
+          properties: { status: { enum: ["ready", "incomplete"] } }
+        }
+      }
+    });
+    const serializedTokenReadiness = JSON.stringify(tokenReadiness).toLowerCase();
+    for (const forbidden of [
+      "symbol",
+      "quoteid",
+      "contractsethash",
+      "provider",
+      "raw",
+      "address",
+      "path",
+      "url"
+    ]) {
+      expect(serializedTokenReadiness).not.toContain(forbidden);
+    }
     const approvalProvider =
       operation.responses["200"].content["application/json"].schema.properties.approvalProvider;
     expect(approvalProvider.required).toEqual([
@@ -108,6 +143,9 @@ describe("OpenAPI contract boundary: operator readiness", () => {
       expect(serializedApprovalSchema).not.toContain(forbidden);
     }
     expect(nyxIdRequiredOperationIds).toContain("getAelfOperatorReadiness");
+    expect(nyxIdRequiredOperationIds).toHaveLength(72);
+    expect(new Set(nyxIdRequiredOperationIds)).toHaveLength(72);
+    expect(catalogResult.generatedOperationIds).toHaveLength(72);
     expect(catalogResult).toMatchObject({
       valid: true,
       missingRequiredOperationIds: [],
@@ -115,5 +153,50 @@ describe("OpenAPI contract boundary: operator readiness", () => {
       unexpectedForbiddenOperationIds: [],
       duplicateOperationIds: []
     });
+
+    const readinessSchema = operation.responses["200"].content["application/json"].schema;
+    for (const boundedObject of [
+      readinessSchema,
+      readinessSchema.properties.writeMode,
+      readinessSchema.properties.worker,
+      readinessSchema.properties.eoa,
+      readinessSchema.properties.ca,
+      readinessSchema.properties.nodes,
+      readinessSchema.properties.nodes.properties.chains,
+      readinessSchema.properties.nodes.properties.chains.properties.AELF,
+      readinessSchema.properties.aelfscan,
+      readinessSchema.properties.identity,
+      readinessSchema.properties.dispatch,
+      readinessSchema.properties.token,
+      readinessSchema.properties.token.properties.quote,
+      readinessSchema.properties.token.properties.contracts,
+      readinessSchema.properties.domainProviders,
+      readinessSchema.properties.domainProviders.properties.awaken,
+      readinessSchema.properties.domainProviders.properties.awaken.properties.read,
+      readinessSchema.properties.storage,
+      readinessSchema.properties.audit,
+      readinessSchema.properties.approvals,
+      readinessSchema.properties.approvalProvider,
+      readinessSchema.properties.poller,
+      readinessSchema.properties.catalog
+    ]) {
+      expect(boundedObject.additionalProperties).toBe(false);
+    }
+
+    const serializedSchema = JSON.stringify(readinessSchema);
+    for (const forbiddenSentinel of [
+      "ELF_SCHEMA_ADDRESS_SENTINEL",
+      "schema-wallet-id-sentinel",
+      "schema-owner-id-sentinel",
+      "schema-private-url-sentinel",
+      "schema-profile-directory-sentinel",
+      "schema-credential-sentinel",
+      "schema-provider-body-sentinel",
+      "schema-raw-response-sentinel",
+      "schema-local-path-sentinel",
+      "schema-signed-bytes-sentinel"
+    ]) {
+      expect(serializedSchema).not.toContain(forbiddenSentinel);
+    }
   });
 });
