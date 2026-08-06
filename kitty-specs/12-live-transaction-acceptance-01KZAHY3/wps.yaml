@@ -224,6 +224,10 @@ work_packages:
       - "tests/ops/nyxid-approval-doctor.test.ts"
       - "tests/ops/release-gate.test.ts"
       - "tests/security/production-readiness-boundary.test.ts"
+      - "README.md"
+      - "README_EN.md"
+      - "scripts/generate-api-docs.ts"
+      - "tests/contract/readme-api-sync.test.ts"
     requirement_refs:
       - FR-001
       - FR-003
@@ -251,7 +255,6 @@ work_packages:
       - WP05
       - WP06
     owned_files:
-      - "README.md"
       - "README.zh-CN.md"
       - "docs/live-transaction-acceptance.md"
       - "docs/nyxid-aelf-gateway-operator-guide.md"
@@ -259,8 +262,6 @@ work_packages:
       - "docs/workflow-approval-catalog.md"
       - "docs/workflow-interaction-guide.md"
       - "docs/output/README.md"
-      - "scripts/generate-api-docs.ts"
-      - "tests/contract/readme-api-sync.test.ts"
       - "tests/contract/completion-audit.test.ts"
     requirement_refs:
       - FR-001

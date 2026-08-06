@@ -44,12 +44,18 @@ owned_files:
 - tests/ops/nyxid-approval-doctor.test.ts
 - tests/ops/release-gate.test.ts
 - tests/security/production-readiness-boundary.test.ts
+- README.md
+- README_EN.md
+- scripts/generate-api-docs.ts
+- tests/contract/readme-api-sync.test.ts
 role: implementer
 tags: []
 shell_pid: "82955"
 ---
 
 # WP06: Readiness Doctors and Release Gates
+
+Cycle 2 ownership correction: WP06 temporarily owns the existing bilingual README pair, API documentation generator, and README sync contract so its mandatory full release suite can prove the exact 72-operation catalog. After WP06 approval, these sequentially shared files transfer back to WP07 for the complete public-documentation revision.
 
 ## ⚡ Do This First: Load Agent Profile
 
