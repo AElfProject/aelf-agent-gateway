@@ -1,7 +1,7 @@
 {
-  "event_count": 13,
-  "last_event_id": "01KZAPQNZVWWRJ07CHQ5A2PXAF",
-  "materialized_at": "2026-08-06T04:54:02.491470+00:00",
+  "event_count": 15,
+  "last_event_id": "01KZAQ6TSF1T3FK33696Z5FAMS",
+  "materialized_at": "2026-08-06T05:02:18.875271+00:00",
   "mission_number": "12",
   "mission_slug": "12-live-transaction-acceptance-01KZAHY3",
   "mission_type": "software-dev",
@@ -12,17 +12,17 @@
     "claimed": 0,
     "done": 0,
     "for_review": 0,
-    "in_progress": 0,
+    "in_progress": 1,
     "in_review": 0,
-    "planned": 8
+    "planned": 7
   },
   "work_packages": {
     "WP01": {
-      "actor": "user",
+      "actor": "codex:gpt-5.6-sol:node-norris:implementer",
       "force_count": 1,
-      "lane": "planned",
-      "last_event_id": "01KZAPQNZVWWRJ07CHQ5A2PXAF",
-      "last_transition_at": "2026-08-06T04:54:02.491470+00:00"
+      "lane": "in_progress",
+      "last_event_id": "01KZAQ6TSF1T3FK33696Z5FAMS",
+      "last_transition_at": "2026-08-06T05:02:18.875271+00:00"
     },
     "WP02": {
       "actor": "finalize-tasks",
