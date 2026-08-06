@@ -18,11 +18,13 @@ import {
   postgresV031ExternalApprovalMigrationStatements,
   postgresV032ExternalApprovalFencingMigrationStatements,
   postgresV033ApprovalProviderMigrationStatements,
+  postgresV034TokenOperationMigrationStatements,
   schemaMigrationStatements,
   sqliteExternalApprovalDeliveriesTableSql,
   sqliteExternalApprovalDeliveryIndexStatements,
   type DatabaseColumnDefinition
 } from "./schema.js";
+import { tokenOperationKinds } from "../domain/token-operation.js";
 import {
   createPostgresClient,
   createPostgresRepositoryBundle,
@@ -36,7 +38,8 @@ const sqliteMigrationIds = [
   "0004_m11_external_approval_delivery",
   "0005_m11_external_approval_poll_fencing",
   "0006_m11_approval_provider_convergence",
-  "0007_m11_external_approval_constraint_convergence"
+  "0007_m11_external_approval_constraint_convergence",
+  "0008_m12_token_operation_inventory"
 ] as const;
 
 const postgresMigrationAdvisoryLockKey = [1095063108, 1463898704] as const;
@@ -73,6 +76,11 @@ const postgresSchemaMigrationPlan = [
     id: "0007_m11_external_approval_constraint_convergence",
     prerequisiteLedgerIds: ["0006_m11_approval_provider_convergence"],
     statements: postgresV032ExternalApprovalFencingMigrationStatements
+  },
+  {
+    id: "0008_m12_token_operation_inventory",
+    prerequisiteLedgerIds: ["0007_m11_external_approval_constraint_convergence"],
+    statements: postgresV034TokenOperationMigrationStatements
   }
 ] as const satisfies readonly PostgresSchemaMigration[];
 
@@ -99,6 +107,7 @@ export async function migrateDatabase(db: SqliteDatabase): Promise<void> {
     await migrateSqliteDomainIntentTable(db);
     await migrateSqliteDomainDispatchTable(db);
     await ensureNftCollectionTargetWorkflowIndex(db);
+    await ensureTokenTargetWorkflowIndex(db);
     await ensureSqliteColumn(db, "audit_events", "approval_id", "TEXT");
     await db.exec("CREATE INDEX IF NOT EXISTS audit_events_approval_idx ON audit_events(approval_id)");
     await migrateSqliteExternalApprovalDelivery(db);
@@ -107,6 +116,7 @@ export async function migrateDatabase(db: SqliteDatabase): Promise<void> {
     for (const migrationId of sqliteMigrationIds) {
       await db.run("INSERT OR IGNORE INTO schema_migrations (id, applied_at) VALUES (?, ?)", [migrationId, appliedAt]);
     }
+    await assertSqliteForeignKeyIntegrity(db);
     await db.exec("COMMIT");
   } catch (error) {
     await db.exec("ROLLBACK");
@@ -116,6 +126,7 @@ export async function migrateDatabase(db: SqliteDatabase): Promise<void> {
     await db.exec("PRAGMA foreign_keys = ON");
   }
 
+  await assertSqliteForeignKeyIntegrity(db);
   await assertNoForbiddenSecretColumns(db);
 }
 
@@ -241,7 +252,7 @@ async function migrateSqliteDomainDispatchTable(db: SqliteDatabase): Promise<voi
   const table = await db.get<{ sql: string | null }>(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tx_dispatches'"
   );
-  if (table?.sql?.includes("NFT_TRANSFER") === true) {
+  if (hasCompleteTokenOperationInventory(table?.sql)) {
     return;
   }
 
@@ -277,10 +288,7 @@ async function migrateSqliteDomainIntentTable(db: SqliteDatabase): Promise<void>
   const table = await db.get<{ sql: string | null }>(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tx_intents'"
   );
-  if (
-    table?.sql?.includes("NFT_COLLECTION_CREATE_APPROVE") === true &&
-    table.sql.includes("NFT_LIST_APPROVE")
-  ) {
+  if (hasCompleteTokenOperationInventory(table?.sql)) {
     for (const [column, definition] of sqliteDomainIntentColumns) {
       await ensureSqliteColumn(db, "tx_intents", column, definition);
     }
@@ -335,10 +343,22 @@ async function migrateSqliteDomainIntentTable(db: SqliteDatabase): Promise<void>
     WHERE idempotency_key IS NOT NULL`);
 }
 
+function hasCompleteTokenOperationInventory(tableSql: string | null | undefined): boolean {
+  return tableSql !== null &&
+    tableSql !== undefined &&
+    tokenOperationKinds.every((operation) => tableSql.includes(`'${operation}'`));
+}
+
 async function ensureNftCollectionTargetWorkflowIndex(db: SqliteDatabase): Promise<void> {
   await db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS tx_intents_nft_collection_target_workflow_idx
     ON tx_intents(owner_nyx_user_id, workflow_id)
     WHERE operation = 'NFT_COLLECTION_CREATE' AND workflow_stage = 'TARGET' AND workflow_id IS NOT NULL`);
+}
+
+async function ensureTokenTargetWorkflowIndex(db: SqliteDatabase): Promise<void> {
+  await db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS tx_intents_token_target_workflow_idx
+    ON tx_intents(owner_nyx_user_id, workflow_id, operation)
+    WHERE operation IN ('TOKEN_SEED_PURCHASE', 'TOKEN_CREATE', 'TOKEN_ISSUE') AND workflow_stage = 'TARGET' AND workflow_id IS NOT NULL`);
 }
 
 const sqliteDomainIntentColumns = [
@@ -354,7 +374,7 @@ const createSqliteDomainTxIntentsTableSql = `CREATE TABLE tx_intents (
   id TEXT PRIMARY KEY,
   owner_nyx_user_id TEXT NOT NULL,
   wallet_id TEXT NOT NULL REFERENCES wallet_profiles(id) ON DELETE RESTRICT,
-  operation TEXT NOT NULL CHECK (operation IN ('TRANSFER', 'CONTRACT_WRITE', 'APPROVE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER')),
+  operation TEXT NOT NULL CHECK (operation IN ('TRANSFER', 'CONTRACT_WRITE', 'APPROVE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE')),
   chain_id TEXT NOT NULL CHECK (chain_id IN ('AELF', 'tDVV')),
   from_address TEXT NOT NULL,
   to_address TEXT,
@@ -380,7 +400,7 @@ const createSqliteDomainTxIntentsTableSql = `CREATE TABLE tx_intents (
   error_message TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
-  CHECK ((domain_kind IS NULL AND workflow_id IS NULL AND workflow_stage IS NULL AND domain_payload_json IS NULL AND provider_snapshot_json IS NULL AND summary_json IS NULL) OR (domain_kind = operation AND domain_kind IN ('AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER') AND workflow_stage IN ('PREREQUISITE', 'TARGET') AND domain_payload_json IS NOT NULL AND provider_snapshot_json IS NOT NULL AND summary_json IS NOT NULL)),
+  CHECK ((operation NOT IN ('AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE') AND domain_kind IS NULL AND workflow_id IS NULL AND workflow_stage IS NULL AND domain_payload_json IS NULL AND provider_snapshot_json IS NULL AND summary_json IS NULL) OR (domain_kind = operation AND domain_kind IN ('AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE') AND workflow_stage IN ('PREREQUISITE', 'TARGET') AND domain_payload_json IS NOT NULL AND provider_snapshot_json IS NOT NULL AND summary_json IS NOT NULL)),
   CHECK (workflow_stage IS NULL OR workflow_stage <> 'PREREQUISITE' OR workflow_id IS NOT NULL)
 )`;
 
@@ -389,7 +409,7 @@ const createSqliteDomainTxDispatchesTableSql = `CREATE TABLE tx_dispatches (
   owner_nyx_user_id TEXT NOT NULL,
   wallet_id TEXT NOT NULL REFERENCES wallet_profiles(id) ON DELETE RESTRICT,
   wallet_type TEXT NOT NULL CHECK (wallet_type IN ('EOA', 'CA')),
-  operation TEXT NOT NULL CHECK (operation IN ('TRANSFER', 'CONTRACT_WRITE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER')),
+  operation TEXT NOT NULL CHECK (operation IN ('TRANSFER', 'CONTRACT_WRITE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE')),
   chain_id TEXT NOT NULL CHECK (chain_id IN ('AELF', 'tDVV')),
   payload_hash TEXT NOT NULL,
   state TEXT NOT NULL CHECK (state IN ('CLAIMED', 'SIGNED', 'SUBMITTED', 'FAILED', 'UNKNOWN')),
@@ -428,6 +448,13 @@ async function ensureSqliteColumn(
   }
 
   await db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definition}`);
+}
+
+async function assertSqliteForeignKeyIntegrity(db: SqliteDatabase): Promise<void> {
+  const violations = await db.all<Array<{ table: string }>>("PRAGMA foreign_key_check");
+  if (violations.length > 0) {
+    throw new Error("SQLite migration failed foreign-key integrity check");
+  }
 }
 
 export async function bootstrapRepositoryBundle(
