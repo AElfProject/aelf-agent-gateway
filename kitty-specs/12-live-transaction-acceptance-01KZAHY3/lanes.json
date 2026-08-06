@@ -73,7 +73,8 @@
         "tests/integration/domain-dispatch-exactly-once.test.ts",
         "tests/provider-contract/domain-worker-planner.test.ts",
         "tests/provider-contract/provider-worker-rpc.test.ts",
-        "tests/provider-contract/token-worker-dispatch.test.ts"
+        "tests/provider-contract/token-worker-dispatch.test.ts",
+        "tests/unit/provider-worker-contract.test.ts"
       ],
       "predicted_surfaces": [
         "api",

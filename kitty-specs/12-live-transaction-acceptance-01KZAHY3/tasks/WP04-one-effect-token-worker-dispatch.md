@@ -21,7 +21,7 @@ subtasks:
 - T022
 - T023
 - T024
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: provider-worker/
@@ -37,6 +37,7 @@ owned_files:
 - tests/provider-contract/token-worker-dispatch.test.ts
 - tests/provider-contract/domain-worker-planner.test.ts
 - tests/provider-contract/provider-worker-rpc.test.ts
+- tests/unit/provider-worker-contract.test.ts
 - tests/integration/domain-dispatch-exactly-once.test.ts
 - tests/failpoint/dispatch-crash-matrix.test.ts
 role: implementer
@@ -380,3 +381,5 @@ Review the implementation as a security and durability boundary, not only as a m
 - 2026-08-06T06:08:01Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
 - 2026-08-06T06:34:15Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for independent review
 - 2026-08-06T06:35:48Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T06:49:44Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T06:57:06Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
