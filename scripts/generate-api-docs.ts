@@ -13,7 +13,7 @@ const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 const mission12OperationCount = 72;
 const defaultReadmePaths = [
   resolve(repositoryRoot, "README.md"),
-  resolve(repositoryRoot, "README_EN.md")
+  resolve(repositoryRoot, "README.zh-CN.md")
 ] as const;
 
 interface RuntimeOpenApiOperation {

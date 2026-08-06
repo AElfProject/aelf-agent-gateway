@@ -8,24 +8,47 @@ import {
 } from "../../scripts/generate-api-docs.js";
 import { nyxIdV030RequiredCatalogOperations } from "../../src/domain/nyxid-catalog-contract.js";
 
+const authoritativeReadmePaths = ["README.md", "README.zh-CN.md"] as const;
+const mission12TokenOperations = [
+  ["GET", "/tokens/seeds/quote", "getAelfTokenSeedQuote"],
+  ["POST", "/tokens/seeds/purchase/prepare", "prepareAelfTokenSeedPurchase"],
+  ["POST", "/tokens/seeds/purchase/send", "sendAelfTokenSeedPurchase"],
+  ["POST", "/tokens/create/prepare", "prepareAelfTokenCreate"],
+  ["POST", "/tokens/create/send", "sendAelfTokenCreate"],
+  ["POST", "/tokens/issues/prepare", "prepareAelfTokenIssue"],
+  ["POST", "/tokens/issues/send", "sendAelfTokenIssue"]
+] as const;
+
 describe("README runtime API catalog synchronization", () => {
   it("matches the exact generated 72-operation v0.3 runtime OpenAPI catalog in both languages", async () => {
-    const readmes = await Promise.all([
-      readFile("README.md", "utf8"),
-      readFile("README_EN.md", "utf8")
-    ]);
+    const readmes = await Promise.all(authoritativeReadmePaths.map((path) => readFile(path, "utf8")));
     const generated = await generateRuntimeApiSection();
 
     for (const readme of readmes) {
       expect(() => assertApiDocsSynchronized(readme, generated)).not.toThrow();
       expect(extractGeneratedApiSection(readme)).toBe(generated);
     }
-    expect(readmes[0]).toContain("[English](README_EN.md)");
-    expect(readmes[1]).toContain("[中文](README.md)");
+    expect(readmes[0]).toContain("[简体中文](README.zh-CN.md)");
+    expect(readmes[0]).not.toContain("[English](README.md)");
+    expect(readmes[1]).toContain("[English](README.md)");
+    expect(readmes[1]).not.toContain("[简体中文](README.zh-CN.md)");
     expect(generated.match(/^\| (?:GET|POST|PUT|PATCH|DELETE) \|/gmu)).toHaveLength(
       nyxIdV030RequiredCatalogOperations.length
     );
     expect(nyxIdV030RequiredCatalogOperations).toHaveLength(72);
+    for (const [method, path, operationId] of mission12TokenOperations) {
+      const row = `| ${method} | \`${path}\` | \`${operationId}\` |`;
+      expect(generated.split(row)).toHaveLength(2);
+    }
+  });
+
+  it("keeps README_EN.md as a non-authoritative compatibility link", async () => {
+    const compatibilityReadme = await readFile("README_EN.md", "utf8");
+
+    expect(compatibilityReadme).toContain("[English README](README.md)");
+    expect(compatibilityReadme).toContain("[简体中文](README.zh-CN.md)");
+    expect(compatibilityReadme).toContain("compatibility");
+    expect(compatibilityReadme).not.toContain("<!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->");
   });
 
   it("fails when one documented operationId is mutated", async () => {

@@ -1,183 +1,187 @@
 # Workflow Interaction Guide / 工作流交互指南
 
-This guide shows what an owner sees today and what the optimized workflow should feel like. The optimized screens are a product and security contract, not current production behavior. / 本指南说明 owner 现在会经历什么，以及优化后的工作流应如何交互。优化界面是产品与安全契约，不代表当前生产行为。
+This guide describes current Mission 12 interaction behavior. It distinguishes shipped staged intents from unshipped composite ideas and never treats a future `BOUNDED_COMPOSITE` as current authorization.
 
-## Common Approval Card / 通用审批卡
+本指南描述当前 Mission 12 交互行为。它区分已交付的 staged intent 与未交付的 composite idea，绝不把未来 `BOUNDED_COMPOSITE` 当作当前授权。
 
-Every approval must answer five questions without requiring the owner to understand calldata. / 每张审批卡都必须让 owner 无需理解 calldata 就能回答五个问题：
+## 1. Universal current write flow / 当前通用 write 流程
 
-1. **Outcome / 结果**: What will be transferred, created, purchased, listed, changed or voted on?
-2. **Maximum effect / 最大影响**: What are the maximum spend, allowance, fee, quantity, supply and slippage?
-3. **Counterparties / 对手方**: Which chain, recipient, seller, spender, pool, DAO and contracts are involved?
-4. **Timing / 时间**: When does approval expire and when must execution complete?
-5. **Failure residue / 失败残留**: What may remain after partial success, and can execution resume without another approval?
+Every supported write uses the same durable boundary:
 
-The card displays a short business summary, an expandable child-transaction list, and the exact reason a new approval would be required. It never displays or transports private keys, guardian proofs, raw signed transactions or provider credentials. / 卡片展示简短业务摘要、可展开的子交易列表，以及必须重新审批的条件；不得展示或传输私钥、guardian proof、raw signed transaction 或 provider credential。
+每个受支持 write 都使用同一 durable boundary：
 
-## Interaction Pattern / 统一交互模式
+1. Discover current read-only state and exact prerequisites. / 查询当前只读状态与 exact prerequisite。
+2. Reserve worst-case value, allowance, and fees under the applicable aggregate and per-case caps. / 在适用总 cap 与单 case cap 下 reserve worst-case exposure。
+3. Prepare one typed immutable effect. / Prepare 一个 typed immutable effect。
+4. Review chain, operation, bounded amount/quantity, target class, contract/method, spender/allowance, fee/risk, expiry, and payload hash. / 审查完整 projection。
+5. The same owner approves or denies that exact effect. / 同 owner 审批或拒绝 exact effect。
+6. Send only the original `{prepareId}`. / Send 只提交原始 `{prepareId}`。
+7. Reconcile public chain state and persist the confirmed or uncertain result. / 通过 public chain state reconcile 并持久化结果。
+8. Retry the same reference only; never create a wider replacement to resolve `UNKNOWN`. / Retry 复用引用，禁止 replacement guess。
 
-```text
-Agent gathers read-only context
-  -> Gateway builds immutable Workflow Manifest
-  -> Owner receives one bounded NyxID Mobile or local approval
-  -> Agent calls execute(manifestId)
-  -> Gateway runs known children in dependency order
-  -> Owner watches one workflow status and final receipt
-```
+An approval authorizes only the immutable prepared effect it references. It does not authorize a user goal, provider session, account, future child transaction, different chain, or higher cap.
 
-Rejecting or ignoring the request creates no new chain effect. Approval does not guarantee completion; it only authorizes effects within the displayed bounds. / 拒绝或忽略请求不会产生新的链上效果。审批不保证完成，只授权展示边界内的效果。
+Approval 只授权其引用的 immutable prepared effect，不授权 user goal、provider session、account、future child transaction、其他 chain 或更高 cap。
 
-## Wallet and Payments / 钱包与支付
+## 2. Approval channels / 审批 channel
 
-### EOA wallet creation
+NyxID is the durable normal/default provider. A NyxID-bound approval keeps `NYXID` semantics for its full lifetime.
 
-**Current / 当前**: `createAelfWallet` creates or provisions the local wallet without owner approval. / 本地创建或注册 EOA，不经过 owner 审批。
+NyxID 是 durable normal/default provider。NyxID-bound approval 在整个生命周期保持 `NYXID` semantics。
 
-**Optimized / 优化**: keep zero approval for a user-initiated local setup; require a confirmation only when an agent initiates creation unexpectedly. Show address, chain support, storage location class and that secrets cannot be exported through the Gateway. / 用户主动本地设置时保持零审批；agent 意外发起时增加确认，并展示地址、支持链、存储类别和不可通过 Gateway 导出秘密。
+The Mission 12 acceptance window temporarily creates new approvals through same-owner local human approval. Mobile delivery remains unused during this run. This is not an automatic fallback, Mobile fallback, approval bypass, or provider-outage workaround.
 
-### CA wallet registration, recovery and guardian mutation
+Mission 12 acceptance window 临时通过同 owner local human approval 创建新 approval。本轮不使用 Mobile delivery。这不是 automatic fallback、Mobile fallback、approval bypass 或 provider-outage workaround。
 
-**Current / 当前**: registration uses a guardian authorization session. Recovery and guardian changes use one local owner approval plus required guardian proofs. / 注册使用 guardian auth session；恢复与修改 guardian 使用一次本地 owner 审批并另收集 guardian proof。
+Changing configuration affects only later approvals. A pre-existing NyxID-bound approval cannot be decided locally, and a local approval cannot be reinterpreted as NyxID.
 
-**Optimized / 优化**: NyxID Mobile carries the owner decision, while the CA verifier independently validates `G(N)`. The card shows target CA address, exact guardian-set diff, threshold, verifier, expiry and recovery destination. Never combine this with transfers, swaps or contract writes. / Mobile 承载 owner 决定，CA verifier 独立校验门限 proof；卡片展示目标 CA、guardian 变更 diff、门限、verifier、期限和恢复目标，不与其他业务打包。
+配置变化只影响之后创建的 approval。既有 NyxID-bound approval 不能在本地决定，local approval 也不能重新解释为 NyxID。
 
-### ELF or Token transfer
+Closeout always restores `GATEWAY_APPROVAL_PROVIDER=nyxid`, all domain write flags=false, and `GATEWAY_WRITE_MODE=disabled`.
 
-**Current / 当前**: prepare -> one `LOCAL` approval -> send. A CA wallet also needs a READY guardian authorization session bound to the prepare request. / prepare 后一次本地审批再 send；CA 还需要绑定 prepare 的 READY guardian session。
+Closeout 始终恢复 `GATEWAY_APPROVAL_PROVIDER=nyxid`、all domain write flags=false 与 `GATEWAY_WRITE_MODE=disabled`。
 
-**Optimized / 优化**: still one approval. Show full recipient, checksum/address format, chain, symbol and decimals, exact amount, memo, post-transfer balance, estimated/max fee and execution deadline. The send step accepts only `manifestId` or the compatible `prepareId`. / 仍为一次审批，展示完整接收方、链、Token 精度、确切金额、memo、转后余额、费用上限和期限；send 只接收 manifestId 或兼容 prepareId。
+## 3. Single-effect workflows / 单 effect 工作流
 
-## Awaken / Awaken 交易
+EOA transfer, curated contract write, DAO proposal, DAO vote, NFT item create, and NFT transfer normally create one target intent, one owner approval, and one confirmed chain effect.
 
-### Swap
+EOA transfer、curated contract write、DAO proposal、DAO vote、NFT item create 与 NFT transfer 通常创建一个 target intent、一次 owner approval 与一个 confirmed chain effect。
 
-**Current / 当前**: quote is approval-free. If allowance is sufficient, swap has one local approval. If insufficient, the owner approves and sends an allowance transaction, waits for confirmation, then approves and sends the swap: two prompts. / 报价无需审批；allowance 足够时一次本地审批，不足时先批授权、确认后再批 swap，共两次。
+The owner reviews the exact semantic projection, not raw provider arguments. Missing authority, active proposal, asset, endpoint, contract, balance, or fixture ends the exact case as `BLOCKED_EXTERNAL`.
 
-**Optimized / 优化**: one `BOUNDED_COMPOSITE` approval for exact/capped allowance plus swap. Display input and maximum spend, output and minimum receive, price impact, maximum slippage, route and pools, spender, recipient, residual allowance, maximum total fee and deadline. A refreshed quote may proceed only on the approved route and above the displayed minimum receive. / 一次审批覆盖精确或有上限的 allowance 与 swap，展示最大输入、最小到账、价格影响、滑点、路由、池、spender、接收方、残留授权、总费用上限和期限；刷新报价仍需满足原路由和最小到账。
+Owner 审查 exact semantic projection，不审查 raw provider argument。缺少 authority、active proposal、asset、endpoint、contract、balance 或 fixture 时，exact case 终止为 `BLOCKED_EXTERNAL`。
 
-### Add liquidity
+## 4. Allowance-dependent workflows / 依赖 allowance 的工作流
 
-**Current / 当前**: official provider support exists, but the Gateway has no curated route or approval flow. / 官方 provider 支持，但 Gateway 尚无受控路由和审批。
+Awaken swap, NFT collection create, NFT listing, NFT purchase, SEED purchase, and some Token create stages may require an allowance effect before the target effect.
 
-**Optimized / 优化**: one bounded approval may include two exact/capped token approvals and add-liquidity. Show both maximum deposits, minimum LP received, pool share, range/deadline where applicable, residual allowances and total fee. If either asset or pool changes, reapprove. / 一次有界审批可覆盖两种 Token 授权和加池，展示双币最大投入、最小 LP、池占比、期限、残留授权及总费用；资产或池变化需重批。
+Awaken swap、NFT collection create、NFT listing、NFT purchase、SEED purchase 与部分 Token create stage 可能在 target effect 前需要 allowance effect。
 
-### Remove liquidity
+When current allowance is sufficient and policy-valid, only the target effect is prepared. When it is insufficient, current behavior is:
 
-**Current / 当前**: provider capability only. / 仅 provider 能力。
+当前 allowance 足够且符合 policy 时，只 prepare target effect。Allowance 不足时，当前行为是：
 
-**Optimized / 优化**: one approval with exact LP spend, minimum output for both assets, recipient, fee and deadline. A route that converts outputs into different assets is a different workflow and requires reapproval. / 一次审批绑定 LP 数量、双币最小到账、接收方、费用和期限；若输出改成其他资产则需重新审批。
+1. Prepare an exact or capped allowance effect. / Prepare exact 或 capped allowance effect。
+2. Review spender, token/symbol, amount, chain, expiry, fee/risk, and payload hash. / 审查 allowance projection。
+3. Approve, send by `prepareId`, and reconcile the allowance effect. / 独立 approve、send、reconcile allowance。
+4. Reread allowance and all dependent state. / 重新读取 allowance 与 dependent state。
+5. Prepare the target effect only when the confirmed prerequisite still matches. / Confirmed prerequisite 仍匹配时才 prepare target。
+6. Review, approve, send, and reconcile the target independently. / Target 独立 review、approve、send、reconcile。
 
-## NFT and Symbol Market / NFT 与 Symbol Market
+Approve plus target is not hidden behind one send or one approval. Confirmed allowance survives a later target failure and is recorded as residual state.
 
-### Create NFT collection
+Approve 加 target 不会隐藏在一个 send 或一次 approval 后面。Confirmed allowance 在后续 target 失败后仍存在，并记录为 residual state。
 
-**Current / 当前**: one approval when SEED allowance is sufficient; otherwise one approval for allowance and another for collection creation. A suitable SEED balance is a prerequisite. / SEED allowance 足够时一次，不足时授权和创建各一次；还需已有合适 SEED。
+An allowance revoke is not a rollback side effect. If required, it is a separately authorized operator action and separately observed public effect.
 
-**Optimized / 优化**: one approval for exact/capped SEED allowance plus collection creation. Show symbol, name, supply, decimals, issuer/owner, burnability, metadata, SEED identity, spender, maximum fee and residual allowance. / 一次审批覆盖有界 SEED 授权和创建，展示 symbol、名称、供应量、精度、issuer/owner、可销毁性、metadata、SEED、spender、费用和残留授权。
+Allowance revoke 不是 rollback side effect。必要时它是另行授权的 operator action 与独立观测的 public effect。
 
-### Create or mint NFT item
+## 5. Fungible Token lifecycle / 同质化 Token lifecycle
 
-**Current / 当前**: one local approval. / 一次本地审批。
+Mission 12 ships one read-only quote and prepare/send pairs for SEED purchase, Token create, and initial issue. The complete user goal uses **staged per-intent approvals**.
 
-**Optimized / 优化**: one approval showing collection, token ID/symbol, quantity, recipient, metadata hash, royalties if any, maximum fee and whether further issuance remains possible. / 一次审批展示 collection、Token ID、数量、接收方、metadata hash、版税、费用以及后续是否仍可发行。
+Mission 12 交付一个 read-only quote，以及 SEED purchase、Token create、initial issue 的 prepare/send pair。完整 user goal 使用 **staged per-intent approvals**。
 
-### List or delist NFT
+### 5.1 Quote and cap / Quote 与 cap
 
-**Current / 当前**: listing is one approval when market allowance is sufficient, otherwise allowance and listing are two approvals. Delist is provider-only. / allowance 足够时挂单一次，不足时两次；下架仅 provider 支持。
+The quote stage has zero owner approvals and zero chain effects. It records symbol availability, current price, expiry, chain, and contract-set binding.
 
-**Optimized / 优化**: one bounded approval for exact/capped market allowance plus listing. Show NFT and quantity, exact price and payment symbol, marketplace/spender, seller, start/end time, fee/royalty, cancellability and residual approval. Delist is a later single action. / 一次审批覆盖授权和挂单，展示 NFT、数量、价格、支付币种、市场、seller、起止时间、费用/版税、可取消性和残留授权；下架另行单动作审批。
+Quote stage 为零 owner approval、零 chain effect。它记录 symbol availability、current price、expiry、chain 与 contract-set binding。
 
-### Purchase NFT
+The independent Token budget remains `UNAPPROVED`. Quote, fee estimate, reserve, balance, provider output, or old approval does not authorize spending.
 
-**Current / 当前**: one approval when payment allowance is sufficient, otherwise payment approval then purchase approval. / 支付 allowance 足够时一次，不足时先授权再购买，共两次。
+独立 Token budget 保持 `UNAPPROVED`。Quote、fee estimate、reserve、balance、provider output 或 old approval 不授权花费。
 
-**Optimized / 优化**: one approval binds the exact listing ID, collection/item, seller, quantity, maximum total price, payment token, recipient, marketplace/spender, fees and expiry. If the listing changes or disappears, stop; do not select another seller automatically. / 一次审批绑定确切 listing、NFT、seller、数量、最高总价、支付币种、接收方、市场、费用和期限；挂单变化或消失即停止，不自动换卖家。
+Before purchase, the owner separately gives a newly explicit approved Token cap bound to the current quote, worst-case prerequisite count, fees, reserve, symbol, expiry, chain, and exact contract set.
 
-### Offer and auction
+Purchase 前，owner 另行给出绑定 current quote、worst-case prerequisite count、fee、reserve、symbol、expiry、chain 与 exact contract set 的 newly explicit approved Token cap。
 
-**Current / 当前**: provider capability only. / 仅 provider 能力。
+The cap decision allows the runner to test reservations; it is not an approval for allowance, purchase, create, synchronization, or issue.
 
-**Optimized / 优化**: exact offers and cancellation are single actions. Accepting an exact offer is a separate seller decision. Auctions use staged approvals because later price and counterparty are unknown; an approval may authorize one capped bid, never unlimited auto-bidding. / 精确 Offer 与取消各是单动作，接受 Offer 是卖方独立决策；拍卖因价格和对手方未知需阶段审批，只能授权一次有上限出价，不允许无限自动竞价。
+Cap decision 允许 runner 检查 reservation，但不审批 allowance、purchase、create、synchronization 或 issue。
 
-### Transfer NFT
+### 5.2 Purchase stages / Purchase 阶段
 
-**Current / 当前**: one local approval. / 一次本地审批。
+If purchase needs allowance, the allowance receives its own immutable prepare, same-owner approval, `prepareId`-only send, and reconciliation. Purchase is prepared only after that effect is confirmed and reread.
 
-**Optimized / 优化**: one approval with exact collection, token ID, quantity, chain, full recipient and fee bound. / 一次审批绑定 collection、Token ID、数量、链、完整接收方和费用上限。
+Purchase 需要 allowance 时，allowance 有自己的 immutable prepare、same-owner approval、`prepareId`-only send 与 reconciliation。只有该 effect confirmed 并重新读取后才 prepare purchase。
 
-## Fungible Token Creation / 同质化 Token 创建
+The purchase owner review covers chain, symbol, current quote and cap, seller/market class, spender/allowance, value, fee/risk, expiry, contract set, and payload hash.
 
-### Direct SEED purchase -> Token create -> initial issue
+Purchase 的 owner review 覆盖 chain、symbol、current quote/cap、seller/market class、spender/allowance、value、fee/risk、expiry、contract set 与 payload hash。
 
-**Current / 当前**: the official eForest skill supports the underlying Symbol Market and token actions, but the Gateway exposes no curated workflow. Calling providers separately would create independent actions with no parent authorization. / 官方 eForest skill 支持底层动作，但 Gateway 没有受控工作流；直接分别调用 provider 只是彼此独立的动作。
+Confirmed purchase is durable. If create fails, times out, is denied, or becomes blocked, do not repeat purchase.
 
-**Optimized / 优化**: one `BOUNDED_COMPOSITE` approval is appropriate when the SEED is a fixed-price direct sale and every Token field is final. The card shows:
+Confirmed purchase 是 durable 的。Create 失败、timeout、deny 或 blocked 时不得重复 purchase。
 
-- requested symbol and selected SEED, seller, exact/max SEED price and payment token;
-- Token name, symbol, decimals, total supply, issuer, owner, burnability and permissions;
-- one exact initial issue amount and recipient;
-- child order, maximum total fee, deadline and residual state if purchase succeeds but creation fails.
+### 5.3 Create stages / Create 阶段
 
-The Gateway purchases only that SEED, creates only the displayed Token and performs only the displayed initial issue. Further issue or authority changes require a new approval. / Gateway 只能购买指定 SEED、创建展示的 Token，并执行一次展示的首次发行；后续 issue 或权限变化必须重新审批。
+Token create uses a separate typed intent and approval. The owner reviews chain, symbol, token name, decimals, total supply, issuer/owner authority, burnability or other bounded configuration, fee/risk, expiry, contracts, and payload hash.
 
-### Auction SEED -> Token create -> issue
+Token create 使用独立 typed intent 与 approval。Owner 审查 chain、symbol、token name、decimals、total supply、issuer/owner authority、burnability 等有界 configuration、fee/risk、expiry、contracts 与 payload hash。
 
-**Current / 当前**: not exposed. / 未暴露。
+Any required prerequisite remains a separately prepared and confirmed effect. The create send contains only its own `prepareId`.
 
-**Optimized / 优化**: use at least two stages. Stage 1 authorizes one capped bid or purchase attempt. After ownership and final cost are confirmed, Stage 2 authorizes Token creation and optional exact initial issue. Do not hide an open-ended auction mandate inside a creation approval. / 至少两阶段：第一阶段批准一次有上限竞价或购买；确认所有权和最终成本后，第二阶段批准创建及可选的精确首次发行，不得在创建审批中隐藏开放式竞价授权。
+任何 required prerequisite 都是独立 prepared/confirmed effect。Create send 只包含自己的 `prepareId`。
 
-## DAO and Governance / DAO 与治理
+Confirmed create is durable. If later synchronization or issue fails, do not repeat create or purchase.
 
-### Submit proposal
+Confirmed create 是 durable 的。后续 synchronization 或 issue 失败时不得重复 create 或 purchase。
 
-**Current / 当前**: one local approval for the prepared proposal. / prepared proposal 一次本地审批。
+### 5.4 Synchronization and issue / Synchronization 与 issue
 
-**Optimized / 优化**: one approval shows DAO, title and summary, complete ordered action list, target contracts and methods, transferred assets, proposer deposit/lock, voting and execution windows, maximum fee and content hash. Editing any executable action creates a new Manifest. / 一次审批展示 DAO、标题摘要、完整有序动作、目标合约与方法、资产变化、押金/锁仓、投票与执行窗口、费用和内容 hash；修改可执行动作需新 Manifest。
+When synchronization is required, it is independently prepared, approved, sent, and reconciled before issue. It is not an implicit child of issue.
 
-### Vote
+需要 synchronization 时，它在 issue 前独立 prepare、approve、send、reconcile；不是 issue 的隐含 child。
 
-**Current / 当前**: one local approval when prerequisites are satisfied. `TOKEN_BALLOT` with insufficient allowance currently fails preparation rather than creating an allowance child. / prerequisite 满足时一次本地审批；`TOKEN_BALLOT` allowance 不足时当前 prepare 失败。
+Issue review covers chain, symbol, issue amount, recipient class, memo/purpose when present, fee/risk, expiry, exact contracts, and payload hash.
 
-**Optimized / 优化**: one bounded composite may include an exact allowance/lock prerequisite and the vote when both are deterministic. Show proposal identity and summary, `approve/reject/abstain`, voting power or lock amount, lock duration, delegation impact, deadline and fee. Proposal submission, voting and future execution are never one approval. / prerequisite 确定时可一次审批覆盖精确授权/锁仓与投票，展示提案、选项、投票权或锁仓量、期限、delegation 影响和费用；发起提案、投票和未来执行绝不合并。
+Issue review 覆盖 chain、symbol、issue amount、recipient class、适用时的 memo/purpose、fee/risk、expiry、exact contracts 与 payload hash。
 
-### Create/update DAO, discussion, BP election and resource trade
+Only the issue effect's own same-owner approval authorizes its `prepareId`-only send. A prior purchase/create approval cannot be reused.
 
-**Current / 当前**: official TomorrowDAO skills expose broader abilities, but the Gateway does not. / 官方 TomorrowDAO skill 能力更广，Gateway 尚未暴露。
+只有 issue effect 自己的 same-owner approval 才授权其 `prepareId`-only send。不得复用此前 purchase/create approval。
 
-**Optimized / 优化**: DAO creation/update is a critical typed action showing governance and authority changes. Discussions are low-risk content actions. BP election uses one exact vote/lock approval; later unlock is separate. Resource trading uses one approval with resource, side, quantity, limit price, payment and fee bounds. / DAO 创建或更新是展示治理和权限变化的关键 typed action；讨论属于低风险内容动作；BP election 一次绑定投票或锁仓，后续解锁另批；资源交易一次绑定资源、方向、数量、限价、支付和费用。
+## 6. Residual state and interruption / Residual state 与中断
 
-## Generic Contract and Cross-chain / 通用合约与跨链
+After each confirmed effect, persist public confirmation and update the applicable budget before preparing the next effect.
 
-### Curated contract write
+每个 effect confirmed 后，在 prepare 下一 effect 前持久化 public confirmation 并更新适用 budget。
 
-**Current / 当前**: one local approval per exact prepared call. The existing approval projector covers curated contract semantics but new DApp operation families need dedicated projectors. / 每个精确 prepared call 一次本地审批；受控合约已有语义投影，但新 DApp 操作族仍需专用 projector。
+If a later stage fails:
 
-**Optimized / 优化**: allow one action only when chain, contract, method, typed parameters, asset/allowance caps and expected state change are understandable. High-risk upgrades, ownership changes, delegate calls, opaque payloads and unlimited approvals require a dedicated adapter or remain forbidden. / 仅当链、合约、方法、typed 参数、资产边界和预期状态变化可理解时允许一次审批；高风险升级、所有权变更、delegate call、不透明 payload 和无限授权需专用 adapter 或保持禁止。
+后续 stage 失败时：
 
-### Cross-chain transfer
+- Preserve confirmed allowance, purchase, create, synchronization, or issue state. / 保留已 confirmed state。
+- Do not delete an intent, approval, dispatch, confirmation, or audit correlation. / 不删除 durable record。
+- Do not repeat a confirmed prerequisite. / 不重复 confirmed prerequisite。
+- Mark the exact unresolved stage `BLOCKED_EXTERNAL` or `NOT_RUN` only when its public outcome contract is satisfied. / 按 exact public outcome contract 记录当前 stage。
+- Treat `UNKNOWN` as quarantine and stop all new writes. / `UNKNOWN` 进入 quarantine 并停止全部新 write。
 
-**Current / 当前**: eBridge/ETransfer and arbitrary bridge operations are outside Gateway scope. / eBridge、ETransfer 与任意 bridge 不在当前范围。
+## 7. Composite ideas are not current behavior / Composite idea 不是当前行为
 
-**Optimized / 优化**: one asynchronous approval is safe only for a fixed source and destination chain, bridge route and contracts, token and amount, recipient, minimum destination amount, maximum total fee, finality, timeout and refund behavior. Otherwise present staged source-lock and destination-claim decisions. / 只有源目标链、bridge 路由与合约、Token、金额、接收方、最小到账、总费用、最终性、超时和退款行为都固定时才可一次异步审批，否则分阶段展示锁定和领取决策。
+`BOUNDED_COMPOSITE`, generalized multi-transaction Manifest approval, provider-native workflow approval, and one-approval purchase-through-issue are not shipped in Mission 12.
 
-## Autonomous and Recurring Tasks / 自主与周期任务
+Mission 12 未交付 `BOUNDED_COMPOSITE`、generalized multi-transaction Manifest approval、provider-native workflow approval 或 purchase-through-issue one-approval。
 
-**Current / 当前**: every prepared write needs a fresh approval; no recurring policy exists. / 每个 prepared write 都需新审批，不存在周期 policy。
+Documentation, UI copy, operators, and agents must not summarize current staged approvals as one approval, even when they belong to one user goal.
 
-**Optimized / 优化**: keep this separate from NyxID per-request approval. A future `STANDING_POLICY` must define wallet, allowed operation families, recipients/contracts, per-action and aggregate budgets, fee cap, frequency, start/end time, revocation, notification and atomic budget consumption. High-risk governance, CA changes and arbitrary contracts stay per-request. / 与 NyxID 单次审批分离；未来 policy 必须定义 wallet、允许操作、接收方/合约、单次及累计预算、费用、频率、起止、撤销、通知和原子预算扣减；高风险治理、CA 修改和任意合约仍逐次审批。
+即使多个 stage 属于同一个 user goal，文档、UI copy、operator 与 agent 也不得把当前 staged approval 总结为一次 approval。
 
-## Resume and Reapproval / 恢复与重新审批
+Generic provider/MCP dispatch, arbitrary raw transactions, recurring/open-ended spend, auctions, unrelated mainnet DApp writes, and cross-chain workflows remain unsupported.
 
-| Situation / 情况 | User interaction / 用户交互 |
-| --- | --- |
-| No child submitted and approval expires / 未提交任何子交易即过期 | No effect; prepare a new workflow / 无影响，重新 prepare |
-| Allowance confirmed, business child temporarily fails / 授权已确认，业务子交易暂时失败 | Resume the same bounded child without another prompt while valid / 有效期内恢复同一有界子交易，无需再批 |
-| Price, seller, recipient, route, contract, amount or fee exceeds a bound / 任一关键边界超出 | Stop and request a new approval / 停止并重新审批 |
-| Submission outcome is unknown / 提交结果未知 | Quarantine and reconcile by txId/signed digest; never re-sign blindly / 隔离并按 txId 或签名摘要对账，不盲目重签 |
-| Earlier child succeeded but the workflow cannot continue / 前序成功但无法继续 | Show residual allowance/assets and safe next choices / 展示残留授权或资产及安全选项 |
-| Owner cancels during execution / 执行中取消 | Prevent unsubmitted children; confirmed effects remain / 阻止未提交子交易，已确认效果保留 |
+Generic provider/MCP dispatch、arbitrary raw transaction、recurring/open-ended spend、auction、无关 mainnet DApp write 与 cross-chain workflow 继续不支持。
 
-## Operator Acceptance / 运维验收
+## 8. Controlled acceptance evidence / 受控 acceptance evidence
 
-Before enabling a workflow family, verify its feature flag, provider readiness, typed approval projection, global write-disable behavior, exact catalog membership, prepare/send contract, idempotency, crash recovery, secret redaction and a small-value live scenario. The [catalog](workflow-approval-catalog.md) identifies current gaps; the [approval model](workflow-approval-model.md) defines the security invariants. / 启用工作流前需验证 feature flag、provider readiness、typed projection、全局写禁用、精确 catalog、prepare/send 契约、幂等、崩溃恢复、秘密脱敏和真实小额场景；当前差距见工作流目录，安全不变量见审批模型。
+For Mission 12, every write follows the [live runbook](live-transaction-acceptance.md) and [WP08 checklist](v0.3.0-agent-capabilities-live-checklist.md). Normal spend remains within `2 ELF` including fees and each smaller case cap; Token accounting remains separate.
 
+Mission 12 每个 write 都遵循 [live runbook](live-transaction-acceptance.md) 与 [WP08 checklist](v0.3.0-agent-capabilities-live-checklist.md)。普通 spend 同时满足含手续费 2 ELF 与更小 case cap；Token accounting 保持独立。
+
+`PASS` requires confirmed public effects and a confirmed public transaction reference. Automated evidence cannot establish live `PASS`; external gaps remain `BLOCKED_EXTERNAL`.
+
+`PASS` 要求 confirmed public effect 与 confirmed public transaction reference。Automated evidence 不能建立 live `PASS`；外部 gap 保持 `BLOCKED_EXTERNAL`。
+
+Final closure proves all domain write flags false, `GATEWAY_WRITE_MODE=disabled`, and `GATEWAY_APPROVAL_PROVIDER=nyxid`.
+
+最终 closure 证明 all domain write flags=false、`GATEWAY_WRITE_MODE=disabled`、`GATEWAY_APPROVAL_PROVIDER=nyxid`。

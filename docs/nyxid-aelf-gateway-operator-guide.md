@@ -197,9 +197,9 @@ listAelfGatewayMetrics
 getAelfOperatorReadiness
 ```
 
-The list above is the legacy v0.2 38-operation baseline. The current v0.3 contract is the exact generated 65-operation list in `README.md` and `README_EN.md`; validate it with `pnpm verify:catalog` and `pnpm docs:api:check`. Registration must fail on a missing, duplicate, unexpected, or forbidden operationId.
+The list above is the legacy v0.2 38-operation baseline. The current Mission 12 contract is the exact generated 72-operation list in `README.md` and `README.zh-CN.md`; `README_EN.md` is a compatibility entry only. Validate the current contract with `pnpm verify:catalog` and `pnpm docs:api:check`. Historical 65-operation evidence remains bound to its recorded revision. Registration must fail on a missing, duplicate, unexpected, or forbidden operationId.
 
-Forbidden operations must remain absent: wallet backup/import/delete through the agent, private key export, mnemonic display, raw arbitrary transfer, raw contract call/send, raw portfolio/write portfolio, raw Portkey CA forward call, raw CA recover/guardian mutation operation IDs, unbounded audit export, unlimited approve, bridge operations, provider-native generic swap/DAO/NFT dispatch, `runAelfTxPoller`, `configureAelfPolicy`, and `configureAelfStorage`. Only the curated v0.3.0 Gateway operation IDs in the generated 65-operation catalog are permitted.
+Forbidden operations must remain absent: wallet backup/import/delete through the agent, private key export, mnemonic display, raw arbitrary transfer, raw contract call/send, raw portfolio/write portfolio, raw Portkey CA forward call, raw CA recover/guardian mutation operation IDs, unbounded audit export, unlimited approve, bridge operations, provider-native generic swap/DAO/NFT/Token dispatch, `runAelfTxPoller`, `configureAelfPolicy`, and `configureAelfStorage`. Only the curated Gateway operation IDs in the generated exact 72-operation catalog are permitted.
 
 ## 5. Credential Node Routing
 
@@ -918,14 +918,14 @@ If any item is unavailable, record `BLOCKED_EXTERNAL` and the exact prerequisite
 3. Stop the isolated worker, then stop the Gateway. Preserve the database, encrypted journal, audit records, and Trace IDs.
 4. Restore the last reviewed provider endpoints/contracts/caps, or leave the provider disabled. Restart in read-only mode and rerun the doctor plus operator readiness.
 5. Deny or let outstanding unapproved preparations expire. Do not delete wallet, intent, dispatch, or evidence records.
-6. On-chain approvals already confirmed survive service rollback. v0.3 has no standalone allowance-revoke operation in the 65-operation Gateway catalog. If revocation is required, an operator must perform it out of band with a separately approved wallet/tool and monitor that external transaction; do not represent it as a Gateway prepare/send action.
+6. On-chain approvals already confirmed survive service rollback. The exact 72-operation Gateway catalog has no standalone allowance-revoke operation. If revocation is required, an operator must perform it out of band with a separately approved wallet/tool and monitor that external transaction; do not represent it as a Gateway prepare/send action.
 
 1. 设置 `GATEWAY_WRITE_MODE=disabled`，并关闭所有 domain per-chain write flag；确认新的 prepare/send fail closed。
 2. 停止接受 approval。完成已确认 dispatch；`UNKNOWN` 必须按 incident 处理，不能创建替代 prepare 猜测结果。
 3. 先停止隔离 worker，再停止 Gateway；保留 database、encrypted journal、audit record 与 Trace ID。
 4. 恢复最近一次 reviewed endpoint/contract/cap，或保持 provider disabled；以 read-only mode 重启并重新运行 doctor 与 operator readiness。
 5. Deny 未审批 preparation 或等待其过期；不得删除 wallet、intent、dispatch 或 evidence record。
-6. 已在链上确认的 approval 不会因 service rollback 消失。v0.3 的 65-operation Gateway catalog 不提供 standalone allowance-revoke operation。需要撤销时，operator 必须使用另行批准的 wallet/tool 在带外完成并监控该 external transaction；不得将其表述为 Gateway prepare/send action。
+6. 已在链上确认的 approval 不会因 service rollback 消失。Exact 72-operation Gateway catalog 不提供 standalone allowance-revoke operation。需要撤销时，operator 必须使用另行批准的 wallet/tool 在带外完成并监控该 external transaction；不得将其表述为 Gateway prepare/send action。
 
 ## 14. NyxID Mobile Approval Operations / NyxID Mobile Approval 运维
 
@@ -1000,7 +1000,7 @@ Read-only doctor 使用独立的可选 runtime-readiness source 契约：
    For a hosted proxy, construct or copy the exact readiness URL from the approved service slug route and verify the fixed suffix before use. Do not blindly reuse a service-list `proxy_url` UUID template: in the observed hosted environment that template returned `404`, while the verified slug-based exact endpoint succeeded. Keep the actual host, slug, URL, caller token, and node/service identifiers out of evidence.
 4. Run `pnpm doctor:nyxid-approval`; the command is read-only and performs only bounded profile reads and GET requests. A missing source reports runtime readiness unavailable; malformed/ambiguous source configuration fails closed.
 5. Require `PASS` for `CONFIG_PROVIDER`, `PROFILE_SAFETY`, `SESSION_REACHABILITY`, `OWNER_MATCH`, `PUSH_READY`, `RUNTIME_WORKER`, `RUNTIME_POLLER`, `CATALOG_COVERAGE`, and `AMBIGUITY`. The final report must be `ready` with exit `0`.
-6. In redacted operator readiness, verify the delivery worker and poller are current, catalog coverage is exactly 65 operations, queued/retry counts are bounded and draining, and ambiguity count is zero. Preserve only Trace correlation and bounded counts.
+6. In redacted operator readiness, verify the delivery worker and poller are current, catalog coverage is exactly 72 operations, queued/retry counts are bounded and draining, and ambiguity count is zero. Preserve only Trace correlation and bounded counts. The historical Mission 11 65-operation readiness result remains historical and is not current attestation.
 7. Verify the local signer worker, transaction poller, Postgres, target chain routing, domain feature flags, wallet funding/authority, and rollback controls separately; approval readiness does not prove broadcast readiness.
 8. Enable a controlled write window only after every prerequisite is explicitly approved. If any check is `warn`/`fail`, the report is `degraded`, or the doctor exits `2`, leave writes disabled and keep read-only routes available.
 
@@ -1010,7 +1010,7 @@ Read-only doctor 使用独立的可选 runtime-readiness source 契约：
    Hosted proxy 必须从已批准的 service slug route 构造或复制 exact readiness URL，并在使用前核对固定 suffix。不要盲用 service-list `proxy_url` UUID template：已观察的 hosted 环境中该 template 返回 `404`，而已验证的 slug-based exact endpoint 成功。Evidence 不得记录实际 host、slug、URL、caller token 或 node/service identifier。
 4. 运行 `pnpm doctor:nyxid-approval`；该命令严格只读，只执行 bounded profile read 与 GET。未配置 source 时报告 runtime readiness unavailable；source malformed/ambiguous 时 fail closed。
 5. `CONFIG_PROVIDER`、`PROFILE_SAFETY`、`SESSION_REACHABILITY`、`OWNER_MATCH`、`PUSH_READY`、`RUNTIME_WORKER`、`RUNTIME_POLLER`、`CATALOG_COVERAGE`、`AMBIGUITY` 必须全部 `PASS`，最终为 `ready`、exit `0`。
-6. 在脱敏 operator readiness 中确认 delivery worker/poller current、catalog coverage 精确为 65、queued/retry count bounded 且持续 drain、ambiguity 为零；只保留 Trace correlation 与 bounded count。
+6. 在脱敏 operator readiness 中确认 delivery worker/poller current、catalog coverage 精确为 72、queued/retry count bounded 且持续 drain、ambiguity 为零；只保留 Trace correlation 与 bounded count。Mission 11 的 65-operation readiness result 保持历史属性，不是当前 attestation。
 7. 另行核验本地 signer worker、transaction poller、Postgres、target chain routing、domain feature flag、wallet funding/authority 与 rollback control；approval readiness 不等于 broadcast readiness。
 8. 只有全部 prerequisite 明确获批后才能开启 controlled write window。任何 check 为 `warn`/`fail`、report 为 `degraded` 或 doctor exit `2` 时，都必须保持 writes disabled，read-only route 继续可用。
 
@@ -1032,7 +1032,7 @@ Read-only doctor 使用独立的可选 runtime-readiness source 契约：
 4. 同一 owner 的 agent 只向对应 send route 提交原始 `{prepareId}`；stale pending decision 会在 dispatch claim 前刷新。
 5. Retry 必须复用同一 `prepareId`。`202 SEND_IN_PROGRESS` 或同一 public result 是安全结果；不得创建 replacement intent 来消除不确定性。
 
-### 14.5 Explicit Local Fallback / 显式 Local Fallback
+### 14.5 Mission 11 Explicit Local Provider Transition / Mission 11 显式 Local Provider 切换
 
 There is no automatic fallback. Use this procedure only after a human decides that new approvals should use the local decision route:
 
@@ -1080,3 +1080,94 @@ Every incident preserves DB, audit, Trace, and encrypted dispatch evidence. Neve
 4. Previous binary 只能在 `local` + read-only/disabled-write mode 启动；允许任何新 local approval 前先核验 schema compatibility 与 read-only health。
 5. 一旦存在 Nyx-bound row，禁止 old binary 并发运行；它无法安全拥有或重解释 Mission 11 delivery state。
 6. Mainnet write 与多 host 共享一个 human profile 不在本 mission 范围内。Rollback drill 或缺失 tDVV fixture 绝不授权用 mainnet 替代。
+
+## 15. Mission 12 Controlled Local-Approval Window / Mission 12 受控本地审批窗口
+
+Mission 12 uses the [canonical live-transaction acceptance runbook](live-transaction-acceptance.md). This section integrates that runbook with existing operations; it does not authorize a live write or duplicate the case catalog.
+
+Mission 12 使用[权威真实交易验收 runbook](live-transaction-acceptance.md)。本节把该 runbook 接入现有运维流程，不授权 live write，也不复制 case catalog。
+
+The current public contract is the exact 72-operation catalog generated in [English](../README.md#openapi--mcp-operations) and [简体中文](../README.zh-CN.md#openapi--mcp-operations). Historical 38- and 65-operation records remain evidence for their recorded revisions; they are not Mission 12 live proof.
+
+当前公开 contract 是在[英文](../README.md#openapi--mcp-operations)与[简体中文](../README.zh-CN.md#openapi--mcp-operations)中生成的 exact 72-operation catalog。历史 38/65-operation record 继续绑定其记录 revision，不是 Mission 12 live proof。
+
+### 15.1 Read-only entry / 只读进入
+
+Before the window, verify all of the following in the private operator environment:
+
+进入窗口前，在私有 operator environment 中确认：
+
+1. `GATEWAY_WRITE_MODE=disabled` and every domain write flag is `false`. / Global write 与所有 domain write flag 均已关闭。
+2. `GATEWAY_APPROVAL_PROVIDER=nyxid` is the observed durable default. / 当前 durable default 已观测为 NyxID。
+3. The WP06 complete release gate, domain-provider doctor, and NyxID approval doctor are healthy for the exact revision; `degraded` and `UNKNOWN` fail closed. / WP06 gate 与 doctor 对 exact revision 健康；`degraded`、`UNKNOWN` fail closed。
+4. The WP05 runner remains in read-only preflight and has performed zero prepare/send/broadcast calls. / WP05 runner 保持只读且零 write effect。
+5. The private ledger location is supplied only locally, outside the repository; the target is a nonsymlink owner-only regular file with exact mode `0600`. / Private ledger 只在本地提供，位于 repository 外且类型、owner、mode 合规。
+6. The rollback snapshot, exact revision, UTC start time, chain set, case-plan digest, and evidence sanitizer are ready. / Rollback snapshot、revision、UTC、chain、case-plan digest 与 sanitizer 已就绪。
+
+No real local path, address, wallet ID, credential, provider response, or signed material belongs in this guide, a ticket, or public evidence.
+
+真实 local path、address、wallet ID、credential、provider response 或 signed material 不得进入本文、ticket 或 public evidence。
+
+### 15.2 Controlled transition / 受控切换
+
+This acceptance run uses no Mobile delivery. The temporary local channel is not a Mobile fallback, automatic fallback, approval bypass, or provider-outage workaround.
+
+本轮 acceptance 不使用 Mobile delivery。临时 local channel 不是 Mobile fallback、automatic fallback、approval bypass 或 provider-outage workaround。
+
+1. Keep global writes disabled and stop all new prepares. / 保持 global write disabled，停止全部新 prepare。
+2. Drain safe in-flight work; quarantine ambiguous, `UNKNOWN`, or externally uncertain work without creating replacements. / Drain 安全 in-flight work，quarantine 不确定 work，不创建 replacement。
+3. Persist a rollback snapshot and verify same-owner isolation. / 持久化 rollback snapshot 并验证 same-owner isolation。
+4. Select local approval while writes remain disabled. / Writes 仍关闭时选择 local approval。
+5. Verify every approval created after the transition binds `LOCAL`; every pre-existing NyxID-bound approval remains `NYXID` and cannot be decided locally. / 新旧 approval 保持各自 persisted provider semantics。
+6. Open only the one explicitly selected domain after fresh readiness, budget, and prerequisite checks. / Fresh check 后只打开一个明确选择的 domain。
+
+Every prepared projection shows the chain, operation, bounded value/quantity, contract/method, spender/allowance, fee/risk, expiry, and payload hash. The same owner decides; send remains `{prepareId}` only.
+
+每个 prepared projection 展示 chain、operation、有界 value/quantity、contract/method、spender/allowance、fee/risk、expiry 与 payload hash。同一 owner 作出决定；send 仍只接受 `{prepareId}`。
+
+### 15.3 Budgets and one-domain sequencing / 预算与单 domain 顺序
+
+Normal live actions share an aggregate cap of `2 ELF` including fees. Every case also enforces its smaller cap, including `0.01 ELF` for transfer, curated contract write, swap, and applicable payment exposure.
+
+普通 live action 共用含手续费 `2 ELF` aggregate cap。每个 case 同时执行更小 cap；transfer、curated contract write、swap 与适用 payment exposure 为 `0.01 ELF`。
+
+Confirmed plus reserved worst-case value, allowance, and fees must fit both caps before every new prepare. A protocol minimum above a case cap requires a new explicit operator decision under the applicable policy or the original case remains `BLOCKED_EXTERNAL`.
+
+每次新 prepare 前，confirmed 加 reserved worst-case value、allowance 与 fee 必须同时满足两个 cap。Protocol minimum 高于 case cap 时，需要在适用 policy 下取得新的明确 operator decision，否则原 case 保持 `BLOCKED_EXTERNAL`。
+
+The Token ledger is independent and initially `UNAPPROVED`. Quote, balance, reserve, fee estimate, provider output, and old approval do not authorize spend. Purchase requires a current quote plus a newly explicit approved Token cap covering worst-case prerequisites and fees.
+
+Token ledger 独立且初始 `UNAPPROVED`。Quote、balance、reserve、fee estimate、provider output 与 old approval 不授权花费。Purchase 需要 current quote 与覆盖最坏 prerequisite/fee 的 newly explicit approved Token cap。
+
+AELF Token purchase prerequisites and ordinary tDVV actions are separate chain and budget decisions. Do not use tDVV funding or the normal cap as MainChain authority.
+
+AELF Token purchase prerequisite 与普通 tDVV action 是不同 chain/budget decision。不得把 tDVV funding 或普通 cap 当作 MainChain authority。
+
+### 15.4 Incident table / Incident 表
+
+| Incident / 事件 | Immediate action / 立即动作 | Exit condition / 退出条件 |
+| --- | --- | --- |
+| `UNKNOWN` dispatch | Stop new writes, disable active domain, preserve private references, reconcile or quarantine / 停止 write 并保留证据 | Confirmed public result or durable quarantine; never a guessed replacement / 公开确认或 durable quarantine |
+| Degraded readiness | Keep global writes disabled and preserve doctor output / 保持 write disabled | Exact revision reports healthy in read-only mode / exact revision 只读健康 |
+| Provider or contract drift | Disable active domain; invalidate affected quote/projection / 关闭 domain 并使 binding 失效 | Reviewed exact endpoint/contract set and fresh doctor pass / 重新审查并通过 doctor |
+| Unexpected allowance | Stop dependent prepare/send; record bounded state / 停止 dependent action | Exact or lower allowance is independently understood and approved / allowance 独立核验与审批 |
+| Budget or cap mismatch | Release no new reservation; close the window / 不建立新 reservation | Reconciled ledger fits both aggregate and case caps / ledger 同时满足两个 cap |
+| Sanitizer or secret finding | Stop publication and writes; preserve private source / 停止发布与 write | Strict allowlist and security scans pass after bounded correction / 修正后 allowlist 与 scan 通过 |
+
+Every incident stops new writes and preserves durable evidence. Confirmed effects and allowances are not deleted or silently revoked; any revoke is a separately authorized operator action.
+
+每个 incident 都停止新 write 并保留 durable evidence。Confirmed effect 与 allowance 不得删除或静默 revoke；revoke 是另行授权的 operator action。
+
+### 15.5 Exit and publication / 退出与发布
+
+1. Stop new prepares and disable the active domain. / 停止新 prepare 并关闭 active domain。
+2. Verify every domain write flag is `false`, then verify `GATEWAY_WRITE_MODE=disabled`. / 验证所有 domain flag 为 false，再验证 global write disabled。
+3. Reconcile or quarantine every in-flight effect. / Reconcile 或 quarantine 每个 in-flight effect。
+4. Restore `GATEWAY_APPROVAL_PROVIDER=nyxid` and restart only in read-only mode. / 恢复 NyxID 并只以 read-only mode 重启。
+5. Rerun the doctors, exact catalog check, contract/security tests, and release gate. / 重跑 doctor、catalog、contract/security 与 release gate。
+6. Preserve the private ledger, database, encrypted journal, audit correlation, and confirmed public identifiers. / 保留 private/durable evidence。
+7. Generate the strict-allowlist public artifacts, inspect them manually, and publish without rewriting `BLOCKED_EXTERNAL` or `NOT_RUN`. / 生成并检查公开 artifact，如实保留 blocked/not-run。
+
+The final state must be write-disabled NyxID approval, not merely a stopped process. Planned WP08 destinations are `docs/output/live-transaction-acceptance.json` and `docs/output/live-transaction-acceptance.md`; their absence before WP08 is not permission to fabricate evidence.
+
+最终状态必须是 write-disabled NyxID approval，不能只是 process 已停止。WP08 计划目标为 `docs/output/live-transaction-acceptance.json` 与 `docs/output/live-transaction-acceptance.md`；WP08 前文件不存在不构成伪造 evidence 的许可。
