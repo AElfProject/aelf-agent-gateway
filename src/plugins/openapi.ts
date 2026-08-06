@@ -93,7 +93,7 @@ export async function registerOpenApiPlugin(app: FastifyInstance): Promise<void>
     async (_request, reply) => {
       const document = app.swagger();
       normalizeNyxIdOpenApiContract(document);
-      reply.type("application/json").send(document);
+      return reply.type("application/json").send(document);
     }
   );
 }

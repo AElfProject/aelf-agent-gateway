@@ -47,6 +47,24 @@ describe("OpenAPI contract boundary: NyxID discovers implemented routes by stabl
     }
   });
 
+  it("completes the OpenAPI response without re-entering the error handler", async () => {
+    const isolatedApp = await buildApp();
+    let responseError: Error | undefined;
+    isolatedApp.addHook("onError", async (_request, _reply, error) => {
+      responseError = error;
+    });
+
+    try {
+      await isolatedApp.ready();
+      const response = await isolatedApp.inject({ method: "GET", url: "/openapi.json" });
+
+      expect(response.statusCode).toBe(200);
+      expect(responseError).toBeUndefined();
+    } finally {
+      await isolatedApp.close();
+    }
+  });
+
   it("serves Swagger UI without forcing HTTP deployments to upgrade same-port assets", async () => {
     const response = await app.inject({ method: "GET", url: "/docs" });
     const contentSecurityPolicy = response.headers["content-security-policy"];
