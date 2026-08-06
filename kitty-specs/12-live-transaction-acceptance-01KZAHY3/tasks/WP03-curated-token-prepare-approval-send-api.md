@@ -27,7 +27,7 @@ subtasks:
 - T016
 - T017
 - T018
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/
@@ -360,3 +360,5 @@ Run it from the repository root in the assigned WP workspace. Produce one implem
 - 2026-08-06T11:44:55Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
 - 2026-08-06T12:30:48Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Cycle 3 ready at 6a851e7: fresh production prerequisite resolution blocks before WP04 claim on absence/error/drift; exact CreateToken/Hash/current-state proofs and real NyxID non-fallback coverage pass. Focused 211, provider 396, static/build/security/catalog and PostgreSQL 35 pass; full retains only the four documented ownership-external stale fixtures.
 - 2026-08-06T12:31:44Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T12:45:16Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T12:47:37Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
