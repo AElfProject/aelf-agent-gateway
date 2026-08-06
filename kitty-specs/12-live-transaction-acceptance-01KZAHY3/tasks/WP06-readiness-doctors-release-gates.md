@@ -25,7 +25,7 @@ subtasks:
 - T034
 - T035
 - T036
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: scripts/
@@ -48,6 +48,9 @@ owned_files:
 - README_EN.md
 - scripts/generate-api-docs.ts
 - tests/contract/readme-api-sync.test.ts
+- src/adapters/eforest-adapter.ts
+- src/app.ts
+- src/schemas/admin.ts
 role: implementer
 tags: []
 shell_pid: "82955"
@@ -56,6 +59,8 @@ shell_pid: "82955"
 # WP06: Readiness Doctors and Release Gates
 
 Cycle 2 ownership correction: WP06 temporarily owns the existing bilingual README pair, API documentation generator, and README sync contract so its mandatory full release suite can prove the exact 72-operation catalog. After WP06 approval, these sequentially shared files transfer back to WP07 for the complete public-documentation revision.
+
+Cycle 3 ownership correction: WP06 takes sequential ownership of the eForest adapter, application composer, and admin readiness schema so Token quote/contract attestation is delivered through the real typed and serialized production path. The scope is limited to a closed, sanitized readiness projection; provider payloads, budget authorization, and transaction behavior remain unchanged.
 
 ## ⚡ Do This First: Load Agent Profile
 
@@ -425,3 +430,5 @@ Finally, run the focused suite and inspect the safe-close evidence. WP08 cannot 
 - 2026-08-06T17:17:10Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
 - 2026-08-06T17:36:58Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review cycle 2: stale Token quote and global prepare/send blockers fail closed; NyxID exact OpenAPI attestation and real env isolation added; bilingual exact-72 docs, full tests, docs, and coverage pass; ruff diff-scoped check: no changed Python files, exit 0
 - 2026-08-06T17:38:35Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T17:49:45Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T17:57:00Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
