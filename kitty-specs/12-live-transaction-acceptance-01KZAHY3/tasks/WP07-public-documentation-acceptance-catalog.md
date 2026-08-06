@@ -370,3 +370,7 @@ Review this package as a safety and truthfulness contract, not a prose polish ch
 - 2026-08-06T19:17:01Z – codex:gpt-5.6-sol:curator-carla:curator – shell_pid=82955 – Ready for review: exact-72 bilingual catalog, runbook, operator/checklist/workflow docs, and completion contracts complete. Focused/docs/catalog/security/typecheck/contract/completion/dependency gates pass; full release reached nyxid-approval-doctor and is externally gated by NYX_LOGIN_REQUIRED and RUNTIME_READINESS_UNAVAILABLE.
 - 2026-08-06T19:18:21Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
 - 2026-08-06T19:28:52Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T19:34:57Z – codex:gpt-5.6-sol:curator-carla:curator – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T19:43:04Z – codex:gpt-5.6-sol:curator-carla:curator – shell_pid=82955 – Cycle 2 closes all four review findings: exact-72 active preflight, WP05 sanitizer/public-boundary deletion-sensitive audit, explicit local-link allowlist, and exact-once ordered API markers. Focused, contract, security, docs, catalog, secret scan, typecheck, diff check passed; no live write and no push.
+- 2026-08-06T19:45:07Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T19:54:44Z – user – shell_pid=82955 – Review passed: cycle 2 closes exact-72 preflight, production sanitizer deletion sensitivity, exact local-link allowlist, and marker/idempotence findings; requested offline gates passed
