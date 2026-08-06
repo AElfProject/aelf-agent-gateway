@@ -27,7 +27,7 @@ subtasks:
 - T016
 - T017
 - T018
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/
@@ -53,15 +53,11 @@ owned_files:
 - src/config/env.ts
 - src/config/token-budget-authorization.ts
 - src/domain/nyxid-catalog-contract.ts
-- src/app.ts
-- src/plugins/write-mode.ts
 - tests/contract/approval-provider-contract.test.ts
 - tests/contract/token-lifecycle-openapi.test.ts
 - tests/contract/nyxid-catalog.test.ts
 - tests/integration/token-lifecycle-prepare-send.test.ts
 - tests/integration/token-dispatch-exactly-once.test.ts
-- tests/integration/runtime-composition.test.ts
-- tests/integration/write-mode-completeness.test.ts
 - tests/provider-contract/token-chain-prerequisite-provider.test.ts
 - tests/unit/token-budget-authorization-adapter.test.ts
 role: implementer
@@ -354,3 +350,13 @@ Run it from the repository root in the assigned WP workspace. Produce one implem
 - 2026-08-06T09:51:10Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
 - 2026-08-06T10:04:23Z – user – shell_pid=82955 – Moved to planned
 - 2026-08-06T10:19:32Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T11:20:16Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Cycle 2 closes production Token cap/runtime prerequisite composition, unified 37-route write gating, identity-safe projections, complete idempotency, and real WP04 exactly-once coverage. Focused/static/provider/security/catalog/PostgreSQL gates pass; full/coverage/docs retain only downstream WP06/WP07 stale 65-to-72 fixtures.
+- 2026-08-06T11:21:34Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T11:42:46Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T11:44:55Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T12:30:48Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Cycle 3 ready at 6a851e7: fresh production prerequisite resolution blocks before WP04 claim on absence/error/drift; exact CreateToken/Hash/current-state proofs and real NyxID non-fallback coverage pass. Focused 211, provider 396, static/build/security/catalog and PostgreSQL 35 pass; full retains only the four documented ownership-external stale fixtures.
+- 2026-08-06T12:31:44Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T12:45:16Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T12:47:37Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T13:09:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Cycle 4 ready at 0384685: canonical AELF owner/issuer comparison, official protobuf Address proxy input, real official provider serialization, and production-composed issue prepare/send revalidation with zero dispatch on owner/address/hash/method/input/drift failures. Focused 221, provider 398, static/build/security/catalog/dependency and fresh PostgreSQL 35 pass; full/coverage retain only four ownership-external stale 65-to-72 fixtures.
+- 2026-08-06T13:10:29Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
