@@ -57,7 +57,6 @@ owned_files:
 - src/adapters/aelf-node-adapter.ts
 - src/schemas/transaction.ts
 - src/services/chain-query-service.ts
-- src/app.ts
 - src/config/write-mode.ts
 - src/plugins/write-mode.ts
 - scripts/live-acceptance.ts

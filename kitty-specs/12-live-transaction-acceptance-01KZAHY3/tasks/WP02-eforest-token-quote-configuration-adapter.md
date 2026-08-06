@@ -30,7 +30,6 @@ create_intent:
 execution_mode: code_change
 model: ''
 owned_files:
-- src/adapters/eforest-adapter.ts
 - src/adapters/eforest-runtime-sdk.ts
 - src/config/domain-providers.ts
 - src/config/provider-endpoints.ts
