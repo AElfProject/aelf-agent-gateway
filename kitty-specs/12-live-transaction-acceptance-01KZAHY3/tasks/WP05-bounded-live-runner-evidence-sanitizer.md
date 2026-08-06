@@ -38,6 +38,7 @@ history: []
 agent_profile: node-norris
 authoritative_surface: scripts/
 create_intent:
+- contracts/live-evidence.schema.json
 - src/domain/live-acceptance.ts
 - src/domain/transaction-effect.ts
 - scripts/live-acceptance.ts

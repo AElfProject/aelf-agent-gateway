@@ -40,7 +40,6 @@ owned_files:
 - tests/unit/domain-intent.test.ts
 - tests/unit/approval-projection.test.ts
 - tests/unit/schema.test.ts
-- tests/contract/approval-provider-contract.test.ts
 - tests/integration/repositories.test.ts
 - tests/integration/repository-contract.test.ts
 - tests/integration/postgres-approval-delivery.test.ts
