@@ -8,6 +8,7 @@ import {
 import { assertDaoOperationPayload, daoOperationKinds, type DaoOperationKind } from "./dao-operation.js";
 import { assertNftOperationPayload, nftOperationKinds, type NftOperationKind } from "./nft-operation.js";
 import {
+  assertNoSecretShapedPublicKeys,
   assertTokenOperationContext,
   assertTokenOperationPayload,
   assertTokenProviderSnapshotBinding,
@@ -75,26 +76,6 @@ export interface DomainIntentMetadata {
 const maxPublicJsonBytes = 65_536;
 const maxPublicJsonDepth = 16;
 const maxPublicJsonNodes = 4_096;
-const forbiddenKeyFragments = [
-  "apikey",
-  "authorization",
-  "cookie",
-  "encryptedsignedtransaction",
-  "guardianproof",
-  "journalencryptionkey",
-  "keystore",
-  "managerkey",
-  "mnemonic",
-  "password",
-  "privatekey",
-  "providerpayload",
-  "rawsignedtransaction",
-  "refreshtoken",
-  "signedtransaction",
-  "signature",
-  "verificationcode",
-  "verificationdocument"
-] as const;
 
 export function createProviderSnapshot(input: ProviderSnapshotInput): ProviderSnapshot {
   assertDomainProvider(input.provider);
@@ -206,6 +187,7 @@ export function assertPersistedDomainIntentMetadata(metadata: DomainIntentMetada
 }
 
 export function canonicalizePublicJson(value: unknown): string {
+  assertNoSecretShapedPublicKeys(value);
   const counter = { nodes: 0 };
   const normalized = normalizePublicJson(value, "$", 0, counter);
   const json = JSON.stringify(normalized);
@@ -241,7 +223,6 @@ function normalizePublicJson(value: unknown, path: string, depth: number, counte
   }
   const normalized = Object.create(null) as PublicJsonObject;
   for (const key of Object.keys(value).sort()) {
-    assertPublicKey(key);
     const entry = value[key];
     if (entry === undefined) {
       throw new Error(`${path}.${key} must not be undefined`);
@@ -249,18 +230,6 @@ function normalizePublicJson(value: unknown, path: string, depth: number, counte
     normalized[key] = normalizePublicJson(entry, `${path}.${key}`, depth + 1, counter);
   }
   return normalized;
-}
-
-function assertPublicKey(key: string): void {
-  const lowercaseKey = key.toLowerCase();
-  const normalized = key.replace(/[^a-z0-9]/giu, "").toLowerCase();
-  if (lowercaseKey === "__proto__" || normalized === "prototype" || normalized === "constructor") {
-    throw new Error(`${key} is forbidden in public JSON`);
-  }
-  const forbidden = forbiddenKeyFragments.find((fragment) => normalized.includes(fragment));
-  if (forbidden !== undefined) {
-    throw new Error(`${key} is forbidden in public JSON because it may contain secret material`);
-  }
 }
 
 function assertProviderSnapshot(snapshot: ProviderSnapshot): void {

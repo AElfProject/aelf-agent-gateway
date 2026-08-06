@@ -146,6 +146,34 @@ export interface TokenProviderBindingSnapshot {
 
 const signedInt64Max = 9_223_372_036_854_775_807n;
 const tdvvNumericChainId = 1_866_392;
+const forbiddenPublicKeyFragments = [
+  "apikey",
+  "authorization",
+  "cookie",
+  "encryptedsignedtransaction",
+  "guardianproof",
+  "journalencryptionkey",
+  "keystore",
+  "managerkey",
+  "mnemonic",
+  "password",
+  "privatekey",
+  "providerpayload",
+  "rawsignedtransaction",
+  "refreshtoken",
+  "signedtransaction",
+  "signature",
+  "verificationcode",
+  "verificationdocument"
+] as const;
+const forbiddenExactPublicKeys = new Set([
+  "accesstoken",
+  "authtoken",
+  "credential",
+  "credentials",
+  "journal",
+  "token"
+]);
 
 const operationContext = {
   TOKEN_SEED_PAYMENT_APPROVE: { chainId: "AELF", workflowStage: "PREREQUISITE" },
@@ -180,6 +208,7 @@ export function assertTokenOperationPayload(
   kind: TokenOperationKind,
   value: PublicJsonObject
 ): asserts value is TokenOperationPayload {
+  assertNoSecretShapedPublicKeys(value);
   switch (kind) {
     case "TOKEN_SEED_PAYMENT_APPROVE":
       assertPaymentApprove(value);
@@ -199,6 +228,70 @@ export function assertTokenOperationPayload(
     default:
       throw new Error("Unsupported Token operation");
   }
+}
+
+export function assertNoSecretShapedPublicKeys(value: unknown): void {
+  inspectPublicKeys(value, undefined, new WeakSet<object>());
+}
+
+function inspectPublicKeys(value: unknown, parentKey: string | undefined, seen: WeakSet<object>): void {
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (seen.has(value)) {
+    throw new Error("Public JSON must not contain cyclic object references");
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      inspectPublicKeys(entry, parentKey, seen);
+    }
+    seen.delete(value);
+    return;
+  }
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    assertPublicKeyAllowed(key, parentKey, value as Record<string, unknown>);
+    inspectPublicKeys(entry, key, seen);
+  }
+  seen.delete(value);
+}
+
+function assertPublicKeyAllowed(
+  key: string,
+  parentKey: string | undefined,
+  container: Readonly<Record<string, unknown>>
+): void {
+  const lowercaseKey = key.toLowerCase();
+  const normalized = normalizePublicKey(key);
+  if (lowercaseKey === "__proto__" || normalized === "prototype" || normalized === "constructor") {
+    throw new Error(`${key} is forbidden in public JSON`);
+  }
+  const normalizedParent = parentKey === undefined ? undefined : normalizePublicKey(parentKey);
+  const isReviewedPublicTokenIdentifier =
+    normalized === "token" &&
+    (
+      normalizedParent === "contracts" ||
+      normalizedParent === "params" ||
+      normalizedParent === "summary" ||
+      normalizedParent === "typedrequest" ||
+      (parentKey === undefined &&
+        container.proposalBasicInfo !== null &&
+        typeof container.proposalBasicInfo === "object" &&
+        (container.entrypoint === "CreateProposal" ||
+          (container.transaction !== null && typeof container.transaction === "object")))
+    );
+  if (
+    (!isReviewedPublicTokenIdentifier && forbiddenExactPublicKeys.has(normalized)) ||
+    forbiddenPublicKeyFragments.some((fragment) => normalized.includes(fragment))
+  ) {
+    throw new Error(
+      `${key} is forbidden in public JSON because it may contain secret material (${parentKey ?? "root"})`
+    );
+  }
+}
+
+function normalizePublicKey(key: string): string {
+  return key.replace(/[^a-z0-9]/giu, "").toLowerCase();
 }
 
 export function assertTokenProviderSnapshotBinding(

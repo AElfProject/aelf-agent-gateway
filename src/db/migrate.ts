@@ -24,6 +24,7 @@ import {
   sqliteExternalApprovalDeliveryIndexStatements,
   type DatabaseColumnDefinition
 } from "./schema.js";
+import { tokenOperationKinds } from "../domain/token-operation.js";
 import {
   createPostgresClient,
   createPostgresRepositoryBundle,
@@ -251,10 +252,7 @@ async function migrateSqliteDomainDispatchTable(db: SqliteDatabase): Promise<voi
   const table = await db.get<{ sql: string | null }>(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tx_dispatches'"
   );
-  if (
-    table?.sql?.includes("TOKEN_SEED_PAYMENT_APPROVE") === true &&
-    table.sql.includes("TOKEN_ISSUE")
-  ) {
+  if (hasCompleteTokenOperationInventory(table?.sql)) {
     return;
   }
 
@@ -290,10 +288,7 @@ async function migrateSqliteDomainIntentTable(db: SqliteDatabase): Promise<void>
   const table = await db.get<{ sql: string | null }>(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'tx_intents'"
   );
-  if (
-    table?.sql?.includes("TOKEN_SEED_PAYMENT_APPROVE") === true &&
-    table.sql.includes("TOKEN_ISSUE")
-  ) {
+  if (hasCompleteTokenOperationInventory(table?.sql)) {
     for (const [column, definition] of sqliteDomainIntentColumns) {
       await ensureSqliteColumn(db, "tx_intents", column, definition);
     }
@@ -346,6 +341,12 @@ async function migrateSqliteDomainIntentTable(db: SqliteDatabase): Promise<void>
   await db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS tx_intents_owner_idempotency_key_idx
     ON tx_intents(owner_nyx_user_id, idempotency_key)
     WHERE idempotency_key IS NOT NULL`);
+}
+
+function hasCompleteTokenOperationInventory(tableSql: string | null | undefined): boolean {
+  return tableSql !== null &&
+    tableSql !== undefined &&
+    tokenOperationKinds.every((operation) => tableSql.includes(`'${operation}'`));
 }
 
 async function ensureNftCollectionTargetWorkflowIndex(db: SqliteDatabase): Promise<void> {
