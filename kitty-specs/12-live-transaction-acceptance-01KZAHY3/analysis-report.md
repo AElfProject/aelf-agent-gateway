@@ -4,7 +4,7 @@ artifact_type: spec-kitty.analysis-report
 command: /spec-kitty.analyze
 mission_slug: 12-live-transaction-acceptance-01KZAHY3
 mission_id: 01KZAHY3SWFZQ8QCY9823MHHX6
-generated_at: '2026-08-06T04:09:52.856753+00:00'
+generated_at: '2026-08-06T05:00:52.712279+00:00'
 analyzer_agent: unknown
 input_artifacts:
   spec.md:
@@ -15,16 +15,16 @@ input_artifacts:
     sha256: 7b7b82127d87d9da034e63a0ba782f325ecddd443e38a6973c63815d93496c64
   tasks.md:
     path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/12-live-transaction-acceptance-01KZAHY3/tasks.md
-    sha256: e55bbe518955d8e4ecfd897d98214d0224d973e02afe22f6f466dc996727aacf
+    sha256: 42431482ffdb617120639bb9e6ee11a3a7d7cffe6fdb4d5873cc48a7c9fccbf9
   charter:
     path: /Users/richardhuang/workspace/aelf-agent-gateway/.kittify/charter/charter.md
     sha256: 76111e5a6c266778ac96ae56b7a21408edaf9e00352f52242463c8b5ec7010e3
 verdict: ready
 issue_counts:
-  low: 0
-  high: 0
-  critical: 0
   medium: 0
+  critical: 0
+  high: 0
+  low: 0
   info: 0
 findings: []
 ---
