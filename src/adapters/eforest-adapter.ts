@@ -238,8 +238,8 @@ export class EforestAdapter {
   }
 
   async getTokenSeedQuote(input: { symbol: string }): Promise<EforestTokenSeedQuote> {
-    if (!/^[A-Z][A-Z0-9]{5,15}$/u.test(input.symbol)) {
-      throw new Error("Token symbol must be an uppercase FT symbol between 6 and 16 characters");
+    if (!/^[A-Z]{1,10}$/u.test(input.symbol)) {
+      throw new Error("Token symbol must be an uppercase FT symbol between 1 and 10 letters");
     }
     const token = this.requireTokenQuoteConfig();
     if (this.options.sdk.getTokenSeedQuote === undefined) {

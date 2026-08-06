@@ -82,14 +82,41 @@ describe("eForest FT SEED quote provider contract", () => {
     ).rejects.toBeInstanceOf(DomainReadProviderError);
   });
 
-  it.each(["abcDEF", "ABCDE", "ABCDEFGHIJKLMNOPQ", "1ABCDE", "ABC-DEF", " ABCDEF "])(
-    "rejects invalid FT symbol %j before provider I/O",
-    async (invalidSymbol) => {
+  it.each(["A", "ABCDEFGHIJ"])(
+    "accepts the live provider FT symbol length boundary %j",
+    async (validSymbol) => {
+      const quoteRead = vi.fn(async (_apiBaseUrl: string, requestedSymbol: string) =>
+        availablePayload({ symbol: requestedSymbol })
+      );
+      const adapter = createAdapter(quoteRead);
+
+      await expect(adapter.getTokenSeedQuote({ symbol: validSymbol })).resolves.toMatchObject({
+        symbol: validSymbol,
+        tokenType: "FT"
+      });
+      expect(quoteRead).toHaveBeenCalledOnce();
+      expect(quoteRead).toHaveBeenCalledWith(
+        "https://forest.example/api/",
+        validSymbol,
+        "FT"
+      );
+    }
+  );
+
+  it.each([
+    ["a digit", "ABCDE1"],
+    ["eleven letters", "ABCDEFGHIJK"],
+    ["lowercase letters", "abcDEF"],
+    ["punctuation", "ABC-DEF"],
+    ["surrounding whitespace", " ABCDEF "]
+  ])(
+    "rejects an FT symbol with %s (%j) before the SDK call",
+    async (_reason, invalidSymbol) => {
       const quoteRead = vi.fn(async () => availablePayload());
       const adapter = createAdapter(quoteRead);
 
       await expect(adapter.getTokenSeedQuote({ symbol: invalidSymbol })).rejects.toThrow(
-        /uppercase FT symbol/u
+        /uppercase FT symbol between 1 and 10 letters/u
       );
       expect(quoteRead).not.toHaveBeenCalled();
     }
