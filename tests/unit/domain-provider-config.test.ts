@@ -49,6 +49,17 @@ describe("domain provider configuration", () => {
         chains: {
           AELF: { writeEnabled: false },
           tDVV: { writeEnabled: false }
+        },
+        token: {
+          quoteEnabled: false,
+          tokenType: "FT",
+          paymentSymbol: "ELF",
+          quoteTtlMs: 60_000,
+          providerPackageVersion: "0.4.3",
+          chains: {
+            AELF: { writeEnabled: false },
+            tDVV: { writeEnabled: false }
+          }
         }
       }
     });
@@ -193,6 +204,156 @@ describe("domain provider configuration", () => {
     ).toEqual({ ELF: tinyAmount });
   });
 
+  it("loads quote-only Token lifecycle configuration without approving a write or budget", () => {
+    const config = loadDomainProviderConfig(tokenLifecycleEnv());
+
+    expect(config.eforest.token).toEqual({
+      quoteEnabled: true,
+      tokenType: "FT",
+      paymentSymbol: "ELF",
+      quoteTtlMs: 45_000,
+      providerPackageVersion: "0.4.3",
+      chains: {
+        AELF: {
+          writeEnabled: false,
+          contracts: {
+            multiToken: address("K", "AELF"),
+            symbolRegister: address("L", "AELF"),
+            tokenAdapter: address("M", "AELF"),
+            proxy: address("N", "AELF")
+          }
+        },
+        tDVV: {
+          writeEnabled: false,
+          contracts: {
+            multiToken: address("O", "tDVV"),
+            proxy: address("P", "tDVV")
+          }
+        }
+      },
+      contractSet: {
+        schemaVersion: 1,
+        provider: "eforest",
+        providerPackageVersion: "0.4.3",
+        apiBaseUrl: "https://forest.example/api/",
+        tokenType: "FT",
+        paymentSymbol: "ELF",
+        quoteTtlMs: 45_000,
+        chains: {
+          AELF: {
+            rpcUrl: "https://aelf-node.example/rpc/",
+            contracts: {
+              multiToken: address("K", "AELF"),
+              symbolRegister: address("L", "AELF"),
+              tokenAdapter: address("M", "AELF"),
+              proxy: address("N", "AELF")
+            }
+          },
+          tDVV: {
+            rpcUrl: "https://tdvv-node.example/rpc/",
+            contracts: {
+              multiToken: address("O", "tDVV"),
+              proxy: address("P", "tDVV")
+            }
+          }
+        }
+      }
+    });
+    expect(config.eforest.chains).toEqual({
+      AELF: { writeEnabled: false },
+      tDVV: { writeEnabled: false }
+    });
+    expect(JSON.stringify(config.eforest.token)).not.toMatch(/budget|cap|maxPayment/iu);
+  });
+
+  it("canonicalizes Token provider endpoint identity before contract-set binding", () => {
+    const canonical = loadDomainProviderConfig(tokenLifecycleEnv()).eforest.token.contractSet;
+    const withTrailingSlashes = loadDomainProviderConfig(tokenLifecycleEnv({
+      EFOREST_API_BASE_URL: "https://forest.example/api///",
+      AELF_NODE_AELF_RPC_URL: "https://aelf-node.example/rpc///",
+      AELF_NODE_TDVV_RPC_URL: "https://tdvv-node.example/rpc///"
+    })).eforest.token.contractSet;
+
+    expect(withTrailingSlashes).toEqual(canonical);
+  });
+
+  it("enables Token writes only through explicit per-chain flags with the exact contract set", () => {
+    const token = loadDomainProviderConfig(tokenLifecycleEnv({
+      EFOREST_TOKEN_WRITE_ENABLED_AELF: "true",
+      EFOREST_TOKEN_WRITE_ENABLED_TDVV: "true"
+    })).eforest.token;
+
+    expect(token.chains.AELF.writeEnabled).toBe(true);
+    expect(token.chains.tDVV.writeEnabled).toBe(true);
+    expect(token.chains.AELF.contracts).toEqual(token.contractSet?.chains.AELF.contracts);
+    expect(token.chains.tDVV.contracts).toEqual(token.contractSet?.chains.tDVV.contracts);
+  });
+
+  it.each([
+    [
+      "missing endpoints and contracts",
+      {
+        EFOREST_PROVIDER_ENABLED: "true",
+        EFOREST_API_BASE_URL: "https://forest.example/api",
+        EFOREST_TOKEN_QUOTE_ENABLED: "true"
+      },
+      /AELF_NODE_AELF_RPC_URL is required.*AELF_NODE_TDVV_RPC_URL is required.*EFOREST_TOKEN_AELF_MULTITOKEN_CONTRACT is required.*EFOREST_TOKEN_TDVV_PROXY_CONTRACT is required/su
+    ],
+    [
+      "write enablement without quote enablement",
+      tokenLifecycleEnv({ EFOREST_TOKEN_QUOTE_ENABLED: "false", EFOREST_TOKEN_WRITE_ENABLED_AELF: "true" }),
+      /EFOREST_TOKEN_QUOTE_ENABLED must be true when Token writes are enabled/u
+    ],
+    [
+      "a partial AELF contract set",
+      tokenLifecycleEnv({
+        EFOREST_TOKEN_AELF_TOKEN_ADAPTER_CONTRACT: undefined,
+        EFOREST_TOKEN_WRITE_ENABLED_AELF: "true"
+      }),
+      /EFOREST_TOKEN_AELF_TOKEN_ADAPTER_CONTRACT is required/u
+    ],
+    [
+      "a partial tDVV contract set",
+      tokenLifecycleEnv({
+        EFOREST_TOKEN_TDVV_PROXY_CONTRACT: undefined,
+        EFOREST_TOKEN_WRITE_ENABLED_TDVV: "true"
+      }),
+      /EFOREST_TOKEN_TDVV_PROXY_CONTRACT is required/u
+    ],
+    [
+      "a chain-suffixed address for the wrong chain",
+      tokenLifecycleEnv({ EFOREST_TOKEN_AELF_SYMBOL_REGISTER_CONTRACT: address("Q", "tDVV") }),
+      /EFOREST_TOKEN_AELF_SYMBOL_REGISTER_CONTRACT.*does not match requested chain AELF/u
+    ],
+    [
+      "a shared ordinary RPC endpoint",
+      tokenLifecycleEnv({ AELF_NODE_TDVV_RPC_URL: "https://aelf-node.example/rpc" }),
+      /AELF and tDVV ordinary RPC URLs must be distinct/u
+    ],
+    [
+      "a credential-bearing chain endpoint",
+      tokenLifecycleEnv({ AELF_NODE_AELF_RPC_URL: "https://user:password@aelf-node.example/rpc" }),
+      /AELF_NODE_AELF_RPC_URL must not contain URL credentials/u
+    ],
+    [
+      "an unreviewed token type",
+      tokenLifecycleEnv({ EFOREST_TOKEN_TYPE: "NFT" }),
+      /EFOREST_TOKEN_TYPE must be FT/u
+    ],
+    [
+      "an unreviewed payment symbol",
+      tokenLifecycleEnv({ EFOREST_TOKEN_PAYMENT_SYMBOL: "USDT" }),
+      /EFOREST_TOKEN_PAYMENT_SYMBOL must be ELF/u
+    ],
+    [
+      "an oversized quote TTL",
+      tokenLifecycleEnv({ EFOREST_TOKEN_QUOTE_TTL_MS: "300001" }),
+      /EFOREST_TOKEN_QUOTE_TTL_MS must be between 1000 and 300000/u
+    ]
+  ] as const)("fails closed for unsafe Token lifecycle configuration: %s", (_label, env, error) => {
+    expect(() => loadDomainProviderConfig(env)).toThrow(error);
+  });
+
   it("enforces domain configuration through the production runtime composition", () => {
     expect(() =>
       loadRuntimeConfig({
@@ -257,3 +418,23 @@ describe("domain provider configuration", () => {
     expect(() => loadDomainProviderConfig(env)).toThrow(error);
   });
 });
+
+function tokenLifecycleEnv(
+  overrides: Record<string, string | undefined> = {}
+): Record<string, string | undefined> {
+  return {
+    EFOREST_PROVIDER_ENABLED: "true",
+    EFOREST_API_BASE_URL: "https://forest.example/api",
+    EFOREST_TOKEN_QUOTE_ENABLED: "true",
+    EFOREST_TOKEN_QUOTE_TTL_MS: "45000",
+    AELF_NODE_AELF_RPC_URL: "https://aelf-node.example/rpc",
+    AELF_NODE_TDVV_RPC_URL: "https://tdvv-node.example/rpc",
+    EFOREST_TOKEN_AELF_MULTITOKEN_CONTRACT: address("K", "AELF"),
+    EFOREST_TOKEN_AELF_SYMBOL_REGISTER_CONTRACT: address("L", "AELF"),
+    EFOREST_TOKEN_AELF_TOKEN_ADAPTER_CONTRACT: address("M", "AELF"),
+    EFOREST_TOKEN_AELF_PROXY_CONTRACT: address("N", "AELF"),
+    EFOREST_TOKEN_TDVV_MULTITOKEN_CONTRACT: address("O", "tDVV"),
+    EFOREST_TOKEN_TDVV_PROXY_CONTRACT: address("P", "tDVV"),
+    ...overrides
+  };
+}
