@@ -1,6 +1,8 @@
 {
+  "accept_commit": "b6761dd6ce8fd0f3a306775ae4889abe0056ac82",
   "acceptance_history": [
     {
+      "accept_commit": "b6761dd6ce8fd0f3a306775ae4889abe0056ac82",
       "acceptance_mode": "pr",
       "accepted_at": "2026-08-06T00:37:56.194231+00:00",
       "accepted_by": "codex",
