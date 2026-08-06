@@ -20,7 +20,9 @@
         "tests/integration/postgres-approval-delivery.test.ts",
         "tests/integration/repositories.test.ts",
         "tests/integration/repository-contract.test.ts",
+        "tests/unit/approval-projection.test.ts",
         "tests/unit/domain-intent.test.ts",
+        "tests/unit/schema.test.ts",
         "tests/unit/token-operation-policy.test.ts"
       ],
       "predicted_surfaces": [
