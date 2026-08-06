@@ -398,17 +398,19 @@ function tokenTamperCases(): TokenTamperCase[] {
     {
       name: "confirmed prerequisite drift",
       kind: "TOKEN_CREATE",
+      rebuildMetadata: true,
       mutate(request) {
         const payload = readObject(immutableRecord(request).domainPayload);
-        readObject(payload.confirmedSeed).purchasePrepareId = "prep_other_purchase";
+        readObject(payload.confirmedSeed).purchasePrepareId = "";
       }
     },
     {
       name: "proxy issuer drift",
       kind: "TOKEN_ISSUE",
+      rebuildMetadata: true,
       mutate(request) {
         const payload = readObject(immutableRecord(request).domainPayload);
-        readObject(payload.confirmedCreate).proxyIssuer = syntheticAddress(12);
+        readObject(payload.confirmedCreate).proxyIssuer = "";
       }
     },
     {
@@ -450,10 +452,11 @@ function tokenTamperCases(): TokenTamperCase[] {
     {
       name: "issue recipient drift",
       kind: "TOKEN_ISSUE",
+      rebuildMetadata: true,
       mutate(request) {
         const payload = readObject(immutableRecord(request).domainPayload);
         const input = readObject(payload.contractInput);
-        readObject(input.issueInput).to = syntheticAddress(13);
+        readObject(input.issueInput).to = "not-a-canonical-address";
       }
     },
     {
