@@ -1,4 +1,8 @@
 import { redactSecrets } from "../domain/secret-redaction.js";
+import {
+  projectAelfConfirmedTransactionEffect,
+  type ConfirmedTransactionEffect
+} from "../domain/transaction-effect.js";
 import type { ChainId } from "../schemas/common.js";
 import {
   createAelfNodeRoutingConfig,
@@ -37,6 +41,7 @@ export interface AelfTransactionResult {
   from?: string;
   to?: string;
   errorMessage?: string;
+  transactionEffect?: ConfirmedTransactionEffect;
   rawDetails: Record<string, unknown>;
 }
 
@@ -339,10 +344,12 @@ export function createHttpAelfNodeAdapterFromEnv(
 function mapTransactionResult(input: AelfTransactionResultInput, payload: unknown): AelfTransactionResult {
   const record = toProviderRecord(payload);
   const transaction = readRecord(record, "Transaction", "transaction");
+  const txId = readString(record, "txId", "transactionId", "TransactionId") ?? input.txId;
+  const status = normalizeTransactionResultStatus(readString(record, "status", "Status"));
   const result: AelfTransactionResult = {
     chainId: input.chainId,
-    txId: readString(record, "txId", "transactionId", "TransactionId") ?? input.txId,
-    status: normalizeTransactionResultStatus(readString(record, "status", "Status")),
+    txId,
+    status,
     rawDetails: toRedactedRecord(payload)
   };
 
@@ -351,6 +358,9 @@ function mapTransactionResult(input: AelfTransactionResultInput, payload: unknow
   assignIfPresent(result, "from", readString(record, "from", "From") ?? readString(transaction, "from", "From"));
   assignIfPresent(result, "to", readString(record, "to", "To") ?? readString(transaction, "to", "To"));
   assignIfPresent(result, "errorMessage", readString(record, "error", "Error", "errorMessage", "ErrorMessage"));
+  if (status === "CONFIRMED") {
+    assignIfPresent(result, "transactionEffect", projectAelfConfirmedTransactionEffect(txId, payload));
+  }
 
   return result;
 }

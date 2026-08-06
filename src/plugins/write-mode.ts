@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import type { GatewayWriteMode } from "../config/write-mode.js";
+import type { GatewayWriteDomain, GatewayWriteMode } from "../config/write-mode.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 
 export const guardedMutationRouteKeys = Object.freeze([
@@ -44,17 +44,50 @@ export const guardedMutationRouteKeys = Object.freeze([
 
 const guardedMutationRoutes: ReadonlySet<string> = new Set(guardedMutationRouteKeys);
 
+const sharedMutationRoutes = new Set<string>([
+  "POST /approvals/:approvalId",
+  "POST /approvals/:approvalId/decision"
+]);
+
+const providerMutationDomains: Readonly<Record<string, GatewayWriteDomain>> = Object.freeze({
+  "POST /defi/awaken/swaps/prepare": "AWAKEN",
+  "POST /defi/awaken/swaps/send": "AWAKEN",
+  "POST /dao/proposals/prepare": "DAO",
+  "POST /dao/proposals/send": "DAO",
+  "POST /dao/votes/prepare": "DAO",
+  "POST /dao/votes/send": "DAO",
+  "POST /nfts/collections/prepare": "EFOREST",
+  "POST /nfts/collections/send": "EFOREST",
+  "POST /nfts/items/prepare": "EFOREST",
+  "POST /nfts/items/send": "EFOREST",
+  "POST /nfts/listings/prepare": "EFOREST",
+  "POST /nfts/listings/send": "EFOREST",
+  "POST /nfts/purchases/prepare": "EFOREST",
+  "POST /nfts/purchases/send": "EFOREST",
+  "POST /nfts/transfers/prepare": "EFOREST",
+  "POST /nfts/transfers/send": "EFOREST",
+  "POST /tokens/seeds/purchase/prepare": "EFOREST",
+  "POST /tokens/seeds/purchase/send": "EFOREST",
+  "POST /tokens/create/prepare": "EFOREST",
+  "POST /tokens/create/send": "EFOREST",
+  "POST /tokens/issues/prepare": "EFOREST",
+  "POST /tokens/issues/send": "EFOREST"
+});
+
 export async function registerWriteModePlugin(
   app: FastifyInstance,
-  mode: GatewayWriteMode
+  mode: GatewayWriteMode,
+  activeDomain?: GatewayWriteDomain | null
 ): Promise<void> {
   app.addHook("onRequest", async (request) => {
-    if (mode === "enabled") {
-      return;
-    }
-
     const routeKey = `${request.method} ${request.routeOptions.url}`;
-    if (guardedMutationRoutes.has(routeKey)) {
+    if (!guardedMutationRoutes.has(routeKey)) return;
+    const routeDomain = providerMutationDomains[routeKey] ?? "CORE";
+    const allowed = mode === "enabled" && (
+      activeDomain === undefined ||
+      (activeDomain !== null && (sharedMutationRoutes.has(routeKey) || routeDomain === activeDomain))
+    );
+    if (!allowed) {
       throw new GatewayHttpError("Gateway writes are temporarily disabled", {
         code: "WRITES_DISABLED",
         statusCode: 423,

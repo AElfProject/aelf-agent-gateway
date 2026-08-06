@@ -26,6 +26,18 @@ export const coverageThresholds = {
   "src/domain/secret-redaction.ts": {
     lines: 95,
     branches: 90
+  },
+  "scripts/live-acceptance.ts": {
+    lines: 95,
+    branches: 90
+  },
+  "scripts/publish-live-evidence.ts": {
+    lines: 95,
+    branches: 90
+  },
+  "src/domain/live-acceptance.ts": {
+    lines: 95,
+    branches: 90
   }
 };
 
