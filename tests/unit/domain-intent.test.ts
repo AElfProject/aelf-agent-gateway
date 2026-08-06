@@ -24,7 +24,12 @@ describe("domain intent canonical model", () => {
       "NFT_LIST",
       "NFT_BUY_APPROVE",
       "NFT_BUY",
-      "NFT_TRANSFER"
+      "NFT_TRANSFER",
+      "TOKEN_SEED_PAYMENT_APPROVE",
+      "TOKEN_SEED_PURCHASE",
+      "TOKEN_SEED_APPROVE",
+      "TOKEN_CREATE",
+      "TOKEN_ISSUE"
     ]);
   });
 
@@ -404,7 +409,325 @@ describe("domain intent canonical model", () => {
 
     expect(assertPersistedDomainIntentMetadata(metadata)).toEqual(metadata);
   });
+
+  it("binds each Token stage to one exact chain, workflow stage, and eforest snapshot", () => {
+    const cases = [
+      ["TOKEN_SEED_PAYMENT_APPROVE", "AELF", "PREREQUISITE", tokenPaymentApprovePayload(), tokenAelfQuoteSnapshot()],
+      ["TOKEN_SEED_PURCHASE", "AELF", "TARGET", tokenSeedPurchasePayload(), tokenAelfQuoteSnapshot()],
+      ["TOKEN_SEED_APPROVE", "AELF", "PREREQUISITE", tokenSeedApprovePayload(), tokenAelfCreateSnapshot()],
+      ["TOKEN_CREATE", "AELF", "TARGET", tokenCreatePayload(), tokenAelfCreateSnapshot()],
+      ["TOKEN_ISSUE", "tDVV", "TARGET", tokenIssuePayload(), tokenTdvvIssueSnapshot()]
+    ] as const;
+
+    for (const [kind, chainId, workflowStage, payload, providerSnapshot] of cases) {
+      const metadata = buildDomainIntentMetadata({
+        kind,
+        chainId,
+        workflowId: `workflow-${kind.toLowerCase()}`,
+        workflowStage,
+        payload,
+        summary: { action: kind, chainId },
+        providerSnapshot
+      });
+      expect(metadata).toMatchObject({ domainKind: kind, chainId, workflowStage });
+      expect(assertPersistedDomainIntentMetadata(metadata)).toEqual(metadata);
+    }
+
+    expect(() =>
+      buildDomainIntentMetadata({
+        kind: "TOKEN_CREATE",
+        chainId: "tDVV",
+        workflowId: "workflow-token-create",
+        workflowStage: "TARGET",
+        payload: tokenCreatePayload(),
+        summary: { action: "TOKEN_CREATE" },
+        providerSnapshot: tokenTdvvIssueSnapshot()
+      })
+    ).toThrow(/AELF/iu);
+    expect(() =>
+      buildDomainIntentMetadata({
+        kind: "TOKEN_SEED_APPROVE",
+        chainId: "AELF",
+        workflowId: "workflow-token-create",
+        workflowStage: "TARGET",
+        payload: tokenSeedApprovePayload(),
+        summary: { action: "TOKEN_SEED_APPROVE" },
+        providerSnapshot: tokenAelfCreateSnapshot()
+      })
+    ).toThrow(/PREREQUISITE/iu);
+  });
+
+  it("canonically binds Token quote, cap, contracts, chains, and prerequisite evidence", () => {
+    const payload = tokenSeedPurchasePayload();
+    const snapshot = tokenAelfQuoteSnapshot();
+    const first = buildDomainIntentMetadata({
+      kind: "TOKEN_SEED_PURCHASE",
+      chainId: "AELF",
+      workflowId: "workflow-token-purchase",
+      workflowStage: "TARGET",
+      payload,
+      summary: { maxPayment: "2 ELF", symbol: "AGENT" },
+      providerSnapshot: snapshot
+    });
+    const second = buildDomainIntentMetadata({
+      providerSnapshot: snapshot,
+      summary: { symbol: "AGENT", maxPayment: "2 ELF" },
+      payload: {
+        paymentApprovalPrepareId: "prep_token_seed_payment_approve",
+        contractSetHash: tokenContractSetHash,
+        quoteExpiresAt: expiresAt,
+        quotedAt: observedAt,
+        quoteId: tokenQuoteId,
+        issueTo: "ELF_ISSUE_TO_AELF",
+        maxPayment: "2",
+        paymentDecimals: 8,
+        paymentAmount: "2",
+        priceSymbol: "ELF",
+        symbol: "AGENT",
+        contractInput: { issueTo: "ELF_ISSUE_TO_AELF", symbol: "AGENT" },
+        method: "Buy",
+        contract: "ELF_SYMBOL_REGISTER_AELF"
+      },
+      workflowStage: "TARGET",
+      workflowId: "workflow-token-purchase",
+      chainId: "AELF",
+      kind: "TOKEN_SEED_PURCHASE"
+    });
+    expect(second).toEqual(first);
+
+    const widerCapSnapshot = tokenAelfQuoteSnapshot({ maxPayment: "3" });
+    const widerCap = buildDomainIntentMetadata({
+      kind: "TOKEN_SEED_PURCHASE",
+      chainId: "AELF",
+      workflowId: "workflow-token-purchase",
+      workflowStage: "TARGET",
+      payload: { ...payload, maxPayment: "3" },
+      summary: { maxPayment: "3 ELF", symbol: "AGENT" },
+      providerSnapshot: widerCapSnapshot
+    });
+    expect(widerCap.payloadHash).not.toBe(first.payloadHash);
+
+    expect(() =>
+      buildDomainIntentMetadata({
+        kind: "TOKEN_SEED_PURCHASE",
+        chainId: "AELF",
+        workflowId: "workflow-token-purchase",
+        workflowStage: "TARGET",
+        payload: { ...payload, contract: "ELF_UNREVIEWED_SYMBOL_REGISTER" },
+        summary: { symbol: "AGENT" },
+        providerSnapshot: snapshot
+      })
+    ).toThrow(/reviewed.*contract|snapshot/iu);
+
+    const create = buildDomainIntentMetadata({
+      kind: "TOKEN_CREATE",
+      chainId: "AELF",
+      workflowId: "workflow-token-create",
+      workflowStage: "TARGET",
+      payload: tokenCreatePayload(),
+      summary: { action: "Create Token" },
+      providerSnapshot: tokenAelfCreateSnapshot()
+    });
+    const changedEvidence = tokenCreatePayload();
+    changedEvidence.confirmedSeed = {
+      ...(changedEvidence.confirmedSeed as PublicJsonObject),
+      purchaseTxId: "tx_token_seed_purchase_changed"
+    };
+    const changed = buildDomainIntentMetadata({
+      kind: "TOKEN_CREATE",
+      chainId: "AELF",
+      workflowId: "workflow-token-create",
+      workflowStage: "TARGET",
+      payload: changedEvidence,
+      summary: { action: "Create Token" },
+      providerSnapshot: tokenAelfCreateSnapshot()
+    });
+    expect(changed.payloadHash).not.toBe(create.payloadHash);
+
+    expect(() =>
+      assertPersistedDomainIntentMetadata({
+        ...create,
+        domainPayloadJson: create.domainPayloadJson.replace("SEED-321", "SEED-322")
+      })
+    ).toThrow(/confirmed SEED|payload hash/iu);
+    expect(() =>
+      assertPersistedDomainIntentMetadata({
+        ...create,
+        providerSnapshotJson: create.providerSnapshotJson.replace("ELF_TOKEN_ADAPTER_AELF", "ELF_EVIL_AELF")
+      })
+    ).toThrow(/snapshot digest/iu);
+  });
 });
+
+const tokenContractSetHash = "a".repeat(64);
+const tokenQuoteId = "b".repeat(64);
+
+function tokenPaymentApprovePayload(): PublicJsonObject {
+  return {
+    contract: "ELF_MULTI_TOKEN_AELF",
+    method: "Approve",
+    contractInput: { symbol: "ELF", spender: "ELF_SYMBOL_REGISTER_AELF", amount: "200000000" },
+    symbol: "ELF",
+    spender: "ELF_SYMBOL_REGISTER_AELF",
+    amount: "2",
+    decimals: 8,
+    rawAmount: "200000000",
+    maxPayment: "2",
+    quoteId: tokenQuoteId,
+    quoteExpiresAt: expiresAt,
+    contractSetHash: tokenContractSetHash
+  };
+}
+
+function tokenSeedPurchasePayload(): PublicJsonObject {
+  return {
+    contract: "ELF_SYMBOL_REGISTER_AELF",
+    method: "Buy",
+    contractInput: { symbol: "AGENT", issueTo: "ELF_ISSUE_TO_AELF" },
+    symbol: "AGENT",
+    priceSymbol: "ELF",
+    paymentAmount: "2",
+    paymentDecimals: 8,
+    maxPayment: "2",
+    issueTo: "ELF_ISSUE_TO_AELF",
+    quoteId: tokenQuoteId,
+    quotedAt: observedAt,
+    quoteExpiresAt: expiresAt,
+    contractSetHash: tokenContractSetHash,
+    paymentApprovalPrepareId: "prep_token_seed_payment_approve"
+  };
+}
+
+function tokenSeedApprovePayload(): PublicJsonObject {
+  return {
+    contract: "ELF_MULTI_TOKEN_AELF",
+    method: "Approve",
+    contractInput: { symbol: "SEED-321", spender: "ELF_TOKEN_ADAPTER_AELF", amount: "1" },
+    confirmedSeed: tokenConfirmedSeed(),
+    spender: "ELF_TOKEN_ADAPTER_AELF",
+    maxSeedAmount: "1",
+    contractSetHash: tokenContractSetHash
+  };
+}
+
+function tokenCreatePayload(): PublicJsonObject {
+  return {
+    contract: "ELF_TOKEN_ADAPTER_AELF",
+    method: "CreateToken",
+    contractInput: {
+      symbol: "AGENT",
+      tokenName: "Agent Token",
+      seedSymbol: "SEED-321",
+      totalSupply: "1000000000000000000",
+      decimals: 8,
+      owner: "ELF_OWNER_AELF",
+      issuer: "ELF_PROXY_ISSUER_AELF",
+      isBurnable: true,
+      issueChainId: 1_866_392,
+      externalInfo: { value: { website: "https://example.invalid/token" } }
+    },
+    confirmedSeed: tokenConfirmedSeed(),
+    issueChain: "tDVV",
+    contractSetHash: tokenContractSetHash
+  };
+}
+
+function tokenIssuePayload(): PublicJsonObject {
+  return {
+    contract: "ELF_PROXY_ACCOUNT_tDVV",
+    method: "ForwardCall",
+    contractInput: {
+      proxyAccountHash: "c".repeat(64),
+      contractAddress: "ELF_MULTI_TOKEN_tDVV",
+      methodName: "Issue",
+      issueInput: {
+        symbol: "AGENT",
+        amount: "500000000000000000",
+        memo: "Initial bounded issue",
+        to: "ELF_RECIPIENT_tDVV"
+      }
+    },
+    confirmedCreate: {
+      chainId: "tDVV",
+      createPrepareId: "prep_token_create",
+      createTxId: "tx_token_create",
+      symbol: "AGENT",
+      proxyIssuer: "ELF_PROXY_ISSUER_tDVV",
+      proxyAccountHash: "c".repeat(64),
+      totalSupply: "1000000000000000000"
+    },
+    maxIssueAmount: "500000000000000000",
+    contractSetHash: tokenContractSetHash
+  };
+}
+
+function tokenConfirmedSeed(): PublicJsonObject {
+  return {
+    chainId: "AELF",
+    purchasePrepareId: "prep_token_seed_purchase",
+    purchaseTxId: "tx_token_seed_purchase",
+    seedSymbol: "SEED-321",
+    tokenSymbol: "AGENT"
+  };
+}
+
+function tokenAelfQuoteSnapshot(overrides: { maxPayment?: string } = {}) {
+  return createProviderSnapshot({
+    provider: "eforest",
+    packageVersion: "0.4.3",
+    chainId: "AELF",
+    contracts: {
+      multiToken: "ELF_MULTI_TOKEN_AELF",
+      symbolRegister: "ELF_SYMBOL_REGISTER_AELF",
+      tokenAdapter: "ELF_TOKEN_ADAPTER_AELF"
+    },
+    observedAt,
+    expiresAt,
+    quote: {
+      quoteId: tokenQuoteId,
+      contractSetHash: tokenContractSetHash,
+      maxPayment: overrides.maxPayment ?? "2",
+      symbol: "AGENT",
+      tokenType: "FT",
+      status: "AVAILABLE",
+      priceSymbol: "ELF",
+      priceAmount: "2",
+      quotedAt: observedAt,
+      expiresAt
+    }
+  });
+}
+
+function tokenAelfCreateSnapshot() {
+  return createProviderSnapshot({
+    provider: "eforest",
+    packageVersion: "0.4.3",
+    chainId: "AELF",
+    contracts: {
+      multiToken: "ELF_MULTI_TOKEN_AELF",
+      symbolRegister: "ELF_SYMBOL_REGISTER_AELF",
+      tokenAdapter: "ELF_TOKEN_ADAPTER_AELF"
+    },
+    observedAt,
+    expiresAt,
+    simulation: { contractSetHash: tokenContractSetHash, succeeded: true }
+  });
+}
+
+function tokenTdvvIssueSnapshot() {
+  return createProviderSnapshot({
+    provider: "eforest",
+    packageVersion: "0.4.3",
+    chainId: "tDVV",
+    contracts: {
+      multiToken: "ELF_MULTI_TOKEN_tDVV",
+      proxyAccount: "ELF_PROXY_ACCOUNT_tDVV"
+    },
+    observedAt,
+    expiresAt,
+    simulation: { contractSetHash: tokenContractSetHash, succeeded: true }
+  });
+}
 
 function awakenSnapshot() {
   return createProviderSnapshot({

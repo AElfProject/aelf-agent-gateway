@@ -7,6 +7,14 @@ import {
 } from "./awaken-swap.js";
 import { assertDaoOperationPayload, daoOperationKinds, type DaoOperationKind } from "./dao-operation.js";
 import { assertNftOperationPayload, nftOperationKinds, type NftOperationKind } from "./nft-operation.js";
+import {
+  assertTokenOperationContext,
+  assertTokenOperationPayload,
+  assertTokenProviderSnapshotBinding,
+  tokenOperationKinds,
+  type TokenOperationKind,
+  type TokenOperationPayload
+} from "./token-operation.js";
 import type { ChainId } from "../db/schema.js";
 
 export type PublicJsonPrimitive = string | number | boolean | null;
@@ -18,7 +26,8 @@ export interface PublicJsonObject {
 export const domainIntentKinds = [
   ...awakenSwapOperationKinds,
   ...daoOperationKinds,
-  ...nftOperationKinds
+  ...nftOperationKinds,
+  ...tokenOperationKinds
 ] as const;
 export const domainProviders = ["awaken", "tomorrowdao", "eforest"] as const;
 export const domainWorkflowStages = ["PREREQUISITE", "TARGET"] as const;
@@ -120,6 +129,14 @@ export function buildDomainIntentMetadata(input: BuildDomainIntentMetadataInput)
   if (input.workflowStage === "PREREQUISITE" && workflowId === null) {
     throw new Error("PREREQUISITE domain intents require workflowId");
   }
+  if (tokenOperationKinds.includes(input.kind as TokenOperationKind)) {
+    assertTokenOperationContext(
+      input.kind as TokenOperationKind,
+      input.chainId,
+      input.workflowStage,
+      workflowId
+    );
+  }
   assertProviderSnapshot(input.providerSnapshot);
   if (input.providerSnapshot.chainId !== input.chainId) {
     throw new Error("Provider snapshot chainId must match domain intent chainId");
@@ -128,6 +145,13 @@ export function buildDomainIntentMetadata(input: BuildDomainIntentMetadataInput)
 
   const normalizedPayload = parseCanonicalObject(canonicalizePublicJson(input.payload), "payload");
   assertOperationPayload(input.kind, normalizedPayload);
+  if (tokenOperationKinds.includes(input.kind as TokenOperationKind)) {
+    assertTokenProviderSnapshotBinding(
+      input.kind as TokenOperationKind,
+      normalizedPayload as TokenOperationPayload,
+      input.providerSnapshot
+    );
+  }
   const domainPayloadJson = canonicalizePublicJson(normalizedPayload);
   const summaryJson = canonicalizePublicJson(input.summary);
   const providerSnapshotJson = canonicalizePublicJson(input.providerSnapshot);
@@ -287,7 +311,11 @@ function assertOperationPayload(kind: DomainIntentKind, payload: PublicJsonObjec
     assertDaoOperationPayload(kind as DaoOperationKind, payload);
     return;
   }
-  assertNftOperationPayload(kind as NftOperationKind, payload);
+  if (nftOperationKinds.includes(kind as NftOperationKind)) {
+    assertNftOperationPayload(kind as NftOperationKind, payload);
+    return;
+  }
+  assertTokenOperationPayload(kind as TokenOperationKind, payload);
 }
 
 function assertProviderMatchesKind(kind: DomainIntentKind, provider: DomainProvider): void {
