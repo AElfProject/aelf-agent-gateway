@@ -329,7 +329,7 @@ Turn the untrusted provider result into the exact Gateway-owned Token Seed Quote
 1. Add a dedicated `getTokenSeedQuote` operation to `EforestAdapter`.
    - Use the WP01 Token quote type/value object when available.
    - Keep the method separate from NFT `getPriceQuote`; do not overload one operation with incompatible semantics.
-   - Validate input against `^[A-Z][A-Z0-9]{5,15}$` before provider I/O.
+   - Validate input against the provider-verified `^[A-Z]{1,10}$` contract before provider I/O.
 2. Normalize the provider response defensively.
    - Require a record and exact requested symbol.
    - Normalize provider status according to the reviewed `0/1/2/unknown` mapping.
