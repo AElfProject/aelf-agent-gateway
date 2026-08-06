@@ -355,7 +355,10 @@ export class EoaWorkerProvider {
     let signed: PreparedSignedTransaction;
     try {
       signed = await this.options.sdk.prepareSignedTransaction(request);
-    } catch {
+    } catch (error) {
+      if (error instanceof WorkerRpcError) {
+        throw error;
+      }
       throw new WorkerRpcError("PROVIDER_ERROR", false);
     }
     try {
