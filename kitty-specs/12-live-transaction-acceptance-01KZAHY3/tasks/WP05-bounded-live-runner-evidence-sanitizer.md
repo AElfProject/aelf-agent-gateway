@@ -31,7 +31,7 @@ subtasks:
 - T028
 - T029
 - T030
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: scripts/
@@ -358,3 +358,5 @@ spec-kitty agent action implement WP05 --agent codex
 ## Activity Log
 
 - 2026-08-06T06:08:08Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
+- 2026-08-06T07:14:02Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for independent review
+- 2026-08-06T07:15:09Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
