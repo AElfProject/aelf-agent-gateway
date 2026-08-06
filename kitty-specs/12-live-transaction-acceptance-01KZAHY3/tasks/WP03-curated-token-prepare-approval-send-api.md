@@ -27,7 +27,7 @@ subtasks:
 - T016
 - T017
 - T018
-agent: codex
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/
@@ -51,6 +51,7 @@ owned_files:
 - tests/integration/runtime-composition.test.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # Work Package Prompt: WP03 – Curated Token Prepare Approval and Send API
@@ -326,3 +327,7 @@ spec-kitty agent action implement WP03 --agent codex
 ```
 
 Run it from the repository root in the assigned WP workspace. Produce one implementation commit after all validations pass; do not push.
+
+## Activity Log
+
+- 2026-08-06T08:59:59Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
