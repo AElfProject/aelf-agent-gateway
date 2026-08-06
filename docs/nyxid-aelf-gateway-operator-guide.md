@@ -227,14 +227,15 @@ Verify health and OpenAPI before touching NyxID:
 ```bash
 curl -fsS http://127.0.0.1:8787/health
 curl -fsS http://127.0.0.1:8787/openapi.json
-pnpm exec tsx scripts/verify-nyxid-catalog.ts
+pnpm verify:catalog
+pnpm docs:api:check
 ```
 
 Required preflight result:
 
 - Gateway host is `127.0.0.1`, `localhost`, or a private network address.
 - Public Gateway binding is not used unless there is a separate human-approved exception.
-- OpenAPI includes the expected operation IDs from section 4.
+- OpenAPI matches the exact generated 72-operation catalog in `README.md` and `README.zh-CN.md`; both `pnpm verify:catalog` and `pnpm docs:api:check` pass.
 - `sendAelfTransfer` accepts only `prepareId`.
 - `sendAelfContractWrite` accepts only `prepareId`.
 - `sendAelfCaRecover` accepts only `prepareId`.
@@ -301,7 +302,7 @@ nyxid service catalog aelf-agent-gateway
 
 Expected proof:
 
-- Catalog operation IDs match the expected section 4 list.
+- Catalog operation IDs match the exact generated 72-operation catalog in `README.md` and `README.zh-CN.md`; the section 4 list remains a historical 38-operation claim only.
 - Forbidden operation IDs remain absent.
 - Contract write send is listed only as `sendAelfContractWrite({ prepareId })`.
 - MCP client configuration points at the NyxID service slug `aelf-agent-gateway`.

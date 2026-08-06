@@ -59,20 +59,32 @@ describe("README runtime API catalog synchronization", () => {
     expect(() => assertApiDocsSynchronized(mutated, generated)).toThrow("out of sync");
   });
 
-  it("rejects missing or duplicate markers and replaces exactly one generated section", () => {
+  it("rejects missing, duplicated, or reversed markers and replaces exactly one generated section", () => {
+    const begin = "<!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->";
+    const end = "<!-- END GENERATED:NYXID_OPENAPI_CATALOG -->";
     const generated = [
-      "<!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->",
+      begin,
       "generated",
-      "<!-- END GENERATED:NYXID_OPENAPI_CATALOG -->"
+      end
     ].join("\n");
-    expect(() => extractGeneratedApiSection("no markers")).toThrow("missing");
-    expect(() =>
-      extractGeneratedApiSection("<!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG --> only")
-    ).toThrow("missing");
-    expect(() => extractGeneratedApiSection(`${generated}\n${generated}`)).toThrow("duplicate");
+    expect(() => extractGeneratedApiSection(`missing begin\n${end}`)).toThrow(/exactly one/iu);
+    expect(() => extractGeneratedApiSection(`${begin}\nmissing end`)).toThrow(/exactly one/iu);
+    expect(() => extractGeneratedApiSection(`${begin}\n${begin}\ngenerated\n${end}`)).toThrow(/exactly one/iu);
+    expect(() => extractGeneratedApiSection(`${begin}\ngenerated\n${end}\n${end}`)).toThrow(/exactly one/iu);
+    expect(() => extractGeneratedApiSection(`${end}\ngenerated\n${begin}`)).toThrow(/order/iu);
     expect(replaceGeneratedApiSection(`before\n${generated}\nafter`, generated.replace("generated", "updated"))).toBe(
       `before\n${generated.replace("generated", "updated")}\nafter`
     );
+  });
+
+  it("keeps replacement idempotent in both authoritative READMEs", async () => {
+    const generated = await generateRuntimeApiSection();
+    const readmes = await Promise.all(authoritativeReadmePaths.map((path) => readFile(path, "utf8")));
+
+    for (const readme of readmes) {
+      const once = replaceGeneratedApiSection(readme, generated);
+      expect(replaceGeneratedApiSection(once, generated)).toBe(once);
+    }
   });
 });
 

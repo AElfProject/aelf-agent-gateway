@@ -66,13 +66,17 @@ export async function generateRuntimeApiSection(): Promise<string> {
 }
 
 export function extractGeneratedApiSection(markdown: string): string {
-  const start = markdown.indexOf(beginMarker);
-  const end = markdown.indexOf(endMarker, start + beginMarker.length);
-  if (start < 0 || end < 0) {
-    throw new Error("README is missing the generated NyxID OpenAPI catalog markers");
+  const beginCount = markdown.split(beginMarker).length - 1;
+  const endCount = markdown.split(endMarker).length - 1;
+  if (beginCount !== 1 || endCount !== 1) {
+    throw new Error(
+      "README must contain exactly one begin marker and exactly one end marker for the generated NyxID OpenAPI catalog"
+    );
   }
-  if (markdown.indexOf(beginMarker, start + beginMarker.length) >= 0) {
-    throw new Error("README contains duplicate generated NyxID OpenAPI catalog markers");
+  const start = markdown.indexOf(beginMarker);
+  const end = markdown.indexOf(endMarker);
+  if (start >= end) {
+    throw new Error("README generated NyxID OpenAPI catalog markers are in the wrong order");
   }
   return markdown.slice(start, end + endMarker.length);
 }

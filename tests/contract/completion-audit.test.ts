@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { access, readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -9,7 +9,14 @@ import {
 } from "../../scripts/audit-original-plan.js";
 import {
   LIVE_CASE_CATALOG,
-  PUBLIC_EVIDENCE_STATUSES
+  PUBLIC_EVIDENCE_STATUSES,
+  assertPublicEvidenceBoundary,
+  confirmNormalReservation,
+  createInitialLiveLedger,
+  reserveNormalBudget,
+  sanitizeLiveEvidence,
+  type PrivateLiveCase,
+  type PrivateLiveLedger
 } from "../../src/domain/live-acceptance.js";
 import {
   nyxIdRequiredCatalogOperations,
@@ -171,6 +178,15 @@ describe("Mission 12 public documentation completion audit", () => {
     expect(publicationContract).not.toMatch(/\/(?:Users|home)\//u);
   });
 
+  it("uses exact 72 for current operator preflight while preserving the historical 38 baseline", async () => {
+    const operatorGuide = await readFile(resolve("docs/nyxid-aelf-gateway-operator-guide.md"), "utf8");
+
+    expect(operatorGuide).toContain("legacy v0.2 38-operation baseline");
+    expect(operatorGuide).toContain("exact generated 72-operation list");
+    expect(operatorGuide).not.toContain("expected operation IDs from section 4");
+    expect(operatorGuide).not.toContain("expected section 4 list");
+  });
+
   it("documents every exact-72 operation once in the current approval catalog", async () => {
     const approvalCatalog = await readFile(resolve("docs/workflow-approval-catalog.md"), "utf8");
 
@@ -181,74 +197,240 @@ describe("Mission 12 public documentation completion audit", () => {
     expect(approvalCatalog).toContain("not a composite one-approval Manifest");
   });
 
-  it("rejects synthetic forbidden public fields and status-only false PASS promotion", () => {
-    const forbiddenFixtures = [
-      "address=<ADDRESS>",
-      "walletId=<WALLET_ID>",
-      "path=<LOCAL_PATH>",
-      "credential=<CREDENTIAL>",
-      "providerPayload=<RAW_PROVIDER_PAYLOAD>",
-      "rawResponse=<RAW_RESPONSE>",
-      "signedBytes=<SIGNED_BYTES>"
-    ];
-    for (const fixture of forbiddenFixtures) {
-      expect(findForbiddenPublicFields(fixture), fixture).not.toEqual([]);
+  it("is deletion-sensitive to the WP05 sanitizer and public boundary for privacy and false PASS claims", () => {
+    const initial = auditLedger();
+    const publicEvidence = sanitizeLiveEvidence(initial);
+    assertPublicEvidenceBoundary(publicEvidence);
+
+    for (const forbiddenKey of [
+      "address",
+      "walletId",
+      "path",
+      "credential",
+      "providerPayload",
+      "rawResponse",
+      "signedBytes"
+    ]) {
+      expect(
+        () => sanitizeLiveEvidence({ ...initial, [forbiddenKey]: "private-sentinel" }),
+        forbiddenKey
+      ).toThrow(/unknown/iu);
+      expect(
+        () => assertPublicEvidenceBoundary({
+          ...publicEvidence,
+          cases: publicEvidence.cases.map((entry, index) => index === 0
+            ? { ...entry, [forbiddenKey]: "private-sentinel" }
+            : entry)
+        }),
+        forbiddenKey
+      ).toThrow(/unknown/iu);
     }
 
-    const blocked = {
+    const firstCase = initial.cases[0]!;
+    expect(() => sanitizeLiveEvidence(replaceAuditCase(initial, {
+      ...firstCase,
+      traceId: "provider-payload-sentinel"
+    }))).toThrow(/forbidden/iu);
+
+    expect(() => sanitizeLiveEvidence(replaceAuditCase(initial, {
+      ...firstCase,
       status: "BLOCKED_EXTERNAL",
-      effectCount: 0,
-      prerequisite: "required endpoint unavailable"
-    };
-    expect(validateSyntheticPublicWrite(blocked)).toEqual([]);
-    expect(validateSyntheticPublicWrite({ ...blocked, status: "PASS" })).toEqual(
-      expect.arrayContaining([
-        "PASS requires a confirmed public transaction reference",
-        "PASS requires at least one confirmed public effect"
-      ])
-    );
-    expect(validateSyntheticPublicWrite({ ...blocked, prerequisite: "TBD" })).toContain(
-      "public evidence cannot contain TBD"
-    );
-    expect(validateSyntheticPublicWrite({ ...blocked, status: "FAILED" })).toContain(
-      "public status is outside the closed vocabulary"
+      dispatchState: "NOT_STARTED",
+      observationCode: "BLOCKED_BY_PREREQUISITE",
+      prerequisiteCode: "TBD"
+    } as unknown as PrivateLiveCase))).toThrow(/prerequisite/iu);
+
+    expect(() => assertPublicEvidenceBoundary({
+      ...publicEvidence,
+      cases: publicEvidence.cases.map((entry, index) => index === 0
+        ? { ...entry, status: "FAILED" }
+        : entry)
+    })).toThrow(/status/iu);
+
+    const confirmed = confirmedAuditCase();
+    const missingReference = { ...confirmed } as PrivateLiveCase & { transactionReference?: string };
+    delete missingReference.transactionReference;
+    expect(() => sanitizeLiveEvidence(settledAuditLedger(missingReference))).toThrow(/transaction reference/iu);
+
+    expect(() => sanitizeLiveEvidence(settledAuditLedger({
+      ...confirmed,
+      confirmedEffects: { ...confirmed.confirmedEffects!, effectCount: 0 }
+    }))).toThrow(/confirmed effect/iu);
+  });
+
+  it("resolves every local Markdown target with only the two exact WP08 outputs allowlisted", async () => {
+    const documents = await readPublishedMarkdownDocuments();
+    const audit = await auditLocalMarkdownTargets(documents);
+
+    expect(audit.links.length).toBeGreaterThan(0);
+    expect(audit.disallowedMissing).toEqual([]);
+    expect(new Set(audit.plannedTargets)).toEqual(plannedWp08EvidenceTargets);
+
+    const mutated = documents.map((document) => document.path.endsWith("README.md")
+      ? {
+          ...document,
+          markdown: document.markdown.replace(
+            "docs/live-transaction-acceptance.md",
+            "docs/output/not-allowlisted-evidence.md"
+          )
+        }
+      : document);
+    const mutationAudit = await auditLocalMarkdownTargets(mutated);
+    expect(mutationAudit.disallowedMissing).toContain(
+      resolve("docs/output/not-allowlisted-evidence.md")
     );
   });
 });
 
-function findForbiddenPublicFields(value: string): string[] {
-  const patterns = [
-    /\baddress\s*=/iu,
-    /\bwalletId\s*=/u,
-    /\bpath\s*=/iu,
-    /\bcredential\s*=/iu,
-    /\bproviderPayload\s*=/iu,
-    /\brawResponse\s*=/iu,
-    /\bsignedBytes\s*=/iu
-  ];
-  return patterns.filter((pattern) => pattern.test(value)).map((pattern) => pattern.source);
+const auditTimestamp = "2030-01-01T00:00:00.000Z";
+const auditTransactionReference = "c".repeat(64);
+const publishedMarkdownPaths = [
+  "README.md",
+  "README_EN.md",
+  "README.zh-CN.md",
+  "docs/live-transaction-acceptance.md",
+  "docs/nyxid-aelf-gateway-operator-guide.md",
+  "docs/v0.3.0-agent-capabilities-live-checklist.md",
+  "docs/workflow-approval-catalog.md",
+  "docs/workflow-interaction-guide.md",
+  "docs/output/README.md"
+] as const;
+const plannedWp08EvidenceTargets = new Set([
+  resolve("docs/output/live-transaction-acceptance.json"),
+  resolve("docs/output/live-transaction-acceptance.md")
+]);
+
+interface MarkdownDocument {
+  readonly path: string;
+  readonly markdown: string;
 }
 
-function validateSyntheticPublicWrite(input: {
-  status: string;
-  effectCount: number;
-  prerequisite?: string;
-  transactionReference?: string;
-}): string[] {
-  const failures: string[] = [];
-  if (!(PUBLIC_EVIDENCE_STATUSES as readonly string[]).includes(input.status)) {
-    failures.push("public status is outside the closed vocabulary");
+interface LocalMarkdownLink {
+  readonly sourcePath: string;
+  readonly targetPath: string;
+}
+
+function auditLedger(): PrivateLiveLedger {
+  return createInitialLiveLedger({
+    runId: "run-2030-completion-audit",
+    revision: "abcdef1234567890",
+    timestamp: auditTimestamp,
+    normalCapRaw: "200000000",
+    rollbackSnapshot: {
+      gatewayWriteMode: "disabled",
+      approvalProvider: "NYXID",
+      domainWriteFlags: [
+        { domain: "CORE", enabled: false },
+        { domain: "AWAKEN", enabled: false },
+        { domain: "DAO", enabled: false },
+        { domain: "NFT", enabled: false },
+        { domain: "TOKEN", enabled: false }
+      ]
+    }
+  });
+}
+
+function confirmedAuditCase(): PrivateLiveCase {
+  return {
+    ...auditLedger().cases[0]!,
+    status: "PASS",
+    dispatchState: "CONFIRMED",
+    observationCode: "CONFIRMED_ON_CHAIN",
+    prepareId: "prepare-core-01",
+    transactionReference: auditTransactionReference,
+    confirmedEffects: {
+      confirmationId: "confirmation-core-01",
+      valueRaw: "700000",
+      allowanceRaw: "50000",
+      feeRaw: "50000",
+      effectCount: 1,
+      symbol: "ELF",
+      decimals: 8
+    }
+  };
+}
+
+function settledAuditLedger(privateCase: PrivateLiveCase): PrivateLiveLedger {
+  const initial = auditLedger();
+  const reservation = reserveNormalBudget(initial.normalBudget, {
+    reservationId: "reservation-core-01",
+    caseId: "CORE-01",
+    operatorCaseCapRaw: "1000000",
+    valueRaw: "800000",
+    allowanceRaw: "100000",
+    feeRaw: "100000",
+    symbol: "ELF",
+    decimals: 8
+  });
+  const normalBudget = confirmNormalReservation(reservation, {
+    reservationId: "reservation-core-01",
+    confirmationId: "confirmation-core-01",
+    valueRaw: "700000",
+    allowanceRaw: "50000",
+    feeRaw: "50000",
+    symbol: "ELF",
+    decimals: 8
+  });
+  return replaceAuditCase({ ...initial, normalBudget }, privateCase);
+}
+
+function replaceAuditCase(ledger: PrivateLiveLedger, replacement: PrivateLiveCase): PrivateLiveLedger {
+  return {
+    ...ledger,
+    cases: ledger.cases.map((entry) => entry.caseId === replacement.caseId ? replacement : entry)
+  };
+}
+
+async function readPublishedMarkdownDocuments(): Promise<readonly MarkdownDocument[]> {
+  return Promise.all(publishedMarkdownPaths.map(async (path) => {
+    const absolutePath = resolve(path);
+    return { path: absolutePath, markdown: await readFile(absolutePath, "utf8") };
+  }));
+}
+
+function collectLocalMarkdownLinks(document: MarkdownDocument): readonly LocalMarkdownLink[] {
+  const links: LocalMarkdownLink[] = [];
+  for (const match of document.markdown.matchAll(/\[[^\]]+\]\(([^)]+)\)/gu)) {
+    const destination = match[1]?.trim();
+    if (
+      destination === undefined ||
+      destination.startsWith("#") ||
+      /^[a-z][a-z0-9+.-]*:/iu.test(destination)
+    ) {
+      continue;
+    }
+    const pathWithoutFragment = destination.split("#", 1)[0];
+    if (pathWithoutFragment === undefined || pathWithoutFragment === "") continue;
+    links.push({
+      sourcePath: document.path,
+      targetPath: resolve(dirname(document.path), decodeURIComponent(pathWithoutFragment))
+    });
   }
-  if (input.status === "PASS" && input.transactionReference === undefined) {
-    failures.push("PASS requires a confirmed public transaction reference");
-  }
-  if (input.status === "PASS" && input.effectCount < 1) {
-    failures.push("PASS requires at least one confirmed public effect");
-  }
-  if (input.prerequisite === "TBD") {
-    failures.push("public evidence cannot contain TBD");
-  }
-  return failures;
+  return links;
+}
+
+async function auditLocalMarkdownTargets(documents: readonly MarkdownDocument[]): Promise<{
+  readonly links: readonly LocalMarkdownLink[];
+  readonly plannedTargets: readonly string[];
+  readonly disallowedMissing: readonly string[];
+}> {
+  const links = documents.flatMap(collectLocalMarkdownLinks);
+  const plannedTargets = [...new Set(
+    links.map(({ targetPath }) => targetPath).filter((targetPath) => plannedWp08EvidenceTargets.has(targetPath))
+  )].sort();
+  const missing = await Promise.all(links.map(async ({ targetPath }) => {
+    try {
+      await access(targetPath);
+      return undefined;
+    } catch {
+      return targetPath;
+    }
+  }));
+  const disallowedMissing = [...new Set(
+    missing.filter((targetPath): targetPath is string =>
+      targetPath !== undefined && !plannedWp08EvidenceTargets.has(targetPath))
+  )].sort();
+  return { links, plannedTargets, disallowedMissing };
 }
 
 function validEvidence(): string {
