@@ -1,10 +1,11 @@
 ---
-affected_files: []
+affected_files:
+- tests/integration/repositories.test.ts
 cycle_number: 2
 mission_slug: 12-live-transaction-acceptance-01KZAHY3
-reproduction_command:
-reviewed_at: '2026-08-06T05:48:36Z'
-reviewer_agent: unknown
+reproduction_command: pnpm exec vitest run tests/integration/repositories.test.ts
+reviewed_at: '2026-08-06T05:48:37Z'
+reviewer_agent: reviewer-renata
 verdict: rejected
 wp_id: WP01
 review_artifact_override_at: "2026-08-06T06:05:02Z"

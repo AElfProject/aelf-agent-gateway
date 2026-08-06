@@ -1,14 +1,3 @@
----
-affected_files: []
-cycle_number: 1
-mission_slug: 12-live-transaction-acceptance-01KZAHY3
-reproduction_command:
-reviewed_at: '2026-08-06T04:54:02Z'
-reviewer_agent: unknown
-verdict: rejected
-wp_id: WP01
----
-
 # WP01 Review Cycle 1 — Changes Requested
 
 ## Findings
