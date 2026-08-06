@@ -93,6 +93,7 @@
         "WP05"
       ],
       "write_scope": [
+        "contracts/live-evidence.schema.json",
         "package.json",
         "scripts/live-acceptance.ts",
         "scripts/publish-live-evidence.ts",
@@ -109,7 +110,8 @@
         "workspace"
       ],
       "depends_on_lanes": [
-        "lane-a"
+        "lane-a",
+        "lane-d"
       ],
       "parallel_group": 1
     },

@@ -146,7 +146,9 @@ work_packages:
     title: "Bounded live runner and evidence sanitizer"
     dependencies:
       - WP01
+      - WP04
     owned_files:
+      - "contracts/live-evidence.schema.json"
       - "src/domain/live-acceptance.ts"
       - "scripts/live-acceptance.ts"
       - "scripts/publish-live-evidence.ts"

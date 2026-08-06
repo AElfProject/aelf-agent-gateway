@@ -3,6 +3,7 @@ work_package_id: WP05
 title: Bounded live runner and evidence sanitizer
 dependencies:
 - WP01
+- WP04
 requirement_refs:
 - FR-001
 - FR-002
@@ -46,6 +47,7 @@ create_intent:
 execution_mode: code_change
 model: ''
 owned_files:
+- contracts/live-evidence.schema.json
 - src/domain/live-acceptance.ts
 - scripts/live-acceptance.ts
 - scripts/publish-live-evidence.ts
