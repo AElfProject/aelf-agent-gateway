@@ -1,33 +1,43 @@
-import { mkdir, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { build } from "esbuild";
 
 const outputDirectory = resolve("dist/provider-skills");
-
-await rm(outputDirectory, { recursive: true, force: true });
-await mkdir(outputDirectory, { recursive: true });
-
-await Promise.all([
-  bundle("scripts/provider-skill-entrypoints/aelfscan.ts", "aelfscan-agent-skills.mjs", "esm"),
-  bundle("scripts/provider-skill-entrypoints/portkey-eoa.ts", "portkey-eoa-agent-skills.mjs", "esm", [
+const stagingDirectory = resolve("dist", `.provider-skills-${process.pid}-${randomUUID()}`);
+const bundles = [
+  ["scripts/provider-skill-entrypoints/aelfscan.ts", "aelfscan-agent-skills.mjs", "esm"],
+  ["scripts/provider-skill-entrypoints/portkey-eoa.ts", "portkey-eoa-agent-skills.mjs", "esm", [
     portkeyReadOnlyAddressPlugin()
-  ]),
-  bundle("scripts/provider-skill-entrypoints/aelf-node.ts", "aelf-node-skill.cjs", "cjs"),
-  bundle("scripts/provider-skill-entrypoints/awaken.ts", "awaken-agent-kit.mjs", "esm", [
+  ]],
+  ["scripts/provider-skill-entrypoints/aelf-node.ts", "aelf-node-skill.cjs", "cjs"],
+  ["scripts/provider-skill-entrypoints/awaken.ts", "awaken-agent-kit.mjs", "esm", [
     awakenReadOnlyPlugin()
-  ]),
-  bundle("scripts/provider-skill-entrypoints/tomorrowdao.ts", "tomorrowdao-agent-skills.mjs", "esm", [
+  ]],
+  ["scripts/provider-skill-entrypoints/tomorrowdao.ts", "tomorrowdao-agent-skills.mjs", "esm", [
     tomorrowDaoReadOnlyPlugin()
-  ]),
-  bundle("scripts/provider-skill-entrypoints/eforest.ts", "eforest-agent-skills.mjs", "esm", [
+  ]],
+  ["scripts/provider-skill-entrypoints/eforest.ts", "eforest-agent-skills.mjs", "esm", [
     eforestReadOnlyPlugin()
-  ])
-]);
+  ]]
+];
+
+await mkdir(stagingDirectory, { recursive: true });
+try {
+  await Promise.all(bundles.map(([entryPoint, outputFile, format, plugins]) =>
+    bundle(entryPoint, outputFile, format, plugins)
+  ));
+  await mkdir(outputDirectory, { recursive: true });
+  await Promise.all(bundles.map(([, outputFile]) => publish(outputFile)));
+  await removeUnexpectedOutputs(new Set(bundles.map(([, outputFile]) => outputFile)));
+} finally {
+  await rm(stagingDirectory, { recursive: true, force: true });
+}
 
 async function bundle(entryPoint, outputFile, format, plugins = []) {
   await build({
     entryPoints: [resolve(entryPoint)],
-    outfile: resolve(outputDirectory, outputFile),
+    outfile: resolve(stagingDirectory, outputFile),
     bundle: true,
     format,
     platform: "node",
@@ -36,6 +46,25 @@ async function bundle(entryPoint, outputFile, format, plugins = []) {
     legalComments: "none",
     plugins
   });
+}
+
+async function publish(outputFile) {
+  const stagedPath = resolve(stagingDirectory, outputFile);
+  const outputPath = resolve(outputDirectory, outputFile);
+  try {
+    await rename(stagedPath, outputPath);
+  } catch (error) {
+    if (process.platform !== "win32" || !["EEXIST", "EPERM"].includes(error?.code)) throw error;
+    await rm(outputPath, { force: true });
+    await rename(stagedPath, outputPath);
+  }
+}
+
+async function removeUnexpectedOutputs(expectedOutputs) {
+  const entries = await readdir(outputDirectory, { withFileTypes: true });
+  await Promise.all(entries
+    .filter((entry) => !expectedOutputs.has(entry.name))
+    .map((entry) => rm(resolve(outputDirectory, entry.name), { recursive: true, force: true })));
 }
 
 function portkeyReadOnlyAddressPlugin() {

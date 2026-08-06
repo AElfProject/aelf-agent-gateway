@@ -737,13 +737,11 @@ async function readLockMarker(
     handle = await policy.fileOpener(lockPath, constants.O_RDONLY | noFollow);
     const opened = await handle.stat();
     if (!sameFile(expected, opened)) throw new LockGenerationChangedError();
-    if (Number(opened.nlink) < expectedLinks) throw new LockGenerationChangedError();
-    assertSafeLockFile(opened, policy.effectiveUid(), 256, expectedLinks);
+    assertSafeLockMarkerSnapshot(opened, policy.effectiveUid(), 256, expectedLinks);
     const bytes = await handle.readFile();
     const final = await handle.stat();
     assertSameFile(opened, final);
-    if (Number(final.nlink) < expectedLinks) throw new LockGenerationChangedError();
-    assertSafeLockFile(final, policy.effectiveUid(), 256, expectedLinks);
+    assertSafeLockMarkerSnapshot(final, policy.effectiveUid(), 256, expectedLinks);
     const value = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     return parseLockMarker(value);
   } catch (error) {
@@ -1022,6 +1020,21 @@ function assertSafeLockFile(
 ): void {
   assertSafeRegularFile(stat, uid, maxBytes);
   if (Number(stat.nlink) !== expectedLinks) throw sessionError();
+}
+
+function assertSafeLockMarkerSnapshot(
+  stat: Awaited<ReturnType<FileHandle["stat"]>>,
+  uid: number,
+  maxBytes: number,
+  expectedLinks: number
+): void {
+  assertSafeRegularFile(stat, uid, maxBytes);
+  const actualLinks = Number(stat.nlink);
+  if (actualLinks === expectedLinks) return;
+  if (actualLinks < expectedLinks || (expectedLinks === 1 && actualLinks === 2)) {
+    throw new LockGenerationChangedError();
+  }
+  throw sessionError();
 }
 
 function assertSafeRegularFile(

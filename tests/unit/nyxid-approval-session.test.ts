@@ -1,4 +1,4 @@
-import type { Stats } from "node:fs";
+import { constants, type Stats } from "node:fs";
 import { chmod, link, lstat, mkdir, mkdtemp, open, readFile, readdir, rename, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -230,6 +230,127 @@ describe("Nyx approval human session", () => {
     expect(client.refreshTokens).toHaveBeenCalledOnce();
     expect(await readFile(join(profileDir, "access_token"), "utf8")).toBe(next.accessToken);
     expect(await readFile(join(profileDir, "refresh_token"), "utf8")).toBe(next.refreshToken);
+  });
+
+  it("retries when cleanup observes a retired generation that becomes the active lock", async () => {
+    const old = pair("old", Math.floor(nowMs / 1_000) - 1);
+    const next = pair("new", Math.floor(nowMs / 1_000) + 3_600);
+    await writeProfile(old);
+
+    let releaseRefresh: (() => void) | undefined;
+    const refreshBarrier = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    let releaseCleanupInspection: (() => void) | undefined;
+    const cleanupInspectionBarrier = new Promise<void>((resolve) => {
+      releaseCleanupInspection = resolve;
+    });
+    let cleanupInspectionObserved: (() => void) | undefined;
+    const cleanupInspectionStarted = new Promise<void>((resolve) => {
+      cleanupInspectionObserved = resolve;
+    });
+    let releaseWaiterRead: (() => void) | undefined;
+    const waiterReadBarrier = new Promise<void>((resolve) => {
+      releaseWaiterRead = resolve;
+    });
+    let waiterReadObserved: (() => void) | undefined;
+    const waiterReadStarted = new Promise<void>((resolve) => {
+      waiterReadObserved = resolve;
+    });
+    let waiterGenerationPath: string | undefined;
+    let cleanupInspectionBlocked = false;
+    let waiterReadBlocked = false;
+
+    const client = fakeClient({
+      refreshTokens: vi.fn(async () => {
+        await refreshBarrier;
+        return { ...next, expiresInSeconds: 3_600 };
+      })
+    });
+    const session = createNyxApprovalSession({
+      profileDir,
+      clientFactory: () => client,
+      now: () => nowMs,
+      lockRetryMs: 1,
+      lockTimeoutMs: 2_000,
+      fileOpener: async (path, flags, mode) => {
+        const handle = await open(path, flags, mode);
+        const readOnly = (flags & (constants.O_WRONLY | constants.O_RDWR)) === 0;
+        if (readOnly && path === waiterGenerationPath && !cleanupInspectionBlocked) {
+          cleanupInspectionBlocked = true;
+          cleanupInspectionObserved?.();
+          await cleanupInspectionBarrier;
+        }
+        if (readOnly && path === profileDir && waiterGenerationPath !== undefined && !waiterReadBlocked) {
+          const generation = await lstat(waiterGenerationPath).catch(() => undefined);
+          if (generation !== undefined && Number(generation.nlink) === 2) {
+            waiterReadBlocked = true;
+            waiterReadObserved?.();
+            await waiterReadBarrier;
+          }
+        }
+        return handle;
+      }
+    });
+
+    const firstLoad = session.load(expectedOwner);
+    await vi.waitFor(() => expect(client.refreshTokens).toHaveBeenCalledOnce());
+    const waitingLoad = session.load(expectedOwner);
+    for (let attempt = 0; attempt < 200 && waiterGenerationPath === undefined; attempt += 1) {
+      const entries = await readdir(profileDir);
+      for (const name of entries.filter((entry) => /^\.approval-refresh\.lock\.generation-[^.]+$/u.test(entry))) {
+        const path = join(profileDir, name);
+        const stat = await lstat(path);
+        if (Number(stat.nlink) === 1) waiterGenerationPath = path;
+      }
+      if (waiterGenerationPath === undefined) await new Promise((resolve) => setTimeout(resolve, 1));
+    }
+    expect(waiterGenerationPath).toBeDefined();
+
+    const cleanupLoad = session.load(expectedOwner);
+    const allLoads = Promise.all([firstLoad, waitingLoad, cleanupLoad]);
+    void allLoads.catch(() => undefined);
+    await cleanupInspectionStarted;
+    releaseRefresh?.();
+    await waiterReadStarted;
+    releaseCleanupInspection?.();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    releaseWaiterRead?.();
+
+    await expect(allLoads).resolves.toHaveLength(3);
+    expect(client.refreshTokens).toHaveBeenCalledOnce();
+  });
+
+  it("fails closed when a retired generation gains unexplained links during marker read", async () => {
+    await writeProfile();
+    const generationName = ".approval-refresh.lock.generation-link-race";
+    const generationPath = join(profileDir, generationName);
+    await writeFile(
+      generationPath,
+      JSON.stringify({ generation: generationName, ownerPid: 99_999_999 }),
+      { mode: 0o600 }
+    );
+    let linked = false;
+    const client = fakeClient();
+    const session = createNyxApprovalSession({
+      profileDir,
+      clientFactory: () => client,
+      now: () => nowMs,
+      fileOpener: async (path, flags, mode) => {
+        if (path === generationPath && !linked) {
+          linked = true;
+          await link(generationPath, join(profileDir, "unexpected-link-1"));
+          await link(generationPath, join(profileDir, "unexpected-link-2"));
+        }
+        return await open(path, flags, mode);
+      }
+    });
+
+    await expect(session.load(expectedOwner)).rejects.toMatchObject({
+      code: "APPROVAL_SESSION_REQUIRED"
+    });
+    expect(linked).toBe(true);
+    expect(client.getCurrentUser).not.toHaveBeenCalled();
   });
 
   it("fences a delayed stale-lock contender while a fresh owner and third contender refresh", async () => {
