@@ -25,7 +25,7 @@ subtasks:
 - T034
 - T035
 - T036
-agent: codex
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: scripts/
@@ -46,6 +46,7 @@ owned_files:
 - tests/security/production-readiness-boundary.test.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # WP06: Readiness Doctors and Release Gates
@@ -408,3 +409,10 @@ Inspect every doctor and release command for side effects. Runtime doctor traffi
 Audit privacy with adversarial values, not visual inspection alone. Reports and public projection must omit addresses, wallet/owner IDs, local paths, credentials, provider payloads, raw responses, signed bytes, and private ledger contents while still allowing confirmed public transaction references.
 
 Finally, run the focused suite and inspect the safe-close evidence. WP08 cannot be accepted if any external gap was converted to PASS, Token purchase lacks a newly approved cap, Mobile/local fallback weakened same-owner approval, an UNKNOWN remains unresolved, any write family remains enabled, or NyxID was not restored for new approvals.
+
+## Activity Log
+
+- 2026-08-06T15:42:03Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
+- 2026-08-06T16:50:58Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review: exact 72-operation readiness, read-only Token doctor, secret-safe 22-stage release gates, final-evidence validation, and privacy boundaries verified
+- 2026-08-06T16:52:31Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T17:11:13Z – user – shell_pid=82955 – Moved to planned
