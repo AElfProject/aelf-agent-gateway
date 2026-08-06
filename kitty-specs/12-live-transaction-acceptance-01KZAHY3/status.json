@@ -1,7 +1,7 @@
 {
-  "event_count": 5,
-  "last_event_id": "01KZAM3AQMZY2FW9EP76VZ4YZS",
-  "materialized_at": "2026-08-06T04:07:58.452675+00:00",
+  "event_count": 6,
+  "last_event_id": "01KZAM3BKHYMBPH0PMBH211RPN",
+  "materialized_at": "2026-08-06T04:07:59.345505+00:00",
   "mission_number": "12",
   "mission_slug": "12-live-transaction-acceptance-01KZAHY3",
   "mission_type": "software-dev",
@@ -14,7 +14,7 @@
     "for_review": 0,
     "in_progress": 0,
     "in_review": 0,
-    "planned": 5
+    "planned": 6
   },
   "work_packages": {
     "WP01": {
@@ -51,6 +51,13 @@
       "lane": "planned",
       "last_event_id": "01KZAM3AQMZY2FW9EP76VZ4YZS",
       "last_transition_at": "2026-08-06T04:07:58.452675+00:00"
+    },
+    "WP06": {
+      "actor": "finalize-tasks",
+      "force_count": 0,
+      "lane": "planned",
+      "last_event_id": "01KZAM3BKHYMBPH0PMBH211RPN",
+      "last_transition_at": "2026-08-06T04:07:59.345505+00:00"
     }
   }
 }
