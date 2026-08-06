@@ -1,7 +1,7 @@
 {
-  "event_count": 108,
-  "last_event_id": "01KZC2FJRFVGES4DGDGVXMTJSG",
-  "materialized_at": "2026-08-06T17:38:34.383114+00:00",
+  "event_count": 109,
+  "last_event_id": "01KZC341M4FK9HWZDGEHKQQEVY",
+  "materialized_at": "2026-08-06T17:49:44.964714+00:00",
   "mission_number": "12",
   "mission_slug": "12-live-transaction-acceptance-01KZAHY3",
   "mission_type": "software-dev",
@@ -13,8 +13,8 @@
     "done": 0,
     "for_review": 0,
     "in_progress": 0,
-    "in_review": 1,
-    "planned": 2
+    "in_review": 0,
+    "planned": 3
   },
   "work_packages": {
     "WP01": {
@@ -53,11 +53,11 @@
       "last_transition_at": "2026-08-06T15:38:35.608233+00:00"
     },
     "WP06": {
-      "actor": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
-      "force_count": 1,
-      "lane": "in_review",
-      "last_event_id": "01KZC2FJRFVGES4DGDGVXMTJSG",
-      "last_transition_at": "2026-08-06T17:38:34.383114+00:00"
+      "actor": "user",
+      "force_count": 2,
+      "lane": "planned",
+      "last_event_id": "01KZC341M4FK9HWZDGEHKQQEVY",
+      "last_transition_at": "2026-08-06T17:49:44.964714+00:00"
     },
     "WP07": {
       "actor": "finalize-tasks",
