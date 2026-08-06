@@ -25,7 +25,7 @@ subtasks:
 - T040
 - T041
 - T042
-agent: codex
+agent: "codex:gpt-5.6-sol:curator-carla:curator"
 history: []
 agent_profile: curator-carla
 authoritative_surface: docs/
@@ -49,6 +49,7 @@ owned_files:
 - tests/contract/completion-audit.test.ts
 role: curator
 tags: []
+shell_pid: "82955"
 ---
 
 # WP07: Public Documentation and Acceptance Catalog
@@ -362,3 +363,7 @@ Review this package as a safety and truthfulness contract, not a prose polish ch
 10. Check `git diff --name-only` against frontmatter ownership. Reject out-of-map edits, especially to dependency source, WP08 evidence artifacts, mission files, or `README_EN.md`.
 11. Resolve the legacy `README_EN.md` authority question explicitly before approval if it still presents stale catalog claims; do not silently broaden WP07 ownership.
 12. Rerun the focused tests and generation check independently, then inspect the generated README sections and navigation links by hand.
+
+## Activity Log
+
+- 2026-08-06T18:50:25Z – codex:gpt-5.6-sol:curator-carla:curator – shell_pid=82955 – Assigned agent via action command
