@@ -48,6 +48,22 @@ export interface PublishLiveEvidenceResult {
   readonly markdownBytes: number;
 }
 
+export type ArtifactPairRenamePhase =
+  | "BACKUP_JSON"
+  | "BACKUP_MARKDOWN"
+  | "INSTALL_JSON"
+  | "INSTALL_MARKDOWN"
+  | "RESTORE_JSON"
+  | "RESTORE_MARKDOWN";
+
+export interface ArtifactPairWriteHooks {
+  beforeRename?(input: {
+    readonly phase: ArtifactPairRenamePhase;
+    readonly source: string;
+    readonly target: string;
+  }): void | Promise<void>;
+}
+
 export function parsePublishLiveEvidenceArgs(args: readonly string[]): PublishLiveEvidenceArguments {
   const values = new Map<string, string>();
   for (let index = 0; index < args.length; index += 2) {
@@ -177,12 +193,12 @@ export async function runPublishLiveEvidenceCli(
   }
 }
 
-async function writeArtifactPair(input: {
+export async function writeArtifactPair(input: {
   readonly jsonOutputPath: string;
   readonly markdownOutputPath: string;
   readonly json: string;
   readonly markdown: string;
-}): Promise<void> {
+}, hooks: ArtifactPairWriteHooks = {}): Promise<void> {
   await Promise.all([
     assertReplaceableOutput(input.jsonOutputPath),
     assertReplaceableOutput(input.markdownOutputPath)
@@ -195,34 +211,59 @@ async function writeArtifactPair(input: {
   let markdownBackedUp = false;
   let jsonInstalled = false;
   let markdownInstalled = false;
+  let jsonRestored = false;
+  let markdownRestored = false;
+  let replacementComplete = false;
   try {
     await Promise.all([
       writeStagedArtifact(jsonStage, input.json),
       writeStagedArtifact(markdownStage, input.markdown)
     ]);
-    jsonBackedUp = await backupIfPresent(input.jsonOutputPath, jsonBackup);
-    markdownBackedUp = await backupIfPresent(input.markdownOutputPath, markdownBackup);
-    await rename(jsonStage, input.jsonOutputPath);
+    jsonBackedUp = await backupIfPresent(input.jsonOutputPath, jsonBackup, "BACKUP_JSON", hooks);
+    markdownBackedUp = await backupIfPresent(
+      input.markdownOutputPath,
+      markdownBackup,
+      "BACKUP_MARKDOWN",
+      hooks
+    );
+    await renameArtifact(jsonStage, input.jsonOutputPath, "INSTALL_JSON", hooks);
     jsonInstalled = true;
-    await rename(markdownStage, input.markdownOutputPath);
+    await renameArtifact(markdownStage, input.markdownOutputPath, "INSTALL_MARKDOWN", hooks);
     markdownInstalled = true;
     await syncDirectories([dirname(input.jsonOutputPath), dirname(input.markdownOutputPath)]);
+    replacementComplete = true;
   } catch {
     if (jsonInstalled) await rm(input.jsonOutputPath, { force: true }).catch(() => undefined);
     if (markdownInstalled) await rm(input.markdownOutputPath, { force: true }).catch(() => undefined);
-    if (jsonBackedUp) await rename(jsonBackup, input.jsonOutputPath).catch(() => undefined);
-    if (markdownBackedUp) await rename(markdownBackup, input.markdownOutputPath).catch(() => undefined);
+    if (jsonBackedUp) {
+      jsonRestored = await restoreBackup(jsonBackup, input.jsonOutputPath, "RESTORE_JSON", hooks);
+    }
+    if (markdownBackedUp) {
+      markdownRestored = await restoreBackup(
+        markdownBackup,
+        input.markdownOutputPath,
+        "RESTORE_MARKDOWN",
+        hooks
+      );
+    }
     throw new PublicEvidencePublishError(
       "LIVE_EVIDENCE_WRITE_FAILED",
-      "Public evidence artifacts were not replaced"
+      (jsonBackedUp && !jsonRestored) || (markdownBackedUp && !markdownRestored)
+        ? "Public evidence restore failed; recoverable backups were retained"
+        : "Public evidence artifacts were not replaced"
     );
   } finally {
-    await Promise.all([
+    const cleanup = [
       rm(jsonStage, { force: true }).catch(() => undefined),
-      rm(markdownStage, { force: true }).catch(() => undefined),
-      rm(jsonBackup, { force: true }).catch(() => undefined),
-      rm(markdownBackup, { force: true }).catch(() => undefined)
-    ]);
+      rm(markdownStage, { force: true }).catch(() => undefined)
+    ];
+    if (replacementComplete || !jsonBackedUp || jsonRestored) {
+      cleanup.push(rm(jsonBackup, { force: true }).catch(() => undefined));
+    }
+    if (replacementComplete || !markdownBackedUp || markdownRestored) {
+      cleanup.push(rm(markdownBackup, { force: true }).catch(() => undefined));
+    }
+    await Promise.all(cleanup);
   }
 }
 
@@ -260,14 +301,43 @@ async function writeStagedArtifact(path: string, content: string): Promise<void>
   }
 }
 
-async function backupIfPresent(path: string, backupPath: string): Promise<boolean> {
+async function backupIfPresent(
+  path: string,
+  backupPath: string,
+  phase: Extract<ArtifactPairRenamePhase, "BACKUP_JSON" | "BACKUP_MARKDOWN">,
+  hooks: ArtifactPairWriteHooks
+): Promise<boolean> {
   try {
-    await rename(path, backupPath);
+    await renameArtifact(path, backupPath, phase, hooks);
     return true;
   } catch (error) {
     if (isNodeError(error) && error.code === "ENOENT") return false;
     throw error;
   }
+}
+
+async function restoreBackup(
+  backupPath: string,
+  targetPath: string,
+  phase: Extract<ArtifactPairRenamePhase, "RESTORE_JSON" | "RESTORE_MARKDOWN">,
+  hooks: ArtifactPairWriteHooks
+): Promise<boolean> {
+  try {
+    await renameArtifact(backupPath, targetPath, phase, hooks);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function renameArtifact(
+  source: string,
+  target: string,
+  phase: ArtifactPairRenamePhase,
+  hooks: ArtifactPairWriteHooks
+): Promise<void> {
+  await hooks.beforeRename?.({ phase, source, target });
+  await rename(source, target);
 }
 
 async function syncDirectories(paths: readonly string[]): Promise<void> {

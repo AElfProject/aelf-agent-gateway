@@ -364,7 +364,8 @@ describe("strict allowlist live evidence sanitizer", () => {
       { ...initial, cases: initial.cases.map((entry, index) => index === 0 ? { ...entry, chainId: "AELF" } : entry) },
       { ...initial, cases: initial.cases.map((entry, index) => index === 0 ? { ...entry, status: "FAILED" } : entry) },
       { ...initial, cases: initial.cases.map((entry, index) => index === 0 ? { ...entry, executedAt: false } : entry) },
-      { ...initial, normalBudget: { ...initial.normalBudget, reservations: "not-an-array" } }
+      { ...initial, normalBudget: { ...initial.normalBudget, reservations: "not-an-array" } },
+      { ...initial, normalBudget: { ...initial.normalBudget, decimals: 8.5 } }
     ];
     for (const candidate of candidates) {
       expect(() => parsePrivateLiveLedger(candidate)).toThrow();

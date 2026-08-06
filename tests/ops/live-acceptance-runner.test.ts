@@ -17,6 +17,7 @@ import {
   type RollbackSnapshot
 } from "../../src/domain/live-acceptance.js";
 import {
+  createDefaultLiveCliComposition,
   createPrivateLedgerRepository,
   installLiveSignalHandlers,
   parseLiveAcceptanceArgs,
@@ -244,30 +245,25 @@ describe("read-only-first one-domain live runner", () => {
     expect(stderr.join("\n")).toMatch(/LIVE_LEDGER_FORMAT_INVALID/iu);
   });
 
-  it("black-box composes the shipped CLI through reserve, prepare, persisted approval, send, reconcile, and rollback", async () => {
+  it("black-box exercises the production composeRuntime adapter through actual preview and durable public observation", async () => {
     const root = await temporaryRoot();
     const ledgerPath = join(root, "cli-private-ledger.json");
     const casePlanPath = join(root, "reviewed-case-plan.json");
-    await writeFile(casePlanPath, "reviewed privately", { mode: 0o600 });
-    const runtime = fakeRuntime();
-    const lifecycle: string[] = [];
-    const composition: LiveCliComposition = {
-      repositoryRoot: process.cwd(),
-      clock: fixedClock(),
-      async loadCasePlan(path) {
-        lifecycle.push(`load:${path}`);
-        return reviewedPlan();
-      },
-      async composeRuntime() {
-        lifecycle.push("compose");
-        return {
-          runtime,
-          async close() {
-            lifecycle.push("close");
-          }
-        };
-      }
-    };
+    await writeFile(casePlanPath, JSON.stringify(reviewedPlan()), { mode: 0o600 });
+    const gateway = productionGatewayHarness();
+    const composition = createDefaultLiveCliComposition(gateway.dependencies);
+    const probe = await composition.composeRuntime(reviewedPlan());
+    await expect(probe.runtime.readPreflight()).resolves.toEqual({
+      readiness: "READY",
+      unknownDispatchCount: 0,
+      secretFindings: 0
+    });
+    await expect(probe.runtime.readConfiguration()).resolves.toEqual({
+      gatewayWriteMode: "disabled",
+      enabledDomains: [],
+      approvalProvider: "NYXID"
+    });
+    await probe.close();
     const stdout: string[] = [];
     const stderr: string[] = [];
 
@@ -282,22 +278,148 @@ describe("read-only-first one-domain live runner", () => {
       stderr: (message) => stderr.push(message)
     }, composition);
 
-    expect(exitCode).toBe(0);
+    expect(exitCode, `${stderr.join("\n")}\n${gateway.calls.join("\n")}`).toBe(0);
     expect(stderr).toEqual([]);
-    expect(lifecycle).toEqual([`load:${casePlanPath}`, "compose", "close"]);
-    expect(runtime.calls).toEqual(expect.arrayContaining([
-      "setDomain:CORE:true",
-      "prepare",
-      "requestLocalApproval",
-      "sendPrepared:prepare-core-01",
-      "reconcile:prepare-core-01",
-      "rollbackToSafeDefaults"
+    expect(gateway.calls).toEqual(expect.arrayContaining([
+      "POST /transfers/prepare",
+      "POST /transfers/send",
+      `GET /transactions/${gateway.txId}?chainId=tDVV`
     ]));
+    expect(gateway.calls.filter((entry) => entry === "POST /transfers/prepare")).toHaveLength(1);
+    expect(gateway.calls.filter((entry) => entry === "POST /transfers/send")).toHaveLength(1);
     expect((await repository(ledgerPath).load()).cases.find(({ caseId }) => caseId === "CORE-01")).toMatchObject({
       status: "PASS",
-      dispatchState: "CONFIRMED"
+      dispatchState: "CONFIRMED",
+      confirmedEffects: {
+        valueRaw: "800000",
+        allowanceRaw: "0",
+        feeRaw: "50000",
+        effectCount: 1
+      }
     });
     expect(stdout.join("\n")).toMatch(/mode=COMPLETE.*rollbackVerified=true/iu);
+  });
+
+  it("reconciles a persisted ledger with a fresh production composition and zero prepare/send", async () => {
+    const root = await temporaryRoot();
+    const ledgerPath = join(root, "fresh-production-restart.json");
+    const initial = liveLedger();
+    const pending = {
+      ...initial,
+      mode: "EXECUTING" as const,
+      normalBudget: reserveNormalBudget(initial.normalBudget, {
+        reservationId: "reservation-core-01",
+        caseId: "CORE-01",
+        operatorCaseCapRaw: "1000000",
+        valueRaw: "800000",
+        allowanceRaw: "0",
+        feeRaw: "100000",
+        symbol: "ELF",
+        decimals: 8
+      }),
+      cases: initial.cases.map((entry) => entry.caseId === "CORE-01" ? {
+        ...entry,
+        dispatchState: "PENDING" as const,
+        observationCode: "NOT_EXECUTED" as const,
+        prepareId: "prepare-core-01"
+      } : entry)
+    };
+    const durableLedger = repository(ledgerPath);
+    await durableLedger.create(pending);
+    const gateway = productionGatewayHarness();
+    const composition = createDefaultLiveCliComposition(gateway.dependencies);
+    const session = await composition.composeRuntime(reviewedPlan());
+
+    try {
+      const result = await runLiveAcceptance({
+        request: executionRequest([coreTransferCase()]),
+        runtime: session.runtime,
+        repository: durableLedger,
+        clock: fixedClock()
+      });
+      expect(result.mode).toBe("STOPPED");
+    } finally {
+      await session.close();
+    }
+
+    expect(gateway.calls.filter((entry) => entry === "POST /transfers/prepare")).toHaveLength(0);
+    expect(gateway.calls.filter((entry) => entry === "POST /transfers/send")).toHaveLength(0);
+    expect(gateway.calls).toContain(`GET /transactions/${gateway.txId}?chainId=tDVV`);
+    expect((await durableLedger.load()).cases.find(({ caseId }) => caseId === "CORE-01")).toMatchObject({
+      status: "PASS",
+      dispatchState: "CONFIRMED",
+      confirmedEffects: { valueRaw: "800000", allowanceRaw: "0", feeRaw: "50000", effectCount: 1 }
+    });
+  });
+
+  it("fails closed when typed public actuals are unavailable or show duplicate effects", async () => {
+    for (const gateway of [
+      productionGatewayHarness({ omitConfirmedFacts: true }),
+      productionGatewayHarness({ transferEffectCount: 2 }),
+      productionGatewayHarness({ allowanceEffectRaw: "1" })
+    ]) {
+      const root = await temporaryRoot();
+      const ledgerPath = join(root, `unsettled-${gateway.calls.length}.json`);
+      const composition = createDefaultLiveCliComposition(gateway.dependencies);
+      const session = await composition.composeRuntime(reviewedPlan());
+      const durableLedger = repository(ledgerPath);
+
+      try {
+        const result = await runLiveAcceptance({
+          request: executionRequest([coreTransferCase()]),
+          runtime: session.runtime,
+          repository: durableLedger,
+          clock: fixedClock()
+        });
+        expect(result.mode).toBe("STOPPED");
+      } finally {
+        await session.close();
+      }
+
+      const saved = await durableLedger.load();
+      expect(saved.cases.find(({ caseId }) => caseId === "CORE-01")?.status).not.toBe("PASS");
+      expect(saved.normalBudget.confirmations).toHaveLength(0);
+    }
+  });
+
+  it("derives one active domain and same-case preflight blocks from typed Gateway facts", async () => {
+    const gateway = productionGatewayHarness();
+    const session = await createDefaultLiveCliComposition(gateway.dependencies).composeRuntime({
+      ...reviewedPlan(),
+      cases: [{
+        ...daoProposalCase(),
+        preparePath: "/dao/proposals/prepare",
+        sendPath: "/dao/proposals/send",
+        prepareBody: {}
+      }]
+    });
+    try {
+      await session.runtime.setDomain("DAO", true);
+      await expect(session.runtime.readConfiguration()).resolves.toMatchObject({
+        gatewayWriteMode: "enabled",
+        enabledDomains: ["DAO"],
+        approvalProvider: "LOCAL"
+      });
+    } finally {
+      await session.close();
+    }
+
+    for (const [options, prerequisiteCode] of [
+      [{ nodeReady: false }, "ENDPOINT"],
+      [{ balanceRaw: "1" }, "BALANCE"]
+    ] as const) {
+      const blockedGateway = productionGatewayHarness(options);
+      const blockedSession = await createDefaultLiveCliComposition(blockedGateway.dependencies)
+        .composeRuntime(reviewedPlan());
+      try {
+        await expect(blockedSession.runtime.readCaseGate("CORE-01")).resolves.toEqual({
+          status: "BLOCKED_EXTERNAL",
+          prerequisiteCode
+        });
+      } finally {
+        await blockedSession.close();
+      }
+    }
   });
 
   it("keeps every missing CLI acknowledgement read-only without composing runtime or creating a ledger", async () => {
@@ -451,14 +573,11 @@ describe("read-only-first one-domain live runner", () => {
     expect((await privateLedger.load()).normalBudget.confirmations).toHaveLength(2);
   });
 
-  it("stops before prepare for degraded readiness, UNKNOWN dispatch, two enabled domains, or allowance drift", async () => {
+  it("stops before prepare for degraded readiness, UNKNOWN dispatch, multiple domains, or secret findings", async () => {
     const cases = [
       { preflight: { readiness: "DEGRADED" as const }, reason: "READINESS_DEGRADED" },
       { preflight: { unknownDispatchCount: 1 }, reason: "UNKNOWN_DISPATCH" },
       { config: { enabledDomains: ["CORE", "DAO"] as const }, reason: "CONTRACT_DRIFT" },
-      { preflight: { allowanceStable: false }, reason: "ALLOWANCE_DRIFT" },
-      { preflight: { providerStable: false }, reason: "PROVIDER_DRIFT" },
-      { preflight: { contractSetStable: false }, reason: "CONTRACT_DRIFT" },
       { preflight: { secretFindings: 1 }, reason: "SECRET_FINDING" }
     ];
 
@@ -655,7 +774,7 @@ describe("read-only-first one-domain live runner", () => {
       const runtime = fakeRuntime();
       const ledger = memoryLedger(liveLedger());
       const result = await runLiveAcceptance({
-        request: executionRequest([{ ...coreTransferCase(), ...malformed }]),
+        request: executionRequest([{ ...coreTransferCase(), ...malformed } as unknown as LiveExecutionCase]),
         runtime,
         repository: ledger
       });
@@ -759,6 +878,85 @@ describe("read-only-first one-domain live runner", () => {
       if (boundary === "prepare") expect(runtime.calls).not.toContain("requestLocalApproval");
       if (boundary === "send") expect(runtime.calls).not.toContain("reconcile:prepare-core-01");
     }
+  });
+
+  it("honors an abort raised while persisting the reservation before prepare", async () => {
+    const controller = new AbortController();
+    const delegate = memoryLedger(liveLedger());
+    const repositoryWithAbort: PrivateLedgerRepository = {
+      create: (ledger) => delegate.create(ledger),
+      load: () => delegate.load(),
+      async save(ledger) {
+        await delegate.save(ledger);
+        if (ledger.normalBudget.reservations.some(({ caseId }) => caseId === "CORE-01")) {
+          controller.abort();
+        }
+      }
+    };
+    const runtime = fakeRuntime();
+
+    const result = await runLiveAcceptance({
+      request: { ...executionRequest([coreTransferCase()]), abortSignal: controller.signal },
+      runtime,
+      repository: repositoryWithAbort,
+      clock: fixedClock()
+    });
+
+    expect(result.mode).toBe("STOPPED");
+    expect(runtime.calls).not.toContain("prepare");
+    expect(runtime.calls).toContain("rollbackToSafeDefaults");
+  });
+
+  it("rechecks the single active domain after reservation persistence and before prepare", async () => {
+    const runtime = fakeRuntime();
+    const delegate = memoryLedger(liveLedger());
+    let driftInjected = false;
+    const repositoryWithDomainDrift: PrivateLedgerRepository = {
+      create: (ledger) => delegate.create(ledger),
+      load: () => delegate.load(),
+      async save(ledger) {
+        await delegate.save(ledger);
+        if (!driftInjected && ledger.normalBudget.reservations.some(({ caseId }) => caseId === "CORE-01")) {
+          driftInjected = true;
+          await runtime.setDomain("DAO", true);
+        }
+      }
+    };
+
+    const result = await runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime,
+      repository: repositoryWithDomainDrift,
+      clock: fixedClock()
+    });
+
+    expect(result.mode).toBe("STOPPED");
+    expect(runtime.calls).not.toContain("prepare");
+    expect((await delegate.load()).stopReason).toBe("CONTRACT_DRIFT");
+    expect(runtime.calls).toContain("rollbackToSafeDefaults");
+  });
+
+  it("attempts rollback and verification even when STOPPED persistence throws", async () => {
+    const delegate = memoryLedger(liveLedger());
+    const failingRepository: PrivateLedgerRepository = {
+      create: (ledger) => delegate.create(ledger),
+      load: () => delegate.load(),
+      async save(ledger) {
+        if (ledger.mode === "STOPPED") throw new Error("fault: stopped persistence");
+        await delegate.save(ledger);
+      }
+    };
+    const runtime = fakeRuntime({ prepareError: true });
+
+    await expect(runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime,
+      repository: failingRepository,
+      clock: fixedClock()
+    })).rejects.toThrow(/stopped persistence/iu);
+
+    expect(runtime.calls).toContain("rollbackToSafeDefaults");
+    expect(runtime.calls.at(-1)).toBe("readConfiguration");
   });
 
   it("reconciles persisted in-flight work atomically on restart with zero new prepare or send", async () => {
@@ -919,11 +1117,11 @@ function coreTransferCase(): LiveExecutionCase {
     contract: "AElf.ContractNames.Token",
     method: "Transfer",
     valueRaw: "800000",
-    allowanceRaw: "100000",
+    allowanceRaw: "0",
     feeCapRaw: "100000",
     operatorCaseCapRaw: "1000000",
     expiresAt: "2030-01-01T00:05:00.000Z",
-    risk: "bounded-test-transfer",
+    risk: "HIGH",
     payloadHash: "a".repeat(64)
   };
 }
@@ -940,7 +1138,7 @@ function tokenPurchaseCase(): LiveExecutionCase {
     feeCapRaw: "1000000",
     operatorCaseCapRaw: "201000000",
     expiresAt: "2030-01-01T00:05:00.000Z",
-    risk: "explicit-token-purchase",
+    risk: "HIGH",
     payloadHash: "b".repeat(64)
   };
 }
@@ -957,7 +1155,7 @@ function tokenReadCase(): LiveExecutionCase {
     feeCapRaw: "0",
     operatorCaseCapRaw: "0",
     expiresAt: "2030-01-01T00:05:00.000Z",
-    risk: "read-only-token-quote",
+    risk: "LOW",
     payloadHash: "9".repeat(64)
   };
 }
@@ -979,7 +1177,7 @@ function tokenCreateCase(): LiveExecutionCase {
     feeCapRaw: "1000000",
     operatorCaseCapRaw: "1000000",
     expiresAt: "2030-01-01T00:05:00.000Z",
-    risk: "bounded-token-create",
+    risk: "HIGH",
     payloadHash: "e".repeat(64)
   };
 }
@@ -999,7 +1197,7 @@ function tokenIssueCase(): LiveExecutionCase {
     publicValueSymbol: "WP05",
     publicValueDecimals: 8,
     expiresAt: "2030-01-01T00:05:00.000Z",
-    risk: "bounded-token-issue",
+    risk: "HIGH",
     payloadHash: "f".repeat(64)
   };
 }
@@ -1035,7 +1233,7 @@ function daoProposalCase(): LiveExecutionCase {
     feeCapRaw: "100000",
     operatorCaseCapRaw: "1000000",
     expiresAt: "2030-01-01T00:05:00.000Z",
-    risk: "bounded-dao-proposal",
+    risk: "HIGH",
     payloadHash: "d".repeat(64)
   };
 }
@@ -1093,9 +1291,6 @@ function fakeRuntime(variation: {
       return {
         readiness: "READY",
         unknownDispatchCount: 0,
-        providerStable: true,
-        contractSetStable: true,
-        allowanceStable: true,
         secretFindings: 0,
         ...variation.preflight
       };
@@ -1138,19 +1333,20 @@ function fakeRuntime(variation: {
       calls.push(`sendPrepared:${body.prepareId}`);
       receivedSendBodies.push(body);
       variation.onSend?.();
-      return { prepareId: body.prepareId, status: "IN_PROGRESS" as const, duplicateEffectCount: 0 };
+      return { prepareId: body.prepareId, status: "IN_PROGRESS" as const };
     },
     async reconcile({ prepareId }) {
       calls.push(`reconcile:${prepareId}`);
       const tokenPurchase = variation.tokenReconciliations === true && prepareId === "prepare-token-02";
       const tokenCreate = variation.tokenReconciliations === true && prepareId === "prepare-token-03";
       const tokenIssue = variation.tokenReconciliations === true && prepareId === "prepare-token-04";
+      const daoProposal = prepareId === "prepare-dao-01";
       return {
         status: "CONFIRMED" as const,
         confirmationId: `confirmation-${prepareId.slice("prepare-".length)}`,
         transactionReference: variation.reconcileReference ?? (tokenCreate ? "d" : "c").repeat(64),
-        valueRaw: tokenPurchase ? "200000000" : tokenCreate || tokenIssue ? "0" : "700000",
-        allowanceRaw: tokenPurchase || tokenCreate || tokenIssue ? "0" : "50000",
+        valueRaw: tokenPurchase ? "200000000" : tokenCreate || tokenIssue ? "0" : daoProposal ? "500000" : "700000",
+        allowanceRaw: "0",
         feeRaw: tokenPurchase || tokenCreate ? "500000" : "50000",
         effectCount: 1,
         ...(tokenIssue ? {
@@ -1180,4 +1376,234 @@ async function temporaryRoot(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "aelf-live-acceptance-"));
   temporaryRoots.push(root);
   return root;
+}
+
+function productionGatewayHarness(options: {
+  readonly nodeReady?: boolean;
+  readonly balanceRaw?: string;
+  readonly omitConfirmedFacts?: boolean;
+  readonly transferEffectCount?: number;
+  readonly allowanceEffectRaw?: string;
+} = {}) {
+  const txId = "c".repeat(64);
+  const calls: string[] = [];
+  const runtimeConfig = {
+    gateway: { gatewayBearerToken: "gateway-test-bearer" },
+    identity: { mode: "trusted_headers", adminSubjectIds: new Set(["operator-owner"]) },
+    approval: { provider: "NYXID", requirePush: true, pollIntervalMs: 250 },
+    writeMode: "disabled",
+    domainProviders: {
+      awaken: liveProviderConfig(true),
+      tomorrowDao: liveProviderConfig(true),
+      eforest: liveProviderConfig(true)
+    }
+  };
+  const durableBundle = {
+    txIntentRepository: {
+      async getByOwner(owner: string, prepareId: string) {
+        if (owner !== "operator-owner" || prepareId !== "prepare-core-01") return undefined;
+        return {
+          id: prepareId,
+          ownerNyxUserId: owner,
+          operation: "TRANSFER",
+          chainId: "tDVV",
+          status: "CONFIRMED",
+          txId
+        };
+      }
+    },
+    txDispatchRepository: {
+      async getByOwner(owner: string, prepareId: string) {
+        if (owner !== "operator-owner" || prepareId !== "prepare-core-01") return undefined;
+        return { prepareId, ownerNyxUserId: owner, chainId: "tDVV", state: "SUBMITTED", txId };
+      }
+    },
+    async close() {
+      calls.push("close:durable");
+    }
+  };
+  const dependencies = {
+    loadConfig: () => runtimeConfig as never,
+    openRepositoryBundle: async () => durableBundle as never,
+    async buildGatewayApp(input: { readonly runtimeConfig: unknown }) {
+      const config = input.runtimeConfig as typeof runtimeConfig;
+      return {
+        async ready() {
+          calls.push(`ready:${config.writeMode}`);
+        },
+        async close() {
+          calls.push(`close:${config.writeMode}`);
+        },
+        async inject(request: {
+          readonly method: string;
+          readonly url: string;
+          readonly payload?: Readonly<Record<string, unknown>>;
+        }) {
+          calls.push(`${request.method} ${request.url}`);
+          if (request.method === "GET" && request.url === "/admin/operator-readiness") {
+            return gatewayResponse(200, liveReadiness(options.nodeReady !== false));
+          }
+          if (request.method === "GET" && request.url.startsWith("/balances?")) {
+            return gatewayResponse(200, {
+              chainId: "tDVV",
+              address: "ELF_private_tDVV",
+              symbol: "ELF",
+              amount: "1",
+              rawAmount: options.balanceRaw ?? "100000000",
+              decimals: 8
+            });
+          }
+          if (request.method === "POST" && request.url === "/transfers/prepare") {
+            return gatewayResponse(200, {
+              prepareId: "prepare-core-01",
+              approvalId: "approval-core-01",
+              preview: {
+                operation: "TRANSFER",
+                chainId: "tDVV",
+                summary: {
+                  symbol: "ELF",
+                  rawAmount: "800000",
+                  estimatedFee: { symbol: "ELF", rawAmount: "50000", decimals: 8 }
+                },
+                payloadHash: "a".repeat(64),
+                riskLevel: "HIGH",
+                expiresAt: "2030-01-01T00:05:00.000Z"
+              }
+            });
+          }
+          if (request.method === "GET" && request.url === "/approvals/approval-core-01") {
+            return gatewayResponse(200, { status: "APPROVED", provider: "LOCAL" });
+          }
+          if (request.method === "POST" && request.url === "/transfers/send") {
+            return gatewayResponse(200, {
+              prepareId: "prepare-core-01",
+              status: "CONFIRMED",
+              chainId: "tDVV",
+              txId
+            });
+          }
+          if (request.method === "GET" && request.url === `/transactions/${txId}?chainId=tDVV`) {
+            return gatewayResponse(200, {
+              ok: true,
+              traceId: "trace-public-transaction",
+              chainId: "tDVV",
+              txId,
+              status: "CONFIRMED",
+              rawDetails: options.omitConfirmedFacts === true
+                ? {}
+                : confirmedTransferRawDetails(
+                    options.transferEffectCount ?? 1,
+                    options.allowanceEffectRaw
+                  )
+            });
+          }
+          return gatewayResponse(404, { error: { code: "NOT_FOUND" } });
+        }
+      } as never;
+    }
+  };
+  return { calls, dependencies, txId };
+}
+
+function liveProviderConfig(enabled: boolean) {
+  return {
+    enabled,
+    chains: {
+      AELF: { writeEnabled: false },
+      tDVV: { writeEnabled: false }
+    }
+  };
+}
+
+function liveReadiness(nodeReady: boolean): Record<string, unknown> {
+  const phase = { configured: true, status: "ready" };
+  return {
+    status: nodeReady ? "ready" : "degraded",
+    storage: { status: "ready" },
+    audit: { status: "ready" },
+    identity: { status: "ready" },
+    nodes: {
+      status: nodeReady ? "ready" : "degraded",
+      chains: {
+        AELF: { configured: true, status: "ready" },
+        tDVV: { configured: true, status: nodeReady ? "ready" : "degraded" }
+      }
+    },
+    catalog: { status: "ready", forbiddenOperationIdsPresent: 0 },
+    worker: { configured: true, healthy: true, status: "ready" },
+    eoa: { configured: true, providerMode: "real", status: "ready" },
+    dispatch: { unknownCount: 0, status: "ready" },
+    domainProviders: {
+      awaken: { enabled: true, read: phase, prepare: phase, send: phase },
+      tomorrowDao: { enabled: true, read: phase, prepare: phase, send: phase },
+      eforest: { enabled: true, read: phase, prepare: phase, send: phase }
+    }
+  };
+}
+
+function confirmedTransferRawDetails(effectCount: number, allowanceEffectRaw?: string): Record<string, unknown> {
+  return {
+    Transaction: {
+      MethodName: "Transfer",
+      Params: protobuf([
+        protobufStringField(2, "ELF"),
+        protobufVarintField(3, 800000n)
+      ])
+    },
+    Logs: [
+      ...Array.from({ length: effectCount }, () => ({
+        Name: "Transferred",
+        Indexed: [],
+        NonIndexed: protobuf([
+          protobufStringField(3, "ELF"),
+          protobufVarintField(4, 800000n)
+        ])
+      })),
+      ...(allowanceEffectRaw === undefined ? [] : [{
+        Name: "Approved",
+        Indexed: [],
+        NonIndexed: protobuf([
+          protobufStringField(3, "ELF"),
+          protobufVarintField(4, BigInt(allowanceEffectRaw))
+        ])
+      }]),
+      {
+        Name: "TransactionFeeCharged",
+        Indexed: [],
+        NonIndexed: protobuf([
+          protobufStringField(1, "ELF"),
+          protobufVarintField(2, 50000n)
+        ])
+      }
+    ]
+  };
+}
+
+function protobuf(fields: readonly Buffer[]): string {
+  return Buffer.concat(fields).toString("base64");
+}
+
+function protobufStringField(field: number, value: string): Buffer {
+  const bytes = Buffer.from(value, "utf8");
+  return Buffer.concat([protobufVarint(BigInt((field << 3) | 2)), protobufVarint(BigInt(bytes.length)), bytes]);
+}
+
+function protobufVarintField(field: number, value: bigint): Buffer {
+  return Buffer.concat([protobufVarint(BigInt(field << 3)), protobufVarint(value)]);
+}
+
+function protobufVarint(value: bigint): Buffer {
+  const bytes: number[] = [];
+  let remaining = value;
+  do {
+    let byte = Number(remaining & 0x7fn);
+    remaining >>= 7n;
+    if (remaining > 0n) byte |= 0x80;
+    bytes.push(byte);
+  } while (remaining > 0n);
+  return Buffer.from(bytes);
+}
+
+function gatewayResponse(statusCode: number, body: Record<string, unknown>) {
+  return { statusCode, json: () => JSON.parse(JSON.stringify(body)) as Record<string, unknown> };
 }

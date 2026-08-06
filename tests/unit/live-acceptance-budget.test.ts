@@ -350,6 +350,33 @@ describe("independent Token live budget", () => {
       reservedRaw: "201000000"
     });
     expect(() => reserveTokenBudget(purchase, {
+      reservationId: "reservation-token-02",
+      caseId: "TOKEN-02",
+      operatorCaseCapRaw: "201000000",
+      valueRaw: "200000000",
+      allowanceRaw: "0",
+      feeRaw: "1000000",
+      ...elfUnit
+    })).toThrow(/unique/iu);
+    expect(() => reserveTokenBudget(approved, {
+      reservationId: "reservation-core-01",
+      caseId: "CORE-01",
+      operatorCaseCapRaw: "1000000",
+      valueRaw: "800000",
+      allowanceRaw: "0",
+      feeRaw: "100000",
+      ...elfUnit
+    })).toThrow(/Token write budget/iu);
+    expect(() => reserveTokenBudget(approved, {
+      reservationId: "reservation-token-02",
+      caseId: "TOKEN-02",
+      operatorCaseCapRaw: "200999999",
+      valueRaw: "200000000",
+      allowanceRaw: "0",
+      feeRaw: "1000000",
+      ...elfUnit
+    })).toThrow(/operator Token cap/iu);
+    expect(() => reserveTokenBudget(purchase, {
       reservationId: "reservation-token-03",
       caseId: "TOKEN-03",
       operatorCaseCapRaw: "1000001",
@@ -358,6 +385,14 @@ describe("independent Token live budget", () => {
       feeRaw: "1000001",
       ...elfUnit
     })).toThrow(/remaining Token budget/iu);
+    expect(() => confirmTokenReservation(purchase, {
+      reservationId: "reservation-token-02",
+      confirmationId: "confirmation-token-02",
+      valueRaw: "200000000",
+      allowanceRaw: "0",
+      feeRaw: undefined,
+      ...elfUnit
+    })).toThrow(/fee/iu);
 
     const confirmed = confirmTokenReservation(purchase, {
       reservationId: "reservation-token-02",
@@ -381,6 +416,14 @@ describe("independent Token live budget", () => {
       feeRaw: "500000",
       ...elfUnit
     })).toEqual(confirmed);
+    expect(() => confirmTokenReservation(confirmed, {
+      reservationId: "reservation-token-02",
+      confirmationId: "confirmation-token-02",
+      valueRaw: "200000000",
+      allowanceRaw: "0",
+      feeRaw: "500001",
+      ...elfUnit
+    })).toThrow(/does not match/iu);
   });
 
   it("invalidates approval rather than migrating it across quote or run drift", () => {

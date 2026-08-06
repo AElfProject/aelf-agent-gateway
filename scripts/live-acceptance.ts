@@ -5,6 +5,10 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { buildApp } from "../src/app.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "../src/config/env.js";
+import { bootstrapRepositoryBundle } from "../src/db/migrate.js";
+import type { RepositoryBundle } from "../src/db/client.js";
+import type { RiskLevel } from "../src/db/schema.js";
+import { findSecretMaterial } from "../src/domain/secret-redaction.js";
 import {
   LIVE_CASE_CATALOG,
   LIVE_DOMAINS,
@@ -74,7 +78,7 @@ export interface LiveExecutionCase {
   readonly publicValueSymbol?: string | undefined;
   readonly publicValueDecimals?: number | undefined;
   readonly expiresAt: string;
-  readonly risk: string;
+  readonly risk: RiskLevel;
   readonly payloadHash: string;
   readonly verifyDuplicateSend?: boolean | undefined;
   readonly preparePath?: string | undefined;
@@ -120,7 +124,7 @@ export interface LiveImmutablePreview {
   readonly allowanceRaw: string;
   readonly feeCapRaw: string;
   readonly expiresAt: string;
-  readonly risk: string;
+  readonly risk: RiskLevel;
   readonly payloadHash: string;
   readonly publicValueCapRaw?: string | undefined;
   readonly publicValueSymbol?: string | undefined;
@@ -131,9 +135,6 @@ export interface LiveRuntimeBoundary {
   readPreflight(): Promise<{
     readonly readiness: "READY" | "DEGRADED";
     readonly unknownDispatchCount: number;
-    readonly providerStable: boolean;
-    readonly contractSetStable: boolean;
-    readonly allowanceStable: boolean;
     readonly secretFindings: number;
   }>;
   readConfiguration(): Promise<{
@@ -164,9 +165,8 @@ export interface LiveRuntimeBoundary {
   sendPrepared(body: { readonly prepareId: string }): Promise<{
     readonly prepareId: string;
     readonly status: "IN_PROGRESS" | "CONFIRMED";
-    readonly duplicateEffectCount: number;
   }>;
-  reconcile(input: { readonly prepareId: string }): Promise<
+  reconcile(input: { readonly prepareId: string; readonly caseId: string }): Promise<
     | {
         readonly status: "CONFIRMED";
         readonly confirmationId: string;
@@ -199,6 +199,15 @@ export interface LiveCliComposition {
   readonly clock: LiveClock;
   loadCasePlan(path: string): Promise<ReviewedLiveCasePlan>;
   composeRuntime(plan: ReviewedLiveCasePlan): Promise<LiveRuntimeSession>;
+}
+
+export interface GatewayLiveCompositionDependencies {
+  loadConfig(input: NodeJS.ProcessEnv): RuntimeConfig;
+  openRepositoryBundle(): Promise<RepositoryBundle>;
+  buildGatewayApp(input: {
+    readonly runtimeConfig: RuntimeConfig;
+    readonly repositoryBundle: RepositoryBundle;
+  }): ReturnType<typeof buildApp>;
 }
 
 export interface LiveRunnerResult {
@@ -326,13 +335,21 @@ const gatewayRoutesByCaseId: Readonly<Record<string, { readonly prepare: string;
   "NFT-05": { prepare: "/nfts/transfers/prepare", send: "/nfts/transfers/send" }
 });
 
-export function createDefaultLiveCliComposition(): LiveCliComposition {
+const productionGatewayCompositionDependencies: GatewayLiveCompositionDependencies = {
+  loadConfig: (input) => loadRuntimeConfig(input),
+  openRepositoryBundle: () => bootstrapRepositoryBundle(),
+  buildGatewayApp: (input) => buildApp(input)
+};
+
+export function createDefaultLiveCliComposition(
+  dependencies: GatewayLiveCompositionDependencies = productionGatewayCompositionDependencies
+): LiveCliComposition {
   const clock = systemLiveClock;
   return {
     repositoryRoot: process.cwd(),
     clock,
     loadCasePlan: loadReviewedCasePlan,
-    composeRuntime: (plan) => composeGatewayLiveRuntime(plan, clock)
+    composeRuntime: (plan) => composeGatewayLiveRuntime(plan, clock, dependencies)
   };
 }
 
@@ -411,7 +428,7 @@ function parseReviewedExecutionCase(value: unknown): LiveExecutionCase {
       feeCapRaw: "0",
       operatorCaseCapRaw: "0",
       expiresAt: planString(record.expiresAt, "expiry"),
-      risk: planString(record.risk, "risk"),
+      risk: planRisk(record.risk),
       payloadHash: planString(record.payloadHash, "payload hash")
     };
     if (readCase.chainId !== descriptor.chainId || readCase.domain !== descriptor.domain) {
@@ -448,7 +465,7 @@ function parseReviewedExecutionCase(value: unknown): LiveExecutionCase {
     feeCapRaw: planRaw(record.feeCapRaw, "fee cap"),
     operatorCaseCapRaw: planRaw(record.operatorCaseCapRaw, "operator case cap"),
     expiresAt: planString(record.expiresAt, "expiry"),
-    risk: planString(record.risk, "risk"),
+    risk: planRisk(record.risk),
     payloadHash: planString(record.payloadHash, "payload hash"),
     preparePath,
     sendPath,
@@ -510,40 +527,75 @@ function planInteger(value: unknown, label: string): number {
   return value as number;
 }
 
+function planRisk(value: unknown): RiskLevel {
+  if (value !== "LOW" && value !== "MEDIUM" && value !== "HIGH" && value !== "CRITICAL" && value !== "FORBIDDEN") {
+    throw ledgerError("LIVE_LEDGER_FORMAT_INVALID", "Reviewed risk is invalid", "live-case-plan");
+  }
+  return value;
+}
+
 async function composeGatewayLiveRuntime(
   plan: ReviewedLiveCasePlan,
-  clock: LiveClock
+  clock: LiveClock,
+  dependencies: GatewayLiveCompositionDependencies
 ): Promise<LiveRuntimeSession> {
-  const baseConfig = loadRuntimeConfig(process.env);
+  const baseConfig = dependencies.loadConfig(process.env);
   assertCompositionIdentity(baseConfig, plan.intentOwner);
+  const repositoryBundle = await dependencies.openRepositoryBundle();
   let currentConfig = baseConfig;
   let activeDomain = enabledDomainsFromConfig(currentConfig)[0] ?? null;
-  let app = await buildApp({ runtimeConfig: currentConfig });
-  await app.ready();
-  const preparedCases = new Map<string, { readonly executionCase: LiveExecutionCase; readonly approvalId: string }>();
-  const sentTransactions = new Map<string, { readonly status: string; readonly txId?: string }>();
+  let initialApp: Awaited<ReturnType<typeof buildApp>> | undefined;
+  try {
+    initialApp = await dependencies.buildGatewayApp({ runtimeConfig: currentConfig, repositoryBundle });
+    await initialApp.ready();
+  } catch (error) {
+    await Promise.allSettled([
+      ...(initialApp === undefined ? [] : [initialApp.close()]),
+      repositoryBundle.close()
+    ]);
+    throw error;
+  }
+  if (initialApp === undefined) {
+    await repositoryBundle.close().catch(() => undefined);
+    throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Gateway composition did not return an application");
+  }
+  let app = initialApp;
+  const preparedCases = new Map<string, {
+    readonly executionCase: LiveExecutionCase;
+    readonly approvalId: string;
+    readonly preview: LiveImmutablePreview;
+  }>();
   const headers = compositionHeaders(baseConfig, plan.intentOwner);
+
+  const injectGateway = async (
+    method: "GET" | "POST",
+    url: string,
+    payload?: Readonly<Record<string, unknown>>
+  ): Promise<{ readonly statusCode: number; readonly body: Record<string, unknown> }> => {
+    const response = await app.inject({ method, url, headers, ...(payload === undefined ? {} : { payload }) });
+    const body = planRecord(response.json() as unknown, "Gateway response");
+    return { statusCode: response.statusCode, body };
+  };
 
   const injectJson = async (
     method: "GET" | "POST",
     url: string,
     payload?: Readonly<Record<string, unknown>>
   ): Promise<Record<string, unknown>> => {
-    const response = await app.inject({ method, url, headers, ...(payload === undefined ? {} : { payload }) });
+    const response = await injectGateway(method, url, payload);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw new LiveAcceptanceError(
         "LIVE_LEDGER_FORMAT_INVALID",
         `Gateway service boundary rejected ${method} ${url} with status ${response.statusCode}`
       );
     }
-    const body = response.json() as unknown;
-    return planRecord(body, "Gateway response");
+    return response.body;
   };
 
   const rebuild = async (domain: LiveDomain | null): Promise<void> => {
     await app.close();
     currentConfig = runtimeConfigForDomain(baseConfig, domain, plan);
-    app = await buildApp({ runtimeConfig: currentConfig });
+    app = await dependencies.buildGatewayApp({ runtimeConfig: currentConfig, repositoryBundle });
     await app.ready();
     activeDomain = domain;
   };
@@ -551,37 +603,28 @@ async function composeGatewayLiveRuntime(
   const runtime: LiveRuntimeBoundary = {
     async readPreflight() {
       const readiness = await injectJson("GET", "/admin/operator-readiness");
-      const dispatch = readiness.dispatch === undefined ? {} : planRecord(readiness.dispatch, "dispatch readiness");
-      const unknownDispatchCount = typeof dispatch.unknownCount === "number" && Number.isSafeInteger(dispatch.unknownCount)
-        ? dispatch.unknownCount
-        : 1;
-      const criticalComponents = ["storage", "audit", "identity", "nodes", "catalog"]
-        .map((key) => readiness[key])
-        .filter((value) => value !== undefined)
-        .map((value) => planRecord(value, "critical readiness component"));
-      const degraded = criticalComponents.length !== 5 || criticalComponents.some(({ status }) => status !== "ready");
-      return {
-        readiness: degraded ? "DEGRADED" : "READY",
-        unknownDispatchCount,
-        providerStable: !degraded,
-        contractSetStable: !degraded,
-        allowanceStable: !degraded,
-        secretFindings: 0
-      };
+      return projectOperationalPreflight(readiness);
     },
     async readConfiguration() {
       return configurationFromRuntime(currentConfig);
     },
     async readCaseGate(caseId) {
       const executionCase = plan.cases.find((entry) => entry.caseId === caseId);
-      if (executionCase?.caseId === "TOKEN-01") return { status: "READY" };
-      if (executionCase === undefined || gatewayRoutesByCaseId[caseId] === undefined) {
+      if (executionCase === undefined) {
         return { status: "BLOCKED_EXTERNAL", prerequisiteCode: "FIXTURE" };
       }
-      if (!providerConfiguredForDomain(baseConfig, executionCase.domain)) {
-        return { status: "BLOCKED_EXTERNAL", prerequisiteCode: "ENDPOINT" };
+      const readiness = await injectJson("GET", "/admin/operator-readiness");
+      const providerGap = caseProviderGap(readiness, executionCase);
+      if (providerGap !== undefined) {
+        return { status: "BLOCKED_EXTERNAL", prerequisiteCode: providerGap };
       }
-      return { status: "READY" };
+      if (executionCase.caseId !== "CORE-01") {
+        return {
+          status: "BLOCKED_EXTERNAL",
+          prerequisiteCode: unavailableTypedCaseFact(executionCase)
+        };
+      }
+      return await readCoreTransferGate({ executionCase, injectGateway });
     },
     async readTokenQuote() {
       // No raw provider payload is interpreted here. Token execution remains blocked until
@@ -606,20 +649,20 @@ async function composeGatewayLiveRuntime(
       const response = await injectJson("POST", executionCase.preparePath, executionCase.prepareBody);
       const prepareId = planIdentifier(response.prepareId, "Gateway prepare ID");
       const approvalId = planIdentifier(response.approvalId, "Gateway approval ID");
-      const preview = planRecord(response.preview, "Gateway immutable preview");
-      if (
-        preview.payloadHash !== input.payloadHash ||
-        preview.expiresAt !== input.expiresAt ||
-        preview.riskLevel !== input.risk
-      ) {
+      const preview = projectGatewayImmutablePreview(response.preview, executionCase);
+      if (!reviewedPreviewAccepts(preview, input)) {
         throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Gateway immutable preview drifted from reviewed plan");
       }
-      preparedCases.set(prepareId, { executionCase, approvalId });
-      return { prepareId, preview: input };
+      preparedCases.set(prepareId, { executionCase, approvalId, preview });
+      return { prepareId, preview };
     },
     async requestLocalApproval(input) {
       const prepared = preparedCases.get(input.prepareId);
-      if (prepared === undefined || input.intentOwner !== plan.intentOwner) {
+      if (
+        prepared === undefined ||
+        input.intentOwner !== plan.intentOwner ||
+        !samePreview(input.preview, prepared.preview)
+      ) {
         return { approved: false, decisionOwner: plan.intentOwner, provider: "LOCAL" };
       }
       const pollIntervalMs = Math.max(250, Math.min(baseConfig.approval.pollIntervalMs, 5_000));
@@ -653,42 +696,20 @@ async function composeGatewayLiveRuntime(
       if (response.prepareId !== body.prepareId || typeof response.status !== "string") {
         throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Gateway send response is invalid");
       }
-      const txId = typeof response.txId === "string" ? response.txId : undefined;
-      sentTransactions.set(body.prepareId, { status: response.status, ...(txId === undefined ? {} : { txId }) });
       return {
         prepareId: body.prepareId,
-        status: response.status === "CONFIRMED" ? "CONFIRMED" : "IN_PROGRESS",
-        duplicateEffectCount: 0
+        status: response.status === "CONFIRMED" ? "CONFIRMED" : "IN_PROGRESS"
       };
     },
-    async reconcile({ prepareId }) {
-      const prepared = preparedCases.get(prepareId);
-      const sent = sentTransactions.get(prepareId);
-      if (prepared === undefined || sent === undefined) return { status: "UNKNOWN" };
-      if (sent.status === "FAILED") return { status: "FAILED" };
-      if (sent.txId === undefined) return { status: "PENDING" };
-      const transaction = sent.status === "CONFIRMED"
-        ? { status: "CONFIRMED" }
-        : await injectJson(
-            "GET",
-            `/transactions/${encodeURIComponent(sent.txId)}?chainId=${encodeURIComponent(prepared.executionCase.chainId)}`
-          );
-      if (transaction.status === "FAILED") return { status: "FAILED" };
-      if (transaction.status !== "CONFIRMED") return { status: "PENDING" };
-      return {
-        status: "CONFIRMED",
-        confirmationId: sent.txId,
-        transactionReference: sent.txId,
-        valueRaw: prepared.executionCase.valueRaw,
-        allowanceRaw: prepared.executionCase.allowanceRaw,
-        feeRaw: prepared.executionCase.feeCapRaw,
-        effectCount: 1,
-        ...(prepared.executionCase.publicValueCapRaw === undefined ? {} : {
-          publicValueRaw: prepared.executionCase.publicValueCapRaw,
-          publicValueSymbol: prepared.executionCase.publicValueSymbol,
-          publicValueDecimals: prepared.executionCase.publicValueDecimals
-        })
-      };
+    async reconcile({ prepareId, caseId }) {
+      return await reconcileDurableGatewayObservation({
+        prepareId,
+        caseId,
+        owner: plan.intentOwner,
+        plan,
+        repositoryBundle,
+        injectJson
+      });
     },
     async rollbackToSafeDefaults() {
       await rebuild(null);
@@ -698,9 +719,413 @@ async function composeGatewayLiveRuntime(
   return {
     runtime,
     async close() {
-      await app.close();
+      const results = await Promise.allSettled([app.close(), repositoryBundle.close()]);
+      const failures = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+      if (failures.length === 1) throw failures[0]?.reason;
+      if (failures.length > 1) throw new AggregateError(failures.map(({ reason }) => reason), "Live runtime shutdown failed");
     }
   };
+}
+
+function projectOperationalPreflight(readiness: Record<string, unknown>): Awaited<ReturnType<LiveRuntimeBoundary["readPreflight"]>> {
+  const dispatch = optionalRecord(readiness.dispatch);
+  const unknownDispatchCount = typeof dispatch?.unknownCount === "number" &&
+    Number.isSafeInteger(dispatch.unknownCount) && dispatch.unknownCount >= 0
+    ? dispatch.unknownCount
+    : 1;
+  const operationalComponents = ["storage", "audit", "identity"]
+    .map((key) => optionalRecord(readiness[key]));
+  const operationalReady = operationalComponents.every((component) => component?.status === "ready");
+  return {
+    readiness: operationalReady ? "READY" : "DEGRADED",
+    unknownDispatchCount,
+    secretFindings: findSecretMaterial(readiness).length
+  };
+}
+
+function caseProviderGap(
+  readiness: Record<string, unknown>,
+  executionCase: LiveExecutionCase
+): ExternalPrerequisiteCode | undefined {
+  const nodes = optionalRecord(readiness.nodes);
+  const chains = optionalRecord(nodes?.chains);
+  const chain = optionalRecord(chains?.[executionCase.chainId]);
+  if (executionCase.chainId !== "n/a" && (
+    nodes?.status !== "ready" ||
+    chain?.configured !== true ||
+    chain.status !== "ready"
+  )) {
+    return "ENDPOINT";
+  }
+  const catalog = optionalRecord(readiness.catalog);
+  if (catalog?.status !== "ready" || catalog.forbiddenOperationIdsPresent !== 0) {
+    return "FIXTURE";
+  }
+  if (executionCase.domain === "CORE") {
+    const eoa = optionalRecord(readiness.eoa);
+    const worker = optionalRecord(readiness.worker);
+    return eoa?.configured === true && eoa.providerMode === "real" && eoa.status === "ready" &&
+      worker?.configured === true && worker.healthy === true && worker.status === "ready"
+      ? undefined
+      : "ENDPOINT";
+  }
+  const domainProviders = optionalRecord(readiness.domainProviders);
+  const providerName = executionCase.domain === "AWAKEN"
+    ? "awaken"
+    : executionCase.domain === "DAO"
+      ? "tomorrowDao"
+      : executionCase.domain === "NFT" || executionCase.domain === "TOKEN"
+        ? "eforest"
+        : undefined;
+  if (providerName === undefined) return "ENDPOINT";
+  const provider = optionalRecord(domainProviders?.[providerName]);
+  const read = optionalRecord(provider?.read);
+  const prepare = optionalRecord(provider?.prepare);
+  const send = optionalRecord(provider?.send);
+  return provider?.enabled === true &&
+    read?.configured === true && read.status === "ready" &&
+    prepare?.configured === true && prepare.status === "ready" &&
+    send?.configured === true && send.status === "ready"
+    ? undefined
+    : "ENDPOINT";
+}
+
+function unavailableTypedCaseFact(executionCase: LiveExecutionCase): ExternalPrerequisiteCode {
+  if (executionCase.caseId.startsWith("TOKEN-")) return "STABLE_QUOTE";
+  if (executionCase.domain === "AWAKEN") return "LIQUIDITY";
+  if (executionCase.domain === "DAO") return "AUTHORITY";
+  if (executionCase.domain === "NFT") return "FIXTURE";
+  return "FIXTURE";
+}
+
+async function readCoreTransferGate(input: {
+  readonly executionCase: LiveExecutionCase;
+  readonly injectGateway: (
+    method: "GET" | "POST",
+    url: string,
+    payload?: Readonly<Record<string, unknown>>
+  ) => Promise<{ readonly statusCode: number; readonly body: Record<string, unknown> }>;
+}): Promise<Awaited<ReturnType<LiveRuntimeBoundary["readCaseGate"]>>> {
+  const executionCase = input.executionCase;
+  if (
+    executionCase.chainId !== "tDVV" ||
+    executionCase.domain !== "CORE" ||
+    executionCase.contract !== "AElf.ContractNames.Token" ||
+    executionCase.method !== "Transfer" ||
+    executionCase.allowanceRaw !== "0" ||
+    executionCase.preparePath !== "/transfers/prepare"
+  ) {
+    return { status: "BLOCKED_EXTERNAL", prerequisiteCode: "FIXTURE" };
+  }
+  const body = optionalRecord(executionCase.prepareBody);
+  if (body === undefined || body.chainId !== "tDVV") {
+    return { status: "BLOCKED_EXTERNAL", prerequisiteCode: "FIXTURE" };
+  }
+  if (body.symbol !== "ELF") {
+    return { status: "BLOCKED_EXTERNAL", prerequisiteCode: "ASSET" };
+  }
+  if (typeof body.fromWalletId !== "string" || body.fromWalletId.length === 0 || body.fromWalletId.length > 128) {
+    return { status: "BLOCKED_EXTERNAL", prerequisiteCode: "AUTHORITY" };
+  }
+  if (typeof body.amount !== "string" || decimalElfToRaw(body.amount) !== executionCase.valueRaw) {
+    return { status: "BLOCKED_EXTERNAL", prerequisiteCode: "FIXTURE" };
+  }
+  const query = new URLSearchParams({
+    walletId: body.fromWalletId,
+    symbol: "ELF",
+    chainId: "tDVV"
+  });
+  const balance = await input.injectGateway("GET", `/balances?${query.toString()}`);
+  if (balance.statusCode < 200 || balance.statusCode >= 300) {
+    if (balance.statusCode === 404 || balance.statusCode === 403) {
+      return { status: "BLOCKED_EXTERNAL", prerequisiteCode: "AUTHORITY" };
+    }
+    if (balance.statusCode === 409) {
+      return { status: "BLOCKED_EXTERNAL", prerequisiteCode: "BALANCE" };
+    }
+    return { status: "BLOCKED_EXTERNAL", prerequisiteCode: "ENDPOINT" };
+  }
+  if (
+    findSecretMaterial(balance.body).length !== 0 ||
+    balance.body.chainId !== "tDVV" ||
+    balance.body.symbol !== "ELF" ||
+    balance.body.decimals !== 8 ||
+    typeof balance.body.rawAmount !== "string" ||
+    !isRawAmount(balance.body.rawAmount)
+  ) {
+    return { status: "BLOCKED_EXTERNAL", prerequisiteCode: "ASSET" };
+  }
+  const required = BigInt(executionCase.valueRaw) + BigInt(executionCase.allowanceRaw) + BigInt(executionCase.feeCapRaw);
+  return BigInt(balance.body.rawAmount) >= required
+    ? { status: "READY" }
+    : { status: "BLOCKED_EXTERNAL", prerequisiteCode: "BALANCE" };
+}
+
+function projectGatewayImmutablePreview(value: unknown, executionCase: LiveExecutionCase): LiveImmutablePreview {
+  const preview = planRecord(value, "Gateway immutable preview");
+  const summary = planRecord(preview.summary, "Gateway immutable preview summary");
+  if (executionCase.caseId !== "CORE-01" || preview.operation !== "TRANSFER") {
+    throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Gateway preview operation lacks a typed live projection");
+  }
+  const estimatedFee = planRecord(summary.estimatedFee, "Gateway immutable fee");
+  if (summary.symbol !== "ELF" || estimatedFee.symbol !== "ELF" || estimatedFee.decimals !== 8) {
+    throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Gateway immutable preview asset unit is invalid");
+  }
+  return {
+    caseId: executionCase.caseId,
+    chainId: preview.chainId === "tDVV" ? "tDVV" : preview.chainId === "AELF" ? "AELF" : "n/a",
+    domain: "CORE",
+    contract: "AElf.ContractNames.Token",
+    method: "Transfer",
+    valueRaw: planRaw(summary.rawAmount, "Gateway immutable value"),
+    allowanceRaw: "0",
+    feeCapRaw: planRaw(estimatedFee.rawAmount, "Gateway immutable fee"),
+    expiresAt: planString(preview.expiresAt, "Gateway immutable expiry"),
+    risk: planRisk(preview.riskLevel),
+    payloadHash: planString(preview.payloadHash, "Gateway immutable payload hash")
+  };
+}
+
+function reviewedPreviewAccepts(actual: LiveImmutablePreview, reviewed: LiveImmutablePreview): boolean {
+  if (
+    actual.caseId !== reviewed.caseId ||
+    actual.chainId !== reviewed.chainId ||
+    actual.domain !== reviewed.domain ||
+    actual.contract !== reviewed.contract ||
+    actual.method !== reviewed.method ||
+    actual.valueRaw !== reviewed.valueRaw ||
+    actual.allowanceRaw !== reviewed.allowanceRaw ||
+    actual.expiresAt !== reviewed.expiresAt ||
+    actual.risk !== reviewed.risk ||
+    actual.payloadHash !== reviewed.payloadHash ||
+    actual.publicValueCapRaw !== reviewed.publicValueCapRaw ||
+    actual.publicValueSymbol !== reviewed.publicValueSymbol ||
+    actual.publicValueDecimals !== reviewed.publicValueDecimals
+  ) {
+    return false;
+  }
+  return isRawAmount(actual.feeCapRaw) && isRawAmount(reviewed.feeCapRaw) &&
+    BigInt(actual.feeCapRaw) <= BigInt(reviewed.feeCapRaw);
+}
+
+async function reconcileDurableGatewayObservation(input: {
+  readonly prepareId: string;
+  readonly caseId: string;
+  readonly owner: string;
+  readonly plan: ReviewedLiveCasePlan;
+  readonly repositoryBundle: RepositoryBundle;
+  readonly injectJson: (method: "GET" | "POST", url: string) => Promise<Record<string, unknown>>;
+}): Promise<Awaited<ReturnType<LiveRuntimeBoundary["reconcile"]>>> {
+  const executionCase = input.plan.cases.find(({ caseId }) => caseId === input.caseId);
+  if (executionCase === undefined || executionCase.caseId !== "CORE-01") return { status: "UNKNOWN" };
+  try {
+    const [intent, dispatch] = await Promise.all([
+      input.repositoryBundle.txIntentRepository.getByOwner(input.owner, input.prepareId),
+      input.repositoryBundle.txDispatchRepository.getByOwner(input.owner, input.prepareId)
+    ]);
+    if (intent === undefined || intent.operation !== "TRANSFER" || intent.chainId !== executionCase.chainId) {
+      return { status: "UNKNOWN" };
+    }
+    if (intent.status === "FAILED") return { status: "FAILED" };
+    if (dispatch?.state === "FAILED") return { status: "FAILED" };
+    if (dispatch?.state === "UNKNOWN") return { status: "UNKNOWN" };
+    if (
+      intent.txId === null || intent.txId === undefined ||
+      dispatch === undefined || dispatch.state !== "SUBMITTED" ||
+      dispatch.txId === null || dispatch.txId === undefined
+    ) {
+      return { status: "PENDING" };
+    }
+    if (dispatch.txId !== intent.txId) return { status: "UNKNOWN" };
+    const transaction = await input.injectJson(
+      "GET",
+      `/transactions/${encodeURIComponent(intent.txId)}?chainId=${encodeURIComponent(executionCase.chainId)}`
+    );
+    if (transaction.status === "FAILED") return { status: "FAILED" };
+    if (transaction.status !== "CONFIRMED") return { status: "PENDING" };
+    return parseConfirmedCoreTransfer(transaction, executionCase, intent.txId);
+  } catch {
+    return { status: "UNKNOWN" };
+  }
+}
+
+function parseConfirmedCoreTransfer(
+  transaction: Record<string, unknown>,
+  executionCase: LiveExecutionCase,
+  txId: string
+): Extract<Awaited<ReturnType<LiveRuntimeBoundary["reconcile"]>>, { status: "CONFIRMED" }> {
+  if (transaction.chainId !== executionCase.chainId || transaction.txId !== txId) {
+    throw new Error("Public transaction binding mismatch");
+  }
+  const raw = unwrapProviderRecord(planRecord(transaction.rawDetails, "public transaction details"));
+  const observedTransaction = variantRecord(raw, "Transaction", "transaction");
+  const method = variantString(observedTransaction, "MethodName", "methodName");
+  const params = variantString(observedTransaction, "Params", "params");
+  if (method !== "Transfer" || params === undefined) throw new Error("Typed transfer observation is unavailable");
+  if (requireSingleProtoString(params, 2) !== "ELF") throw new Error("Confirmed transfer asset is unavailable");
+  const valueRaw = requireSingleProtoVarint(params, 3).toString();
+  const logsValue = raw.Logs ?? raw.logs;
+  if (!Array.isArray(logsValue)) throw new Error("Typed transfer logs are unavailable");
+  const logs = logsValue.map((entry) => planRecord(entry, "public transaction log"));
+  const transferLogs = logs.filter((log) => variantString(log, "Name", "name") === "Transferred");
+  if (transferLogs.length === 0) throw new Error("Confirmed transfer effect is unavailable");
+  for (const log of transferLogs) {
+    const encoded = variantString(log, "NonIndexed", "nonIndexed");
+    if (
+      encoded === undefined ||
+      requireSingleProtoString(encoded, 3) !== "ELF" ||
+      requireSingleProtoVarint(encoded, 4).toString() !== valueRaw
+    ) {
+      throw new Error("Confirmed transfer effect does not match transaction input");
+    }
+  }
+  const allowanceRaw = observedApprovedAllowance(logs).toString();
+  const feeLogs = logs.filter((log) => variantString(log, "Name", "name") === "TransactionFeeCharged");
+  if (feeLogs.length === 0) throw new Error("Confirmed fee observation is unavailable");
+  let fee = 0n;
+  for (const log of feeLogs) {
+    const encoded = variantString(log, "NonIndexed", "nonIndexed");
+    if (encoded === undefined || requireSingleProtoString(encoded, 1) !== "ELF") {
+      throw new Error("Confirmed fee unit is unavailable");
+    }
+    fee = checkedRawAdd(fee, requireSingleProtoVarint(encoded, 2));
+  }
+  return {
+    status: "CONFIRMED",
+    confirmationId: txId,
+    transactionReference: txId,
+    valueRaw,
+    allowanceRaw,
+    feeRaw: fee.toString(),
+    effectCount: transferLogs.length
+  };
+}
+
+function observedApprovedAllowance(logs: readonly Record<string, unknown>[]): bigint {
+  let allowance = 0n;
+  for (const log of logs.filter((entry) => variantString(entry, "Name", "name") === "Approved")) {
+    const encoded = variantString(log, "NonIndexed", "nonIndexed");
+    if (encoded === undefined || requireSingleProtoString(encoded, 3) !== "ELF") {
+      throw new Error("Confirmed allowance unit is unavailable");
+    }
+    allowance = checkedRawAdd(allowance, requireSingleProtoVarint(encoded, 4));
+  }
+  return allowance;
+}
+
+interface ProtoField {
+  readonly field: number;
+  readonly wire: number;
+  readonly value: bigint | Buffer;
+}
+
+function parseProtoFields(encoded: string): ProtoField[] {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded) || encoded.length % 4 !== 0) {
+    throw new Error("Observed protobuf is not canonical base64");
+  }
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.toString("base64") !== encoded || bytes.length === 0 || bytes.length > 65_536) {
+    throw new Error("Observed protobuf is invalid");
+  }
+  const fields: ProtoField[] = [];
+  let offset = 0;
+  while (offset < bytes.length) {
+    const tag = readProtoVarint(bytes, offset);
+    offset = tag.offset;
+    const field = Number(tag.value >> 3n);
+    const wire = Number(tag.value & 7n);
+    if (field < 1) throw new Error("Observed protobuf field is invalid");
+    if (wire === 0) {
+      const scalar = readProtoVarint(bytes, offset);
+      offset = scalar.offset;
+      fields.push({ field, wire, value: scalar.value });
+      continue;
+    }
+    if (wire === 2) {
+      const length = readProtoVarint(bytes, offset);
+      offset = length.offset;
+      if (length.value > BigInt(bytes.length - offset)) throw new Error("Observed protobuf field is truncated");
+      const end = offset + Number(length.value);
+      fields.push({ field, wire, value: bytes.subarray(offset, end) });
+      offset = end;
+      continue;
+    }
+    throw new Error("Observed protobuf wire type is unsupported");
+  }
+  return fields;
+}
+
+function requireSingleProtoVarint(encoded: string, field: number): bigint {
+  const matches = parseProtoFields(encoded).filter((entry) => entry.field === field && entry.wire === 0);
+  if (matches.length !== 1 || typeof matches[0]?.value !== "bigint" || matches[0].value > 9_223_372_036_854_775_807n) {
+    throw new Error("Observed protobuf integer is unavailable");
+  }
+  return matches[0].value;
+}
+
+function requireSingleProtoString(encoded: string, field: number): string {
+  const matches = parseProtoFields(encoded).filter((entry) => entry.field === field && entry.wire === 2);
+  if (matches.length !== 1 || !Buffer.isBuffer(matches[0]?.value)) {
+    throw new Error("Observed protobuf text is unavailable");
+  }
+  const value = matches[0].value.toString("utf8");
+  if (!/^[A-Z][A-Z0-9]{1,15}$/u.test(value)) throw new Error("Observed protobuf text is invalid");
+  return value;
+}
+
+function readProtoVarint(bytes: Buffer, start: number): { readonly value: bigint; readonly offset: number } {
+  let value = 0n;
+  for (let index = 0; index < 10; index += 1) {
+    const byte = bytes[start + index];
+    if (byte === undefined) throw new Error("Observed protobuf varint is truncated");
+    value |= BigInt(byte & 0x7f) << BigInt(index * 7);
+    if ((byte & 0x80) === 0) return { value, offset: start + index + 1 };
+  }
+  throw new Error("Observed protobuf varint is oversized");
+}
+
+function unwrapProviderRecord(value: Record<string, unknown>): Record<string, unknown> {
+  let current = value;
+  for (let depth = 0; depth < 3; depth += 1) {
+    const nested = optionalRecord(current.Data ?? current.data ?? current.Result ?? current.result);
+    if (nested === undefined) break;
+    current = nested;
+  }
+  return current;
+}
+
+function variantRecord(record: Record<string, unknown>, first: string, second: string): Record<string, unknown> {
+  const value = optionalRecord(record[first] ?? record[second]);
+  if (value === undefined) throw new Error("Observed public record is unavailable");
+  return value;
+}
+
+function variantString(record: Record<string, unknown>, first: string, second: string): string | undefined {
+  const value = record[first] ?? record[second];
+  return typeof value === "string" ? value : undefined;
+}
+
+function optionalRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+function decimalElfToRaw(value: string): string | undefined {
+  if (!/^(0|[1-9][0-9]*)(?:[.][0-9]{1,8})?$/u.test(value)) return undefined;
+  const [whole = "0", fraction = ""] = value.split(".");
+  const raw = `${whole}${fraction.padEnd(8, "0")}`.replace(/^0+(?=[0-9])/u, "");
+  return raw.length === 0 ? "0" : raw;
+}
+
+function isRawAmount(value: string): boolean {
+  return /^(0|[1-9][0-9]*)$/u.test(value) && BigInt(value) <= 9_223_372_036_854_775_807n;
+}
+
+function checkedRawAdd(left: bigint, right: bigint): bigint {
+  const result = left + right;
+  if (result > 9_223_372_036_854_775_807n) throw new Error("Observed raw amount overflowed");
+  return result;
 }
 
 function assertCompositionIdentity(config: RuntimeConfig, owner: string): void {
@@ -764,12 +1189,12 @@ function runtimeConfigForDomain(
 }
 
 function enabledDomainsFromConfig(config: RuntimeConfig): LiveDomain[] {
-  const enabled: LiveDomain[] = [];
-  if (config.writeMode === "enabled") enabled.push("CORE");
-  if (Object.values(config.domainProviders.awaken.chains).some(({ writeEnabled }) => writeEnabled)) enabled.push("AWAKEN");
-  if (Object.values(config.domainProviders.tomorrowDao.chains).some(({ writeEnabled }) => writeEnabled)) enabled.push("DAO");
-  if (Object.values(config.domainProviders.eforest.chains).some(({ writeEnabled }) => writeEnabled)) enabled.push("NFT");
-  return [...new Set(enabled)];
+  if (config.writeMode !== "enabled") return [];
+  const providerDomains: LiveDomain[] = [];
+  if (Object.values(config.domainProviders.awaken.chains).some(({ writeEnabled }) => writeEnabled)) providerDomains.push("AWAKEN");
+  if (Object.values(config.domainProviders.tomorrowDao.chains).some(({ writeEnabled }) => writeEnabled)) providerDomains.push("DAO");
+  if (Object.values(config.domainProviders.eforest.chains).some(({ writeEnabled }) => writeEnabled)) providerDomains.push("NFT");
+  return providerDomains.length === 0 ? ["CORE"] : [...new Set(providerDomains)];
 }
 
 function configurationFromRuntime(config: RuntimeConfig): LiveConfigurationSnapshot {
@@ -778,13 +1203,6 @@ function configurationFromRuntime(config: RuntimeConfig): LiveConfigurationSnaps
     enabledDomains: enabledDomainsFromConfig(config),
     approvalProvider: config.approval.provider
   };
-}
-
-function providerConfiguredForDomain(config: RuntimeConfig, domain: LiveDomain): boolean {
-  if (domain === "AWAKEN") return config.domainProviders.awaken.enabled;
-  if (domain === "DAO") return config.domainProviders.tomorrowDao.enabled;
-  if (domain === "NFT") return config.domainProviders.eforest.enabled;
-  return true;
 }
 
 function safeRollbackSnapshot(): RollbackSnapshot {
@@ -1167,9 +1585,22 @@ export async function runLiveAcceptance(input: {
           });
         }
 
+        if (isAborted(request.abortSignal)) {
+          stopReason = "SIGNAL";
+          break;
+        }
+        stopReason = await freshWriteStageStopReason({
+          executionCase,
+          tokenBudget: ledger.tokenBudget,
+          runtime,
+          clock,
+          abortSignal: request.abortSignal
+        });
+        if (stopReason !== undefined) break;
+
         const preview = immutablePreview(executionCase);
         const prepared = await runtime.prepare(preview);
-        if (!samePreview(prepared.preview, preview) || !isOpaqueRuntimeId(prepared.prepareId)) {
+        if (!reviewedPreviewAccepts(prepared.preview, preview) || !isOpaqueRuntimeId(prepared.prepareId)) {
           stopReason = "PROVIDER_DRIFT";
           break;
         }
@@ -1194,7 +1625,7 @@ export async function runLiveAcceptance(input: {
 
         const decision = await runtime.requestLocalApproval({
           prepareId: prepared.prepareId,
-          preview,
+          preview: prepared.preview,
           intentOwner: request.intentOwner,
           abortSignal: request.abortSignal
         });
@@ -1239,7 +1670,7 @@ export async function runLiveAcceptance(input: {
         if (stopReason !== undefined) break;
 
         const firstSend = await runtime.sendPrepared({ prepareId: prepared.prepareId });
-        if (firstSend.prepareId !== prepared.prepareId || firstSend.duplicateEffectCount !== 0) {
+        if (firstSend.prepareId !== prepared.prepareId) {
           stopReason = isAborted(request.abortSignal) ? "SIGNAL" : "UNKNOWN_DISPATCH";
           break;
         }
@@ -1255,7 +1686,7 @@ export async function runLiveAcceptance(input: {
         }
         if (executionCase.verifyDuplicateSend === true) {
           const duplicate = await runtime.sendPrepared({ prepareId: prepared.prepareId });
-          if (duplicate.prepareId !== prepared.prepareId || duplicate.duplicateEffectCount !== 0) {
+          if (duplicate.prepareId !== prepared.prepareId) {
             stopReason = isAborted(request.abortSignal) ? "SIGNAL" : "UNKNOWN_DISPATCH";
             break;
           }
@@ -1265,7 +1696,10 @@ export async function runLiveAcceptance(input: {
           }
         }
 
-        const reconciled = await runtime.reconcile({ prepareId: prepared.prepareId });
+        const reconciled = await runtime.reconcile({
+          prepareId: prepared.prepareId,
+          caseId: executionCase.caseId
+        });
         const abortedAfterReconcile = isAborted(request.abortSignal);
         if (reconciled.status !== "CONFIRMED") {
           ledger = await updateCaseAndPersist(repository, ledger, executionCase.caseId, {
@@ -1312,14 +1746,19 @@ export async function runLiveAcceptance(input: {
     }
   }
 
+  let preRollbackError: unknown;
   if (stopReason !== undefined || encounteredException) {
-    ledger = await persist(repository, {
-      ...ledger,
-      mode: "STOPPED",
-      stopReason: stopReason ?? "EXCEPTION",
-      updatedAt: ledgerTimestamp(clock, ledger),
-      rollbackVerified: false
-    });
+    try {
+      ledger = await persist(repository, {
+        ...ledger,
+        mode: "STOPPED",
+        stopReason: stopReason ?? "EXCEPTION",
+        updatedAt: ledgerTimestamp(clock, ledger),
+        rollbackVerified: false
+      });
+    } catch (error) {
+      preRollbackError = error;
+    }
   }
 
   const rollbackAttemptedAt = trustedTimestamp(clock);
@@ -1341,6 +1780,7 @@ export async function runLiveAcceptance(input: {
   } catch {
     rollbackVerified = false;
   }
+  if (preRollbackError !== undefined) throw preRollbackError;
   const rollbackAudit = {
     bindingDigest: ledger.rollbackBindingDigest,
     attemptedAt: rollbackAttemptedAt,
@@ -1396,7 +1836,10 @@ async function reconcileOnlyRestart(input: {
     if (!["PREPARED", "APPROVED", "PENDING", "UNKNOWN"].includes(privateCase.dispatchState)) continue;
     if (privateCase.prepareId === undefined) continue;
 
-    const reconciled = await input.runtime.reconcile({ prepareId: privateCase.prepareId });
+    const reconciled = await input.runtime.reconcile({
+      prepareId: privateCase.prepareId,
+      caseId: privateCase.caseId
+    });
     const executionCase = input.request.cases.find(({ caseId }) => caseId === privateCase.caseId);
     const descriptor = LIVE_CASE_CATALOG.find(({ caseId }) => caseId === privateCase.caseId);
     const reservationId = descriptor?.budgetClass === "TOKEN"
@@ -1471,7 +1914,7 @@ async function settleConfirmedCase(input: {
     valueRaw: input.reconciled.valueRaw,
     allowanceRaw: input.reconciled.allowanceRaw,
     feeRaw: input.reconciled.feeRaw,
-    effectCount: 1,
+    effectCount: input.reconciled.effectCount,
     symbol: "ELF",
     decimals: 8,
     ...(input.reconciled.publicValueRaw === undefined ? {} : {
@@ -1553,6 +1996,17 @@ async function freshWriteStageStopReason(input: {
   if (isAborted(input.abortSignal)) return "SIGNAL";
   const stopReason = initialStopReason(preflight, configuration);
   if (stopReason !== undefined) return stopReason;
+  if (
+    configuration.gatewayWriteMode !== "enabled" ||
+    configuration.approvalProvider !== "LOCAL" ||
+    configuration.enabledDomains.length !== 1 ||
+    configuration.enabledDomains[0] !== input.executionCase.domain
+  ) {
+    return "CONTRACT_DRIFT";
+  }
+  const gate = await input.runtime.readCaseGate(input.executionCase.caseId);
+  if (isAborted(input.abortSignal)) return "SIGNAL";
+  if (gate.status === "BLOCKED_EXTERNAL") return "PROVIDER_DRIFT";
   if (!input.executionCase.caseId.startsWith("TOKEN-")) return undefined;
   if (input.tokenBudget.status !== "APPROVED") return "BUDGET_MISMATCH";
   const freshQuote = await input.runtime.readTokenQuote(input.executionCase.caseId);
@@ -1605,9 +2059,7 @@ function initialStopReason(
 ): LiveStopReason | undefined {
   if (preflight.readiness !== "READY") return "READINESS_DEGRADED";
   if (preflight.unknownDispatchCount !== 0) return "UNKNOWN_DISPATCH";
-  if (!preflight.allowanceStable) return "ALLOWANCE_DRIFT";
-  if (!preflight.providerStable) return "PROVIDER_DRIFT";
-  if (!preflight.contractSetStable || configuration.enabledDomains.length > 1) return "CONTRACT_DRIFT";
+  if (configuration.enabledDomains.length > 1) return "CONTRACT_DRIFT";
   if (preflight.secretFindings !== 0) return "SECRET_FINDING";
   return undefined;
 }
@@ -1632,6 +2084,16 @@ async function switchDomain(
     throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Runtime domain state does not match the private ledger");
   }
   await runtime.setDomain(domain, true);
+  if (isAborted(abortSignal)) return ledger;
+  const enabled = await runtime.readConfiguration();
+  if (
+    enabled.gatewayWriteMode !== "enabled" ||
+    enabled.approvalProvider !== "LOCAL" ||
+    enabled.enabledDomains.length !== 1 ||
+    enabled.enabledDomains[0] !== domain
+  ) {
+    throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Runtime did not enable exactly one live domain");
+  }
   return persist(repository, { ...ledger, activeDomain: domain, updatedAt: ledgerTimestamp(clock, ledger) });
 }
 
@@ -1690,7 +2152,7 @@ function isSafeExecutionCase(entry: LiveExecutionCase, checkedAt: string): boole
     !/^[A-Z]+-[0-9]{2}$/u.test(entry.caseId) ||
     !/^[A-Za-z][A-Za-z0-9._-]{2,127}$/u.test(entry.contract) ||
     !/^[A-Za-z][A-Za-z0-9_]{0,63}$/u.test(entry.method) ||
-    !/^[a-z0-9][a-z0-9-]{2,63}$/u.test(entry.risk) ||
+    !["LOW", "MEDIUM", "HIGH", "CRITICAL", "FORBIDDEN"].includes(entry.risk) ||
     !/^[0-9a-f]{64}$/u.test(entry.payloadHash)
   ) {
     return false;
@@ -1744,7 +2206,7 @@ function isSafeReadExecutionCase(entry: LiveExecutionCase, checkedAt: string): b
     entry.prepareBody === undefined &&
     /^[A-Za-z][A-Za-z0-9._-]{2,127}$/u.test(entry.contract) &&
     /^[A-Za-z][A-Za-z0-9_]{0,63}$/u.test(entry.method) &&
-    /^[a-z0-9][a-z0-9-]{2,63}$/u.test(entry.risk) &&
+    ["LOW", "MEDIUM", "HIGH", "CRITICAL", "FORBIDDEN"].includes(entry.risk) &&
     /^[0-9a-f]{64}$/u.test(entry.payloadHash) &&
     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[.]\d{3}Z$/u.test(entry.expiresAt) &&
     Date.parse(entry.expiresAt) > Date.parse(checkedAt);
@@ -1754,7 +2216,7 @@ function isSafeReconciledEffects(
   result: Extract<Awaited<ReturnType<LiveRuntimeBoundary["reconcile"]>>, { status: "CONFIRMED" }>,
   executionCase: LiveExecutionCase
 ): boolean {
-  if (!isOpaqueRuntimeId(result.confirmationId) || !Number.isInteger(result.effectCount) || result.effectCount < 1 || result.effectCount > 16) {
+  if (!isOpaqueRuntimeId(result.confirmationId) || result.effectCount !== 1) {
     return false;
   }
   const values = [result.valueRaw, result.allowanceRaw, result.feeRaw, executionCase.operatorCaseCapRaw];
@@ -1763,6 +2225,9 @@ function isSafeReconciledEffects(
     const [value, allowance, fee, cap] = values.map((value) => BigInt(value));
     const budgetSafe = value !== undefined && allowance !== undefined && fee !== undefined && cap !== undefined &&
       values.every((raw) => BigInt(raw) <= 9_223_372_036_854_775_807n) &&
+      value <= BigInt(executionCase.valueRaw) &&
+      allowance <= BigInt(executionCase.allowanceRaw) &&
+      fee <= BigInt(executionCase.feeCapRaw) &&
       value + allowance + fee <= cap;
     if (!budgetSafe) return false;
     const expectsPublicValue = executionCase.publicValueCapRaw !== undefined;

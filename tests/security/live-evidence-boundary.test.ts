@@ -7,7 +7,8 @@ import { createPrivateLedgerRepository } from "../../scripts/live-acceptance.js"
 import {
   parsePublishLiveEvidenceArgs,
   publishLiveEvidence,
-  runPublishLiveEvidenceCli
+  runPublishLiveEvidenceCli,
+  writeArtifactPair
 } from "../../scripts/publish-live-evidence.js";
 
 const roots: string[] = [];
@@ -133,6 +134,57 @@ describe("live evidence public/private boundary", () => {
     })).rejects.toMatchObject({ code: "LIVE_LEDGER_PERMISSION_INVALID" });
     expect(await readFile(jsonPath, "utf8")).toBe("old-json\n");
     expect(await readFile(markdownPath, "utf8")).toBe("old-markdown\n");
+  });
+
+  it("restores both old artifacts when installation fails after the first replacement", async () => {
+    const root = await temporaryRoot();
+    const jsonPath = join(root, "public-evidence.json");
+    const markdownPath = join(root, "public-evidence.md");
+    await writeFile(jsonPath, "old-json\n", "utf8");
+    await writeFile(markdownPath, "old-markdown\n", "utf8");
+
+    await expect(writeArtifactPair({
+      jsonOutputPath: jsonPath,
+      markdownOutputPath: markdownPath,
+      json: "new-json\n",
+      markdown: "new-markdown\n"
+    }, {
+      beforeRename({ phase }) {
+        if (phase === "INSTALL_MARKDOWN") throw new Error("fault: second install");
+      }
+    })).rejects.toMatchObject({ code: "LIVE_EVIDENCE_WRITE_FAILED" });
+
+    expect(await readFile(jsonPath, "utf8")).toBe("old-json\n");
+    expect(await readFile(markdownPath, "utf8")).toBe("old-markdown\n");
+  });
+
+  it("retains the recoverable backup and surfaces a stable error when restore fails", async () => {
+    const root = await temporaryRoot();
+    const jsonPath = join(root, "public-evidence.json");
+    const markdownPath = join(root, "public-evidence.md");
+    await writeFile(jsonPath, "old-json\n", "utf8");
+    await writeFile(markdownPath, "old-markdown\n", "utf8");
+    let retainedJsonBackup: string | undefined;
+
+    await expect(writeArtifactPair({
+      jsonOutputPath: jsonPath,
+      markdownOutputPath: markdownPath,
+      json: "new-json\n",
+      markdown: "new-markdown\n"
+    }, {
+      beforeRename({ phase, source }) {
+        if (phase === "INSTALL_MARKDOWN") throw new Error("fault: second install");
+        if (phase === "RESTORE_JSON") {
+          retainedJsonBackup = source;
+          throw new Error("fault: restore json");
+        }
+      }
+    })).rejects.toMatchObject({ code: "LIVE_EVIDENCE_WRITE_FAILED" });
+
+    expect(retainedJsonBackup).toBeDefined();
+    expect(await readFile(retainedJsonBackup!, "utf8")).toBe("old-json\n");
+    expect(await readFile(markdownPath, "utf8")).toBe("old-markdown\n");
+    await expect(readFile(jsonPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("finds zero address, wallet, path, auth, provider, raw-response, or signed-byte sentinels in both formats and diagnostics", async () => {
