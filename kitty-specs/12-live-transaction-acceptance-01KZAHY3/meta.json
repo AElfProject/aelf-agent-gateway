@@ -12,5 +12,7 @@
   "purpose_tldr": "Prove supported aelf agent write workflows with bounded real transactions and publish sanitized evidence.",
   "slug": "12-live-transaction-acceptance-01KZAHY3",
   "target_branch": "codex/12-live-transaction-acceptance",
-  "topology": "coord"
+  "topology": "coord",
+  "vcs": "git",
+  "vcs_locked_at": "2026-08-06T04:10:11.539931+00:00"
 }
