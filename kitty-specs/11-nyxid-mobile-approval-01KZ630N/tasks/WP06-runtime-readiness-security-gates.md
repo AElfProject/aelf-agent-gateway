@@ -342,3 +342,9 @@ Run from the repository root on the assigned WP workspace. Create one implementa
 - 2026-08-05T23:15:51Z – codex:gpt-5:node-norris:implementer – shell_pid=82955 – Production doctor remediation committed as eafba56; exact proxy auth/path tests and all 20 release stages pass, including real Postgres.
 - 2026-08-05T23:19:44Z – codex – shell_pid=82955 – Started review via action command
 - 2026-08-05T23:23:05Z – user – shell_pid=82955 – Review passed: eafba56 closes the doctor production blocker with exact fail-closed edge URL validation, proxy path preservation, target-edge bearer separation, real Fastify auth-boundary tests, redacted output, and green focused/full regression gates.
+- 2026-08-05T23:51:27Z – user – shell_pid=82955 – Live acceptance found missing external delivery projection wiring
+- 2026-08-05T23:51:54Z – codex – shell_pid=82955 – Started implementation via action command
+- 2026-08-05T23:59:02Z – codex – shell_pid=82955 – Live remediation 200223e: production approval route now projects persisted Nyx delivery state; focused/full/build/lint/secret scan green; deletion test confirmed
+- 2026-08-05T23:59:17Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-06T00:00:18Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-06T00:04:01Z – user – shell_pid=82955 – Review passed: cycle-5 confirms production buildApp wires externalApprovalDeliveryRepository into ApprovalService; the black-box runtime regression fails under wiring deletion and passes after restoration; focused, build, lint, full suite, and secret scan are green; no API/auth/security or stale approvalUrl regressions.
