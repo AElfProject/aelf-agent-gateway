@@ -1,0 +1,67 @@
+openapi: 3.1.0
+info:
+  title: Mission 12 Token Lifecycle Contract
+  version: 0.1.0
+paths:
+  /tokens/seeds/quote:
+    get:
+      operationId: getAelfTokenSeedQuote
+      parameters:
+        - in: query
+          name: symbol
+          required: true
+          schema: { type: string, pattern: '^[A-Z][A-Z0-9]{5,15}$' }
+      responses:
+        '200':
+          description: Read-only, expiring symbol availability and price quote
+  /tokens/seeds/purchase/prepare:
+    post:
+      operationId: prepareAelfTokenSeedPurchase
+      responses: { '201': { description: Immutable prerequisite or target intent } }
+  /tokens/seeds/purchase/send:
+    post:
+      operationId: sendAelfTokenSeedPurchase
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [prepareId]
+              properties: { prepareId: { type: string } }
+      responses: { '200': { description: Durable dispatch result }, '202': { description: SEND_IN_PROGRESS } }
+  /tokens/create/prepare:
+    post:
+      operationId: prepareAelfTokenCreate
+      responses: { '201': { description: Immutable prerequisite or target intent } }
+  /tokens/create/send:
+    post:
+      operationId: sendAelfTokenCreate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [prepareId]
+              properties: { prepareId: { type: string } }
+      responses: { '200': { description: Durable dispatch result }, '202': { description: SEND_IN_PROGRESS } }
+  /tokens/issues/prepare:
+    post:
+      operationId: prepareAelfTokenIssue
+      responses: { '201': { description: Immutable issue intent } }
+  /tokens/issues/send:
+    post:
+      operationId: sendAelfTokenIssue
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [prepareId]
+              properties: { prepareId: { type: string } }
+      responses: { '200': { description: Durable dispatch result }, '202': { description: SEND_IN_PROGRESS } }
