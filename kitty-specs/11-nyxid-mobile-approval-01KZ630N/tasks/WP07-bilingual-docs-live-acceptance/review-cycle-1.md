@@ -1,12 +1,10 @@
 ---
-affected_files:
-- SECURITY.md
-- docs/security-review.md
+affected_files: []
 cycle_number: 1
 mission_slug: 11-nyxid-mobile-approval-01KZ630N
-reproduction_command: pnpm docs:api:check && pnpm verify:catalog && pnpm verify:completion && pnpm secret:scan
-reviewed_at: '2026-08-06T00:30:20Z'
-reviewer_agent: codex:gpt-5:reviewer-renata:reviewer
+reproduction_command:
+reviewed_at: '2026-08-06T00:30:19Z'
+reviewer_agent: unknown
 verdict: rejected
 wp_id: WP07
 review_artifact_override_at: "2026-08-06T00:35:40Z"

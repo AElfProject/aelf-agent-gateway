@@ -1,6 +1,6 @@
 # Completion Audit: Original Plan vs Mission Evidence
 
-**Current mission**: `8-readonly-explorer-active-wallet-audit-export-01KX32BX`
+**Current mission**: `11-nyxid-mobile-approval-01KZ630N`
 **Previous CA mission**: `7-ca-recover-guardian-governed-flow-01KX2T93`
 **Previous local UI mission**: `6-local-approval-audit-dashboard-01KX2MXG`
 **Previous production mission**: `5-production-persistence-operator-readiness-01KX1S4P`
@@ -8,8 +8,8 @@
 **Previous integration mission**: `3-credential-node-live-integration-01KX1E8S`
 **Previous runtime mission**: `2-portkey-sdk-keystore-hardening-01KX18R7`
 **Baseline mission**: `1-nyxid-aelf-wallet-gateway-01KX0Q5W`
-**Source**: `/Users/project-owner/Downloads/NyxID+本地aelfWalletGateway方案.md`
-**Audit date**: 2026-07-09
+**Source**: original private product plan; local path intentionally omitted
+**Audit date**: 2026-08-06
 
 ## Summary
 
@@ -41,7 +41,7 @@ The product now covers the governed local aelf Agent Gateway path, the real EOA 
 - CA approval summaries render operation, chain, CA public metadata, action/target summary, risk, expiry, `prepareId`, `approvalId`, and `payloadHash` without secrets.
 - Transfer, contract write and CA prepare/approval summaries include public `preview` evidence. The preview is review material only; send routes still accept only `prepareId`.
 
-Live hosted/mainnet CA mutation evidence, real hosted NyxID evidence, real mainnet contract write evidence, mobile push approval, public/operator SaaS dashboard, cross-chain/eBridge, DEX, DAO/governance operations, hardware wallet, MPC, and external signer daemon remain explicit future/operator-gated work.
+NyxID Mobile Approval is implemented for default provider binding, durable delivery/recovery, fail-closed decision mapping, and explicit send; its controlled tDVV approve/deny/duplicate/restart evidence remains `BLOCKED_EXTERNAL`. Live hosted/mainnet CA mutation evidence, real mainnet contract write evidence, public/operator SaaS dashboard, cross-chain/eBridge, hardware wallet, MPC, and external signer daemon remain explicit future/operator-gated work.
 
 ## MVP Must-Have Audit
 
@@ -152,7 +152,7 @@ Live hosted/mainnet CA mutation evidence, real hosted NyxID evidence, real mainn
 | Postgres migration | Complete as config-gated readiness path | External live Postgres staging remains operator-gated |
 | Local web approval page | Complete | `/approvals/{approvalId}`, `/approvals/{approvalId}/decision`, `src/ui/approval-page.ts`, `tests/integration/approval-ui.test.ts` |
 | Local admin audit UI | Complete | `/admin/audit-dashboard`, `src/ui/audit-dashboard.ts`, `tests/integration/audit-dashboard.test.ts` |
-| Mobile push approval / public dashboard | Deferred | Future/operator-gated product decision |
+| Mobile push approval / public dashboard | Split status | Mobile approval is implemented with controlled live blocked; public/operator dashboard remains deferred |
 | Tx poller workers | Complete | Optional default-off reconciliation worker |
 | Token/NFT portfolio | Complete | Read-only `getAelfPortfolio`; no swap/bridge/NFT transfer |
 | Active wallet switch | Complete | Owner-scoped `setAelfActiveWallet`; metadata only |
@@ -230,10 +230,10 @@ The source plan contains production and V1/V2 items intentionally outside this m
 1. Hosted NyxID Credential Node live evidence capture when operator credentials are available. Commit only sanitized evidence and re-run `pnpm test:security`.
 2. Live CA recover/guardian mutation evidence capture and provider wiring hardening, if operators supply credentials and sanitized evidence.
 3. Real mainnet tiny-amount transfer/contract write evidence capture, if operators need live funds proof beyond automated mocked/provider-seam evidence.
-4. Mobile push approval or public/operator dashboard, if operators need workflow beyond the local private Gateway UI.
+4. Public/operator dashboard, if operators need workflow beyond the local private Gateway and Mobile decision flow.
 5. Cross-chain/eBridge, Awaken DEX, DAO/governance, hardware wallet, MPC, and external signer daemon evaluation.
 
-No untracked MVP or Mission 8 low-risk automation gap remains for the local/private Gateway path with real EOA runtime mode, Credential Node contract-ready integration, CA public wallet profile readiness, governed CA recover/guardian prepare-approval-send provider seams, Gateway-curated contract view/write allowlist, Postgres readiness, operator readiness, tx poller workers, Token/NFT portfolio, active wallet metadata, token list, extended AelfScan read-only routes, bounded audit export, public preview evidence, Daily/weekly spend limits and address book, local web approval page, local admin audit dashboard, deterministic load-smoke, and completion/security/catalog checks. Live hosted NyxID deployment, live CA recover/guardian mutation, real external Postgres staging, real mainnet tiny-amount transfer/contract write, bridge/swap/DAO execution, mobile push approval, and public/operator dashboards are manual or future governed validation, not automated completion assumptions.
+No untracked MVP or Mission 8 low-risk automation gap remains for the local/private Gateway path with real EOA runtime mode, Credential Node contract-ready integration, CA public wallet profile readiness, governed CA recover/guardian prepare-approval-send provider seams, Gateway-curated contract view/write allowlist, Postgres readiness, operator readiness, tx poller workers, Token/NFT portfolio, active wallet metadata, token list, extended AelfScan read-only routes, bounded audit export, public preview evidence, Daily/weekly spend limits and address book, local web approval page, local admin audit dashboard, deterministic load-smoke, and completion/security/catalog checks. Mission 11 additionally implements NyxID Mobile as the default decision channel while preserving local signing and explicit send. Its exact candidate runtime and controlled live approve/deny/duplicate/restart evidence, plus live hosted/CA/mainnet/provider scenarios, remain external gates and are never inferred from automated tests.
 
 ## Mission 9 / v0.2.0 Production Closure Audit
 
@@ -255,3 +255,47 @@ This section supersedes the earlier implementation-status conclusions while pres
 The completion checker validates release evidence semantics, not just file existence. Every live surface must have one of `not_run`, `blocked`, `failed`, or `passed` plus a non-placeholder evidence statement. `overall=passed` is rejected unless every local and external surface is `passed`.
 
 Current conclusion: **implementation and local release automation complete; production pilot blocked by explicit external live gates**. This is not a production-ready claim.
+
+## Mission 11 NyxID Mobile Approval Completion Audit
+
+This section supersedes stale statements above that classified Mobile Push approval as an unimplemented future feature. Historical mission evidence remains useful only in its original version context.
+
+### Requirement-To-Evidence Map
+
+| Requirement group | Implementation status | Exact evidence |
+| --- | --- | --- |
+| FR-001/002 provider abstraction/default | Complete | `tests/contract/approval-provider-contract.test.ts`, `tests/unit/approval-provider-config.test.ts`, `src/config/approval-provider.ts` |
+| FR-003/004/005 profile, refresh, owner | Complete; bounded read-only observation pass | `tests/unit/nyxid-approval-session.test.ts`, `tests/security/nyxid-approval-session-boundary.test.ts`, `tests/ops/nyxid-approval-doctor.test.ts`, live evidence |
+| FR-006/011 atomic durable delivery | Complete | `tests/integration/approval-atomicity.test.ts`, `tests/integration/external-approval-repository.test.ts`, real-Postgres approval suites |
+| FR-007/008 provider request/subject binding | Complete | `tests/provider-contract/nyxid-approval-client.test.ts`, `tests/contract/approval-provider-contract.test.ts` |
+| FR-009/010/027 projection and secret boundary | Complete | `tests/unit/approval-projection.test.ts`, `tests/security/nyxid-approval-boundary.test.ts`, `tests/security/redaction.test.ts` |
+| FR-012/013 recovery/correlation persistence | Complete | `tests/integration/nyxid-approval-recovery.test.ts`, `tests/integration/external-approval-repository.test.ts` |
+| FR-014/015/016/017 decision/send/provider binding | Complete | `tests/integration/nyxid-approval-delivery.test.ts`, `tests/integration/approval-ui.test.ts`, dispatch exactly-once/crash suites |
+| FR-018 public optional fields | Automated remediation complete; post-fix live GET not run | `tests/contract/openapi.test.ts`, `tests/integration/runtime-composition.test.ts`, `src/schemas/approval.ts`; production `buildApp` projects optional `provider`, delivery lifecycle status and `externalExpiresAt`; `approvalUrl` is omitted without a validated Web Console URL |
+| FR-019/023/024 catalog/send compatibility | Complete | `tests/contract/nyxid-catalog.test.ts`, `pnpm verify:catalog`, `pnpm docs:api:check`; exact 65 operations and `{prepareId}`-only sends |
+| FR-020 readiness/doctor | Complete, including authenticated exact-edge contract and sanitized 9/9 candidate-plus-proxy doctor pass | `tests/integration/operator-readiness.test.ts`, `tests/contract/operator-readiness-openapi.test.ts`, `tests/ops/nyxid-approval-doctor.test.ts`, live evidence |
+| FR-021/022 stable errors/audit | Complete | provider/client contract tests, `tests/integration/admin-audit.test.ts`, redaction/security suites |
+| FR-025/NFR-012 synchronized docs | Complete subject to final docs gates | bilingual READMEs, operator guide, `SECURITY.md`, security review, this audit, checklist/evidence/matrix |
+| FR-026 emergency write guard | Complete | `tests/integration/write-mode-completeness.test.ts`; all current mutations fail `WRITES_DISABLED` while reads remain available |
+| NFR-001/002/003/008/009 exactly-once/fail-closed/isolation | Complete in automation; controlled live blocked | dispatch concurrency/crash tests, Nyx recovery/delivery tests, security boundary tests, live evidence |
+| NFR-004/C-003/C-012 secret and evidence hygiene | Complete | `pnpm secret:scan`, security tests, manual changed-doc review |
+| NFR-005/007/011 bounded calls/token safety/load | Complete | provider/session tests, approval delivery/recovery tests, real-Postgres multi-instance and 1,000-row load gates |
+| NFR-006 Mobile propagation | Automated complete; live measurement blocked | delivery/poller/send-refresh tests; no human Mobile decision completed during the controlled window |
+| NFR-010 strict coverage | Complete | `pnpm test:coverage`, `pnpm verify:approval-coverage`; lines 86.39%, branches 80.63%, all 5 sensitive modules pass |
+| C-001/004/005/006/007/008/009/010/011 | Complete | Gateway-only diff, human profile/per-request contracts, explicit fallback, persisted provider binding, expand-only rollback, exact catalog, unchanged mainnet/domain flags |
+
+### Exit Criteria And Release Gates
+
+| Exit criterion | Status | Evidence / blocker |
+| --- | --- | --- |
+| Bilingual setup/migration/safety equivalence | `PASS` | README semantic review and generated-block sync check |
+| Operator setup/readiness/fallback/incident/rollback | `PASS` | Section 14 of the operator guide |
+| Optional API fields, stable errors, exact 65 catalog, send compatibility | `PASS` | OpenAPI/catalog tests and synchronized README docs |
+| Security/completion/evidence secret hygiene | `PASS` | Final tracked scan covered all 9 WP07-owned docs, including three new artifacts; zero forbidden or secret-looking values found |
+| Full automated build/lint/test/contract/provider/security/coverage/catalog/docs/dependency/load/completion | `PASS` | 1316 tests passed/18 skipped; lines 86.39%, branches 80.63%; production projection regression and package gates passed |
+| Real-Postgres and aggregate release gate | `PASS` | Repository 6 tests; approval multi-instance 1 test; approval parity/load 28 tests; 1,000-row load; all 20 aggregate stages passed |
+| Read-only candidate doctor | `PASS` | Exact private candidate through hosted proxy/Credential Node: `ready`, exit `0`, 9/9 checks, catalog 65, ambiguity 0 |
+| Expiry fail-closed | `PASS` | Two controlled Nyx-bound prepares expired without a Mobile decision; original send returned `APPROVAL_EXPIRED`, zero dispatch claims and no signer/broadcaster effect |
+| Mobile approve/send, deny, duplicate, restart | `BLOCKED_EXTERNAL` | No human Mobile decision completed; no on-chain write success or duplicate/restart evidence exists |
+
+Overall Mission 11 verdict: **`BLOCKED_EXTERNAL`**. Documentation, automated implementation, and the aggregate release gate pass independently, but the mission must not claim controlled Mobile approve/send, deny, duplicate, restart, or post-remediation live projection success while that evidence is blocked or absent. See `docs/nyxid-mobile-approval-acceptance-matrix.json` for the machine-readable criterion map.

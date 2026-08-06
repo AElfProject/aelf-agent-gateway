@@ -22,9 +22,16 @@ export interface CreateApprovalEventInput {
   txIntentId: string;
   approverNyxUserId: string;
   channel: ApprovalChannel;
+  provider?: "LOCAL" | "NYXID";
   status?: "PENDING";
   expiresAt: Date | string;
   createdAt?: Date | string;
+}
+
+export function resolveApprovalProvider(
+  input: Pick<CreateApprovalEventInput, "provider" | "channel">
+): "LOCAL" | "NYXID" {
+  return input.provider ?? (input.channel === "NYXID" ? "NYXID" : "LOCAL");
 }
 
 export type ApprovalTransitionResult =
@@ -145,6 +152,7 @@ function toApprovalEventRow(input: CreateApprovalEventInput): NewApprovalEventRo
     id: input.id,
     txIntentId: input.txIntentId,
     approverNyxUserId: input.approverNyxUserId,
+    provider: resolveApprovalProvider(input),
     channel: input.channel,
     status: input.status ?? "PENDING",
     approvedAt: null,

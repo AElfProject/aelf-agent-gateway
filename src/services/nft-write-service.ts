@@ -22,7 +22,7 @@ import { findSecretMaterial } from "../domain/secret-redaction.js";
 import { AtomicPersistenceError } from "../db/unit-of-work.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 import { mapAtomicPersistenceError, type DispatchPublicResult } from "./dispatch-service.js";
-import type { DomainIntentService } from "./domain-intent-service.js";
+import { buildSafeApprovalHistoryUrl, type DomainIntentService } from "./domain-intent-service.js";
 import type { NyxIdentityContext } from "./nyx-identity-service.js";
 import { normalizePrepareIdempotencyKey } from "./prepare-idempotency.js";
 
@@ -1646,6 +1646,7 @@ export class NftWriteService {
         workflowStage: input.workflowStage ?? "TARGET",
         payload: input.payload,
         summary: input.summary,
+        approvalEvidence: buildNftApprovalEvidence(input.operation, input.summary),
         providerSnapshot: input.snapshot,
         riskLevel,
         expiresAt: input.expiresAt,
@@ -1666,7 +1667,10 @@ export class NftWriteService {
           return recovered;
         }
       }
-      if (error instanceof AtomicPersistenceError && error.code === "IDEMPOTENCY_PAYLOAD_MISMATCH") {
+      if (
+        error instanceof AtomicPersistenceError &&
+        (error.code === "IDEMPOTENCY_PAYLOAD_MISMATCH" || error.code === "ATOMIC_STATE_CONFLICT")
+      ) {
         const concurrent = await this.dependencies.txIntentRepository.findByIdempotencyKey(
           input.ownerNyxUserId,
           input.idempotencyKey
@@ -1877,7 +1881,10 @@ export class NftWriteService {
     };
     if (intent.approvalId !== null && intent.approvalId !== undefined) {
       result.approvalId = intent.approvalId;
-      result.approvalUrl = this.buildApprovalUrl(intent.approvalId);
+      const approvalUrl = this.buildApprovalUrl(intent.approvalId);
+      if (approvalUrl !== undefined) {
+        result.approvalUrl = approvalUrl;
+      }
     }
     if (intent.workflowId !== null && intent.workflowId !== undefined) {
       result.workflowId = intent.workflowId;
@@ -1889,14 +1896,104 @@ export class NftWriteService {
     return this.options.workflowIdFactory?.() ?? `nwf_${randomUUID()}`;
   }
 
-  private buildApprovalUrl(approvalId: string): string {
-    const baseUrl = this.options.approvalBaseUrl?.replace(/\/+$/u, "") ?? "";
-    return `${baseUrl}/approvals/${approvalId}`;
+  private buildApprovalUrl(approvalId: string): string | undefined {
+    return buildSafeApprovalHistoryUrl(this.options.approvalBaseUrl, approvalId);
   }
 
   private now(): Date {
     return this.options.now?.() ?? new Date();
   }
+}
+
+function buildNftApprovalEvidence(
+  operation: NftOperationKind,
+  summary: PublicJsonObject
+): PublicJsonObject {
+  const expiry = approvalText(summary.deadline, "deadline");
+  switch (operation) {
+    case "NFT_COLLECTION_CREATE_APPROVE":
+      return {
+        symbol: approvalText(summary.seedSymbol, "seedSymbol"),
+        amount: approvalText(summary.requiredAllowance, "requiredAllowance"),
+        allowanceTarget: approvalText(summary.spender, "spender"),
+        tokenContract: approvalText(summary.tokenContract, "tokenContract"),
+        expiry
+      };
+    case "NFT_COLLECTION_CREATE":
+      return {
+        symbol: approvalText(summary.symbol, "symbol"),
+        totalSupply: approvalText(summary.totalSupply, "totalSupply"),
+        owner: approvalText(summary.owner, "owner"),
+        issuer: approvalText(summary.issuer, "issuer"),
+        metadataDigest: approvalText(summary.metadataDigest, "metadataDigest"),
+        fee: approvalFee(summary),
+        expiry
+      };
+    case "NFT_ITEM_CREATE":
+      return {
+        symbol: approvalText(summary.symbol, "symbol"),
+        parentSymbol: approvalText(summary.parentSymbol, "parentSymbol"),
+        totalSupply: approvalText(summary.totalSupply, "totalSupply"),
+        owner: approvalText(summary.owner, "owner"),
+        metadataDigest: approvalText(summary.metadataDigest, "metadataDigest"),
+        fee: approvalFee(summary),
+        expiry
+      };
+    case "NFT_LIST_APPROVE":
+      return {
+        symbol: approvalText(summary.symbol, "symbol"),
+        amount: approvalText(summary.targetAllowanceRaw, "targetAllowanceRaw"),
+        allowanceTarget: approvalText(summary.spender, "spender"),
+        expiry
+      };
+    case "NFT_LIST":
+      return {
+        symbol: approvalText(summary.symbol, "symbol"),
+        quantity: approvalText(summary.quantity, "quantity"),
+        price: approvalText(summary.paymentAmount, "paymentAmount"),
+        paymentSymbol: approvalText(summary.paymentSymbol, "paymentSymbol"),
+        seller: approvalText(summary.seller, "seller"),
+        contract: approvalText(summary.marketplaceContract, "marketplaceContract"),
+        expiry
+      };
+    case "NFT_BUY_APPROVE":
+      return {
+        symbol: approvalText(summary.paymentSymbol, "paymentSymbol"),
+        amount: approvalText(summary.targetAllowanceRaw, "targetAllowanceRaw"),
+        allowanceTarget: approvalText(summary.spender, "spender"),
+        expiry
+      };
+    case "NFT_BUY":
+      return {
+        symbol: approvalText(summary.symbol, "symbol"),
+        quantity: approvalText(summary.quantity, "quantity"),
+        price: approvalText(summary.paymentAmount, "paymentAmount"),
+        paymentSymbol: approvalText(summary.paymentSymbol, "paymentSymbol"),
+        seller: approvalText(summary.seller, "seller"),
+        recipient: approvalText(summary.buyer, "buyer"),
+        contract: approvalText(summary.marketplaceContract, "marketplaceContract"),
+        expiry
+      };
+    case "NFT_TRANSFER":
+      return {
+        symbol: approvalText(summary.symbol, "symbol"),
+        quantity: approvalText(summary.quantity, "quantity"),
+        recipient: approvalText(summary.recipient, "recipient"),
+        fee: "network fee estimated at dispatch",
+        expiry
+      };
+  }
+}
+
+function approvalFee(summary: PublicJsonObject): string {
+  return `${approvalText(summary.maxFee, "maxFee")} ${approvalText(summary.feeSymbol, "feeSymbol")}`;
+}
+
+function approvalText(value: unknown, field: string): string {
+  if ((typeof value !== "string" && typeof value !== "number") || String(value).length === 0) {
+    throw nftError(`NFT approval evidence ${field} is missing`, "NFT_PROVIDER_RESPONSE_INVALID", 502);
+  }
+  return String(value);
 }
 
 export function compareNftDecimalStrings(left: string, right: string): -1 | 0 | 1 {
@@ -2874,9 +2971,6 @@ function isNftOperation(value: string): value is NftOperationKind {
 }
 
 function assertSendStatus(status: TxIntentStatus): void {
-  if (status === "PENDING_APPROVAL") {
-    throw nftError("NFT prepared transaction is waiting for approval", "APPROVAL_REQUIRED", 409);
-  }
   if (status === "DENIED") {
     throw nftError("NFT prepared transaction approval was denied", "APPROVAL_DENIED", 403);
   }

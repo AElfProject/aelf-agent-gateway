@@ -17,6 +17,49 @@ import type { AuditService } from "./audit-service.js";
 export type OperatorReadinessStatus = "ready" | "degraded";
 export type OperatorCapabilityStatus = OperatorReadinessStatus | "disabled";
 
+export const approvalReadinessRemediationCodes = [
+  "APPROVAL_SESSION_REQUIRED",
+  "APPROVAL_OWNER_MISMATCH",
+  "APPROVAL_PUSH_NOT_READY",
+  "APPROVAL_WORKER_STOPPED",
+  "APPROVAL_POLLER_STALE",
+  "APPROVAL_PROVIDER_UNAVAILABLE",
+  "APPROVAL_DELIVERY_AMBIGUOUS",
+  "APPROVAL_PROJECTOR_COVERAGE_INCOMPLETE"
+] as const;
+
+export type ApprovalReadinessRemediationCode =
+  (typeof approvalReadinessRemediationCodes)[number];
+
+export interface ApprovalProviderRuntimeReadiness {
+  provider: "LOCAL" | "NYXID";
+  status: OperatorReadinessStatus;
+  readOnlyReady: true;
+  writeReady: boolean;
+  session: {
+    status: OperatorCapabilityStatus | "unknown";
+    ownerMatch: "disabled" | "unknown" | "verified" | "mismatch";
+  };
+  push: {
+    required: boolean;
+    status: OperatorCapabilityStatus | "unknown";
+    deviceRegistered: boolean;
+  };
+  worker: { status: OperatorCapabilityStatus };
+  poller: {
+    status: OperatorCapabilityStatus;
+    freshness: "disabled" | "unknown" | "fresh" | "stale";
+  };
+  queue: {
+    status: OperatorReadinessStatus | "unavailable";
+    queued: number;
+    retry: number;
+    ambiguous: number;
+  };
+  lastSuccessAgeSeconds?: number;
+  remediationCodes: ApprovalReadinessRemediationCode[];
+}
+
 export interface OperatorPollerReadiness {
   enabled: boolean;
   status: OperatorCapabilityStatus;
@@ -104,6 +147,7 @@ export interface OperatorReadinessSnapshot extends OperatorRuntimeReadiness {
   storage: SanitizedStorageReadiness;
   audit: AuditReadiness;
   approvals: ApprovalReadiness;
+  approvalProvider: ApprovalProviderRuntimeReadiness;
   poller: OperatorPollerReadiness;
   catalog: CatalogReadiness;
 }
@@ -114,6 +158,7 @@ export interface OperatorReadinessServiceOptions {
   approvalEventRepository: ApprovalEventRepository;
   txDispatchRepository: TxDispatchRepository;
   readRuntimeReadiness: () => Promise<OperatorRuntimeReadiness>;
+  readApprovalProviderReadiness?: () => Promise<ApprovalProviderRuntimeReadiness>;
   poller?: OperatorPollerReadiness;
   now?: () => Date;
 }
@@ -179,9 +224,10 @@ export class OperatorReadinessService {
 
   async getReadiness(): Promise<OperatorReadinessSnapshot> {
     const generatedAt = this.now().toISOString();
-    const [audit, approvals, runtime, dispatchPersistence] = await Promise.all([
+    const [audit, approvals, approvalProvider, runtime, dispatchPersistence] = await Promise.all([
       this.readAuditReadiness(),
       this.readApprovalReadiness(),
+      this.readApprovalProviderReadiness(),
       this.options.readRuntimeReadiness(),
       this.readDispatchPersistenceReadiness()
     ]);
@@ -202,7 +248,15 @@ export class OperatorReadinessService {
       status: "disabled"
     };
     const catalog = readCatalogReadiness();
-    const status = calculateOverallStatus(storage, audit, approvals, poller, catalog, runtimeWithDispatch);
+    const status = calculateOverallStatus(
+      storage,
+      audit,
+      approvals,
+      approvalProvider,
+      poller,
+      catalog,
+      runtimeWithDispatch
+    );
 
     return {
       generatedAt,
@@ -210,6 +264,7 @@ export class OperatorReadinessService {
       storage,
       audit,
       approvals,
+      approvalProvider,
       poller,
       catalog,
       ...runtimeWithDispatch
@@ -285,12 +340,24 @@ export class OperatorReadinessService {
       };
     }
   }
+
+  private async readApprovalProviderReadiness(): Promise<ApprovalProviderRuntimeReadiness> {
+    if (this.options.readApprovalProviderReadiness === undefined) {
+      return localApprovalProviderReadiness();
+    }
+    try {
+      return sanitizeApprovalProviderReadiness(await this.options.readApprovalProviderReadiness());
+    } catch {
+      return unavailableNyxApprovalProviderReadiness();
+    }
+  }
 }
 
 function calculateOverallStatus(
   storage: SanitizedStorageReadiness,
   audit: AuditReadiness,
   approvals: ApprovalReadiness,
+  approvalProvider: ApprovalProviderRuntimeReadiness,
   poller: OperatorPollerReadiness,
   catalog: CatalogReadiness,
   runtime: OperatorRuntimeReadiness
@@ -299,6 +366,7 @@ function calculateOverallStatus(
     storage.status,
     audit.status,
     approvals.status,
+    approvalProvider.status,
     poller.status,
     catalog.status,
     runtime.nodes.status,
@@ -381,4 +449,72 @@ function readCatalogReadiness(): CatalogReadiness {
     operatorOperationIds: [...operatorOnlyOperationIds],
     operatorOperationsInRequiredCatalog
   };
+}
+
+function localApprovalProviderReadiness(): ApprovalProviderRuntimeReadiness {
+  return {
+    provider: "LOCAL",
+    status: "ready",
+    readOnlyReady: true,
+    writeReady: true,
+    session: { status: "disabled", ownerMatch: "disabled" },
+    push: { required: false, status: "disabled", deviceRegistered: false },
+    worker: { status: "disabled" },
+    poller: { status: "disabled", freshness: "disabled" },
+    queue: { status: "ready", queued: 0, retry: 0, ambiguous: 0 },
+    remediationCodes: []
+  };
+}
+
+function unavailableNyxApprovalProviderReadiness(): ApprovalProviderRuntimeReadiness {
+  return {
+    provider: "NYXID",
+    status: "degraded",
+    readOnlyReady: true,
+    writeReady: false,
+    session: { status: "unknown", ownerMatch: "unknown" },
+    push: { required: true, status: "unknown", deviceRegistered: false },
+    worker: { status: "degraded" },
+    poller: { status: "degraded", freshness: "unknown" },
+    queue: { status: "unavailable", queued: 0, retry: 0, ambiguous: 0 },
+    remediationCodes: ["APPROVAL_PROVIDER_UNAVAILABLE"]
+  };
+}
+
+function sanitizeApprovalProviderReadiness(
+  value: ApprovalProviderRuntimeReadiness
+): ApprovalProviderRuntimeReadiness {
+  const queue = {
+    ...value.queue,
+    queued: boundedCount(value.queue.queued),
+    retry: boundedCount(value.queue.retry),
+    ambiguous: boundedCount(value.queue.ambiguous)
+  };
+  const remediationCodes = [...new Set(value.remediationCodes)].filter(
+    (code): code is ApprovalReadinessRemediationCode =>
+      approvalReadinessRemediationCodes.includes(code)
+  );
+  const sanitized: ApprovalProviderRuntimeReadiness = {
+    provider: value.provider,
+    status: value.status,
+    readOnlyReady: true,
+    writeReady: value.writeReady && value.status === "ready" && queue.ambiguous === 0,
+    session: { ...value.session },
+    push: { ...value.push },
+    worker: { ...value.worker },
+    poller: { ...value.poller },
+    queue,
+    remediationCodes
+  };
+  if (value.lastSuccessAgeSeconds !== undefined) {
+    sanitized.lastSuccessAgeSeconds = boundedCount(value.lastSuccessAgeSeconds);
+  }
+  return sanitized;
+}
+
+function boundedCount(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    return 0;
+  }
+  return Math.min(value, 1_000_000);
 }

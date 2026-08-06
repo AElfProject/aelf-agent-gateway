@@ -45,6 +45,7 @@ describe("OpenAPI contract boundary: operator readiness", () => {
       "storage",
       "audit",
       "approvals",
+      "approvalProvider",
       "poller",
       "catalog",
       "writeMode",
@@ -75,6 +76,37 @@ describe("OpenAPI contract boundary: operator readiness", () => {
     expect(
       operation.responses["200"].content["application/json"].schema.properties.domainProviders.required
     ).toEqual(["awaken", "tomorrowDao", "eforest"]);
+    const approvalProvider =
+      operation.responses["200"].content["application/json"].schema.properties.approvalProvider;
+    expect(approvalProvider.required).toEqual([
+      "provider",
+      "status",
+      "readOnlyReady",
+      "writeReady",
+      "session",
+      "push",
+      "worker",
+      "poller",
+      "queue",
+      "remediationCodes"
+    ]);
+    expect(approvalProvider.additionalProperties).toBe(false);
+    const serializedApprovalSchema = JSON.stringify(approvalProvider).toLowerCase();
+    for (const forbidden of [
+      "ownernyxuserid",
+      "userid",
+      "approvalid",
+      "prepareid",
+      "requestid",
+      "deviceid",
+      "walletid",
+      "address",
+      "profiledir",
+      "baseurl",
+      "rawerror"
+    ]) {
+      expect(serializedApprovalSchema).not.toContain(forbidden);
+    }
     expect(nyxIdRequiredOperationIds).toContain("getAelfOperatorReadiness");
     expect(catalogResult).toMatchObject({
       valid: true,

@@ -9,7 +9,89 @@ import {
   formatValidationFailures
 } from "../../scripts/verify-nyxid-catalog.js";
 
+const frozenCatalogOperationIds = [
+  "createAelfWallet",
+  "decideAelfApproval",
+  "exportAelfAuditEvents",
+  "getAelfApproval",
+  "getAelfAwakenLiquidityPositions",
+  "getAelfAwakenPair",
+  "getAelfAwakenSwapQuote",
+  "getAelfBalance",
+  "getAelfCaAuthorizationStatus",
+  "getAelfChains",
+  "getAelfDaoNetworkProposal",
+  "getAelfDaoProposalContext",
+  "getAelfGatewayHealth",
+  "getAelfNftCollection",
+  "getAelfNftItem",
+  "getAelfNftMarketDetail",
+  "getAelfNftPriceQuote",
+  "getAelfOperatorReadiness",
+  "getAelfPortfolio",
+  "getAelfTokenList",
+  "getAelfTransactionResult",
+  "getAelfWallet",
+  "getAelfWalletProvisioning",
+  "getAelfscanAddressDetail",
+  "getAelfscanBlockDetail",
+  "getAelfscanNftDetail",
+  "getAelfscanStatistics",
+  "getAelfscanTokenDetail",
+  "getAelfscanTransactionDetail",
+  "listAelfAuditEvents",
+  "listAelfDaoNetworkProposals",
+  "listAelfDaoProposalDiscussions",
+  "listAelfGatewayMetrics",
+  "listAelfWallets",
+  "listAelfscanContractEvents",
+  "prepareAelfAwakenSwap",
+  "prepareAelfCaRecover",
+  "prepareAelfContractWrite",
+  "prepareAelfDaoProposal",
+  "prepareAelfDaoVote",
+  "prepareAelfGuardianMutation",
+  "prepareAelfNftCollectionCreate",
+  "prepareAelfNftItemCreate",
+  "prepareAelfNftListing",
+  "prepareAelfNftPurchase",
+  "prepareAelfNftTransfer",
+  "prepareAelfTransfer",
+  "searchAelfscan",
+  "sendAelfAwakenSwap",
+  "sendAelfCaChallenge",
+  "sendAelfCaRecover",
+  "sendAelfContractWrite",
+  "sendAelfDaoProposal",
+  "sendAelfDaoVote",
+  "sendAelfGuardianMutation",
+  "sendAelfNftCollectionCreate",
+  "sendAelfNftItemCreate",
+  "sendAelfNftListing",
+  "sendAelfNftPurchase",
+  "sendAelfNftTransfer",
+  "sendAelfTransfer",
+  "setAelfActiveWallet",
+  "startAelfCaAuthorization",
+  "submitAelfCaGuardianProof",
+  "viewAelfContract"
+] as const;
+
 describe("NyxID catalog contract validation", () => {
+  it("pins the literal sorted 65-operation catalog independently of the generator", () => {
+    const generated = nyxIdV030RequiredCatalogOperations
+      .map((operation) => operation.operationId)
+      .sort();
+
+    expect(frozenCatalogOperationIds).toHaveLength(65);
+    expect([...frozenCatalogOperationIds]).toEqual([...frozenCatalogOperationIds].sort());
+    expect(generated).toEqual(frozenCatalogOperationIds);
+    expect(new Set(generated).size).toBe(65);
+    expect(generated.some((operationId) =>
+      /Nyx|ApprovalProfile|ApprovalToken|SessionRefresh|DeviceManagement|ExternalRequest|GenericTool/u.test(operationId)
+    )).toBe(false);
+  });
+
   it("accepts a catalog containing the approved Gateway operationIds and safe send body", () => {
     const result = validateNyxIdCatalogContract(buildCatalogDocument());
 

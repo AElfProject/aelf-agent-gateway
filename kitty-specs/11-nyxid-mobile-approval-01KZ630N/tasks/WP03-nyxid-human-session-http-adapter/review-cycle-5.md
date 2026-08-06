@@ -1,10 +1,10 @@
 ---
 affected_files:
-  - src/adapters/nyxid-approval-client.ts
-  - src/adapters/nyxid-approval-session.ts
-  - tests/provider-contract/nyxid-approval-client.test.ts
-  - tests/security/nyxid-approval-session-boundary.test.ts
-  - tests/unit/nyxid-approval-session.test.ts
+  - path: src/adapters/nyxid-approval-client.ts
+  - path: src/adapters/nyxid-approval-session.ts
+  - path: tests/provider-contract/nyxid-approval-client.test.ts
+  - path: tests/security/nyxid-approval-session-boundary.test.ts
+  - path: tests/unit/nyxid-approval-session.test.ts
 cycle_number: 5
 mission_slug: 11-nyxid-mobile-approval-01KZ630N
 reviewed_at: '2026-08-05T15:17:57Z'

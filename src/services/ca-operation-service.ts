@@ -17,7 +17,7 @@ import {
 } from "../domain/ca-operation.js";
 import type { TxIntent, TxIntentRepository } from "../db/repositories/tx-intent-repository.js";
 import type { WalletProfile, WalletProfileRepository } from "../db/repositories/wallet-profile-repository.js";
-import type { GatewayUnitOfWork } from "../db/unit-of-work.js";
+import { AtomicPersistenceError, type GatewayUnitOfWork } from "../db/unit-of-work.js";
 import type { ChainId, RiskLevel, TxIntentStatus } from "../db/schema.js";
 import { defaultRiskPolicyConfig } from "../domain/risk-policy.js";
 import { GatewayHttpError } from "../schemas/errors.js";
@@ -26,6 +26,7 @@ import {
   mapAtomicPersistenceError,
   type DispatchPublicResult
 } from "./dispatch-service.js";
+import { buildSafeApprovalHistoryUrl, DomainIntentService } from "./domain-intent-service.js";
 import type { NyxIdentityContext } from "./nyx-identity-service.js";
 import { normalizePrepareIdempotencyKey } from "./prepare-idempotency.js";
 import {
@@ -91,6 +92,7 @@ export interface CaOperationServiceOptions {
   approvalBaseUrl?: string;
   approvalTtlSeconds?: number;
   unitOfWork?: GatewayUnitOfWork;
+  domainIntentService?: DomainIntentService;
   dispatchService?: DispatchService;
 }
 
@@ -178,6 +180,21 @@ export class CaOperationService {
     }
 
     const payloadHash = computeCaOperationPayloadHash(payload);
+    const replay = await this.txIntentRepository.findByIdempotencyKey(payload.ownerNyxUserId, idempotencyKey);
+    if (replay !== undefined) {
+      if (
+        replay.operation !== payload.operation ||
+        replay.walletId !== payload.walletId ||
+        replay.chainId !== payload.chainId ||
+        replay.fromAddress !== payload.fromAddress ||
+        replay.toAddress !== payload.caAddress ||
+        replay.payloadHash !== payloadHash ||
+        replay.approvalId === null
+      ) {
+        throw idempotencyPayloadMismatch();
+      }
+      return toCaOperationIntentPublic(replay, this.buildApprovalUrl(replay.approvalId));
+    }
 
     const now = this.now();
     const expiresAt = new Date(now.getTime() + this.approvalTtlSeconds() * 1_000);
@@ -185,7 +202,7 @@ export class CaOperationService {
     const approvalId = `appr_${randomUUID()}`;
     let persisted: { intent: TxIntent; approval: { id: string } };
     try {
-      persisted = await this.requireUnitOfWork().createIntentWithApproval({
+      persisted = await this.requireDomainIntentService().persistPreparedIntent({
         intent: {
           id: intentId,
           ownerNyxUserId: payload.ownerNyxUserId,
@@ -211,13 +228,39 @@ export class CaOperationService {
           id: approvalId,
           txIntentId: intentId,
           approverNyxUserId: payload.ownerNyxUserId,
-          channel: "LOCAL",
           status: "PENDING",
           expiresAt,
           createdAt: now
-        }
+        },
+        projectionEvidence: payload.operation === "CA_RECOVER"
+          ? {
+              from: payload.fromAddress,
+              caAddress: payload.caAddress,
+              recoverTarget: JSON.stringify(payload.recoverTarget)
+            }
+          : {
+              from: payload.fromAddress,
+              caAddress: payload.caAddress,
+              action: payload.action,
+              guardianTarget: JSON.stringify(payload.guardian)
+            }
       });
     } catch (error) {
+      if (error instanceof AtomicPersistenceError && error.code === "ATOMIC_STATE_CONFLICT") {
+        const existing = await this.txIntentRepository.findByIdempotencyKey(
+          payload.ownerNyxUserId,
+          idempotencyKey
+        );
+        if (
+          existing !== undefined &&
+          existing.operation === payload.operation &&
+          existing.walletId === payload.walletId &&
+          existing.chainId === payload.chainId &&
+          existing.payloadHash === payloadHash
+        ) {
+          return toCaOperationIntentPublic(existing, this.buildApprovalUrl(existing.approvalId));
+        }
+      }
       throw mapAtomicPersistenceError(error);
     }
 
@@ -291,8 +334,7 @@ export class CaOperationService {
       return undefined;
     }
 
-    const baseUrl = this.options.approvalBaseUrl?.replace(/\/+$/u, "") ?? "";
-    return `${baseUrl}/approvals/${approvalId}`;
+    return buildSafeApprovalHistoryUrl(this.options.approvalBaseUrl, approvalId);
   }
 
   private approvalTtlSeconds(): number {
@@ -310,12 +352,23 @@ export class CaOperationService {
     return this.options.unitOfWork;
   }
 
+  private requireDomainIntentService(): DomainIntentService {
+    return this.options.domainIntentService ?? new DomainIntentService(this.requireUnitOfWork());
+  }
+
   private requireDispatchService(): DispatchService {
     if (this.options.dispatchService === undefined) {
       throw new Error("CaOperationService requires DispatchService");
     }
     return this.options.dispatchService;
   }
+}
+
+function idempotencyPayloadMismatch(): GatewayHttpError {
+  return mapAtomicPersistenceError(new AtomicPersistenceError(
+    "IDEMPOTENCY_PAYLOAD_MISMATCH",
+    "Idempotency key is bound to a different immutable CA operation"
+  ));
 }
 
 export function toCaOperationIntentPublic(

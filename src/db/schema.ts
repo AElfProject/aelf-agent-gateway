@@ -37,6 +37,7 @@ export const txIntentStatuses = [
 ] as const;
 export const riskLevels = ["LOW", "MEDIUM", "HIGH", "CRITICAL", "FORBIDDEN"] as const;
 export const approvalChannels = ["LOCAL", "NYXID", "MOBILE"] as const;
+export const approvalProviderKinds = ["LOCAL", "NYXID"] as const;
 export const approvalStatuses = ["PENDING", "APPROVED", "DENIED", "EXPIRED"] as const;
 export const walletProvisionStatuses = ["PENDING", "AUTH_REQUIRED", "PROVISIONING", "ACTIVE", "FAILED"] as const;
 export const caAuthPurposes = ["WALLET_CREATE", "INTENT_SEND"] as const;
@@ -66,6 +67,7 @@ export type DomainWorkflowStage = (typeof domainWorkflowStages)[number];
 export type TxIntentStatus = (typeof txIntentStatuses)[number];
 export type RiskLevel = (typeof riskLevels)[number];
 export type ApprovalChannel = (typeof approvalChannels)[number];
+export type ApprovalProviderKind = (typeof approvalProviderKinds)[number];
 export type ApprovalStatus = (typeof approvalStatuses)[number];
 export type WalletProvisionStatus = (typeof walletProvisionStatuses)[number];
 export type CaAuthPurpose = (typeof caAuthPurposes)[number];
@@ -219,6 +221,7 @@ export const approvalEvents = sqliteTable(
       .notNull()
       .references(() => txIntents.id, { onDelete: "cascade" }),
     approverNyxUserId: text("approver_nyx_user_id").notNull(),
+    provider: text("provider").notNull().default("LOCAL").$type<ApprovalProviderKind>(),
     channel: text("channel").notNull().$type<ApprovalChannel>(),
     status: text("status").notNull().$type<ApprovalStatus>(),
     approvedAt: text("approved_at"),
@@ -230,7 +233,71 @@ export const approvalEvents = sqliteTable(
     uniqueIndex("approval_events_tx_intent_idx").on(table.txIntentId),
     index("approval_events_status_idx").on(table.status),
     check("approval_events_channel_check", sql`${table.channel} IN ('LOCAL', 'NYXID', 'MOBILE')`),
+    check("approval_events_provider_check", sql`${table.provider} IN ('LOCAL', 'NYXID')`),
     check("approval_events_status_check", sql`${table.status} IN ('PENDING', 'APPROVED', 'DENIED', 'EXPIRED')`)
+  ]
+);
+
+export const externalApprovalDeliveries = sqliteTable(
+  "external_approval_deliveries",
+  {
+    id: text("id").primaryKey(),
+    approvalId: text("approval_id").notNull().references(() => approvalEvents.id, { onDelete: "restrict" }),
+    txIntentId: text("tx_intent_id").notNull().references(() => txIntents.id, { onDelete: "restrict" }),
+    ownerNyxUserId: text("owner_nyx_user_id").notNull(),
+    provider: text("provider").notNull().$type<"NYXID">(),
+    subjectType: text("subject_type").notNull().$type<"TX_INTENT">(),
+    subjectId: text("subject_id").notNull(),
+    authorizationHash: text("authorization_hash").notNull(),
+    operation: text("operation").notNull().$type<TxOperation>(),
+    payloadHash: text("payload_hash").notNull(),
+    projectionVersion: integer("projection_version").notNull(),
+    projectionJson: text("projection_json").notNull(),
+    projectionHash: text("projection_hash").notNull(),
+    toolName: text("tool_name").notNull(),
+    toolCallId: text("tool_call_id").notNull(),
+    status: text("status").notNull().$type<"QUEUED" | "CLAIMED" | "RETRY_WAIT" | "DELIVERED" | "AMBIGUOUS" | "FAILED_TERMINAL">(),
+    nyxRequestId: text("nyx_request_id"),
+    externalExpiresAt: text("external_expires_at"),
+    externalDecision: text("external_decision").notNull().default("PENDING"),
+    externalDecisionChannel: text("external_decision_channel").notNull().default("unknown"),
+    externalDecidedAt: text("external_decided_at"),
+    leaseOwner: text("lease_owner"),
+    leaseExpiresAt: text("lease_expires_at"),
+    leaseVersion: integer("lease_version").notNull().default(0),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    nextAttemptAt: text("next_attempt_at"),
+    lastErrorCode: text("last_error_code"),
+    lastHttpStatus: integer("last_http_status"),
+    lastCheckedAt: text("last_checked_at"),
+    localExpiresAt: text("local_expires_at").notNull(),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull()
+  },
+  (table) => [
+    uniqueIndex("external_approval_deliveries_approval_idx").on(table.approvalId),
+    uniqueIndex("external_approval_deliveries_tx_intent_idx").on(table.txIntentId),
+    uniqueIndex("external_approval_deliveries_subject_idx").on(table.ownerNyxUserId, table.provider, table.subjectType, table.subjectId),
+    uniqueIndex("external_approval_deliveries_nyx_request_idx").on(table.nyxRequestId).where(sql`${table.nyxRequestId} IS NOT NULL`),
+    index("external_approval_deliveries_work_idx").on(table.status, table.nextAttemptAt, table.leaseExpiresAt),
+    index("external_approval_deliveries_owner_status_idx").on(table.ownerNyxUserId, table.status),
+    index("external_approval_deliveries_poll_work_idx").on(table.status, table.externalDecision, table.nextAttemptAt, table.leaseExpiresAt),
+    index("external_approval_deliveries_owner_decision_idx").on(table.ownerNyxUserId, table.externalDecision, table.updatedAt),
+    check("external_approval_deliveries_provider_check", sql`${table.provider} = 'NYXID'`),
+    check("external_approval_deliveries_subject_check", sql`${table.subjectType} = 'TX_INTENT' AND ${table.subjectId} = ${table.txIntentId} AND ${table.subjectId} = ${table.toolCallId}`),
+    check("external_approval_deliveries_hash_check", sql`length(${table.authorizationHash}) = 64 AND ${table.authorizationHash} NOT GLOB '*[^0-9a-f]*' AND length(${table.payloadHash}) = 64 AND ${table.payloadHash} NOT GLOB '*[^0-9a-f]*' AND length(${table.projectionHash}) = 64 AND ${table.projectionHash} NOT GLOB '*[^0-9a-f]*'`),
+    check("external_approval_deliveries_projection_check", sql`${table.projectionVersion} = 1 AND length(CAST(${table.projectionJson} AS BLOB)) BETWEEN 2 AND 8192`),
+    check("external_approval_deliveries_status_check", sql`${table.status} IN ('QUEUED', 'CLAIMED', 'RETRY_WAIT', 'DELIVERED', 'AMBIGUOUS', 'FAILED_TERMINAL')`),
+    check("external_approval_deliveries_decision_check", sql`${table.externalDecision} IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED')`),
+    check("external_approval_deliveries_channel_check", sql`${table.externalDecisionChannel} IN ('mobile', 'web', 'telegram', 'unknown')`),
+    check("external_approval_deliveries_decided_at_check", sql`(${table.externalDecision} = 'PENDING' AND ${table.externalDecidedAt} IS NULL) OR (${table.externalDecision} <> 'PENDING' AND ${table.externalDecidedAt} IS NOT NULL)`),
+    check("external_approval_deliveries_terminal_status_check", sql`${table.externalDecision} = 'PENDING' OR ${table.status} = 'DELIVERED'`),
+    check("external_approval_deliveries_counter_check", sql`${table.leaseVersion} >= 0 AND ${table.attemptCount} >= 0`),
+    check("external_approval_deliveries_lease_check", sql`(${table.leaseOwner} IS NULL AND ${table.leaseExpiresAt} IS NULL) OR (${table.leaseOwner} IS NOT NULL AND ${table.leaseExpiresAt} IS NOT NULL)`),
+    check("external_approval_deliveries_error_check", sql`${table.lastErrorCode} IS NULL OR (length(${table.lastErrorCode}) BETWEEN 1 AND 96 AND ${table.lastErrorCode} NOT GLOB '*[^A-Z0-9_.:-]*')`),
+    check("external_approval_deliveries_http_check", sql`${table.lastHttpStatus} IS NULL OR ${table.lastHttpStatus} BETWEEN 100 AND 599`),
+    check("external_approval_deliveries_delivered_check", sql`${table.status} <> 'DELIVERED' OR (${table.nyxRequestId} IS NOT NULL AND ${table.externalExpiresAt} IS NOT NULL)`),
+    check("external_approval_deliveries_ambiguous_check", sql`${table.status} <> 'AMBIGUOUS' OR ${table.externalDecision} <> 'APPROVED'`)
   ]
 );
 
@@ -363,6 +430,7 @@ export const databaseSchema = {
   walletProvisions,
   txIntents,
   approvalEvents,
+  externalApprovalDeliveries,
   caAuthSessions,
   txDispatches,
   auditEvents
@@ -373,6 +441,7 @@ export const databaseTableNames = [
   "wallet_provisions",
   "tx_intents",
   "approval_events",
+  "external_approval_deliveries",
   "ca_auth_sessions",
   "tx_dispatches",
   "audit_events"
@@ -386,12 +455,65 @@ export type TxIntentRow = typeof txIntents.$inferSelect;
 export type NewTxIntentRow = typeof txIntents.$inferInsert;
 export type ApprovalEventRow = typeof approvalEvents.$inferSelect;
 export type NewApprovalEventRow = typeof approvalEvents.$inferInsert;
+export type ExternalApprovalDeliveryRow = typeof externalApprovalDeliveries.$inferSelect;
+export type NewExternalApprovalDeliveryRow = typeof externalApprovalDeliveries.$inferInsert;
 export type CaAuthSessionRow = typeof caAuthSessions.$inferSelect;
 export type NewCaAuthSessionRow = typeof caAuthSessions.$inferInsert;
 export type TxDispatchRow = typeof txDispatches.$inferSelect;
 export type NewTxDispatchRow = typeof txDispatches.$inferInsert;
 export type AuditEventRow = typeof auditEvents.$inferSelect;
 export type NewAuditEventRow = typeof auditEvents.$inferInsert;
+
+export const sqliteExternalApprovalDeliveriesTableSql = `CREATE TABLE IF NOT EXISTS external_approval_deliveries (
+  id TEXT PRIMARY KEY,
+  approval_id TEXT NOT NULL UNIQUE REFERENCES approval_events(id) ON DELETE RESTRICT,
+  tx_intent_id TEXT NOT NULL UNIQUE REFERENCES tx_intents(id) ON DELETE RESTRICT,
+  owner_nyx_user_id TEXT NOT NULL,
+  provider TEXT NOT NULL CHECK (provider = 'NYXID'),
+  subject_type TEXT NOT NULL CHECK (subject_type = 'TX_INTENT'),
+  subject_id TEXT NOT NULL,
+  authorization_hash TEXT NOT NULL CHECK (length(authorization_hash) = 64 AND authorization_hash NOT GLOB '*[^0-9a-f]*'),
+  operation TEXT NOT NULL,
+  payload_hash TEXT NOT NULL CHECK (length(payload_hash) = 64 AND payload_hash NOT GLOB '*[^0-9a-f]*'),
+  projection_version INTEGER NOT NULL CHECK (projection_version = 1),
+  projection_json TEXT NOT NULL CHECK (length(CAST(projection_json AS BLOB)) BETWEEN 2 AND 8192),
+  projection_hash TEXT NOT NULL CHECK (length(projection_hash) = 64 AND projection_hash NOT GLOB '*[^0-9a-f]*'),
+  tool_name TEXT NOT NULL,
+  tool_call_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('QUEUED', 'CLAIMED', 'RETRY_WAIT', 'DELIVERED', 'AMBIGUOUS', 'FAILED_TERMINAL')),
+  nyx_request_id TEXT,
+  external_expires_at TEXT,
+  external_decision TEXT NOT NULL DEFAULT 'PENDING' CHECK (external_decision IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED')),
+  external_decision_channel TEXT NOT NULL DEFAULT 'unknown' CHECK (external_decision_channel IN ('mobile', 'web', 'telegram', 'unknown')),
+  external_decided_at TEXT,
+  lease_owner TEXT,
+  lease_expires_at TEXT,
+  lease_version INTEGER NOT NULL DEFAULT 0 CHECK (lease_version >= 0),
+  attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+  next_attempt_at TEXT,
+  last_error_code TEXT CHECK (last_error_code IS NULL OR (length(last_error_code) BETWEEN 1 AND 96 AND last_error_code NOT GLOB '*[^A-Z0-9_.:-]*')),
+  last_http_status INTEGER CHECK (last_http_status IS NULL OR last_http_status BETWEEN 100 AND 599),
+  last_checked_at TEXT,
+  local_expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  CHECK (subject_id = tx_intent_id AND subject_id = tool_call_id),
+  CHECK ((lease_owner IS NULL AND lease_expires_at IS NULL) OR (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL)),
+  CHECK ((external_decision = 'PENDING' AND external_decided_at IS NULL) OR (external_decision <> 'PENDING' AND external_decided_at IS NOT NULL)),
+  CHECK (external_decision = 'PENDING' OR status = 'DELIVERED'),
+  CHECK (status <> 'DELIVERED' OR (nyx_request_id IS NOT NULL AND external_expires_at IS NOT NULL)),
+  CHECK (status <> 'AMBIGUOUS' OR external_decision <> 'APPROVED'),
+  UNIQUE (owner_nyx_user_id, provider, subject_type, subject_id)
+)`;
+
+export const sqliteExternalApprovalDeliveryIndexStatements = [
+  `CREATE UNIQUE INDEX IF NOT EXISTS external_approval_deliveries_tx_intent_idx ON external_approval_deliveries(tx_intent_id)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS external_approval_deliveries_nyx_request_idx ON external_approval_deliveries(nyx_request_id) WHERE nyx_request_id IS NOT NULL`,
+  `CREATE INDEX IF NOT EXISTS external_approval_deliveries_work_idx ON external_approval_deliveries(status, next_attempt_at, lease_expires_at)`,
+  `CREATE INDEX IF NOT EXISTS external_approval_deliveries_owner_status_idx ON external_approval_deliveries(owner_nyx_user_id, status)`,
+  `CREATE INDEX IF NOT EXISTS external_approval_deliveries_poll_work_idx ON external_approval_deliveries(status, external_decision, next_attempt_at, lease_expires_at)`,
+  `CREATE INDEX IF NOT EXISTS external_approval_deliveries_owner_decision_idx ON external_approval_deliveries(owner_nyx_user_id, external_decision, updated_at)`
+] as const;
 
 export const schemaMigrationStatements = [
   `CREATE TABLE IF NOT EXISTS wallet_profiles (
@@ -477,6 +599,7 @@ export const schemaMigrationStatements = [
     id TEXT PRIMARY KEY,
     tx_intent_id TEXT NOT NULL UNIQUE REFERENCES tx_intents(id) ON DELETE CASCADE,
     approver_nyx_user_id TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'LOCAL' CHECK (provider IN ('LOCAL', 'NYXID')),
     channel TEXT NOT NULL CHECK (channel IN ('LOCAL', 'NYXID', 'MOBILE')),
     status TEXT NOT NULL CHECK (status IN ('PENDING', 'APPROVED', 'DENIED', 'EXPIRED')),
     approved_at TEXT,
@@ -485,6 +608,8 @@ export const schemaMigrationStatements = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS approval_events_status_idx ON approval_events(status)`,
+  sqliteExternalApprovalDeliveriesTableSql,
+  ...sqliteExternalApprovalDeliveryIndexStatements,
   `CREATE TABLE IF NOT EXISTS ca_auth_sessions (
     id TEXT PRIMARY KEY,
     owner_nyx_user_id TEXT NOT NULL,
@@ -751,6 +876,131 @@ export const postgresV030SchemaMigrationStatements = [
     WHERE operation = 'NFT_COLLECTION_CREATE' AND workflow_stage = 'TARGET' AND workflow_id IS NOT NULL`
 ] as const;
 
+export const postgresV031ExternalApprovalMigrationStatements = [
+  `ALTER TABLE approval_events ADD COLUMN IF NOT EXISTS provider TEXT NOT NULL DEFAULT 'LOCAL'`,
+  `CREATE TABLE IF NOT EXISTS external_approval_deliveries (
+    id TEXT PRIMARY KEY,
+    approval_id TEXT NOT NULL UNIQUE REFERENCES approval_events(id) ON DELETE RESTRICT,
+    tx_intent_id TEXT NOT NULL REFERENCES tx_intents(id) ON DELETE RESTRICT,
+    owner_nyx_user_id TEXT NOT NULL,
+    provider TEXT NOT NULL CHECK (provider = 'NYXID'),
+    subject_type TEXT NOT NULL CHECK (subject_type = 'TX_INTENT'),
+    subject_id TEXT NOT NULL,
+    authorization_hash TEXT NOT NULL CHECK (length(authorization_hash) = 64),
+    operation TEXT NOT NULL,
+    payload_hash TEXT NOT NULL CHECK (length(payload_hash) = 64),
+    projection_version INTEGER NOT NULL CHECK (projection_version = 1),
+    projection_json TEXT NOT NULL,
+    projection_hash TEXT NOT NULL CHECK (length(projection_hash) = 64),
+    tool_name TEXT NOT NULL,
+    tool_call_id TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('QUEUED', 'CLAIMED', 'RETRY_WAIT', 'DELIVERED', 'AMBIGUOUS', 'FAILED_TERMINAL')),
+    nyx_request_id TEXT,
+    external_expires_at TEXT,
+    external_decision TEXT NOT NULL DEFAULT 'PENDING' CHECK (external_decision IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED')),
+    external_decision_channel TEXT NOT NULL DEFAULT 'unknown' CHECK (external_decision_channel IN ('mobile', 'web', 'telegram', 'unknown')),
+    external_decided_at TEXT,
+    lease_owner TEXT,
+    lease_expires_at TEXT,
+    attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
+    next_attempt_at TEXT,
+    last_error_code TEXT,
+    last_http_status INTEGER,
+    last_checked_at TEXT,
+    local_expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    CHECK (subject_id = tx_intent_id AND subject_id = tool_call_id),
+    CHECK ((lease_owner IS NULL AND lease_expires_at IS NULL) OR (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL)),
+    CHECK (status <> 'DELIVERED' OR (nyx_request_id IS NOT NULL AND external_expires_at IS NOT NULL)),
+    CHECK (status <> 'AMBIGUOUS' OR external_decision <> 'APPROVED'),
+    UNIQUE (owner_nyx_user_id, provider, subject_type, subject_id)
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS external_approval_deliveries_nyx_request_idx ON external_approval_deliveries(nyx_request_id) WHERE nyx_request_id IS NOT NULL`,
+  `CREATE INDEX IF NOT EXISTS external_approval_deliveries_work_idx ON external_approval_deliveries(status, next_attempt_at, lease_expires_at)`,
+  `CREATE INDEX IF NOT EXISTS external_approval_deliveries_owner_status_idx ON external_approval_deliveries(owner_nyx_user_id, status)`
+] as const;
+
+const postgresAllowedHashCharacters = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"] as const;
+const postgresAllowedErrorCodeCharacters = [
+  "",
+  "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+  "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+  "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "_", ".", ":", "-"
+] as const;
+
+function postgresCharacterAllowlistCheck(
+  columnName: string,
+  length: number,
+  allowedCharacters: readonly string[]
+): string {
+  const sqlCharacters = allowedCharacters.map((character) => `'${character}'`).join(", ");
+  return Array.from(
+    { length },
+    (_, index) => `substring(${columnName} from ${index + 1} for 1) IN (${sqlCharacters})`
+  ).join(" AND ");
+}
+
+function postgresLowercaseSha256Check(columnName: string): string {
+  return `length(${columnName}) = 64 AND ${postgresCharacterAllowlistCheck(columnName, 64, postgresAllowedHashCharacters)}`;
+}
+
+function postgresErrorCodeCheck(columnName: string): string {
+  return `length(${columnName}) BETWEEN 1 AND 96 AND ${postgresCharacterAllowlistCheck(columnName, 96, postgresAllowedErrorCodeCharacters)}`;
+}
+
+export const postgresV032ExternalApprovalFencingMigrationStatements = [
+  `ALTER TABLE external_approval_deliveries ADD COLUMN IF NOT EXISTS lease_version INTEGER NOT NULL DEFAULT 0`,
+  `UPDATE external_approval_deliveries SET lease_version = COALESCE(lease_version, 0)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS external_approval_deliveries_tx_intent_idx ON external_approval_deliveries(tx_intent_id)`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_lease_version_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_lease_version_check CHECK (lease_version >= 0)`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_attempt_count_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_attempt_count_check CHECK (attempt_count >= 0)`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_authorization_hash_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_authorization_hash_check CHECK (${postgresLowercaseSha256Check("authorization_hash")})`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_payload_hash_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_payload_hash_check CHECK (${postgresLowercaseSha256Check("payload_hash")})`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_projection_hash_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_projection_hash_check CHECK (${postgresLowercaseSha256Check("projection_hash")})`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_projection_version_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_projection_version_check CHECK (projection_version = 1)`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_projection_size_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_projection_size_check CHECK (length(CAST(projection_json AS BYTEA)) BETWEEN 2 AND 8192)`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_status_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_status_check CHECK (status IN ('QUEUED', 'CLAIMED', 'RETRY_WAIT', 'DELIVERED', 'AMBIGUOUS', 'FAILED_TERMINAL'))`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_decision_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_decision_check CHECK (external_decision IN ('PENDING', 'APPROVED', 'REJECTED', 'EXPIRED'))`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_channel_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_channel_check CHECK (external_decision_channel IN ('mobile', 'web', 'telegram', 'unknown'))`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_decided_at_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_decided_at_check CHECK ((external_decision = 'PENDING' AND external_decided_at IS NULL) OR (external_decision <> 'PENDING' AND external_decided_at IS NOT NULL))`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_terminal_status_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_terminal_status_check CHECK (external_decision = 'PENDING' OR status = 'DELIVERED')`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_lease_pair_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_lease_pair_check CHECK ((lease_owner IS NULL AND lease_expires_at IS NULL) OR (lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL))`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_delivered_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_delivered_check CHECK (status <> 'DELIVERED' OR (nyx_request_id IS NOT NULL AND external_expires_at IS NOT NULL))`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_ambiguous_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_ambiguous_check CHECK (status <> 'AMBIGUOUS' OR external_decision <> 'APPROVED')`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_error_code_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_error_code_check CHECK (last_error_code IS NULL OR (${postgresErrorCodeCheck("last_error_code")}))`,
+  `ALTER TABLE external_approval_deliveries DROP CONSTRAINT IF EXISTS external_approval_http_status_check`,
+  `ALTER TABLE external_approval_deliveries ADD CONSTRAINT external_approval_http_status_check CHECK (last_http_status IS NULL OR last_http_status BETWEEN 100 AND 599)`,
+  `CREATE INDEX IF NOT EXISTS external_approval_deliveries_poll_work_idx ON external_approval_deliveries(status, external_decision, next_attempt_at, lease_expires_at)`,
+  `DROP INDEX IF EXISTS external_approval_deliveries_owner_decision_idx`,
+  `CREATE INDEX external_approval_deliveries_owner_decision_idx ON external_approval_deliveries(owner_nyx_user_id, external_decision, updated_at)`
+] as const;
+
+export const postgresV033ApprovalProviderMigrationStatements = [
+  `ALTER TABLE approval_events ADD COLUMN IF NOT EXISTS provider TEXT`,
+  `UPDATE approval_events SET provider = 'LOCAL' WHERE provider IS NULL OR provider = ''`,
+  `ALTER TABLE approval_events ALTER COLUMN provider SET DEFAULT 'LOCAL'`,
+  `ALTER TABLE approval_events ALTER COLUMN provider SET NOT NULL`,
+  `ALTER TABLE approval_events DROP CONSTRAINT IF EXISTS approval_events_provider_check`,
+  `ALTER TABLE approval_events ADD CONSTRAINT approval_events_provider_check CHECK (provider IN ('LOCAL', 'NYXID'))`
+] as const;
+
 const postgresV030MigrationLedgerIds = [
   "0001_wp03_persistence_repositories",
   "0002_wp02_atomic_persistence_unit_of_work",
@@ -832,12 +1082,45 @@ export const databaseColumnDefinitions = [
   { tableName: "approval_events", columnName: "id" },
   { tableName: "approval_events", columnName: "tx_intent_id" },
   { tableName: "approval_events", columnName: "approver_nyx_user_id" },
+  { tableName: "approval_events", columnName: "provider" },
   { tableName: "approval_events", columnName: "channel" },
   { tableName: "approval_events", columnName: "status" },
   { tableName: "approval_events", columnName: "approved_at" },
   { tableName: "approval_events", columnName: "denied_at" },
   { tableName: "approval_events", columnName: "expires_at" },
   { tableName: "approval_events", columnName: "created_at" },
+  { tableName: "external_approval_deliveries", columnName: "id" },
+  { tableName: "external_approval_deliveries", columnName: "approval_id" },
+  { tableName: "external_approval_deliveries", columnName: "tx_intent_id" },
+  { tableName: "external_approval_deliveries", columnName: "owner_nyx_user_id" },
+  { tableName: "external_approval_deliveries", columnName: "provider" },
+  { tableName: "external_approval_deliveries", columnName: "subject_type" },
+  { tableName: "external_approval_deliveries", columnName: "subject_id" },
+  { tableName: "external_approval_deliveries", columnName: "authorization_hash" },
+  { tableName: "external_approval_deliveries", columnName: "operation" },
+  { tableName: "external_approval_deliveries", columnName: "payload_hash" },
+  { tableName: "external_approval_deliveries", columnName: "projection_version" },
+  { tableName: "external_approval_deliveries", columnName: "projection_json" },
+  { tableName: "external_approval_deliveries", columnName: "projection_hash" },
+  { tableName: "external_approval_deliveries", columnName: "tool_name" },
+  { tableName: "external_approval_deliveries", columnName: "tool_call_id" },
+  { tableName: "external_approval_deliveries", columnName: "status" },
+  { tableName: "external_approval_deliveries", columnName: "nyx_request_id" },
+  { tableName: "external_approval_deliveries", columnName: "external_expires_at" },
+  { tableName: "external_approval_deliveries", columnName: "external_decision" },
+  { tableName: "external_approval_deliveries", columnName: "external_decision_channel" },
+  { tableName: "external_approval_deliveries", columnName: "external_decided_at" },
+  { tableName: "external_approval_deliveries", columnName: "lease_owner" },
+  { tableName: "external_approval_deliveries", columnName: "lease_expires_at" },
+  { tableName: "external_approval_deliveries", columnName: "lease_version" },
+  { tableName: "external_approval_deliveries", columnName: "attempt_count" },
+  { tableName: "external_approval_deliveries", columnName: "next_attempt_at" },
+  { tableName: "external_approval_deliveries", columnName: "last_error_code" },
+  { tableName: "external_approval_deliveries", columnName: "last_http_status" },
+  { tableName: "external_approval_deliveries", columnName: "last_checked_at" },
+  { tableName: "external_approval_deliveries", columnName: "local_expires_at" },
+  { tableName: "external_approval_deliveries", columnName: "created_at" },
+  { tableName: "external_approval_deliveries", columnName: "updated_at" },
   { tableName: "ca_auth_sessions", columnName: "id" },
   { tableName: "ca_auth_sessions", columnName: "owner_nyx_user_id" },
   { tableName: "ca_auth_sessions", columnName: "purpose" },
@@ -919,6 +1202,9 @@ export function findForbiddenSecretColumn(
 ): DatabaseColumnDefinition | undefined {
   return columns.find((column) => {
     const normalized = column.columnName.toLowerCase();
+    if (normalized === "authorization_hash") {
+      return false;
+    }
     return forbiddenSecretColumnFragments.some((fragment) => normalized.includes(fragment));
   });
 }

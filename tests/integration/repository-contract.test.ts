@@ -424,7 +424,11 @@ describe("SQLite additive migration contract", () => {
       expect(ledgers.map((ledger) => ledger.id)).toEqual([
         "0001_wp03_persistence_repositories",
         "0002_wp02_atomic_persistence_unit_of_work",
-        "0003_v030_domain_intent_metadata"
+        "0003_v030_domain_intent_metadata",
+        "0004_m11_external_approval_delivery",
+        "0005_m11_external_approval_poll_fencing",
+        "0006_m11_approval_provider_convergence",
+        "0007_m11_external_approval_constraint_convergence"
       ]);
     } finally {
       await closeDatabaseClient(db);

@@ -18,7 +18,7 @@
   "flattened": false,
   "friendly_name": "NyxID Mobile Approval Integration",
   "mission_id": "01KZ630NHGZN3ZSWXBR9M15MES",
-  "mission_number": null,
+  "mission_number": 11,
   "mission_slug": "11-nyxid-mobile-approval-01KZ630N",
   "mission_type": "software-dev",
   "pr_bound": true,

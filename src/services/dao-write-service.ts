@@ -15,7 +15,7 @@ import { findSecretMaterial } from "../domain/secret-redaction.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 import { callProvider, normalizeChainId, normalizeIdentifier, requireOwner } from "./awaken-read-service.js";
 import { mapAtomicPersistenceError, type DispatchPublicResult } from "./dispatch-service.js";
-import type { DomainIntentService } from "./domain-intent-service.js";
+import { buildSafeApprovalHistoryUrl, type DomainIntentService } from "./domain-intent-service.js";
 import type { NyxIdentityContext } from "./nyx-identity-service.js";
 import { normalizePrepareIdempotencyKey } from "./prepare-idempotency.js";
 
@@ -640,13 +640,6 @@ export class DaoWriteService {
         retriable: false
       });
     }
-    if (intent.status === "PENDING_APPROVAL") {
-      throw new GatewayHttpError("Prepared DAO transaction still requires owner approval", {
-        code: "APPROVAL_REQUIRED",
-        statusCode: 409,
-        retriable: false
-      });
-    }
     if (intent.status === "DENIED") {
       throw new GatewayHttpError("Prepared DAO transaction was denied", {
         code: "APPROVAL_DENIED",
@@ -942,6 +935,7 @@ export class DaoWriteService {
         workflowStage: "TARGET",
         payload: input.payload,
         summary: input.summary,
+        approvalEvidence: buildDaoApprovalEvidence(input.kind, input.payload, input.summary),
         providerSnapshot: input.snapshot,
         riskLevel: "HIGH",
         expiresAt: input.expiresAt,
@@ -954,6 +948,9 @@ export class DaoWriteService {
         this.buildApprovalUrl(prepared.approval.id)
       );
     } catch (error) {
+      if (error instanceof GatewayHttpError) {
+        throw error;
+      }
       const concurrent = await this.dependencies.txIntentRepository.findByIdempotencyKey(
         input.owner,
         input.idempotencyKey
@@ -969,8 +966,7 @@ export class DaoWriteService {
     if (approvalId === null || approvalId === undefined) {
       return undefined;
     }
-    const baseUrl = this.options.approvalBaseUrl?.replace(/\/+$/u, "") ?? "";
-    return `${baseUrl}/approvals/${approvalId}`;
+    return buildSafeApprovalHistoryUrl(this.options.approvalBaseUrl, approvalId);
   }
 
   private now(): Date {
@@ -1361,6 +1357,35 @@ function preparedProposalEvidence(prepared: DaoPreparedProposal): PublicJsonObje
     ...(prepared.decodedTypedParamsDigest === undefined
       ? {}
       : { decodedTypedParamsDigest: prepared.decodedTypedParamsDigest })
+  };
+}
+
+function buildDaoApprovalEvidence(
+  operation: DaoOperationKind,
+  payload: PublicJsonObject,
+  summary: PublicJsonObject
+): PublicJsonObject {
+  if (operation === "DAO_PROPOSAL_CREATE") {
+    return {
+      daoId: `dao:${String(payload.daoId)}`,
+      proposalType: payload.proposalType,
+      target: payload.targetContract,
+      method: payload.methodName,
+      titleDigest: payload.titleDigest,
+      descriptionDigest: payload.descriptionDigest,
+      paramsDigest: summary.contractInputDigest,
+      expiry: payload.expiry
+    };
+  }
+  return {
+    daoId: `dao:${String(payload.daoId)}`,
+    proposalId: `proposal:${String(payload.proposalId)}`,
+    votingItemId: `voting-item:${String(payload.votingItemId)}`,
+    choice: payload.option,
+    amount: payload.voteAmount,
+    token: payload.votingToken,
+    voteContract: payload.voteContract,
+    expiry: payload.expiry
   };
 }
 

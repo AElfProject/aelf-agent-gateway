@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ import { auditOriginalPlan } from "../../scripts/audit-original-plan.js";
 import {
   releaseGates,
   runReleaseGates,
+  verifyApprovalCoverage,
   type ReleaseGateRunner
 } from "../../scripts/release-gate.js";
 
@@ -74,24 +75,31 @@ describe("release quality gates", () => {
       calls.push(gate.id);
     });
 
-    await expect(runReleaseGates(releaseGates, runner)).resolves.toEqual({
-      completed: releaseGates.map((gate) => gate.id)
+    await expect(runReleaseGates(releaseGates, runner, {
+      env: { GATEWAY_POSTGRES_TEST_DSN: "postgresql://configured" },
+      now: () => 0
+    })).resolves.toEqual({
+      status: "passed",
+      completed: releaseGates.map((gate) => gate.id),
+      stages: releaseGates.map((gate) => ({ id: gate.id, status: "passed", durationMs: 0 }))
     });
     expect(calls).toEqual(releaseGates.map((gate) => gate.id));
-    expect(calls[0]).toBe("secret-scan");
+    expect(calls[0]).toBe("build");
     expect(calls).toEqual(
       expect.arrayContaining([
         "full-test",
         "contract-test",
         "security-test",
+        "ops-test",
         "provider-contract",
         "provider-runtime",
         "exact-catalog",
         "api-docs-sync",
         "completion-audit",
-        "load-smoke",
-        "coverage",
-        "postgres",
+        "approval-load-smoke",
+        "approval-coverage",
+        "approval-coverage-thresholds",
+        "approval-postgres",
         "dependency-audit"
       ])
     );
@@ -106,7 +114,9 @@ describe("release quality gates", () => {
       }
     });
 
-    await expect(runReleaseGates(releaseGates, runner)).rejects.toThrow("child gate failed");
+    await expect(runReleaseGates(releaseGates, runner, {
+      env: { GATEWAY_POSTGRES_TEST_DSN: "postgresql://configured" }
+    })).rejects.toThrow("child gate failed");
     expect(attempted).toEqual(releaseGates.slice(0, 2).map((gate) => gate.id));
   });
 
@@ -115,12 +125,96 @@ describe("release quality gates", () => {
       runReleaseGates([
         { id: "child-success", command: process.execPath, args: ["-e", "process.exit(0)"] }
       ])
-    ).resolves.toEqual({ completed: ["child-success"] });
+    ).resolves.toMatchObject({ status: "passed", completed: ["child-success"] });
     await expect(
       runReleaseGates([
         { id: "child-failure", command: process.execPath, args: ["-e", "process.exit(7)"] }
       ])
     ).rejects.toThrow("exit code 7");
+  });
+
+  it("requires real Postgres evidence and never prints the configured DSN", async () => {
+    const secretDsn = ["postgresql://operator", "secret@127.0.0.1:5432/gateway"].join(":");
+    await expect(runReleaseGates(releaseGates, vi.fn(), { env: {} }))
+      .rejects.toThrow("GATEWAY_POSTGRES_TEST_DSN is required");
+    await expect(runReleaseGates([
+      { id: "approval-postgres", command: process.execPath, args: ["-e", "process.exit(1)"] }
+    ], undefined, { env: { GATEWAY_POSTGRES_TEST_DSN: secretDsn } }))
+      .rejects.not.toThrow(secretDsn);
+  });
+
+  it("exposes the Postgres DSN to both real database and load gates", async () => {
+    const seen = new Map<string, NodeJS.ProcessEnv>();
+    await runReleaseGates([
+      { id: "full-test", command: "pnpm", args: ["test"] },
+      { id: "approval-postgres", command: "pnpm", args: ["test:postgres:release"] },
+      { id: "approval-load-smoke", command: "pnpm", args: ["smoke:approval-load"] }
+    ], async (gate, context) => {
+      seen.set(gate.id, context.env);
+    }, {
+      env: {
+        GATEWAY_POSTGRES_TEST_DSN: "postgresql://configured",
+        GATEWAY_REQUIRE_POSTGRES_TESTS: "true"
+      }
+    });
+
+    expect(seen.get("full-test")?.GATEWAY_POSTGRES_TEST_DSN).toBeUndefined();
+    expect(seen.get("full-test")?.GATEWAY_REQUIRE_POSTGRES_TESTS).toBeUndefined();
+    expect(seen.get("approval-postgres")?.GATEWAY_POSTGRES_TEST_DSN).toBe("postgresql://configured");
+    expect(seen.get("approval-load-smoke")?.GATEWAY_POSTGRES_TEST_DSN).toBe("postgresql://configured");
+  });
+
+  it("aggregates the original and approval Postgres suites in the release database stage", async () => {
+    const packageJson = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as {
+      scripts?: Record<string, string>;
+    };
+    const postgresGate = releaseGates.find((entry) => entry.id === "approval-postgres");
+
+    expect(postgresGate?.args).toEqual(["test:postgres:release"]);
+    expect(packageJson.scripts?.["test:postgres:release"]).toContain("pnpm test:postgres");
+    expect(packageJson.scripts?.["test:postgres:release"]).toContain("pnpm test:postgres:approval");
+  });
+
+  it("binds the approval load command to the explicit 1,000-row worker smoke", async () => {
+    const packageJson = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as {
+      scripts?: Record<string, string>;
+    };
+    expect(packageJson.scripts?.["smoke:approval-load"]).toContain("postgres-approval-delivery.test.ts");
+    expect(packageJson.scripts?.["smoke:approval-load"]).toContain("claims 1,000 real Postgres deliveries once");
+    expect(packageJson.scripts?.["smoke:approval-load"]).toContain("runtime-composition.test.ts");
+    expect(packageJson.scripts?.["smoke:approval-load"]).toContain("drains 1,000 pending approval rows");
+  });
+
+  it("terminates a timed-out child and reports only stable gate context", async () => {
+    await expect(runReleaseGates([
+      {
+        id: "bounded-timeout",
+        command: process.execPath,
+        args: ["-e", "setInterval(() => undefined, 1000)"]
+      }
+    ], undefined, { timeoutMs: 50 }))
+      .rejects.toThrow("Release gate bounded-timeout timed out");
+  });
+
+  it("fails closed for missing or below-threshold sensitive coverage modules", async () => {
+    const root = await mkdtemp(join(tmpdir(), "approval-coverage-"));
+    try {
+      const report = join(root, "coverage-summary.json");
+      await writeFile(report, JSON.stringify(coverageSummary(96, 91)), "utf8");
+      await expect(verifyApprovalCoverage(report)).resolves.toMatchObject({
+        global: { lines: 96, branches: 91 },
+        sensitiveModules: 5
+      });
+
+      const low = coverageSummary(96, 91);
+      low["/workspace/src/adapters/nyxid-approval-session.ts"]!.branches.pct = 89;
+      await writeFile(report, JSON.stringify(low), "utf8");
+      await expect(verifyApprovalCoverage(report)).rejects.toThrow("sensitive coverage threshold");
+      await rm(report);
+      await expect(verifyApprovalCoverage(report)).rejects.toThrow("coverage summary is required");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("reports child signals and spawn failures without continuing", async () => {
@@ -162,6 +256,19 @@ describe("release quality gates", () => {
     }
   });
 });
+
+function coverageSummary(lines: number, branches: number) {
+  const metric = () => ({ total: 100, covered: 100, skipped: 0, pct: lines });
+  const entry = () => ({ lines: metric(), branches: { ...metric(), pct: branches } });
+  return {
+    total: entry(),
+    "/workspace/src/domain/approval-provider.ts": entry(),
+    "/workspace/src/adapters/nyxid-approval-session.ts": entry(),
+    "/workspace/src/services/approval-delivery-service.ts": entry(),
+    "/workspace/src/workers/approval-delivery-worker.ts": entry(),
+    "/workspace/src/domain/secret-redaction.ts": entry()
+  };
+}
 
 describe("dependency audit policy", () => {
   it("allows only the exact, unexpired low elliptic finding", () => {

@@ -10,10 +10,17 @@ import type {
 } from "../../src/adapters/portkey-eoa-runtime-provider.js";
 import { loadGatewayPolicyConfig } from "../../src/config/policy.js";
 import { loadRuntimeConfig } from "../../src/config/env.js";
-import { closeDatabaseClient, type SqliteDatabase } from "../../src/db/client.js";
+import { closeDatabaseClient, type RepositoryBundle, type SqliteDatabase } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
+import { createSqliteRepositoryBundle } from "../../src/db/client.js";
+import { createApprovalDeliveryProjection } from "../../src/domain/approval-projection.js";
+import type { ApprovalProvider } from "../../src/domain/approval-provider.js";
+import type { NyxApprovalSession } from "../../src/adapters/nyxid-approval-session.js";
 import type { PortkeyEoaProvider } from "../../src/adapters/portkey-eoa-adapter.js";
-import type { AelfTransferSigner } from "../../src/services/transfer-service.js";
+import { ApprovalDeliveryService } from "../../src/services/approval-delivery-service.js";
+import { DispatchService } from "../../src/services/dispatch-service.js";
+import { DomainIntentService } from "../../src/services/domain-intent-service.js";
+import { TransferService, type AelfTransferSigner } from "../../src/services/transfer-service.js";
 import {
   providerWorkerProtocolVersion,
   parseWorkerRequest,
@@ -203,6 +210,594 @@ describe("HTTP integration boundary: transfer prepare approval send", () => {
         })
       ])
     );
+  });
+
+  it("isolates in-flight dispatches by operation without weakening exactly-once execution", async () => {
+    const wallet = await createWallet(app);
+    const prepared = await prepareApprovedTransfer(app, wallet.walletId, "idem-operation-in-flight");
+    const repositories = createSqliteRepositoryBundle(db);
+    const wrongReadStarted = createDeferred();
+    const releaseWrongRead = createDeferred();
+    const originalGetByOwner = repositories.txIntentRepository.getByOwner.bind(repositories.txIntentRepository);
+    let firstRead = true;
+    const txIntentRepository = new Proxy(repositories.txIntentRepository, {
+      get(target, property, receiver) {
+        if (property !== "getByOwner") return Reflect.get(target, property, receiver);
+        return async (ownerNyxUserId: string, prepareId: string) => {
+          if (firstRead) {
+            firstRead = false;
+            wrongReadStarted.resolve();
+            await releaseWrongRead.promise;
+          }
+          return await originalGetByOwner(ownerNyxUserId, prepareId);
+        };
+      }
+    });
+    const worker = createTestDispatchWorker();
+    const dispatcher = createLocalDispatcher(repositories, worker, () => currentTime, txIntentRepository);
+
+    const wrongOperation = dispatcher.dispatch(
+      aliceHeaders["x-nyxid-user-id"],
+      prepared.prepareId,
+      "CONTRACT_WRITE"
+    );
+    const wrongOperationResult = expect(wrongOperation).rejects.toMatchObject({
+      code: "UNSUPPORTED_OPERATION",
+      statusCode: 400
+    });
+    await wrongReadStarted.promise;
+    const correct = await dispatcher.dispatch(
+      aliceHeaders["x-nyxid-user-id"],
+      prepared.prepareId,
+      "TRANSFER"
+    ).finally(() => releaseWrongRead.resolve());
+    await wrongOperationResult;
+
+    expect(correct).toMatchObject({ status: "SENT", txId });
+    expect(correct.status).not.toBe("SEND_IN_PROGRESS");
+    expect(worker.calls.filter((method) => method === "prepareDispatch")).toHaveLength(1);
+    expect(worker.calls.filter((method) => method === "submitDispatch")).toHaveLength(1);
+  });
+
+  it("keeps same-operation concurrency exactly once", async () => {
+    const wallet = await createWallet(app);
+    const prepared = await prepareApprovedTransfer(app, wallet.walletId, "idem-same-operation-in-flight");
+    const repositories = createSqliteRepositoryBundle(db);
+    const prepareStarted = createDeferred();
+    const releasePrepare = createDeferred();
+    const worker = createTestDispatchWorker({
+      beforePrepare: async () => {
+        prepareStarted.resolve();
+        await releasePrepare.promise;
+      }
+    });
+    const dispatcher = createLocalDispatcher(repositories, worker, () => currentTime);
+
+    const primary = dispatcher.dispatch(aliceHeaders["x-nyxid-user-id"], prepared.prepareId, "TRANSFER");
+    await prepareStarted.promise;
+    const concurrent = await dispatcher.dispatch(aliceHeaders["x-nyxid-user-id"], prepared.prepareId, "TRANSFER");
+    releasePrepare.resolve();
+    const sent = await primary;
+    const replay = await dispatcher.dispatch(aliceHeaders["x-nyxid-user-id"], prepared.prepareId, "TRANSFER");
+
+    expect(concurrent).toMatchObject({ status: "SEND_IN_PROGRESS" });
+    expect(sent).toMatchObject({ status: "SENT", txId });
+    expect(replay).toEqual(sent);
+    expect(worker.calls.filter((method) => method === "prepareDispatch")).toHaveLength(1);
+    expect(worker.calls.filter((method) => method === "submitDispatch")).toHaveLength(1);
+  });
+
+  it("isolates in-flight dispatches by owner", async () => {
+    const wallet = await createWallet(app);
+    const prepared = await prepareApprovedTransfer(app, wallet.walletId, "idem-owner-in-flight");
+    const repositories = createSqliteRepositoryBundle(db);
+    const wrongOwnerReadStarted = createDeferred();
+    const releaseWrongOwnerRead = createDeferred();
+    const originalGetByOwner = repositories.txIntentRepository.getByOwner.bind(repositories.txIntentRepository);
+    let firstRead = true;
+    const txIntentRepository = new Proxy(repositories.txIntentRepository, {
+      get(target, property, receiver) {
+        if (property !== "getByOwner") return Reflect.get(target, property, receiver);
+        return async (ownerNyxUserId: string, prepareId: string) => {
+          if (firstRead) {
+            firstRead = false;
+            wrongOwnerReadStarted.resolve();
+            await releaseWrongOwnerRead.promise;
+          }
+          return await originalGetByOwner(ownerNyxUserId, prepareId);
+        };
+      }
+    });
+    const worker = createTestDispatchWorker();
+    const dispatcher = createLocalDispatcher(repositories, worker, () => currentTime, txIntentRepository);
+
+    const wrongOwner = dispatcher.dispatch(bobHeaders["x-nyxid-user-id"], prepared.prepareId, "TRANSFER");
+    const wrongOwnerResult = expect(wrongOwner).rejects.toMatchObject({ code: "TRANSFER_NOT_FOUND", statusCode: 404 });
+    await wrongOwnerReadStarted.promise;
+    const correct = await dispatcher.dispatch(
+      aliceHeaders["x-nyxid-user-id"],
+      prepared.prepareId,
+      "TRANSFER"
+    ).finally(() => releaseWrongOwnerRead.resolve());
+    await wrongOwnerResult;
+
+    expect(correct).toMatchObject({ status: "SENT", txId });
+    expect(worker.calls.filter((method) => method === "prepareDispatch")).toHaveLength(1);
+    expect(worker.calls.filter((method) => method === "submitDispatch")).toHaveLength(1);
+  });
+
+  it("cleans up a failed in-flight execution before retry", async () => {
+    const wallet = await createWallet(app);
+    const prepared = await prepareApprovedTransfer(app, wallet.walletId, "idem-in-flight-cleanup");
+    const repositories = createSqliteRepositoryBundle(db);
+    const originalGetByOwner = repositories.txIntentRepository.getByOwner.bind(repositories.txIntentRepository);
+    const transientFailure = new Error("transient context read failure");
+    let firstRead = true;
+    const txIntentRepository = new Proxy(repositories.txIntentRepository, {
+      get(target, property, receiver) {
+        if (property !== "getByOwner") return Reflect.get(target, property, receiver);
+        return async (ownerNyxUserId: string, prepareId: string) => {
+          if (firstRead) {
+            firstRead = false;
+            throw transientFailure;
+          }
+          return await originalGetByOwner(ownerNyxUserId, prepareId);
+        };
+      }
+    });
+    const worker = createTestDispatchWorker();
+    const dispatcher = createLocalDispatcher(repositories, worker, () => currentTime, txIntentRepository);
+
+    await expect(
+      dispatcher.dispatch(aliceHeaders["x-nyxid-user-id"], prepared.prepareId, "TRANSFER")
+    ).rejects.toBe(transientFailure);
+    const retried = await dispatcher.dispatch(aliceHeaders["x-nyxid-user-id"], prepared.prepareId, "TRANSFER");
+
+    expect(retried).toMatchObject({ status: "SENT", txId });
+    expect(worker.calls.filter((method) => method === "prepareDispatch")).toHaveLength(1);
+    expect(worker.calls.filter((method) => method === "submitDispatch")).toHaveLength(1);
+  });
+
+  it("binds a Nyx provider and one external delivery atomically for transfer prepare retries", async () => {
+    const wallet = await createWallet(app);
+    const repositories = createSqliteRepositoryBundle(db);
+    const provider: ApprovalProvider = {
+      kind: "NYXID",
+      prepareDelivery: vi.fn(async (context) => {
+        expect(context.ownerNyxUserId).toBe(aliceHeaders["x-nyxid-user-id"]);
+        return createApprovalDeliveryProjection(context);
+      }),
+      refreshDecision: vi.fn(async () => ({ status: "PENDING" as const, channel: "unknown" as const })),
+      readReadiness: vi.fn(async () => ({ kind: "NYXID" as const, status: "ready" as const, reasons: [] }))
+    };
+    let selectedProvider: ApprovalProvider = provider;
+    const domainIntentService = new DomainIntentService(repositories.unitOfWork, {
+      selectApprovalProvider: () => selectedProvider,
+      now: () => currentTime
+    });
+    const service = new TransferService(
+      repositories.walletRepository,
+      repositories.txIntentRepository,
+      {
+        async getBalance(input) {
+          return { ...input, rawAmount: balanceRawAmount, decimals: 8 };
+        }
+      },
+      {
+        unitOfWork: repositories.unitOfWork,
+        domainIntentService,
+        now: () => currentTime,
+        approvalBaseUrl: "http://127.0.0.1:8787"
+      }
+    );
+    const identity = {
+      userId: aliceHeaders["x-nyxid-user-id"],
+      agentId: aliceHeaders["x-nyxid-agent-id"],
+      scopes: [],
+      roles: [],
+      isAdmin: false,
+      hasIdentityToken: true,
+      hasDelegationToken: true
+    };
+    const request = {
+      fromWalletId: wallet.walletId,
+      to: destination,
+      symbol: "ELF",
+      amount: "1.25",
+      chainId: "AELF" as const,
+      idempotencyKey: "idem-nyx-provider-transfer"
+    };
+
+    const first = await service.prepareAelfTransfer(identity, request);
+    selectedProvider = {
+      kind: "LOCAL",
+      prepareDelivery: provider.prepareDelivery,
+      refreshDecision: provider.refreshDecision,
+      readReadiness: vi.fn(async () => ({ kind: "LOCAL" as const, status: "ready" as const, reasons: [] }))
+    };
+    const retried = await service.prepareAelfTransfer(identity, request);
+    const approval = await repositories.approvalEventRepository.getById(first.approvalId ?? "");
+    const delivery = await repositories.externalApprovalDeliveryRepository.getByApproval(
+      identity.userId,
+      first.approvalId ?? ""
+    );
+
+    expect(retried.prepareId).toBe(first.prepareId);
+    expect(approval).toMatchObject({
+      provider: "NYXID",
+      channel: "NYXID",
+      approverNyxUserId: identity.userId,
+      txIntentId: first.prepareId
+    });
+    expect(delivery).toMatchObject({
+      provider: "NYXID",
+      subjectType: "TX_INTENT",
+      subjectId: first.prepareId,
+      txIntentId: first.prepareId,
+      approvalId: first.approvalId,
+      operation: "TRANSFER",
+      payloadHash: first.preview.payloadHash,
+      toolCallId: first.prepareId,
+      status: "QUEUED"
+    });
+    expect(provider.prepareDelivery).toHaveBeenCalledTimes(1);
+    await expect(
+      db.get<{ count: number }>(
+        "SELECT COUNT(*) AS count FROM external_approval_deliveries WHERE owner_nyx_user_id = ? AND subject_id = ?",
+        [identity.userId, first.prepareId]
+      )
+    ).resolves.toEqual({ count: 1 });
+
+    if (delivery === undefined) throw new Error("Nyx delivery was not persisted");
+    for (const blocked of [
+      { status: "QUEUED" as const, expectedCode: "APPROVAL_DELIVERY_PENDING", expectedStatus: 409, patch: {} },
+      {
+        status: "CLAIMED" as const,
+        expectedCode: "APPROVAL_DELIVERY_PENDING",
+        expectedStatus: 409,
+        patch: {
+          leaseOwner: "delivery-worker",
+          leaseExpiresAt: "2030-01-01T00:00:10.000Z",
+          leaseVersion: 1,
+          attemptCount: 1
+        }
+      },
+      {
+        status: "RETRY_WAIT" as const,
+        expectedCode: "APPROVAL_DELIVERY_PENDING",
+        expectedStatus: 409,
+        patch: {
+          attemptCount: 1,
+          nextAttemptAt: "2030-01-01T00:00:10.000Z",
+          lastErrorCode: "NYX_DELIVERY_RETRY"
+        }
+      },
+      {
+        status: "AMBIGUOUS" as const,
+        expectedCode: "APPROVAL_DELIVERY_AMBIGUOUS",
+        expectedStatus: 409,
+        patch: { attemptCount: 1, lastErrorCode: "NYX_DELIVERY_AMBIGUOUS" }
+      },
+      {
+        status: "FAILED_TERMINAL" as const,
+        expectedCode: "APPROVAL_PROVIDER_UNAVAILABLE",
+        expectedStatus: 503,
+        patch: { attemptCount: 1, lastErrorCode: "APPROVAL_PROVIDER_UNAVAILABLE" }
+      },
+      {
+        status: "DELIVERED" as const,
+        expectedCode: "APPROVAL_REJECTED",
+        expectedStatus: 409,
+        patch: {
+          attemptCount: 1,
+          nyxRequestId: "nyx-transfer-rejected",
+          externalExpiresAt: first.expiresAt,
+          externalDecision: "REJECTED",
+          externalDecisionChannel: "mobile",
+          externalDecidedAt: "2030-01-01T00:00:01.000Z"
+        }
+      },
+      {
+        status: "DELIVERED" as const,
+        expectedCode: "APPROVAL_EXPIRED",
+        expectedStatus: 409,
+        patch: {
+          attemptCount: 1,
+          nyxRequestId: "nyx-transfer-expired",
+          externalExpiresAt: first.expiresAt,
+          externalDecision: "EXPIRED",
+          externalDecisionChannel: "web",
+          externalDecidedAt: "2030-01-01T00:00:01.000Z"
+        }
+      }
+    ]) {
+      const refreshDecisionForSend = vi.fn();
+      const blockedDispatcher = new DispatchService({
+        unitOfWork: repositories.unitOfWork,
+        txIntentRepository: repositories.txIntentRepository,
+        approvalEventRepository: repositories.approvalEventRepository,
+        externalApprovalDeliveryRepository: {
+          getByApproval: vi.fn(async () => ({ ...delivery, status: blocked.status, ...blocked.patch }))
+        } as never,
+        approvalDecisionRefresher: { refreshDecisionForSend },
+        walletRepository: repositories.walletRepository,
+        txDispatchRepository: repositories.txDispatchRepository,
+        worker: dispatchWorker.rpc
+      }, { now: () => currentTime });
+
+      await expect(blockedDispatcher.dispatch(identity.userId, first.prepareId, "TRANSFER"))
+        .rejects.toMatchObject({ code: blocked.expectedCode, statusCode: blocked.expectedStatus });
+      expect(refreshDecisionForSend).not.toHaveBeenCalled();
+      await expect(repositories.txDispatchRepository.getByOwner(identity.userId, first.prepareId))
+        .resolves.toBeUndefined();
+    }
+
+    const deliveryClaim = await repositories.externalApprovalDeliveryRepository.claim({
+      ownerNyxUserId: identity.userId,
+      deliveryId: delivery.id,
+      leaseOwner: "delivery-worker",
+      leaseExpiresAt: "2030-01-01T00:00:10.000Z",
+      now: currentTime.toISOString()
+    });
+    if (deliveryClaim.outcome !== "CLAIMED") throw new Error("Nyx delivery claim did not win");
+    const delivered = await repositories.externalApprovalDeliveryRepository.markDelivered({
+      ownerNyxUserId: identity.userId,
+      deliveryId: delivery.id,
+      leaseOwner: "delivery-worker",
+      leaseVersion: deliveryClaim.delivery.leaseVersion,
+      nyxRequestId: "nyx-transfer-send-refresh",
+      externalExpiresAt: first.expiresAt,
+      checkedAt: currentTime.toISOString()
+    });
+    const decisionClaim = await repositories.externalApprovalDeliveryRepository.claimDecision({
+      ownerNyxUserId: identity.userId,
+      deliveryId: delivery.id,
+      leaseOwner: "background-poller",
+      leaseExpiresAt: "2030-01-01T00:00:10.000Z",
+      now: currentTime.toISOString()
+    });
+    if (decisionClaim.outcome !== "CLAIMED") throw new Error("Nyx decision claim did not win");
+    await repositories.externalApprovalDeliveryRepository.markDecisionRetry({
+      ownerNyxUserId: identity.userId,
+      deliveryId: delivery.id,
+      leaseOwner: "background-poller",
+      leaseVersion: decisionClaim.delivery.leaseVersion,
+      nextAttemptAt: "2030-01-01T00:01:00.000Z",
+      errorCode: "NYX_DECISION_PENDING",
+      checkedAt: currentTime.toISOString()
+    });
+
+    for (const blocked of [
+      { outcome: { outcome: "PENDING" as const }, code: "APPROVAL_DELIVERY_PENDING", statusCode: 409 },
+      { outcome: { outcome: "CONTENDED" as const }, code: "APPROVAL_DELIVERY_PENDING", statusCode: 409 },
+      { outcome: { outcome: "REJECTED" as const }, code: "APPROVAL_REJECTED", statusCode: 409 },
+      { outcome: { outcome: "EXPIRED" as const }, code: "APPROVAL_EXPIRED", statusCode: 409 },
+      { outcome: { outcome: "AMBIGUOUS" as const }, code: "APPROVAL_DELIVERY_AMBIGUOUS", statusCode: 409 },
+      {
+        outcome: { outcome: "FAILED_TERMINAL" as const, errorCode: "NYX_TERMINAL_DECISION_MISMATCH" },
+        code: "APPROVAL_PROVIDER_PROTOCOL_ERROR",
+        statusCode: 502
+      },
+      {
+        outcome: { outcome: "FAILED_TERMINAL" as const, errorCode: "APPROVAL_OWNER_MISMATCH" },
+        code: "APPROVAL_OWNER_MISMATCH",
+        statusCode: 403
+      },
+      {
+        outcome: { outcome: "RETRY_SCHEDULED" as const, errorCode: "NYX_STATUS_MISMATCH" },
+        code: "APPROVAL_PROVIDER_PROTOCOL_ERROR",
+        statusCode: 502
+      },
+      {
+        outcome: { outcome: "SKIPPED" as const },
+        code: "APPROVAL_PROVIDER_PROTOCOL_ERROR",
+        statusCode: 502
+      }
+    ]) {
+      const blockedDispatcher = new DispatchService({
+        unitOfWork: repositories.unitOfWork,
+        txIntentRepository: repositories.txIntentRepository,
+        approvalEventRepository: repositories.approvalEventRepository,
+        externalApprovalDeliveryRepository: repositories.externalApprovalDeliveryRepository,
+        approvalDecisionRefresher: { refreshDecisionForSend: vi.fn(async () => blocked.outcome) },
+        walletRepository: repositories.walletRepository,
+        txDispatchRepository: repositories.txDispatchRepository,
+        worker: dispatchWorker.rpc
+      }, { now: () => currentTime });
+      await expect(blockedDispatcher.dispatch(identity.userId, first.prepareId, "TRANSFER")).rejects.toMatchObject({
+        code: blocked.code,
+        statusCode: blocked.statusCode
+      });
+      await expect(repositories.txDispatchRepository.getByOwner(identity.userId, first.prepareId))
+        .resolves.toBeUndefined();
+      expect(dispatchWorker.calls.filter((method) => method === "prepareDispatch")).toHaveLength(0);
+    }
+
+    const unavailableDispatcher = new DispatchService({
+      unitOfWork: repositories.unitOfWork,
+      txIntentRepository: repositories.txIntentRepository,
+      approvalEventRepository: repositories.approvalEventRepository,
+      walletRepository: repositories.walletRepository,
+      txDispatchRepository: repositories.txDispatchRepository,
+      worker: dispatchWorker.rpc
+    }, { now: () => currentTime });
+    await expect(unavailableDispatcher.dispatch(identity.userId, first.prepareId, "TRANSFER"))
+      .rejects.toMatchObject({ code: "APPROVAL_PROVIDER_UNAVAILABLE" });
+
+    const invalidApprovalDispatcher = new DispatchService({
+      unitOfWork: repositories.unitOfWork,
+      txIntentRepository: repositories.txIntentRepository,
+      approvalEventRepository: { getById: vi.fn(async () => undefined) } as never,
+      walletRepository: repositories.walletRepository,
+      txDispatchRepository: repositories.txDispatchRepository,
+      worker: dispatchWorker.rpc
+    }, { now: () => currentTime });
+    await expect(invalidApprovalDispatcher.dispatch(identity.userId, first.prepareId, "TRANSFER"))
+      .rejects.toMatchObject({ code: "APPROVAL_PROVIDER_PROTOCOL_ERROR" });
+
+    const invalidBindingDispatcher = new DispatchService({
+      unitOfWork: repositories.unitOfWork,
+      txIntentRepository: repositories.txIntentRepository,
+      approvalEventRepository: repositories.approvalEventRepository,
+      externalApprovalDeliveryRepository: { getByApproval: vi.fn(async () => undefined) } as never,
+      approvalDecisionRefresher: { refreshDecisionForSend: vi.fn() },
+      walletRepository: repositories.walletRepository,
+      txDispatchRepository: repositories.txDispatchRepository,
+      worker: dispatchWorker.rpc
+    }, { now: () => currentTime });
+    await expect(invalidBindingDispatcher.dispatch(identity.userId, first.prepareId, "TRANSFER"))
+      .rejects.toMatchObject({ code: "APPROVAL_PROVIDER_PROTOCOL_ERROR" });
+
+    const persistedApproval = await repositories.approvalEventRepository.getById(first.approvalId ?? "");
+    if (persistedApproval === undefined) throw new Error("Nyx approval was not persisted");
+    const invalidParentBindingDispatcher = new DispatchService({
+      unitOfWork: repositories.unitOfWork,
+      txIntentRepository: repositories.txIntentRepository,
+      approvalEventRepository: {
+        getById: vi.fn(async () => ({
+          ...persistedApproval,
+          expiresAt: "2030-01-01T00:04:59.000Z"
+        }))
+      } as never,
+      externalApprovalDeliveryRepository: repositories.externalApprovalDeliveryRepository,
+      approvalDecisionRefresher: { refreshDecisionForSend: vi.fn() },
+      walletRepository: repositories.walletRepository,
+      txDispatchRepository: repositories.txDispatchRepository,
+      worker: dispatchWorker.rpc
+    }, { now: () => currentTime });
+    await expect(invalidParentBindingDispatcher.dispatch(identity.userId, first.prepareId, "TRANSFER"))
+      .rejects.toMatchObject({ code: "APPROVAL_PROVIDER_PROTOCOL_ERROR" });
+
+    const staleApprovedDispatcher = new DispatchService({
+      unitOfWork: repositories.unitOfWork,
+      txIntentRepository: repositories.txIntentRepository,
+      approvalEventRepository: repositories.approvalEventRepository,
+      externalApprovalDeliveryRepository: repositories.externalApprovalDeliveryRepository,
+      approvalDecisionRefresher: { refreshDecisionForSend: vi.fn(async () => ({ outcome: "APPROVED" as const })) },
+      walletRepository: repositories.walletRepository,
+      txDispatchRepository: repositories.txDispatchRepository,
+      worker: dispatchWorker.rpc
+    }, { now: () => currentTime });
+    await expect(staleApprovedDispatcher.dispatch(identity.userId, first.prepareId, "TRANSFER"))
+      .rejects.toMatchObject({ code: "APPROVAL_PROVIDER_PROTOCOL_ERROR" });
+    await expect(repositories.txDispatchRepository.getByOwner(identity.userId, first.prepareId))
+      .resolves.toBeUndefined();
+
+    const events: string[] = [];
+    const session = {
+      getApprovalStatus: vi.fn()
+        .mockImplementationOnce(async () => {
+          events.push("refresh");
+          throw new Error("provider response must stay private");
+        })
+        .mockImplementationOnce(async () => {
+          events.push("refresh");
+          return { status: "approved" as const, expiresAt: delivered.externalExpiresAt ?? first.expiresAt };
+        })
+    } as unknown as NyxApprovalSession;
+    const decisionRefresher = new ApprovalDeliveryService({
+      repository: repositories.externalApprovalDeliveryRepository,
+      unitOfWork: repositories.unitOfWork,
+      session,
+      leaseOwner: "send-refresh-worker",
+      now: () => currentTime.getTime(),
+      jitter: () => 0,
+      config: {
+        baseRetryDelayMs: 1_000,
+        maxRetryDelayMs: 8_000,
+        recoveryPages: 2,
+        recoveryPageSize: 10
+      }
+    });
+    const dispatcher = new DispatchService({
+      unitOfWork: repositories.unitOfWork,
+      txIntentRepository: repositories.txIntentRepository,
+      approvalEventRepository: repositories.approvalEventRepository,
+      externalApprovalDeliveryRepository: repositories.externalApprovalDeliveryRepository,
+      approvalDecisionRefresher: decisionRefresher,
+      walletRepository: repositories.walletRepository,
+      txDispatchRepository: repositories.txDispatchRepository,
+      worker: dispatchWorker.rpc
+    }, {
+      now: () => currentTime,
+      onFailpoint: (point) => {
+        if (point === "after-claim") events.push("claim");
+      }
+    });
+
+    await expect(dispatcher.dispatch(identity.userId, first.prepareId, "TRANSFER")).rejects.toMatchObject({
+      code: "APPROVAL_PROVIDER_UNAVAILABLE",
+      statusCode: 503,
+      retriable: true
+    });
+    await expect(repositories.txDispatchRepository.getByOwner(identity.userId, first.prepareId))
+      .resolves.toBeUndefined();
+    expect(dispatchWorker.calls.filter((method) => method === "prepareDispatch")).toHaveLength(0);
+
+    const sent = await dispatcher.dispatch(identity.userId, first.prepareId, "TRANSFER");
+    expect(sent).toMatchObject({ status: "SENT", txId });
+    expect(events).toEqual(["refresh", "refresh", "claim"]);
+    expect(session.getApprovalStatus).toHaveBeenCalledTimes(2);
+    await expect(repositories.approvalEventRepository.getById(first.approvalId ?? ""))
+      .resolves.toMatchObject({ provider: "NYXID", status: "APPROVED" });
+    await expect(repositories.txDispatchRepository.getByOwner(identity.userId, first.prepareId))
+      .resolves.toMatchObject({ state: "SUBMITTED", txId });
+    decisionRefresher.dispose();
+  });
+
+  it("replays a persisted local prepare after the runtime provider switches to unavailable Nyx", async () => {
+    const wallet = await createWallet(app);
+    const repositories = createSqliteRepositoryBundle(db);
+    const unavailableNyx: ApprovalProvider = {
+      kind: "NYXID",
+      prepareDelivery: vi.fn(async () => {
+        throw new Error("Nyx must not be contacted for a persisted LOCAL replay");
+      }),
+      refreshDecision: vi.fn(async () => ({ status: "PENDING" as const, channel: "unknown" as const })),
+      readReadiness: vi.fn(async () => ({
+        kind: "NYXID" as const,
+        status: "degraded" as const,
+        reasons: ["APPROVAL_PROVIDER_UNAVAILABLE" as const]
+      }))
+    };
+    let selectedProvider: ApprovalProvider = testApprovalProvider("LOCAL");
+    const service = new TransferService(
+      repositories.walletRepository,
+      repositories.txIntentRepository,
+      { async getBalance(input) { return { ...input, rawAmount: balanceRawAmount, decimals: 8 }; } },
+      {
+        unitOfWork: repositories.unitOfWork,
+        domainIntentService: new DomainIntentService(repositories.unitOfWork, {
+          selectApprovalProvider: () => selectedProvider,
+          now: () => currentTime
+        }),
+        now: () => currentTime,
+        approvalBaseUrl: "https://alice:prepare-secret@gateway.test/base?token=prepare-token#prepare-fragment"
+      }
+    );
+    const request = {
+      fromWalletId: wallet.walletId,
+      to: destination,
+      symbol: "ELF",
+      amount: "1.25",
+      chainId: "AELF" as const,
+      idempotencyKey: "idem-local-provider-transfer-replay"
+    };
+
+    const first = await service.prepareAelfTransfer(testIdentity(), request);
+    selectedProvider = unavailableNyx;
+    const replay = await service.prepareAelfTransfer(testIdentity(), request);
+
+    expect(replay).toEqual(first);
+    expect(first).not.toHaveProperty("approvalUrl");
+    expect(JSON.stringify(first)).not.toMatch(/prepare-secret|prepare-token|prepare-fragment/iu);
+    expect(unavailableNyx.prepareDelivery).not.toHaveBeenCalled();
+    await expect(repositories.approvalEventRepository.getById(first.approvalId ?? ""))
+      .resolves.toMatchObject({ provider: "LOCAL", channel: "LOCAL" });
+    await expect(repositories.externalApprovalDeliveryRepository.getByApproval(
+      aliceHeaders["x-nyxid-user-id"],
+      first.approvalId ?? ""
+    )).resolves.toBeUndefined();
   });
 
   it("wires real EOA runtime mode through app construction without explicit provider or signer injection", async () => {
@@ -676,6 +1271,23 @@ async function prepareTransfer(
   };
 }
 
+async function prepareApprovedTransfer(
+  app: Awaited<ReturnType<typeof buildApp>>,
+  walletId: string,
+  idempotencyKey: string
+) {
+  const prepared = await prepareTransfer(app, walletId, idempotencyKey);
+  expect(prepared.statusCode).toBe(200);
+  const approval = await app.inject({
+    method: "POST",
+    url: `/approvals/${prepared.body.approvalId}`,
+    headers: aliceHeaders,
+    payload: { decision: "APPROVE" }
+  });
+  expect(approval.statusCode).toBe(200);
+  return prepared.body as { prepareId: string; approvalId: string };
+}
+
 async function sendTransfer(app: Awaited<ReturnType<typeof buildApp>>, prepareId: string) {
   const response = await app.inject({
     method: "POST",
@@ -746,7 +1358,58 @@ interface TestDispatchWorker {
   calls: WorkerMethod[];
 }
 
-function createTestDispatchWorker(options: { failPrepare?: boolean } = {}): TestDispatchWorker {
+function createLocalDispatcher(
+  repositories: RepositoryBundle,
+  worker: TestDispatchWorker,
+  now: () => Date,
+  txIntentRepository: RepositoryBundle["txIntentRepository"] = repositories.txIntentRepository
+): DispatchService {
+  return new DispatchService({
+    unitOfWork: repositories.unitOfWork,
+    txIntentRepository,
+    approvalEventRepository: repositories.approvalEventRepository,
+    walletRepository: repositories.walletRepository,
+    txDispatchRepository: repositories.txDispatchRepository,
+    worker: worker.rpc
+  }, { now });
+}
+
+function createDeferred(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
+function testIdentity() {
+  return {
+    userId: aliceHeaders["x-nyxid-user-id"],
+    agentId: aliceHeaders["x-nyxid-agent-id"],
+    scopes: [],
+    roles: [],
+    isAdmin: false,
+    hasIdentityToken: true,
+    hasDelegationToken: true
+  };
+}
+
+function testApprovalProvider(kind: "LOCAL" | "NYXID"): ApprovalProvider {
+  return {
+    kind,
+    async prepareDelivery(context) {
+      return createApprovalDeliveryProjection(context);
+    },
+    async refreshDecision() {
+      return { status: "PENDING", channel: "unknown" };
+    },
+    async readReadiness() {
+      return { kind, status: "ready", reasons: [] };
+    }
+  };
+}
+
+function createTestDispatchWorker(options: { failPrepare?: boolean; beforePrepare?: () => Promise<void> } = {}): TestDispatchWorker {
   const calls: WorkerMethod[] = [];
   const records = new Map<string, PreparedDispatchResult>();
   const rpc: ProviderWorkerRpc = {
@@ -791,6 +1454,7 @@ function createTestDispatchWorker(options: { failPrepare?: boolean } = {}): Test
         });
       }
       if (request.method === "prepareDispatch") {
+        await options.beforePrepare?.();
         if (options.failPrepare === true) {
           throw new Error("provider worker unavailable");
         }

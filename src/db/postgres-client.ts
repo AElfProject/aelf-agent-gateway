@@ -8,7 +8,8 @@ import {
 import {
   type ApprovalEvent,
   type ApprovalEventRepository,
-  type ApprovalTerminalStatus
+  type ApprovalTerminalStatus,
+  resolveApprovalProvider
 } from "./repositories/approval-event-repository.js";
 import {
   type AuditEvent,
@@ -49,6 +50,23 @@ import {
   type UpdateTxIntentStatusInput
 } from "./repositories/tx-intent-repository.js";
 import { type WalletProfile, type WalletProfileRepository } from "./repositories/wallet-profile-repository.js";
+import {
+  assertExternalApprovalCreateInput,
+  assertExternalApprovalDelivery,
+  assertExternalApprovalTransition,
+  type ApplyExternalApprovalDecisionInput,
+  type ClaimExternalApprovalDeliveryInput,
+  type CreateExternalApprovalDeliveryInput,
+  type ExternalApprovalDelivery,
+  type ExternalApprovalLeaseInput,
+  type MarkExternalApprovalDeliveredInput,
+  type MarkExternalApprovalRetryInput
+} from "../domain/external-approval.js";
+import type {
+  ExternalApprovalDeliveryReadinessSnapshot,
+  ExternalApprovalDeliveryRepository,
+  ExternalApprovalDeliveryRepositoryResult
+} from "./repositories/external-approval-delivery-repository.js";
 import {
   assertWalletProvisionTransition,
   normalizeRequiredText,
@@ -133,6 +151,7 @@ export function createPostgresRepositoryBundle(
     walletRepository: repositories.walletRepository,
     txIntentRepository: repositories.txIntentRepository,
     approvalEventRepository: repositories.approvalEventRepository,
+    externalApprovalDeliveryRepository: repositories.externalApprovalDeliveryRepository,
     auditEventRepository: createPostgresAuditEventRepository(client),
     walletProvisionRepository: repositories.walletProvisionRepository,
     caAuthSessionRepository: repositories.caAuthSessionRepository,
@@ -160,9 +179,20 @@ export function createPostgresGatewayUnitOfWork(
 
 function createPostgresAtomicRepositories(client: PostgresQueryClient): AtomicTransactionRepositories {
   return {
+    async currentTimestamp() {
+      const result = await client.query<{ currentTimestamp: Date | string }>(
+        'SELECT CURRENT_TIMESTAMP AS "currentTimestamp"'
+      );
+      const currentTimestamp = result.rows[0]?.currentTimestamp;
+      if (currentTimestamp === undefined) {
+        throw new Error("Database transaction timestamp is unavailable");
+      }
+      return toIsoString(currentTimestamp);
+    },
     walletRepository: createPostgresWalletProfileRepository(client),
     txIntentRepository: createPostgresTxIntentRepository(client),
     approvalEventRepository: createPostgresApprovalEventRepository(client),
+    externalApprovalDeliveryRepository: createPostgresExternalApprovalDeliveryRepository(client),
     walletProvisionRepository: createPostgresWalletProvisionRepository(client),
     caAuthSessionRepository: createPostgresCaAuthSessionRepository(client),
     txDispatchRepository: createPostgresTxDispatchRepository(client)
@@ -410,13 +440,14 @@ function createPostgresApprovalEventRepository(client: PostgresQueryClient): App
     async create(input) {
       await client.query(
         `INSERT INTO approval_events (
-          id, tx_intent_id, approver_nyx_user_id, channel, status,
+          id, tx_intent_id, approver_nyx_user_id, provider, channel, status,
           approved_at, denied_at, expires_at, created_at
-        ) VALUES ($1, $2, $3, $4, $5, NULL, NULL, $6, $7)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, NULL, NULL, $7, $8)`,
         [
           input.id,
           input.txIntentId,
           input.approverNyxUserId,
+          resolveApprovalProvider(input),
           input.channel,
           input.status ?? "PENDING",
           toIsoString(input.expiresAt),
@@ -507,6 +538,272 @@ function createPostgresApprovalEventRepository(client: PostgresQueryClient): App
     }
   };
 }
+
+function createPostgresExternalApprovalDeliveryRepository(client: PostgresQueryClient): ExternalApprovalDeliveryRepository {
+  const getByOwner = async (owner: string, id: string) => queryOne<ExternalApprovalDelivery>(client, `${postgresExternalApprovalSelectSql()} WHERE owner_nyx_user_id = $1 AND id = $2`, [owner, id]);
+  const mutate = async (input: ExternalApprovalLeaseInput, target: ExternalApprovalDelivery["status"], fields: Record<string, unknown>) => {
+    const now = toIsoString(input.checkedAt ?? new Date());
+    const current = await getByOwner(input.ownerNyxUserId, input.deliveryId);
+    if (!hasPostgresCurrentLease(current, input, now) || current.status !== "CLAIMED") throw new Error("External approval lease is not current");
+    assertExternalApprovalTransition(current.status, target);
+    const entries = Object.entries({ ...fields, status: target, last_checked_at: fields.last_checked_at ?? now, updated_at: now });
+    const values = entries.map(([, value]) => value);
+    const assignments = entries.map(([key], index) => `${key} = $${index + 1}`).join(", ");
+    values.push(input.deliveryId, input.ownerNyxUserId, input.leaseOwner, input.leaseVersion, now);
+    const result = await client.query<{ id: string }>(`UPDATE external_approval_deliveries SET ${assignments} WHERE id = $${values.length - 4} AND owner_nyx_user_id = $${values.length - 3} AND status = 'CLAIMED' AND lease_owner = $${values.length - 2} AND lease_version = $${values.length - 1} AND lease_expires_at > $${values.length} RETURNING id`, values);
+    if ((result.rowCount ?? result.rows.length) !== 1) throw new Error("External approval lease transition lost");
+    const updated = await getByOwner(input.ownerNyxUserId, input.deliveryId);
+    if (!updated) throw new Error("External approval delivery disappeared after transition");
+    return updated;
+  };
+  return {
+    async create(input) {
+      assertExternalApprovalCreateInput(input);
+      const row = normalizePostgresExternalApprovalInput(input);
+      assertExternalApprovalDelivery(row);
+      await assertPostgresPersistedApprovalBinding(client, row);
+      await client.query(`INSERT INTO external_approval_deliveries (
+        id, approval_id, tx_intent_id, owner_nyx_user_id, provider, subject_type, subject_id, authorization_hash,
+        operation, payload_hash, projection_version, projection_json, projection_hash, tool_name, tool_call_id, status,
+        nyx_request_id, external_expires_at, external_decision, external_decision_channel, external_decided_at,
+        lease_owner, lease_expires_at, lease_version, attempt_count, next_attempt_at, last_error_code, last_http_status, last_checked_at,
+        local_expires_at, created_at, updated_at
+      ) VALUES (${Array.from({ length: 32 }, (_, index) => `$${index + 1}`).join(", ")})`, toExternalValues(row));
+      const created = await getByOwner(row.ownerNyxUserId, row.id);
+      if (!created) throw new Error("External approval delivery insert did not return a persisted row");
+      return created;
+    },
+    async createOrResolve(input) {
+      try { return await this.create(input); } catch (error) {
+        if (!isUniquePostgresError(error)) throw error;
+        const existing = await getByOwner(input.ownerNyxUserId, input.id);
+        if (!existing || existing.approvalId !== input.approvalId || existing.txIntentId !== input.txIntentId || existing.ownerNyxUserId !== input.ownerNyxUserId || existing.authorizationHash !== input.authorizationHash || existing.projectionHash !== input.projectionHash || existing.toolCallId !== input.toolCallId) throw new Error("External approval delivery identity conflict");
+        return existing;
+      }
+    },
+    async getByOwner(owner, id) { return await getByOwner(owner, id); },
+    async getByApproval(owner, approvalId) { return await queryOne<ExternalApprovalDelivery>(client, `${postgresExternalApprovalSelectSql()} WHERE owner_nyx_user_id = $1 AND approval_id = $2`, [owner, approvalId]); },
+    async existsForApproval(approvalId) {
+      return await queryOne<{ present: number }>(
+        client,
+        "SELECT 1 AS present FROM external_approval_deliveries WHERE approval_id = $1 LIMIT 1",
+        [approvalId]
+      ) !== undefined;
+    },
+    async getReadinessSnapshot() {
+      const row = await queryOne<{
+        queued: number | string;
+        retry: number | string;
+        ambiguous: number | string;
+      }>(
+        client,
+        `SELECT
+           COALESCE(SUM(CASE WHEN status IN ('QUEUED', 'CLAIMED') THEN 1 ELSE 0 END), 0) AS queued,
+           COALESCE(SUM(CASE WHEN status = 'RETRY_WAIT' THEN 1 ELSE 0 END), 0) AS retry,
+           COALESCE(SUM(CASE WHEN status = 'AMBIGUOUS' THEN 1 ELSE 0 END), 0) AS ambiguous
+         FROM external_approval_deliveries`,
+        []
+      );
+      return {
+        queued: normalizeCount(row?.queued),
+        retry: normalizeCount(row?.retry),
+        ambiguous: normalizeCount(row?.ambiguous)
+      } satisfies ExternalApprovalDeliveryReadinessSnapshot;
+    },
+    async listWork(input) {
+      const now = toIsoString(input.now ?? new Date());
+      const result = await client.query<ExternalApprovalDelivery>(`${postgresExternalApprovalSelectSql()} WHERE status = 'QUEUED' OR (status = 'RETRY_WAIT' AND COALESCE(next_attempt_at, $1) <= $1) OR (status = 'CLAIMED' AND lease_expires_at <= $1) ORDER BY COALESCE(next_attempt_at, created_at), created_at, id LIMIT $2`, [now, Math.max(1, Math.min(100, Math.trunc(input.limit)))]);
+      return result.rows;
+    },
+    async claim(input: ClaimExternalApprovalDeliveryInput): Promise<ExternalApprovalDeliveryRepositoryResult> {
+      const now = toIsoString(input.now ?? new Date());
+      const leaseExpiresAt = toIsoString(input.leaseExpiresAt);
+      assertPostgresClaimInput(input, now, leaseExpiresAt);
+      const result = await client.query<{ id: string }>(`UPDATE external_approval_deliveries SET status = 'CLAIMED', lease_owner = $1, lease_expires_at = $2, lease_version = lease_version + 1, attempt_count = attempt_count + 1, updated_at = $3 WHERE id = $4 AND owner_nyx_user_id = $5 AND (status = 'QUEUED' OR (status = 'RETRY_WAIT' AND COALESCE(next_attempt_at, $3) <= $3) OR (status = 'CLAIMED' AND lease_expires_at <= $3)) RETURNING id`, [input.leaseOwner, leaseExpiresAt, now, input.deliveryId, input.ownerNyxUserId]);
+      const delivery = await getByOwner(input.ownerNyxUserId, input.deliveryId);
+      if (!delivery) return { outcome: "NOT_FOUND" };
+      return (result.rowCount ?? result.rows.length) === 1 ? { outcome: "CLAIMED", delivery } : { outcome: "CONTENDED", delivery };
+    },
+    async listDecisionWork(input) {
+      const now = toIsoString(input.now ?? new Date());
+      const result = await client.query<ExternalApprovalDelivery>(`${postgresExternalApprovalSelectSql()} WHERE status = 'DELIVERED' AND external_decision = 'PENDING' AND COALESCE(next_attempt_at, $1) <= $1 AND (lease_owner IS NULL OR lease_expires_at <= $1) ORDER BY COALESCE(next_attempt_at, updated_at), updated_at, id LIMIT $2`, [now, Math.max(1, Math.min(100, Math.trunc(input.limit)))]);
+      return result.rows;
+    },
+    async claimDecision(input: ClaimExternalApprovalDeliveryInput): Promise<ExternalApprovalDeliveryRepositoryResult> {
+      const now = toIsoString(input.now ?? new Date());
+      const leaseExpiresAt = toIsoString(input.leaseExpiresAt);
+      assertPostgresClaimInput(input, now, leaseExpiresAt);
+      const result = await client.query<{ id: string }>(`UPDATE external_approval_deliveries SET lease_owner = $1, lease_expires_at = $2, lease_version = lease_version + 1, attempt_count = attempt_count + 1, updated_at = $3 WHERE id = $4 AND owner_nyx_user_id = $5 AND status = 'DELIVERED' AND external_decision = 'PENDING' AND COALESCE(next_attempt_at, $3) <= $3 AND (lease_owner IS NULL OR lease_expires_at <= $3) RETURNING id`, [input.leaseOwner, leaseExpiresAt, now, input.deliveryId, input.ownerNyxUserId]);
+      const delivery = await getByOwner(input.ownerNyxUserId, input.deliveryId);
+      if (!delivery) return { outcome: "NOT_FOUND" };
+      return (result.rowCount ?? result.rows.length) === 1 ? { outcome: "CLAIMED", delivery } : { outcome: "CONTENDED", delivery };
+    },
+    async claimDecisionForSend(input: ClaimExternalApprovalDeliveryInput): Promise<ExternalApprovalDeliveryRepositoryResult> {
+      const now = toIsoString(input.now ?? new Date());
+      const leaseExpiresAt = toIsoString(input.leaseExpiresAt);
+      assertPostgresClaimInput(input, now, leaseExpiresAt);
+      const result = await client.query<ExternalApprovalDelivery>(`UPDATE external_approval_deliveries SET lease_owner = $1, lease_expires_at = $2, lease_version = lease_version + 1, attempt_count = attempt_count + 1, updated_at = $3 WHERE id = $4 AND owner_nyx_user_id = $5 AND status = 'DELIVERED' AND external_decision = 'PENDING' AND (lease_owner IS NULL OR lease_expires_at <= $3) RETURNING ${postgresExternalApprovalColumnsSql()}`, [input.leaseOwner, leaseExpiresAt, now, input.deliveryId, input.ownerNyxUserId]);
+      const claimed = result.rows[0];
+      if (claimed !== undefined) return { outcome: "CLAIMED", delivery: claimed };
+      const current = await getByOwner(input.ownerNyxUserId, input.deliveryId);
+      return current === undefined
+        ? { outcome: "NOT_FOUND" }
+        : { outcome: "CONTENDED", delivery: current };
+    },
+    async markDelivered(input: MarkExternalApprovalDeliveredInput) { return await mutate(input, "DELIVERED", { nyx_request_id: input.nyxRequestId, external_expires_at: toIsoString(input.externalExpiresAt), external_decision: "PENDING", external_decision_channel: "unknown", next_attempt_at: null, last_error_code: null, last_http_status: null, lease_owner: null, lease_expires_at: null }); },
+    async markRetry(input: MarkExternalApprovalRetryInput) { return await mutate(input, "RETRY_WAIT", { next_attempt_at: toIsoString(input.nextAttemptAt), last_error_code: normalizeExternalErrorCode(input.errorCode), last_http_status: normalizeExternalHttpStatus(input.httpStatus), lease_owner: null, lease_expires_at: null }); },
+    async markDecisionRetry(input) { return await mutatePostgresDecisionLease(client, getByOwner, input, { next_attempt_at: toIsoString(input.nextAttemptAt), last_error_code: normalizeExternalErrorCode(input.errorCode), last_http_status: normalizeExternalHttpStatus(input.httpStatus), lease_owner: null, lease_expires_at: null }); },
+    async markAmbiguous(input) { return await mutate(input, "AMBIGUOUS", { last_error_code: normalizeExternalErrorCode(input.errorCode), last_http_status: normalizeExternalHttpStatus(input.httpStatus), lease_owner: null, lease_expires_at: null }); },
+    async markFailed(input) { return await mutate(input, "FAILED_TERMINAL", { last_error_code: normalizeExternalErrorCode(input.errorCode), last_http_status: normalizeExternalHttpStatus(input.httpStatus), lease_owner: null, lease_expires_at: null }); },
+    async applyDecision(input: ApplyExternalApprovalDecisionInput) {
+      const current = await getByOwner(input.ownerNyxUserId, input.deliveryId);
+      if (!current || current.status !== "DELIVERED" || current.externalDecision !== "PENDING") throw new Error("External approval evidence is not pending");
+      if (input.nyxRequestId !== current.nyxRequestId || input.subjectId !== current.subjectId || input.authorizationHash !== current.authorizationHash || input.toolName !== current.toolName || input.toolCallId !== current.toolCallId) throw new Error("External approval decision correlation mismatch");
+      return await mutatePostgresDecisionLease(client, getByOwner, input, { external_decision: input.decision, external_decision_channel: input.channel ?? "unknown", external_decided_at: toIsoString(input.decidedAt), next_attempt_at: null, last_error_code: null, last_http_status: null, lease_owner: null, lease_expires_at: null });
+    }
+  };
+}
+
+function postgresExternalApprovalSelectSql(): string {
+  return `SELECT ${postgresExternalApprovalColumnsSql()} FROM external_approval_deliveries`;
+}
+
+function postgresExternalApprovalColumnsSql(): string {
+  return `id, approval_id AS "approvalId", tx_intent_id AS "txIntentId", owner_nyx_user_id AS "ownerNyxUserId", provider, subject_type AS "subjectType", subject_id AS "subjectId", authorization_hash AS "authorizationHash", operation, payload_hash AS "payloadHash", projection_version AS "projectionVersion", projection_json AS "projectionJson", projection_hash AS "projectionHash", tool_name AS "toolName", tool_call_id AS "toolCallId", status, nyx_request_id AS "nyxRequestId", external_expires_at AS "externalExpiresAt", external_decision AS "externalDecision", external_decision_channel AS "externalDecisionChannel", external_decided_at AS "externalDecidedAt", lease_owner AS "leaseOwner", lease_expires_at AS "leaseExpiresAt", lease_version AS "leaseVersion", attempt_count AS "attemptCount", next_attempt_at AS "nextAttemptAt", last_error_code AS "lastErrorCode", last_http_status AS "lastHttpStatus", last_checked_at AS "lastCheckedAt", local_expires_at AS "localExpiresAt", created_at AS "createdAt", updated_at AS "updatedAt"`;
+}
+
+function normalizePostgresExternalApprovalInput(input: CreateExternalApprovalDeliveryInput): ExternalApprovalDelivery {
+  const now = toIsoString(input.updatedAt);
+  return {
+    ...input,
+    status: "QUEUED",
+    nyxRequestId: null,
+    externalExpiresAt: null,
+    externalDecision: "PENDING",
+    externalDecisionChannel: "unknown",
+    externalDecidedAt: null,
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    leaseVersion: 0,
+    attemptCount: 0,
+    nextAttemptAt: null,
+    lastErrorCode: null,
+    lastHttpStatus: null,
+    lastCheckedAt: null,
+    createdAt: toIsoString(input.createdAt),
+    updatedAt: now
+  };
+}
+
+function toExternalValues(row: ExternalApprovalDelivery): unknown[] {
+  return [row.id, row.approvalId, row.txIntentId, row.ownerNyxUserId, row.provider, row.subjectType, row.subjectId, row.authorizationHash, row.operation, row.payloadHash, row.projectionVersion, row.projectionJson, row.projectionHash, row.toolName, row.toolCallId, row.status, row.nyxRequestId, row.externalExpiresAt, row.externalDecision, row.externalDecisionChannel, row.externalDecidedAt, row.leaseOwner, row.leaseExpiresAt, row.leaseVersion, row.attemptCount, row.nextAttemptAt, row.lastErrorCode, row.lastHttpStatus, row.lastCheckedAt, row.localExpiresAt, row.createdAt, row.updatedAt];
+}
+
+async function assertPostgresPersistedApprovalBinding(
+  client: PostgresQueryClient,
+  row: ExternalApprovalDelivery
+): Promise<void> {
+  const intent = await queryOne<{
+    ownerNyxUserId: string;
+    payloadHash: string;
+    operation: string;
+    chainId: string;
+    riskLevel: string;
+    status: string;
+    expiresAt: string;
+  }>(
+    client,
+    `SELECT owner_nyx_user_id AS "ownerNyxUserId", payload_hash AS "payloadHash", operation,
+            chain_id AS "chainId", risk_level AS "riskLevel", status, expires_at AS "expiresAt"
+       FROM tx_intents WHERE id = $1`,
+    [row.txIntentId]
+  );
+  const approval = await queryOne<{
+    ownerNyxUserId: string;
+    txIntentId: string;
+    provider: string;
+    status: string;
+    expiresAt: string;
+  }>(
+    client,
+    `SELECT approver_nyx_user_id AS "ownerNyxUserId", tx_intent_id AS "txIntentId",
+            provider, status, expires_at AS "expiresAt"
+       FROM approval_events WHERE id = $1`,
+    [row.approvalId]
+  );
+  const projection = JSON.parse(row.projectionJson) as { chainId?: unknown; riskLevel?: unknown };
+  if (
+    !intent ||
+    !approval ||
+    intent.ownerNyxUserId !== row.ownerNyxUserId ||
+    approval.ownerNyxUserId !== row.ownerNyxUserId ||
+    approval.txIntentId !== row.txIntentId ||
+    approval.provider !== "NYXID" ||
+    approval.status !== "PENDING" ||
+    intent.status !== "PENDING_APPROVAL" ||
+    intent.payloadHash !== row.payloadHash ||
+    intent.operation !== row.operation ||
+    intent.chainId !== projection.chainId ||
+    intent.riskLevel !== projection.riskLevel ||
+    row.localExpiresAt !== intent.expiresAt ||
+    row.localExpiresAt !== approval.expiresAt
+  ) {
+    throw new Error("External approval persisted binding is inconsistent");
+  }
+}
+
+async function mutatePostgresDecisionLease(
+  client: PostgresQueryClient,
+  getByOwner: (owner: string, id: string) => Promise<ExternalApprovalDelivery | undefined>,
+  input: ExternalApprovalLeaseInput,
+  fields: Record<string, unknown>
+): Promise<ExternalApprovalDelivery> {
+  const now = toIsoString(input.checkedAt ?? new Date());
+  const current = await getByOwner(input.ownerNyxUserId, input.deliveryId);
+  if (!hasPostgresCurrentLease(current, input, now) || current.status !== "DELIVERED" || current.externalDecision !== "PENDING") {
+    throw new Error("External approval decision lease is not current");
+  }
+  const entries = Object.entries({ ...fields, last_checked_at: fields.last_checked_at ?? now, updated_at: now });
+  const values = entries.map(([, value]) => value);
+  const assignments = entries.map(([key], index) => `${key} = $${index + 1}`).join(", ");
+  values.push(input.deliveryId, input.ownerNyxUserId, input.leaseOwner, input.leaseVersion, now);
+  const result = await client.query<{ id: string }>(`UPDATE external_approval_deliveries SET ${assignments} WHERE id = $${values.length - 4} AND owner_nyx_user_id = $${values.length - 3} AND status = 'DELIVERED' AND external_decision = 'PENDING' AND lease_owner = $${values.length - 2} AND lease_version = $${values.length - 1} AND lease_expires_at > $${values.length} RETURNING id`, values);
+  if ((result.rowCount ?? result.rows.length) !== 1) throw new Error("External approval decision lease transition lost");
+  const updated = await getByOwner(input.ownerNyxUserId, input.deliveryId);
+  if (!updated) throw new Error("External approval delivery disappeared after decision transition");
+  return updated;
+}
+
+function assertPostgresClaimInput(
+  input: ClaimExternalApprovalDeliveryInput,
+  now: string,
+  leaseExpiresAt: string
+): void {
+  if (!input.leaseOwner || !input.ownerNyxUserId || new Date(leaseExpiresAt).getTime() <= new Date(now).getTime()) {
+    throw new Error("External approval lease is invalid");
+  }
+}
+
+function hasPostgresCurrentLease(
+  current: ExternalApprovalDelivery | undefined,
+  input: ExternalApprovalLeaseInput,
+  now: string
+): current is ExternalApprovalDelivery {
+  return current !== undefined && current.leaseOwner === input.leaseOwner && current.leaseVersion === input.leaseVersion && current.leaseExpiresAt !== null && new Date(current.leaseExpiresAt).getTime() > new Date(now).getTime();
+}
+
+function normalizeExternalErrorCode(value: string): string {
+  if (!/^[A-Z0-9_.:-]{1,96}$/u.test(value)) throw new Error("External approval error code is invalid");
+  return value;
+}
+
+function normalizeExternalHttpStatus(value: number | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  if (!Number.isInteger(value) || value < 100 || value > 599) throw new Error("External approval HTTP status is invalid");
+  return value;
+}
+
+function isUniquePostgresError(error: unknown): boolean { return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "23505"; }
 
 export function createPostgresWalletProvisionRepository(
   client: PostgresQueryClient
@@ -1503,6 +1800,7 @@ function approvalEventSelectSql(): string {
     id,
     tx_intent_id AS "txIntentId",
     approver_nyx_user_id AS "approverNyxUserId",
+    provider,
     channel,
     status,
     approved_at AS "approvedAt",

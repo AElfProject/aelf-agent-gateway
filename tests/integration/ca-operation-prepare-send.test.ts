@@ -4,10 +4,17 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../../src/app.js";
 import type { PortkeyCaProvider } from "../../src/adapters/portkey-ca-adapter.js";
+import type { NyxApprovalSession } from "../../src/adapters/nyxid-approval-session.js";
 import { loadGatewayPolicyConfig } from "../../src/config/policy.js";
-import { closeDatabaseClient, type SqliteDatabase } from "../../src/db/client.js";
+import { closeDatabaseClient, createSqliteRepositoryBundle, type SqliteDatabase } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
+import { createApprovalDeliveryProjection } from "../../src/domain/approval-projection.js";
+import type { ApprovalProvider } from "../../src/domain/approval-provider.js";
 import { createWalletProfileRepository } from "../../src/db/repositories/wallet-profile-repository.js";
+import { CaOperationService } from "../../src/services/ca-operation-service.js";
+import { ApprovalDeliveryService } from "../../src/services/approval-delivery-service.js";
+import { DispatchService } from "../../src/services/dispatch-service.js";
+import { DomainIntentService } from "../../src/services/domain-intent-service.js";
 import {
   providerWorkerProtocolVersion,
   type PreparedDispatchResult,
@@ -188,6 +195,160 @@ describe("HTTP integration boundary: CA operation prepare approval send", () => 
     expect(portkeyCaProvider.recoverWallet).not.toHaveBeenCalled();
   });
 
+  it("binds Nyx approval delivery to the exact CA recover prepare", async () => {
+    const wallet = await createCaWallet(app);
+    const repositories = createSqliteRepositoryBundle(db);
+    const provider = testApprovalProvider("NYXID");
+    const events: string[] = [];
+    const session = {
+      getApprovalStatus: vi.fn(async () => {
+        events.push("refresh");
+        return { status: "approved" as const, expiresAt: "2030-01-01T00:05:00.000Z" };
+      })
+    } as unknown as NyxApprovalSession;
+    const decisionRefresher = new ApprovalDeliveryService({
+      repository: repositories.externalApprovalDeliveryRepository,
+      unitOfWork: repositories.unitOfWork,
+      session,
+      leaseOwner: "ca-send-refresh",
+      now: () => currentTime.getTime(),
+      jitter: () => 0,
+      config: { baseRetryDelayMs: 1_000, maxRetryDelayMs: 8_000, recoveryPages: 2, recoveryPageSize: 10 }
+    });
+    const dispatcher = new DispatchService({
+      unitOfWork: repositories.unitOfWork,
+      txIntentRepository: repositories.txIntentRepository,
+      approvalEventRepository: repositories.approvalEventRepository,
+      externalApprovalDeliveryRepository: repositories.externalApprovalDeliveryRepository,
+      approvalDecisionRefresher: decisionRefresher,
+      walletRepository: repositories.walletRepository,
+      txDispatchRepository: repositories.txDispatchRepository,
+      worker: dispatchWorker.rpc,
+      resolveCaSession: async (input) => {
+        const persisted = await db.get<{ id: string; providerSessionRef: string }>(
+          `SELECT id, provider_session_ref AS providerSessionRef
+             FROM ca_auth_sessions
+            WHERE owner_nyx_user_id = ? AND target_id = ? AND wallet_id = ?
+              AND chain_id = ? AND payload_hash = ? AND status IN ('READY', 'CONSUMED')
+            ORDER BY created_at ASC LIMIT 1`,
+          [input.ownerNyxUserId, input.prepareId, input.walletId, input.chainId, input.payloadHash]
+        );
+        return persisted === undefined
+          ? undefined
+          : { sessionId: persisted.id, workerSessionRef: persisted.providerSessionRef };
+      }
+    }, {
+      now: () => currentTime,
+      onFailpoint: (point) => { if (point === "after-claim") events.push("claim"); }
+    });
+    const service = new CaOperationService(
+      loadGatewayPolicyConfig({
+        PORTKEY_CA_ENABLED: "true",
+        PORTKEY_CA_RECOVERY_ENABLED: "true",
+        PORTKEY_CA_GUARDIAN_MUTATION_ENABLED: "true"
+      }),
+      repositories.walletRepository,
+      repositories.txIntentRepository,
+      {
+        unitOfWork: repositories.unitOfWork,
+        domainIntentService: new DomainIntentService(repositories.unitOfWork, {
+          selectApprovalProvider: () => provider,
+          now: () => currentTime
+        }),
+        dispatchService: dispatcher,
+        now: () => currentTime,
+        approvalBaseUrl: "http://127.0.0.1:8787"
+      }
+    );
+    const prepared = await service.prepareAelfCaRecover(testIdentity(), {
+      fromWalletId: wallet.walletId,
+      chainId: "AELF",
+      recoverTarget: { type: "manager", identifier: "ELF_NEWPUBLICMANAGER_AELF" },
+      idempotencyKey: "idem-ca-nyx-binding"
+    });
+
+    await expect(repositories.approvalEventRepository.getById(prepared.approvalId ?? "")).resolves.toMatchObject({
+      provider: "NYXID",
+      channel: "NYXID",
+      txIntentId: prepared.prepareId
+    });
+    await expect(
+      repositories.externalApprovalDeliveryRepository.getByApproval(
+        aliceHeaders["x-nyxid-user-id"],
+        prepared.approvalId ?? ""
+      )
+    ).resolves.toMatchObject({
+      operation: "CA_RECOVER",
+      subjectId: prepared.prepareId,
+      toolCallId: prepared.prepareId,
+      payloadHash: prepared.payloadHash,
+      status: "QUEUED"
+    });
+    const delivery = await repositories.externalApprovalDeliveryRepository.getByApproval(
+      aliceHeaders["x-nyxid-user-id"],
+      prepared.approvalId ?? ""
+    );
+    if (delivery === undefined) throw new Error("CA Nyx delivery was not persisted");
+    const deliveryClaim = await repositories.externalApprovalDeliveryRepository.claim({
+      ownerNyxUserId: aliceHeaders["x-nyxid-user-id"],
+      deliveryId: delivery.id,
+      leaseOwner: "ca-delivery-worker",
+      leaseExpiresAt: "2030-01-01T00:00:30.000Z",
+      now: currentTime.toISOString()
+    });
+    if (deliveryClaim.outcome !== "CLAIMED") throw new Error("CA Nyx delivery claim did not win");
+    await repositories.externalApprovalDeliveryRepository.markDelivered({
+      ownerNyxUserId: aliceHeaders["x-nyxid-user-id"],
+      deliveryId: delivery.id,
+      leaseOwner: "ca-delivery-worker",
+      leaseVersion: deliveryClaim.delivery.leaseVersion,
+      nyxRequestId: "nyx-ca-send",
+      externalExpiresAt: prepared.expiresAt,
+      checkedAt: currentTime.toISOString()
+    });
+    const caSessionId = `ca_auth_nyx_${prepared.prepareId}`;
+    await db.run(
+      `INSERT INTO ca_auth_sessions (
+         id, owner_nyx_user_id, purpose, target_id, wallet_id, chain_id, payload_hash,
+         idempotency_key, provider_session_ref, status, required_proofs, accepted_proofs,
+         masked_guardians_json, expires_at, consumed_at, error_code, created_at, updated_at
+       ) VALUES (?, ?, 'INTENT_SEND', ?, ?, ?, ?, ?, ?, 'READY', 1, 1, '[]', ?, NULL, NULL, ?, ?)`,
+      [
+        caSessionId,
+        aliceHeaders["x-nyxid-user-id"],
+        prepared.prepareId,
+        wallet.walletId,
+        "AELF",
+        prepared.payloadHash,
+        `idem_${prepared.prepareId}`,
+        `provider_${prepared.prepareId}`,
+        "2030-01-01T00:10:00.000Z",
+        currentTime.toISOString(),
+        currentTime.toISOString()
+      ]
+    );
+
+    const concurrent = await Promise.all([
+      service.sendAelfCaRecover(testIdentity(), { prepareId: prepared.prepareId }),
+      service.sendAelfCaRecover(testIdentity(), { prepareId: prepared.prepareId })
+    ]);
+    const replay = await service.sendAelfCaRecover(testIdentity(), { prepareId: prepared.prepareId });
+    const consumed = await db.get<{ status: string; consumedAt: string | null }>(
+      "SELECT status, consumed_at AS consumedAt FROM ca_auth_sessions WHERE id = ?",
+      [caSessionId]
+    );
+
+    expect(concurrent.some((result) => result.status === "SENT" && result.txId === recoverTxId)).toBe(true);
+    expect(concurrent.every((result) => result.status === "SENT" || result.status === "SEND_IN_PROGRESS")).toBe(true);
+    expect(replay).toMatchObject({ status: "SENT", txId: recoverTxId });
+    expect(consumed).toMatchObject({ status: "CONSUMED", consumedAt: expect.any(String) });
+    expect(events).toEqual(["refresh", "claim"]);
+    expect(session.getApprovalStatus).toHaveBeenCalledTimes(1);
+    expect(dispatchWorker.calls.filter((method) => method === "prepareDispatch")).toHaveLength(1);
+    expect(dispatchWorker.calls.filter((method) => method === "submitDispatch")).toHaveLength(1);
+    decisionRefresher.dispose();
+  });
+
   it("prepares, approves and sends a guardian mutation without accepting mutable send fields", async () => {
     const wallet = await createCaWallet(app);
     const prepared = await prepareGuardian(app, wallet.walletId, "idem-ca-guardian-1");
@@ -320,6 +481,33 @@ describe("HTTP integration boundary: CA operation prepare approval send", () => 
     expect(portkeyCaProvider.recoverWallet).not.toHaveBeenCalled();
   });
 });
+
+function testApprovalProvider(kind: "LOCAL" | "NYXID"): ApprovalProvider {
+  return {
+    kind,
+    async prepareDelivery(context) {
+      return createApprovalDeliveryProjection(context);
+    },
+    async refreshDecision() {
+      return { status: "PENDING", channel: "unknown" };
+    },
+    async readReadiness() {
+      return { kind, status: "ready", reasons: [] };
+    }
+  };
+}
+
+function testIdentity() {
+  return {
+    userId: aliceHeaders["x-nyxid-user-id"],
+    agentId: aliceHeaders["x-nyxid-agent-id"],
+    scopes: [],
+    roles: [],
+    isAdmin: false,
+    hasIdentityToken: true,
+    hasDelegationToken: true
+  };
+}
 
 async function openApp(policyOverrides: Record<string, string> = {}) {
   const nextApp = await buildApp({

@@ -5,6 +5,10 @@ import { loadGatewayConfig, type GatewayConfig } from "../schemas/common.js";
 import { loadEoaRuntimeConfig, type EoaRuntimeConfig } from "./eoa-runtime.js";
 import { loadDomainProviderConfig, type DomainProviderConfig } from "./domain-providers.js";
 import { loadGatewayPolicyConfig, type GatewayPolicyConfig } from "./policy.js";
+import {
+  loadApprovalProviderConfig,
+  type ApprovalProviderConfig
+} from "./approval-provider.js";
 
 export interface RuntimeConfig {
   gateway: GatewayConfig;
@@ -13,6 +17,7 @@ export interface RuntimeConfig {
   identity: NyxIdIdentityConfig;
   providerWorker: ProviderWorkerConfig;
   domainProviders: DomainProviderConfig;
+  approval: ApprovalProviderConfig;
   writeMode: GatewayWriteMode;
 }
 
@@ -26,6 +31,8 @@ export function loadRuntimeConfig(input: Record<string, string | undefined> = pr
   const identity = loadNyxIdIdentityConfig(input);
   const providerWorker = loadProviderWorkerConfig(input);
   const domainProviders = loadDomainProviderConfig(input);
+  assertNoApprovalProfileContents(input);
+  const approval = loadApprovalProviderConfig(withApprovalProfileDefault(input));
   const writeMode = loadGatewayWriteMode(input);
 
   return {
@@ -35,8 +42,40 @@ export function loadRuntimeConfig(input: Record<string, string | undefined> = pr
     identity,
     providerWorker,
     domainProviders,
+    approval,
     writeMode
   };
+}
+
+const forbiddenApprovalProfileInputs = [
+  "NYXID_APPROVAL_PROFILE_CONTENT",
+  "NYXID_APPROVAL_PROFILE_JSON",
+  "NYXID_APPROVAL_TOKEN_FILE_CONTENT"
+] as const;
+
+function assertNoApprovalProfileContents(input: Record<string, string | undefined>): void {
+  for (const setting of forbiddenApprovalProfileInputs) {
+    if (input[setting] !== undefined) {
+      throw new Error(`${setting} is forbidden; configure only NYXID_APPROVAL_PROFILE_DIR`);
+    }
+  }
+}
+
+function withApprovalProfileDefault(
+  input: Record<string, string | undefined>
+): Record<string, string | undefined> {
+  const home = input.HOME?.trim();
+  if (
+    input.NYXID_APPROVAL_PROFILE_DIR === undefined &&
+    home !== undefined &&
+    path.isAbsolute(home)
+  ) {
+    return {
+      ...input,
+      NYXID_APPROVAL_PROFILE_DIR: path.join(home, ".nyxid/profiles/aelf-gateway-approval")
+    };
+  }
+  return input;
 }
 
 function assertGatewayBearerToken(gateway: GatewayConfig, policy: GatewayPolicyConfig): void {
@@ -44,3 +83,4 @@ function assertGatewayBearerToken(gateway: GatewayConfig, policy: GatewayPolicyC
     throw new Error("GATEWAY_BEARER_TOKEN is required when Gateway bearer authentication is required");
   }
 }
+import path from "node:path";

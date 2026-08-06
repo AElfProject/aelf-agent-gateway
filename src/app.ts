@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import { ContractViewAdapter, type ContractViewProvider } from "./adapters/contract-view-adapter.js";
 import { ContractWriteAdapter, type ContractWriteProvider } from "./adapters/contract-write-adapter.js";
@@ -39,6 +40,10 @@ import {
   loadNyxIdIdentityConfig,
   type NyxIdIdentityConfig
 } from "./config/identity.js";
+import {
+  loadApprovalProviderConfig,
+  type ApprovalProviderConfig
+} from "./config/approval-provider.js";
 import { loadGatewayPolicyConfig, pinoRedactionPaths, type GatewayPolicyConfig } from "./config/policy.js";
 import { defaultTxPollerConfig, loadTxPollerConfig, type TxPollerConfig } from "./config/poller.js";
 import { loadGatewayWriteMode, type GatewayWriteMode } from "./config/write-mode.js";
@@ -57,6 +62,7 @@ import { bootstrapRepositoryBundle } from "./db/migrate.js";
 import {
   type ApprovalEventRepository
 } from "./db/repositories/approval-event-repository.js";
+import type { ExternalApprovalDeliveryRepository } from "./db/repositories/external-approval-delivery-repository.js";
 import type { AuditEventRepository } from "./db/repositories/audit-event-repository.js";
 import type { TxIntentRepository } from "./db/repositories/tx-intent-repository.js";
 import type { TxDispatchRepository } from "./db/repositories/tx-dispatch-repository.js";
@@ -68,7 +74,12 @@ import {
 import type { GatewayUnitOfWork } from "./db/unit-of-work.js";
 import { registerAuthPlugin } from "./plugins/auth.js";
 import { registerErrorHandler } from "./plugins/error-handler.js";
-import { registerMetricsPlugin } from "./plugins/metrics.js";
+import {
+  createApprovalRuntimeMetrics,
+  registerMetricsPlugin,
+  type ApprovalRuntimeMetrics,
+  type ApprovalRuntimeOutcome
+} from "./plugins/metrics.js";
 import { registerOpenApiPlugin } from "./plugins/openapi.js";
 import { registerTracePlugin } from "./plugins/trace.js";
 import { registerWriteModePlugin } from "./plugins/write-mode.js";
@@ -96,6 +107,7 @@ import type { ChainId, GatewayConfig } from "./schemas/common.js";
 import {
   createRepositoryAuditService,
   createInMemoryAuditService,
+  recordApprovalRuntimeAudit,
   registerAuditHooks,
   registerAuditService,
   type AuditService
@@ -111,15 +123,29 @@ import { DaoWriteService } from "./services/dao-write-service.js";
 import { DomainIntentService } from "./services/domain-intent-service.js";
 import { createExplorerService } from "./services/explorer-service.js";
 import { PortfolioService } from "./services/portfolio-service.js";
-import { ApprovalService } from "./services/approval-service.js";
+import { ApprovalService, type ApprovalServiceOptions } from "./services/approval-service.js";
 import {
   DispatchService,
   type DispatchServiceDependencies,
   type DispatchServiceOptions
 } from "./services/dispatch-service.js";
-import { CaOperationService } from "./services/ca-operation-service.js";
-import { ContractWriteService, type AelfContractWriteSender } from "./services/contract-write-service.js";
+import {
+  CaOperationService,
+  type CaOperationServiceOptions
+} from "./services/ca-operation-service.js";
+import {
+  ContractWriteService,
+  type AelfContractWriteSender,
+  type ContractWriteServiceOptions
+} from "./services/contract-write-service.js";
 import { AdvancedApprovalPolicy } from "./domain/advanced-approval-policy.js";
+import {
+  approvalProjectors,
+  createApprovalDeliveryProjection,
+  governedApprovalOperations
+} from "./domain/approval-projection.js";
+import { ApprovalProviderError, type ApprovalProvider } from "./domain/approval-provider.js";
+import type { ExternalApprovalDelivery } from "./domain/external-approval.js";
 import {
   TransferService,
   type AelfTransferSigner,
@@ -128,6 +154,7 @@ import {
 } from "./services/transfer-service.js";
 import {
   OperatorReadinessService,
+  type ApprovalProviderRuntimeReadiness,
   type OperatorRuntimeReadiness
 } from "./services/operator-readiness-service.js";
 import { NyxIdentityService } from "./services/nyx-identity-service.js";
@@ -158,6 +185,21 @@ import {
   type DispatchReconcilerWorker
 } from "./workers/dispatch-reconciler.js";
 import { ProviderWorkerSupervisor } from "./workers/provider-worker-supervisor.js";
+import {
+  createApprovalDeliveryWorker,
+  type ApprovalDeliveryWorker,
+  type CreateApprovalDeliveryWorkerOptions
+} from "./workers/approval-delivery-worker.js";
+import {
+  createNyxApprovalSession,
+  type NyxApprovalSession
+} from "./adapters/nyxid-approval-session.js";
+import {
+  HttpNyxApprovalClient,
+  type NyxApprovalClient
+} from "./adapters/nyxid-approval-client.js";
+import { ApprovalDeliveryService } from "./services/approval-delivery-service.js";
+import type { ApprovalCoordinatorOutcome } from "./services/approval-coordinator.js";
 
 export interface GatewayExtensionSeams {
   portkeyCaAdapter: PortkeyCaAdapter;
@@ -166,6 +208,7 @@ export interface GatewayExtensionSeams {
   providerWorkerClient: ProviderWorkerRpc | undefined;
   publicDtoCodec: ProductionClosurePublicMapper;
   dispatchReconcilerWorker?: DispatchReconcilerWorker;
+  approvalDeliveryWorker?: ApprovalDeliveryWorker;
 }
 
 declare module "fastify" {
@@ -189,6 +232,7 @@ export interface BuildAppOptions {
   walletRepository?: WalletProfileRepository;
   txIntentRepository?: TxIntentRepository;
   approvalEventRepository?: ApprovalEventRepository;
+  externalApprovalDeliveryRepository?: ExternalApprovalDeliveryRepository;
   txDispatchRepository?: TxDispatchRepository;
   walletProvisionRepository?: WalletProvisionRepository;
   caAuthSessionRepository?: CaAuthSessionRepository;
@@ -229,6 +273,15 @@ export interface BuildAppOptions {
   spendHistoryService?: SpendHistoryService;
   walletProvisionServiceOptions?: WalletProvisionServiceOptions;
   caAuthServiceOptions?: CaAuthServiceOptions;
+  approvalProviderConfig?: ApprovalProviderConfig;
+  approvalSession?: NyxApprovalSession;
+  approvalDeliveryWorkerFactory?: (
+    options: CreateApprovalDeliveryWorkerOptions
+  ) => ApprovalDeliveryWorker;
+  approvalReadinessSource?: () => Promise<ApprovalProviderRuntimeReadiness>;
+  approvalNow?: () => number;
+  approvalProjectorOperations?: readonly string[];
+  approvalTraceIdFactory?: () => string;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -247,10 +300,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   }
   const identityService = options.identityService ?? new NyxIdentityService(identityConfig);
   const writeMode = options.writeMode ?? runtimeConfig?.writeMode ?? loadGatewayWriteMode(process.env);
+  const approvalProviderConfig = resolveApprovalProviderConfig(options, runtimeConfig, config);
   let repositoryBundle: { bundle: RepositoryBundle; closeWithApp: boolean } | undefined;
   let walletRepository: WalletProfileRepository;
   let txIntentRepository: TxIntentRepository;
   let approvalEventRepository: ApprovalEventRepository;
+  let externalApprovalDeliveryRepository: ExternalApprovalDeliveryRepository;
   let txDispatchRepository: TxDispatchRepository;
   let walletProvisionRepository: WalletProvisionRepository;
   let caAuthSessionRepository: CaAuthSessionRepository;
@@ -261,6 +316,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     options.walletRepository === undefined ||
     options.txIntentRepository === undefined ||
     options.approvalEventRepository === undefined ||
+    options.externalApprovalDeliveryRepository === undefined ||
     options.txDispatchRepository === undefined ||
     options.walletProvisionRepository === undefined ||
     options.caAuthSessionRepository === undefined ||
@@ -275,6 +331,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   txIntentRepository = options.txIntentRepository ?? requireRepositoryBundle(repositoryBundle).bundle.txIntentRepository;
   approvalEventRepository =
     options.approvalEventRepository ?? requireRepositoryBundle(repositoryBundle).bundle.approvalEventRepository;
+  externalApprovalDeliveryRepository =
+    options.externalApprovalDeliveryRepository ??
+    requireRepositoryBundle(repositoryBundle).bundle.externalApprovalDeliveryRepository;
   txDispatchRepository =
     options.txDispatchRepository ?? requireRepositoryBundle(repositoryBundle).bundle.txDispatchRepository;
   walletProvisionRepository =
@@ -386,10 +445,44 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const advancedApprovalPolicy =
     options.advancedApprovalPolicy ?? new AdvancedApprovalPolicy(policy.advancedApprovalPolicy);
   const spendHistoryService = options.spendHistoryService ?? new SpendHistoryService(txIntentRepository);
+  const app = fastify({
+    logger: options.logger ?? false,
+    ajv: {
+      customOptions: {
+        removeAdditional: false,
+        coerceTypes: false
+      }
+    }
+  });
+  const auditService =
+    options.auditService ??
+    (auditEventRepository === undefined ? createInMemoryAuditService() : createRepositoryAuditService(auditEventRepository));
+  const approvalNow = options.approvalNow ?? Date.now;
+  const approvalMetrics = createApprovalRuntimeMetrics(() => app.metrics);
+  const approvalRuntime = createConfiguredApprovalRuntime({
+    config: approvalProviderConfig,
+    repository: externalApprovalDeliveryRepository,
+    unitOfWork: gatewayUnitOfWork,
+    ...(options.approvalSession === undefined ? {} : { session: options.approvalSession }),
+    ...(options.approvalDeliveryWorkerFactory === undefined
+      ? {}
+      : { workerFactory: options.approvalDeliveryWorkerFactory }),
+    now: approvalNow,
+    metrics: approvalMetrics,
+    auditService,
+    projectorOperations: options.approvalProjectorOperations ?? Object.keys(approvalProjectors),
+    traceIdFactory: options.approvalTraceIdFactory ?? (() => `approval-runtime-${randomUUID()}`),
+    onError: () => app.log.error("Nyx approval delivery run failed")
+  });
   const dispatchService = new DispatchService(
     {
       unitOfWork: gatewayUnitOfWork,
       txIntentRepository,
+      approvalEventRepository,
+      externalApprovalDeliveryRepository,
+      ...(approvalRuntime.deliveryService === undefined
+        ? {}
+        : { approvalDecisionRefresher: approvalRuntime.deliveryService }),
       walletRepository,
       txDispatchRepository,
       ...(providerWorkerClient === undefined ? {} : { worker: providerWorkerClient }),
@@ -404,7 +497,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       ...options.dispatchServiceOptions
     }
   );
-  const domainIntentService = new DomainIntentService(gatewayUnitOfWork);
+  const domainIntentService = new DomainIntentService(gatewayUnitOfWork, {
+    selectApprovalProvider: () => approvalRuntime.provider
+  });
   const awakenReadService = new AwakenReadService(awakenAdapter, walletRepository);
   const awakenWriteService = new AwakenWriteService({
     config: domainProviderConfig.awaken,
@@ -442,7 +537,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     advancedApprovalPolicy,
     spendHistoryService,
     gatewayUnitOfWork,
-    dispatchService
+    dispatchService,
+    domainIntentService
   );
   const transferService = new TransferService(
     walletRepository,
@@ -455,37 +551,31 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     walletRepository,
     txIntentRepository,
     extensionSeams.contractWriteAdapter,
-    buildContractWriteOptions(options, advancedApprovalPolicy, spendHistoryService, gatewayUnitOfWork, dispatchService)
+    buildContractWriteOptions(
+      options,
+      advancedApprovalPolicy,
+      spendHistoryService,
+      gatewayUnitOfWork,
+      dispatchService,
+      domainIntentService
+    )
   );
   const caOperationService = new CaOperationService(
     policy,
     walletRepository,
     txIntentRepository,
-    buildCaOperationOptions(options, gatewayUnitOfWork, dispatchService)
+    buildCaOperationOptions(options, gatewayUnitOfWork, dispatchService, domainIntentService)
   );
   const approvalService = new ApprovalService(
     txIntentRepository,
     approvalEventRepository,
-    buildApprovalOptions(options, gatewayUnitOfWork)
+    buildApprovalOptions(options, gatewayUnitOfWork, externalApprovalDeliveryRepository)
   );
-  const auditService =
-    options.auditService ??
-    (auditEventRepository === undefined ? createInMemoryAuditService() : createRepositoryAuditService(auditEventRepository));
   const txPollerConfig = resolveTxPollerConfig(options);
   const txPollerServiceOptions = options.txPollerNow === undefined ? {} : { now: options.txPollerNow };
   const txPollerService =
     options.txPollerService ??
     new TxPollerService(txIntentRepository, aelfNodeAdapter, txPollerServiceOptions);
-  const app = fastify({
-    logger: options.logger ?? false,
-    ajv: {
-      customOptions: {
-        removeAdditional: false,
-        coerceTypes: false
-      }
-    }
-  });
-
   const dispatchReconciler = new DispatchReconciler(txDispatchRepository, dispatchService);
   const dispatchReconcilerConfig =
     options.dispatchReconcilerConfig ??
@@ -498,11 +588,16 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
   );
   extensionSeams.dispatchReconcilerWorker = dispatchReconcilerWorker;
+  if (approvalRuntime.worker !== undefined) {
+    extensionSeams.approvalDeliveryWorker = approvalRuntime.worker;
+  }
   const operatorReadinessService = new OperatorReadinessService({
     storageDiagnostics: readStorageDiagnostics(policy, repositoryBundle),
     auditService,
     approvalEventRepository,
     txDispatchRepository,
+    readApprovalProviderReadiness:
+      options.approvalReadinessSource ?? approvalRuntime.readReadiness,
     poller: {
       enabled: txPollerConfig.enabled,
       status: txPollerConfig.enabled ? "ready" : "disabled"
@@ -529,6 +624,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
   app.addHook("onReady", async () => {
     await providerWorkerSupervisor?.start();
+    await approvalRuntime.worker?.runOnce();
     if (dispatchReconcilerWorker.enabled) {
       await dispatchReconcilerWorker.runOnce();
     }
@@ -539,6 +635,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   app.addHook("onClose", async () => {
     txPollerWorker.stop();
     const closeErrors: unknown[] = [];
+    if (approvalRuntime.worker !== undefined) {
+      try {
+        await approvalRuntime.worker.stop();
+      } catch (error) {
+        closeErrors.push(error);
+      }
+    }
     try {
       await dispatchReconcilerWorker.stop();
     } catch (error) {
@@ -1160,13 +1263,15 @@ function buildTransferOptions(
   advancedApprovalPolicy: AdvancedApprovalPolicy,
   spendHistoryService: SpendHistoryService,
   unitOfWork: GatewayUnitOfWork,
-  dispatchService: DispatchService
+  dispatchService: DispatchService,
+  domainIntentService: DomainIntentService
 ): TransferServiceOptions {
   const transferOptions: TransferServiceOptions = {
     advancedApprovalPolicy,
     spendHistoryService,
     unitOfWork,
-    dispatchService
+    dispatchService,
+    domainIntentService
   };
   const feeEstimator =
     options.transferFeeEstimator ?? (isTransferFeeEstimator(eoaProvider) ? eoaProvider : undefined);
@@ -1189,27 +1294,15 @@ function buildContractWriteOptions(
   advancedApprovalPolicy: AdvancedApprovalPolicy,
   spendHistoryService: SpendHistoryService,
   unitOfWork: GatewayUnitOfWork,
-  dispatchService: DispatchService
-): {
-  now?: () => Date;
-  approvalBaseUrl?: string;
-  advancedApprovalPolicy?: AdvancedApprovalPolicy;
-  spendHistoryService?: SpendHistoryService;
-  unitOfWork: GatewayUnitOfWork;
-  dispatchService: DispatchService;
-} {
-  const contractWriteOptions: {
-    now?: () => Date;
-    approvalBaseUrl?: string;
-    advancedApprovalPolicy?: AdvancedApprovalPolicy;
-    spendHistoryService?: SpendHistoryService;
-    unitOfWork: GatewayUnitOfWork;
-    dispatchService: DispatchService;
-  } = {
+  dispatchService: DispatchService,
+  domainIntentService: DomainIntentService
+): ContractWriteServiceOptions {
+  const contractWriteOptions: ContractWriteServiceOptions = {
     advancedApprovalPolicy,
     spendHistoryService,
     unitOfWork,
-    dispatchService
+    dispatchService,
+    domainIntentService
   };
 
   if (options.transferNow !== undefined) {
@@ -1225,19 +1318,14 @@ function buildContractWriteOptions(
 function buildCaOperationOptions(
   options: BuildAppOptions,
   unitOfWork: GatewayUnitOfWork,
-  dispatchService: DispatchService
-): {
-  now?: () => Date;
-  approvalBaseUrl?: string;
-  unitOfWork: GatewayUnitOfWork;
-  dispatchService: DispatchService;
-} {
-  const caOperationOptions: {
-    now?: () => Date;
-    approvalBaseUrl?: string;
-    unitOfWork: GatewayUnitOfWork;
-    dispatchService: DispatchService;
-  } = { unitOfWork, dispatchService };
+  dispatchService: DispatchService,
+  domainIntentService: DomainIntentService
+): CaOperationServiceOptions {
+  const caOperationOptions: CaOperationServiceOptions = {
+    unitOfWork,
+    dispatchService,
+    domainIntentService
+  };
 
   if (options.caOperationNow !== undefined) {
     caOperationOptions.now = options.caOperationNow;
@@ -1267,10 +1355,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function buildApprovalOptions(
   options: BuildAppOptions,
-  unitOfWork: GatewayUnitOfWork
-): { now?: () => Date; approvalBaseUrl?: string; unitOfWork: GatewayUnitOfWork } {
-  const approvalOptions: { now?: () => Date; approvalBaseUrl?: string; unitOfWork: GatewayUnitOfWork } = {
-    unitOfWork
+  unitOfWork: GatewayUnitOfWork,
+  externalApprovalDeliveryRepository: ExternalApprovalDeliveryRepository
+): ApprovalServiceOptions {
+  const approvalOptions: ApprovalServiceOptions = {
+    unitOfWork,
+    externalApprovalDeliveryRepository
   };
 
   if (options.transferNow !== undefined) {
@@ -1281,4 +1371,497 @@ function buildApprovalOptions(
   }
 
   return approvalOptions;
+}
+
+interface ConfiguredApprovalRuntime {
+  provider: ApprovalProvider;
+  deliveryService?: ApprovalDeliveryService;
+  worker?: ApprovalDeliveryWorker;
+  readReadiness: () => Promise<ApprovalProviderRuntimeReadiness>;
+}
+
+interface CreateConfiguredApprovalRuntimeInput {
+  config: ApprovalProviderConfig;
+  repository: ExternalApprovalDeliveryRepository;
+  unitOfWork: GatewayUnitOfWork;
+  session?: NyxApprovalSession;
+  workerFactory?: (options: CreateApprovalDeliveryWorkerOptions) => ApprovalDeliveryWorker;
+  now: () => number;
+  metrics: ApprovalRuntimeMetrics;
+  auditService: AuditService;
+  projectorOperations: readonly string[];
+  traceIdFactory: () => string;
+  onError?: () => void;
+}
+
+function createConfiguredApprovalRuntime(
+  input: CreateConfiguredApprovalRuntimeInput
+): ConfiguredApprovalRuntime {
+  if (input.config.provider === "LOCAL") {
+    return {
+      provider: localRuntimeApprovalProvider,
+      readReadiness: async () => localApprovalRuntimeReadiness
+    };
+  }
+
+  const session = input.session ?? createNyxApprovalSession({
+    profileDir: input.config.profileDir,
+    requirePush: input.config.requirePush,
+    ...(input.config.baseUrl === undefined ? {} : { baseUrlOverride: input.config.baseUrl }),
+    clientFactory: (baseUrl) => instrumentNyxApprovalClient(
+      new HttpNyxApprovalClient({
+        baseUrl,
+        timeoutMs: input.config.timeoutMs
+      }),
+      input.metrics
+    )
+  });
+  const health: ApprovalRuntimeHealthState = {
+    sessionStatus: "unknown",
+    ownerMatch: "unknown",
+    pushStatus: "unknown",
+    deviceRegistered: false,
+    workerStatus: "degraded",
+    pollerStatus: "degraded"
+  };
+  const trackedSession = trackNyxApprovalSession(
+    session,
+    health,
+    input.config.requirePush,
+    input.metrics
+  );
+  const leaseOwner = `gateway-approval-${randomUUID()}`;
+  const coreDeliveryService = new ApprovalDeliveryService({
+    repository: input.repository,
+    unitOfWork: input.unitOfWork,
+    session: trackedSession,
+    leaseOwner,
+    config: {
+      baseRetryDelayMs: input.config.pollIntervalMs,
+      maxRetryDelayMs: Math.max(input.config.pollIntervalMs, input.config.circuitOpenMs),
+      recoveryPages: Math.min(input.config.recoveryPageLimit, 10),
+      recoveryPageSize: input.config.pollBatchSize,
+      providerTimeoutMs: input.config.timeoutMs,
+      circuitFailureThreshold: input.config.circuitFailureThreshold,
+      circuitOpenDurationMs: input.config.circuitOpenMs,
+      sendRefreshLeaseMs: input.config.timeoutMs + 1_000
+    }
+  });
+  const deliveryService = observeApprovalDeliveryService(coreDeliveryService, input);
+  const workerFactory = input.workerFactory ?? createApprovalDeliveryWorker;
+  const rawWorker = workerFactory({
+    repository: input.repository,
+    service: deliveryService,
+    leaseOwner,
+    config: {
+      enabled: false,
+      intervalMs: input.config.pollIntervalMs,
+      batchSize: input.config.pollBatchSize,
+      concurrency: Math.min(4, input.config.pollBatchSize),
+      leaseDurationMs: Math.max(1_000, input.config.timeoutMs * 2)
+    },
+    onError: () => markApprovalWorkerFailure(health, input.onError)
+  });
+  const worker = createManagedApprovalWorker(
+    rawWorker,
+    health,
+    input.config.pollIntervalMs,
+    input.now,
+    input.metrics,
+    input.workerFactory !== undefined,
+    input.onError
+  );
+  const provider = createNyxRuntimeApprovalProvider(trackedSession, health, input.config.requirePush);
+  return {
+    provider,
+    deliveryService,
+    worker,
+    readReadiness: async () => await readNyxRuntimeReadiness(input, health)
+  };
+}
+
+interface ApprovalRuntimeHealthState {
+  sessionStatus: "ready" | "degraded" | "unknown";
+  ownerMatch: "verified" | "mismatch" | "unknown";
+  pushStatus: "ready" | "degraded" | "unknown";
+  deviceRegistered: boolean;
+  workerStatus: "ready" | "degraded";
+  pollerStatus: "ready" | "degraded";
+  lastSuccessAt?: number;
+}
+
+function trackNyxApprovalSession(
+  session: NyxApprovalSession,
+  health: ApprovalRuntimeHealthState,
+  requirePush: boolean,
+  metrics: ApprovalRuntimeMetrics
+): NyxApprovalSession {
+  const trackOwner = async <T>(operation: () => Promise<T>): Promise<T> => {
+    try {
+      const result = await operation();
+      health.sessionStatus = "ready";
+      health.ownerMatch = "verified";
+      return result;
+    } catch (error) {
+      markApprovalSessionFailure(health, error, requirePush);
+      metrics.recordProviderError(error);
+      throw error;
+    }
+  };
+  return {
+    load: async (owner) => await trackOwner(async () => await session.load(owner)),
+    refresh: async (owner) => await trackOwner(async () => await session.refresh(owner)),
+    proveOwner: async (owner) => await trackOwner(async () => await session.proveOwner(owner)),
+    async readReadiness(owner) {
+      const result = await trackOwner(async () => await session.readReadiness(owner));
+      health.pushStatus = result.status;
+      health.deviceRegistered = result.push.registered;
+      return result;
+    },
+    async createApproval(owner, createInput) {
+      const result = await trackOwner(async () => await session.createApproval(owner, createInput));
+      if (requirePush) {
+        health.pushStatus = "ready";
+        health.deviceRegistered = true;
+      }
+      return result;
+    },
+    listApprovalRequests: async (owner, listInput) =>
+      await trackOwner(async () => await session.listApprovalRequests(owner, listInput)),
+    getApprovalStatus: async (owner, requestId) =>
+      await trackOwner(async () => await session.getApprovalStatus(owner, requestId))
+  };
+}
+
+function instrumentNyxApprovalClient(
+  client: NyxApprovalClient,
+  metrics: ApprovalRuntimeMetrics
+): NyxApprovalClient {
+  return {
+    getCurrentUser: async (accessToken) => await client.getCurrentUser(accessToken),
+    async refreshTokens(refreshToken) {
+      try {
+        const result = await client.refreshTokens(refreshToken);
+        metrics.recordSessionRefresh("success");
+        return result;
+      } catch (error) {
+        metrics.recordSessionRefresh("failure");
+        throw error;
+      }
+    },
+    getNotificationSettings: async (accessToken) => await client.getNotificationSettings(accessToken),
+    createApproval: async (accessToken, createInput) => await client.createApproval(accessToken, createInput),
+    listApprovalRequests: async (accessToken, listInput) =>
+      await client.listApprovalRequests(accessToken, listInput),
+    getApprovalStatus: async (accessToken, requestId) =>
+      await client.getApprovalStatus(accessToken, requestId)
+  };
+}
+
+function createNyxRuntimeApprovalProvider(
+  session: NyxApprovalSession,
+  health: ApprovalRuntimeHealthState,
+  requirePush: boolean
+): ApprovalProvider {
+  return {
+    kind: "NYXID",
+    async prepareDelivery(context) {
+      const readiness = await session.readReadiness(context.ownerNyxUserId);
+      if (readiness.status !== "ready") {
+        throw new ApprovalProviderError(requirePush ? "APPROVAL_PUSH_NOT_READY" : "APPROVAL_PROVIDER_UNAVAILABLE");
+      }
+      return createApprovalDeliveryProjection(context);
+    },
+    async refreshDecision() {
+      return { status: "PENDING", channel: "unknown" };
+    },
+    async readReadiness() {
+      const reasons = health.sessionStatus === "ready" && health.pushStatus === "ready"
+        ? []
+        : ["APPROVAL_SESSION_REQUIRED" as const];
+      return {
+        kind: "NYXID",
+        status: reasons.length === 0 ? "ready" : "degraded",
+        reasons
+      };
+    }
+  };
+}
+
+function createManagedApprovalWorker(
+  rawWorker: ApprovalDeliveryWorker,
+  health: ApprovalRuntimeHealthState,
+  intervalMs: number,
+  now: () => number,
+  metrics: ApprovalRuntimeMetrics,
+  recordInjectedWorkerOutcomes: boolean,
+  onError: (() => void) | undefined
+): ApprovalDeliveryWorker {
+  let timer: NodeJS.Timeout | undefined;
+  let stopped = false;
+  let started = false;
+  const execute = async () => {
+    try {
+      const outcomes = await rawWorker.runOnce();
+      health.workerStatus = "ready";
+      health.pollerStatus = "ready";
+      health.lastSuccessAt = now();
+      for (const outcome of outcomes) {
+        if (recordInjectedWorkerOutcomes || outcome.outcome === "CONTENDED" || outcome.outcome === "SKIPPED") {
+          recordApprovalRuntimeOutcome(metrics, outcome.outcome, 0);
+        }
+      }
+      return outcomes;
+    } catch (error) {
+      markApprovalWorkerFailure(health, onError);
+      throw error;
+    }
+  };
+  return {
+    enabled: true,
+    async runOnce() {
+      if (stopped) return [];
+      if (!started) {
+        started = true;
+        timer = setInterval(() => {
+          void execute().catch(() => undefined);
+        }, intervalMs);
+        timer.unref();
+      }
+      return await execute();
+    },
+    async stop() {
+      if (stopped) return;
+      stopped = true;
+      if (timer !== undefined) clearInterval(timer);
+      health.workerStatus = "degraded";
+      health.pollerStatus = "degraded";
+      await rawWorker.stop();
+    }
+  };
+}
+
+function observeApprovalDeliveryService(
+  service: ApprovalDeliveryService,
+  input: CreateConfiguredApprovalRuntimeInput
+): ApprovalDeliveryService {
+  const observe = async (
+    kind: "delivery" | "decision",
+    delivery: ExternalApprovalDelivery,
+    operation: () => Promise<ApprovalCoordinatorOutcome>
+  ): Promise<ApprovalCoordinatorOutcome> => {
+    const outcome = await operation();
+    try {
+      const persisted = await readPersistedApprovalDelivery(input.repository, delivery);
+      const propagationMs = Math.max(0, input.now() - Date.parse(persisted.updatedAt));
+      if (kind === "delivery") {
+        input.metrics.recordDeliveryOutcome(outcome.outcome);
+      } else {
+        input.metrics.recordDecisionOutcome(outcome.outcome, propagationMs);
+      }
+      if (outcome.errorCode !== undefined) {
+        input.metrics.recordProviderError({ code: outcome.errorCode });
+      }
+      await recordApprovalRuntimeAudit(input.auditService, {
+        traceId: input.traceIdFactory(),
+        provider: "NYXID",
+        localCorrelation: persisted.id,
+        externalCorrelation: persisted.nyxRequestId,
+        correlationClass: "TX_INTENT",
+        decisionChannel: toApprovalAuditChannel(persisted.externalDecisionChannel),
+        decisionStatus: toApprovalAuditStatus(persisted.externalDecision, outcome.outcome),
+        eventTime: persisted.externalDecidedAt ?? persisted.lastCheckedAt ?? persisted.updatedAt
+      });
+    } catch (error) {
+      input.onError?.();
+      throw error;
+    }
+    return outcome;
+  };
+  return {
+    processClaimedDelivery: async (delivery) =>
+      await observe("delivery", delivery, async () => await service.processClaimedDelivery(delivery)),
+    processClaimedDecision: async (delivery) =>
+      await observe("decision", delivery, async () => await service.processClaimedDecision(delivery)),
+    refreshDecisionForSend: async (delivery) =>
+      await observe("decision", delivery, async () => await service.refreshDecisionForSend(delivery)),
+    dispose: () => service.dispose()
+  } as ApprovalDeliveryService;
+}
+
+async function readPersistedApprovalDelivery(
+  repository: ExternalApprovalDeliveryRepository,
+  delivery: ExternalApprovalDelivery
+): Promise<ExternalApprovalDelivery> {
+  const byDelivery = await repository.getByOwner(delivery.ownerNyxUserId, delivery.id);
+  if (byDelivery !== undefined) return byDelivery;
+  const byApproval = await repository.getByApproval(delivery.ownerNyxUserId, delivery.approvalId);
+  if (byApproval !== undefined) return byApproval;
+  throw new Error("Persisted approval delivery evidence is unavailable");
+}
+
+function recordApprovalRuntimeOutcome(
+  metrics: ApprovalRuntimeMetrics,
+  outcome: ApprovalRuntimeOutcome,
+  propagationMs: number
+): void {
+  if (["PENDING", "APPROVED", "REJECTED", "EXPIRED"].includes(outcome)) {
+    metrics.recordDecisionOutcome(outcome, propagationMs);
+    return;
+  }
+  metrics.recordDeliveryOutcome(outcome);
+}
+
+function toApprovalAuditStatus(
+  persistedDecision: ExternalApprovalDelivery["externalDecision"],
+  outcome: ApprovalRuntimeOutcome
+): ExternalApprovalDelivery["externalDecision"] | "FAILED" {
+  if (persistedDecision !== "PENDING") return persistedDecision;
+  return ["DELIVERED", "RECOVERED", "PENDING", "CONTENDED", "SKIPPED"].includes(outcome)
+    ? "PENDING"
+    : "FAILED";
+}
+
+function toApprovalAuditChannel(channel: string): "mobile_push" | "web_console" | "unknown" {
+  if (channel === "mobile") return "mobile_push";
+  if (channel === "web") return "web_console";
+  return "unknown";
+}
+
+function hasExactProjectorCoverage(projectorOperations: readonly string[]): boolean {
+  const governed = [...governedApprovalOperations].sort();
+  const actual = [...new Set(projectorOperations)].sort();
+  return actual.length === projectorOperations.length &&
+    actual.length === governed.length &&
+    actual.every((operation, index) => operation === governed[index]);
+}
+
+async function readNyxRuntimeReadiness(
+  input: CreateConfiguredApprovalRuntimeInput,
+  health: ApprovalRuntimeHealthState
+): Promise<ApprovalProviderRuntimeReadiness> {
+  let queued = 0;
+  let retry = 0;
+  let ambiguous = 0;
+  let queueStatus: "ready" | "unavailable" = "ready";
+  try {
+    const snapshot = await input.repository.getReadinessSnapshot();
+    queued = snapshot.queued;
+    retry = snapshot.retry;
+    ambiguous = snapshot.ambiguous;
+  } catch {
+    queueStatus = "unavailable";
+  }
+  const lastSuccessAgeMs = health.lastSuccessAt === undefined
+    ? undefined
+    : Math.max(0, input.now() - health.lastSuccessAt);
+  const pollerFreshness = lastSuccessAgeMs === undefined
+    ? "unknown"
+    : lastSuccessAgeMs <= input.config.pollIntervalMs ? "fresh" : "stale";
+  const pollerStatus = health.pollerStatus === "ready" && pollerFreshness !== "stale"
+    ? "ready"
+    : "degraded";
+  const projectorCoverageComplete = hasExactProjectorCoverage(input.projectorOperations);
+  const remediationCodes: ApprovalProviderRuntimeReadiness["remediationCodes"] = [];
+  if (health.sessionStatus !== "ready") remediationCodes.push("APPROVAL_SESSION_REQUIRED");
+  if (health.ownerMatch === "mismatch") remediationCodes.push("APPROVAL_OWNER_MISMATCH");
+  if (input.config.requirePush && health.pushStatus !== "ready") remediationCodes.push("APPROVAL_PUSH_NOT_READY");
+  if (health.workerStatus !== "ready") remediationCodes.push("APPROVAL_WORKER_STOPPED");
+  if (pollerStatus !== "ready" || pollerFreshness !== "fresh") remediationCodes.push("APPROVAL_POLLER_STALE");
+  if (queueStatus === "unavailable") remediationCodes.push("APPROVAL_PROVIDER_UNAVAILABLE");
+  if (ambiguous > 0) remediationCodes.push("APPROVAL_DELIVERY_AMBIGUOUS");
+  if (!projectorCoverageComplete) remediationCodes.push("APPROVAL_PROJECTOR_COVERAGE_INCOMPLETE");
+  const writeReady = remediationCodes.length === 0;
+  const readiness: ApprovalProviderRuntimeReadiness = {
+    provider: "NYXID",
+    status: writeReady ? "ready" : "degraded",
+    readOnlyReady: true,
+    writeReady,
+    session: { status: health.sessionStatus, ownerMatch: health.ownerMatch },
+    push: {
+      required: input.config.requirePush,
+      status: input.config.requirePush ? health.pushStatus : "disabled",
+      deviceRegistered: health.deviceRegistered
+    },
+    worker: { status: health.workerStatus },
+    poller: { status: pollerStatus, freshness: pollerFreshness },
+    queue: {
+      status: queueStatus,
+      queued,
+      retry,
+      ambiguous
+    },
+    remediationCodes
+  };
+  if (health.lastSuccessAt !== undefined) {
+    readiness.lastSuccessAgeSeconds = Math.floor((lastSuccessAgeMs ?? 0) / 1_000);
+  }
+  return readiness;
+}
+
+function markApprovalSessionFailure(
+  health: ApprovalRuntimeHealthState,
+  error: unknown,
+  requirePush: boolean
+): void {
+  health.sessionStatus = "degraded";
+  if (error instanceof ApprovalProviderError && error.code === "APPROVAL_OWNER_MISMATCH") {
+    health.ownerMatch = "mismatch";
+  }
+  if (requirePush && error instanceof ApprovalProviderError && error.code === "APPROVAL_PUSH_NOT_READY") {
+    health.pushStatus = "degraded";
+    health.deviceRegistered = false;
+  }
+}
+
+function markApprovalWorkerFailure(
+  health: ApprovalRuntimeHealthState,
+  onError: (() => void) | undefined
+): void {
+  health.workerStatus = "degraded";
+  health.pollerStatus = "degraded";
+  onError?.();
+}
+
+const localApprovalRuntimeReadiness: ApprovalProviderRuntimeReadiness = {
+  provider: "LOCAL",
+  status: "ready",
+  readOnlyReady: true,
+  writeReady: true,
+  session: { status: "disabled", ownerMatch: "disabled" },
+  push: { required: false, status: "disabled", deviceRegistered: false },
+  worker: { status: "disabled" },
+  poller: { status: "disabled", freshness: "disabled" },
+  queue: { status: "ready", queued: 0, retry: 0, ambiguous: 0 },
+  remediationCodes: []
+};
+
+const localRuntimeApprovalProvider: ApprovalProvider = {
+  kind: "LOCAL",
+  async prepareDelivery() {
+    throw new Error("LOCAL approval does not create external delivery");
+  },
+  async refreshDecision() {
+    return { status: "PENDING", channel: "unknown" };
+  },
+  async readReadiness() {
+    return { kind: "LOCAL", status: "ready", reasons: [] };
+  }
+};
+
+function resolveApprovalProviderConfig(
+  options: BuildAppOptions,
+  runtimeConfig: RuntimeConfig | undefined,
+  gatewayConfig: GatewayConfig
+): ApprovalProviderConfig {
+  if (options.approvalProviderConfig !== undefined) {
+    return options.approvalProviderConfig;
+  }
+  if (gatewayConfig.nodeEnv === "test" && process.env.GATEWAY_APPROVAL_PROVIDER === undefined) {
+    return loadApprovalProviderConfig({ ...process.env, GATEWAY_APPROVAL_PROVIDER: "local" });
+  }
+  if (runtimeConfig !== undefined) {
+    return runtimeConfig.approval;
+  }
+  return loadApprovalProviderConfig(process.env);
 }

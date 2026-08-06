@@ -107,6 +107,29 @@ describe("OpenAPI contract boundary: NyxID discovers implemented routes by stabl
     ]);
   });
 
+  it("adds only optional sanitized provider progress to approval responses", async () => {
+    const response = await app.inject({ method: "GET", url: "/openapi.json" });
+    const document = response.json();
+    const approvalSchema = document.paths["/approvals/{approvalId}"].get.responses["200"]
+      .content["application/json"].schema;
+
+    expect(approvalSchema.required).toEqual(["approvalId", "prepareId", "status", "expiresAt", "summary"]);
+    expect(approvalSchema.properties.provider).toEqual({ type: "string", enum: ["LOCAL", "NYXID"] });
+    expect(approvalSchema.properties.deliveryStatus.enum).toEqual([
+      "QUEUED",
+      "CLAIMED",
+      "RETRY_WAIT",
+      "DELIVERED",
+      "AMBIGUOUS",
+      "FAILED_TERMINAL"
+    ]);
+    expect(approvalSchema.properties.externalExpiresAt).toMatchObject({ type: "string", format: "date-time" });
+    expect(approvalSchema.properties.approvalUrl).toMatchObject({ type: "string", format: "uri" });
+    for (const forbidden of ["nyxRequestId", "ownerNyxUserId", "accessToken", "refreshToken", "deviceToken"]) {
+      expect(JSON.stringify(approvalSchema)).not.toContain(forbidden);
+    }
+  });
+
   it("declares bearer security for the protected chains operation", async () => {
     const response = await app.inject({ method: "GET", url: "/openapi.json" });
     const document = response.json();

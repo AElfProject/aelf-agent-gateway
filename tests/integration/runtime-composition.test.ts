@@ -1,15 +1,30 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../../src/app.js";
+import {
+  createApprovalDeliveryWorker,
+  type ApprovalDeliveryWorker
+} from "../../src/workers/approval-delivery-worker.js";
+import type { ExternalApprovalDeliveryRepository } from "../../src/db/repositories/external-approval-delivery-repository.js";
+import type { ExternalApprovalDelivery } from "../../src/domain/external-approval.js";
 import type { AelfNodeAdapter } from "../../src/adapters/aelf-node-adapter.js";
 import type { AelfScanAdapter } from "../../src/adapters/aelfscan-adapter.js";
+import type { NyxApprovalSession } from "../../src/adapters/nyxid-approval-session.js";
 import {
   providerWorkerProtocolVersion,
   workerMethodValues,
   type ProviderWorkerRpc
 } from "../../src/adapters/provider-worker-contract.js";
 import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
-import type { RuntimeConfig } from "../../src/config/env.js";
+import { loadRuntimeConfig, type RuntimeConfig } from "../../src/config/env.js";
+import { closeDatabaseClient, createSqliteRepositoryBundle } from "../../src/db/client.js";
+import { bootstrapDatabase } from "../../src/db/migrate.js";
+import { createApprovalDeliveryProjection } from "../../src/domain/approval-projection.js";
+import type { ApprovalProvider } from "../../src/domain/approval-provider.js";
+import { createProviderSnapshot } from "../../src/domain/domain-intent.js";
 import { NyxIdentityService } from "../../src/services/nyx-identity-service.js";
+import { ApprovalDeliveryService } from "../../src/services/approval-delivery-service.js";
+import type { AuditEventInput, AuditEventStored, AuditService } from "../../src/services/audit-service.js";
+import { DomainIntentService } from "../../src/services/domain-intent-service.js";
 
 const gatewayToken = "runtime-composition-token";
 const userHeaders = {
@@ -30,6 +45,547 @@ afterEach(async () => {
 });
 
 describe("production runtime composition", () => {
+  it("defaults approval configuration to NyxID and validates the complete bounded env contract", () => {
+    const runtime = loadRuntimeConfig({ NODE_ENV: "test", HOME: "/tmp/runtime-home" });
+
+    expect(runtime.approval).toEqual({
+      provider: "NYXID",
+      profileDir: "/tmp/runtime-home/.nyxid/profiles/aelf-gateway-approval",
+      requirePush: true,
+      timeoutMs: 5_000,
+      pollIntervalMs: 5_000,
+      pollBatchSize: 50,
+      recoveryPageLimit: 5,
+      circuitFailureThreshold: 5,
+      circuitOpenMs: 30_000
+    });
+
+    for (const [setting, value] of [
+      ["GATEWAY_APPROVAL_PROVIDER", "remote"],
+      ["NYXID_APPROVAL_TIMEOUT_MS", "999"],
+      ["NYXID_APPROVAL_POLL_INTERVAL_MS", "60001"],
+      ["NYXID_APPROVAL_POLL_BATCH_SIZE", "0"],
+      ["NYXID_APPROVAL_RECOVERY_PAGE_LIMIT", "21"],
+      ["NYXID_APPROVAL_CIRCUIT_FAILURE_THRESHOLD", "51"],
+      ["NYXID_APPROVAL_CIRCUIT_OPEN_MS", "999"],
+      ["NYXID_APPROVAL_REQUIRE_PUSH", "yes"],
+      ["NYXID_APPROVAL_ACCESS_TOKEN", "forbidden"],
+      ["NYXID_APPROVAL_PROFILE_CONTENT", "forbidden"]
+    ] as const) {
+      expect(() => loadRuntimeConfig({ NODE_ENV: "test", HOME: "/tmp/runtime-home", [setting]: value }))
+        .toThrow(setting);
+    }
+  });
+
+  it("starts one Nyx delivery worker after readiness and drains it exactly once on close", async () => {
+    const calls: string[] = [];
+    const worker = lifecycleWorker(calls);
+    const app = await buildApp({
+      config: testGatewayConfig(),
+      approvalProviderConfig: nyxApprovalConfig(),
+      approvalDeliveryWorkerFactory: () => {
+        calls.push("factory");
+        return worker;
+      }
+    });
+    apps.push(app);
+
+    expect(calls).toEqual(["factory"]);
+    await app.ready();
+    await app.ready();
+    expect(calls).toEqual(["factory", "run"]);
+
+    await app.close();
+    await app.close();
+    expect(calls).toEqual(["factory", "run", "stop"]);
+  });
+
+  it("projects persisted Nyx delivery state through the production buildApp approval route", async () => {
+    const database = await bootstrapDatabase({ filename: ":memory:" });
+    const repositories = createSqliteRepositoryBundle(database);
+    let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+    try {
+      const expiresAt = "2030-01-01T00:05:00.000Z";
+      const digest = "a".repeat(64);
+      await repositories.walletRepository.create({
+        id: "runtime-wallet",
+        ownerNyxUserId: userHeaders["x-nyxid-user-id"],
+        walletType: "EOA",
+        baseAddress: "RUNTIMEWALLETBASE",
+        aelfAddress: "ELF_RUNTIMEWALLETBASE_AELF",
+        tdvvAddress: "ELF_RUNTIMEWALLETBASE_tDVV",
+        storageRef: "runtime-wallet-ref",
+        active: true,
+        createdAt: "2030-01-01T00:00:00.000Z"
+      });
+      const provider: ApprovalProvider = {
+        kind: "NYXID",
+        async prepareDelivery(context) {
+          return createApprovalDeliveryProjection(context);
+        },
+        async refreshDecision() {
+          return { status: "PENDING", channel: "unknown" };
+        },
+        async readReadiness() {
+          return { kind: "NYXID", status: "ready", reasons: [] };
+        }
+      };
+      const prepared = await new DomainIntentService(repositories.unitOfWork, {
+        selectApprovalProvider: () => provider,
+        now: () => new Date("2030-01-01T00:00:00.000Z")
+      }).prepare({
+        ownerNyxUserId: userHeaders["x-nyxid-user-id"],
+        walletId: "runtime-wallet",
+        chainId: "tDVV",
+        fromAddress: "ELF_RUNTIME_FROM_tDVV",
+        toAddress: "ELF_RUNTIME_DAO_tDVV",
+        kind: "DAO_VOTE",
+        idempotencyKey: "runtime-nyx-delivery-projection",
+        workflowStage: "TARGET",
+        payload: {
+          daoId: digest,
+          proposalId: digest,
+          votingItemId: digest,
+          option: "APPROVE",
+          voteAmount: "5",
+          votingToken: "ELF",
+          voteContract: "ELF_RUNTIME_DAO_tDVV",
+          expiry: expiresAt
+        },
+        summary: { action: "CAST_DAO_VOTE", expiry: expiresAt },
+        approvalEvidence: {
+          daoId: `dao:${digest}`,
+          proposalId: `proposal:${digest}`,
+          votingItemId: `voting-item:${digest}`,
+          choice: "APPROVE",
+          amount: "5",
+          token: "ELF",
+          voteContract: "ELF_RUNTIME_DAO_tDVV",
+          expiry: expiresAt
+        },
+        providerSnapshot: createProviderSnapshot({
+          provider: "tomorrowdao",
+          packageVersion: "0.2.0",
+          chainId: "tDVV",
+          contracts: { vote: "ELF_RUNTIME_DAO_tDVV" },
+          observedAt: "2030-01-01T00:00:00.000Z",
+          expiresAt,
+          simulation: { canVote: true }
+        }),
+        riskLevel: "HIGH",
+        expiresAt,
+        createdAt: "2030-01-01T00:00:00.000Z"
+      });
+      const queued = await repositories.externalApprovalDeliveryRepository.getByApproval(
+        userHeaders["x-nyxid-user-id"],
+        prepared.approval.id
+      );
+      expect(queued).toBeDefined();
+      const claimed = await repositories.externalApprovalDeliveryRepository.claim({
+        ownerNyxUserId: userHeaders["x-nyxid-user-id"],
+        deliveryId: queued?.id ?? "",
+        leaseOwner: "runtime-delivery-worker",
+        leaseExpiresAt: "2030-01-01T00:00:30.000Z",
+        now: "2030-01-01T00:00:01.000Z"
+      });
+      expect(claimed.outcome).toBe("CLAIMED");
+      if (claimed.outcome !== "CLAIMED") throw new Error("Expected claimed Nyx delivery");
+      const externalExpiresAt = "2030-01-01T00:04:00.000Z";
+      await repositories.externalApprovalDeliveryRepository.markDelivered({
+        ownerNyxUserId: userHeaders["x-nyxid-user-id"],
+        deliveryId: claimed.delivery.id,
+        leaseOwner: "runtime-delivery-worker",
+        leaseVersion: claimed.delivery.leaseVersion,
+        nyxRequestId: "runtime-request-not-public",
+        externalExpiresAt,
+        checkedAt: "2030-01-01T00:00:02.000Z"
+      });
+
+      app = await buildApp({
+        config: testGatewayConfig(),
+        identityConfig: { mode: "trusted_headers", adminSubjectIds: new Set<string>() },
+        database,
+        approvalProviderConfig: nyxApprovalConfig(),
+        approvalDeliveryWorkerFactory: () => lifecycleWorker([]),
+        approvalNow: () => Date.parse("2030-01-01T00:00:03.000Z")
+      });
+      await app.ready();
+
+      const response = await app.inject({
+        method: "GET",
+        url: `/approvals/${prepared.approval.id}`,
+        headers: userHeaders
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        approvalId: prepared.approval.id,
+        provider: "NYXID",
+        deliveryStatus: "DELIVERED",
+        externalExpiresAt
+      });
+      expect(response.json()).not.toHaveProperty("approvalUrl");
+      expect(response.body).not.toContain("runtime-request-not-public");
+    } finally {
+      await app?.close();
+      await closeDatabaseClient(database);
+    }
+  });
+
+  it("marks a once-healthy poller stale from the configured interval using an injected clock", async () => {
+    let now = 10_000;
+    const app = await buildApp({
+      config: testGatewayConfig(),
+      identityConfig: { mode: "trusted_headers", adminSubjectIds: new Set(["runtime-admin"]) },
+      approvalProviderConfig: nyxApprovalConfig(),
+      approvalNow: () => now,
+      approvalDeliveryWorkerFactory: () => lifecycleWorker([])
+    });
+    apps.push(app);
+    await app.ready();
+    now += nyxApprovalConfig().pollIntervalMs + 1;
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/admin/operator-readiness",
+      headers: adminHeaders
+    });
+
+    expect(response.json().approvalProvider).toMatchObject({
+      poller: { status: "degraded", freshness: "stale" },
+      writeReady: false,
+      remediationCodes: expect.arrayContaining(["APPROVAL_POLLER_STALE"])
+    });
+  });
+
+  it("degrades write readiness when governed projector coverage is incomplete", async () => {
+    const app = await buildApp({
+      config: testGatewayConfig(),
+      identityConfig: { mode: "trusted_headers", adminSubjectIds: new Set(["runtime-admin"]) },
+      approvalProviderConfig: nyxApprovalConfig(),
+      approvalProjectorOperations: [],
+      approvalDeliveryWorkerFactory: () => lifecycleWorker([])
+    });
+    apps.push(app);
+    await app.ready();
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/admin/operator-readiness",
+      headers: adminHeaders
+    });
+
+    expect(response.json().approvalProvider).toMatchObject({
+      writeReady: false,
+      remediationCodes: expect.arrayContaining(["APPROVAL_PROJECTOR_COVERAGE_INCOMPLETE"])
+    });
+  });
+
+  it("records worker delivery, decision, ambiguity, and propagation metrics with closed labels", async () => {
+    const app = await buildApp({
+      config: testGatewayConfig(),
+      approvalProviderConfig: nyxApprovalConfig(),
+      approvalDeliveryWorkerFactory: () => ({
+        enabled: true,
+        async runOnce() {
+          return [
+            { outcome: "DELIVERED" as const },
+            { outcome: "APPROVED" as const },
+            { outcome: "AMBIGUOUS" as const }
+          ];
+        },
+        async stop() {}
+      })
+    });
+    apps.push(app);
+    await app.ready();
+
+    expect(app.metrics.snapshot()).toMatchObject({
+      counters: expect.arrayContaining([
+        expect.objectContaining({ name: "approval_delivery_attempt_total", labels: { outcome: "delivered" } }),
+        expect.objectContaining({ name: "approval_decision_sync_total", labels: { status: "approved" } }),
+        expect.objectContaining({ name: "approval_ambiguous_total", labels: {} })
+      ]),
+      durations: expect.arrayContaining([
+        expect.objectContaining({ name: "approval_decision_propagation_ms", labels: { status: "approved" } })
+      ])
+    });
+  });
+
+  it.each([
+    ["mobile", "APPROVED", "NYXID:MOBILE_PUSH:APPROVED"],
+    ["web", "REJECTED", "NYXID:WEB_CONSOLE:REJECTED"],
+    ["unknown", "PENDING", "NYXID:UNKNOWN:PENDING"]
+  ] as const)(
+    "audits persisted %s decision evidence after the operation",
+    async (channel, decision, expectedCode) => {
+      const fixture = await observedApprovalServiceFixture({
+        externalDecisionChannel: channel,
+        externalDecision: decision
+      });
+
+      await expect(fixture.service.processClaimedDecision({
+        ...approvalDeliveryFixture(),
+        status: "QUEUED"
+      })).resolves.toEqual({ outcome: "SKIPPED" });
+
+      expect(fixture.repository.getByOwner).toHaveBeenCalledWith("runtime-owner", "runtime-delivery");
+      expect(fixture.auditInputs).toEqual([
+        expect.objectContaining({
+          operationId: "syncNyxApprovalDecision",
+          errorCode: expectedCode,
+          status: "SUCCESS"
+        })
+      ]);
+      expect(JSON.stringify(fixture.auditInputs)).not.toContain("runtime-nyx-request");
+    }
+  );
+
+  it("fails refreshDecisionForSend closed when persisted runtime audit cannot be written", async () => {
+    const fixture = await observedApprovalServiceFixture({}, true);
+
+    await expect(fixture.service.refreshDecisionForSend({
+      ...approvalDeliveryFixture(),
+      status: "QUEUED"
+    })).rejects.toThrow("audit persistence unavailable");
+    expect(fixture.repository.getByOwner).toHaveBeenCalledOnce();
+  });
+
+  it("audits a retry as failed while the persisted decision remains pending", async () => {
+    const fixture = await observedApprovalServiceFixture({}, false, {
+      getApprovalStatus: vi.fn(async () => {
+        throw new Error("provider unavailable");
+      })
+    } as unknown as NyxApprovalSession);
+
+    await expect(fixture.service.refreshDecisionForSend(approvalDeliveryFixture({
+      externalDecision: "APPROVED",
+      externalDecidedAt: "2030-01-01T00:00:00.000Z"
+    }))).resolves.toEqual({
+      outcome: "RETRY_SCHEDULED",
+      errorCode: "NYX_STATUS_UNAVAILABLE"
+    });
+
+    expect(fixture.auditInputs[0]).toMatchObject({
+      errorCode: "NYXID:UNKNOWN:FAILED",
+      status: "FAILURE"
+    });
+  });
+
+  it("falls back to the owner-bound approval lookup when delivery reread is absent", async () => {
+    const fixture = await observedApprovalServiceFixture({
+      externalDecisionChannel: "mobile",
+      externalDecision: "APPROVED"
+    });
+    const persisted = approvalDeliveryFixture({
+      externalDecisionChannel: "mobile",
+      externalDecision: "APPROVED"
+    });
+    fixture.repository.getByOwner.mockResolvedValueOnce(undefined);
+    fixture.repository.getByApproval.mockResolvedValueOnce(persisted);
+
+    await fixture.service.processClaimedDecision({
+      ...approvalDeliveryFixture(),
+      status: "QUEUED"
+    });
+
+    expect(fixture.repository.getByApproval).toHaveBeenCalledWith("runtime-owner", "runtime-approval");
+    expect(fixture.auditInputs[0]).toMatchObject({ errorCode: "NYXID:MOBILE_PUSH:APPROVED" });
+  });
+
+  it("fails closed instead of fabricating unknown audit evidence when the persisted row is absent", async () => {
+    const fixture = await observedApprovalServiceFixture();
+    fixture.repository.getByOwner.mockResolvedValueOnce(undefined);
+    fixture.repository.getByApproval.mockResolvedValueOnce(undefined);
+
+    await expect(fixture.service.processClaimedDecision({
+      ...approvalDeliveryFixture(),
+      status: "QUEUED"
+    })).rejects.toThrow("Persisted approval delivery evidence is unavailable");
+
+    expect(fixture.auditInputs).toEqual([]);
+  });
+
+  it("does not construct Nyx runtime in explicit local mode", async () => {
+    const factory = vi.fn(() => lifecycleWorker([]));
+    const app = await buildApp({
+      config: testGatewayConfig(),
+      approvalProviderConfig: { ...nyxApprovalConfig(), provider: "LOCAL" },
+      approvalDeliveryWorkerFactory: factory
+    });
+    apps.push(app);
+    await app.ready();
+
+    expect(factory).not.toHaveBeenCalled();
+    expect(app.extensionSeams.approvalDeliveryWorker).toBeUndefined();
+  });
+
+  it("fails startup closed and still stops an already-created Nyx worker", async () => {
+    const calls: string[] = [];
+    const worker: ApprovalDeliveryWorker = {
+      enabled: true,
+      async runOnce() {
+        calls.push("run");
+        throw new Error("bounded Nyx startup probe failed");
+      },
+      async stop() {
+        calls.push("stop");
+      }
+    };
+    const app = await buildApp({
+      config: testGatewayConfig(),
+      approvalProviderConfig: nyxApprovalConfig(),
+      approvalDeliveryWorkerFactory: () => worker
+    });
+    apps.push(app);
+
+    await expect(app.ready()).rejects.toThrow("bounded Nyx startup probe failed");
+    await app.close();
+    expect(calls).toEqual(["run", "stop"]);
+  });
+
+  it("keeps send-time approval refresh fail closed across invalid and contended claims", async () => {
+    const { service, repository, session } = approvalRefreshFixture();
+    const pending = approvalDeliveryFixture();
+
+    await expect(service.refreshDecisionForSend({ ...pending, status: "QUEUED" })).resolves.toEqual({
+      outcome: "SKIPPED"
+    });
+    vi.mocked(repository.claimDecisionForSend)
+      .mockResolvedValueOnce({ outcome: "CONTENDED", delivery: pending })
+      .mockResolvedValueOnce({ outcome: "NOT_FOUND" });
+    await expect(service.refreshDecisionForSend(pending)).resolves.toEqual({ outcome: "CONTENDED" });
+    await expect(service.refreshDecisionForSend(pending)).resolves.toEqual({ outcome: "SKIPPED" });
+
+    vi.mocked(session.getApprovalStatus).mockResolvedValue({
+      status: "approved",
+      expiresAt: "2030-01-01T00:03:00.000Z"
+    });
+    await expect(service.refreshDecisionForSend({
+      ...pending,
+      externalDecision: "APPROVED",
+      externalDecidedAt: "2030-01-01T00:00:00.000Z"
+    })).resolves.toEqual({
+      outcome: "FAILED_TERMINAL",
+      errorCode: "NYX_STATUS_MISMATCH"
+    });
+    service.dispose();
+  });
+
+  it("rechecks expiry when a terminal send refresh provider call fails or completes late", async () => {
+    let nowMs = Date.parse("2030-01-01T00:00:00.000Z");
+    const failed = approvalRefreshFixture(() => nowMs);
+    vi.mocked(failed.session.getApprovalStatus).mockImplementation(async () => {
+      nowMs = Date.parse("2030-01-01T00:00:02.000Z");
+      throw new Error("provider unavailable");
+    });
+    await expect(failed.service.refreshDecisionForSend({
+      ...approvalDeliveryFixture(),
+      localExpiresAt: "2030-01-01T00:00:01.000Z",
+      externalDecision: "APPROVED",
+      externalDecidedAt: "2030-01-01T00:00:00.000Z"
+    })).resolves.toEqual({ outcome: "EXPIRED" });
+    failed.service.dispose();
+
+    nowMs = Date.parse("2030-01-01T00:00:00.000Z");
+    const completed = approvalRefreshFixture(() => nowMs);
+    vi.mocked(completed.session.getApprovalStatus).mockImplementation(async () => {
+      nowMs = Date.parse("2030-01-01T00:00:02.000Z");
+      return { status: "approved", expiresAt: "2030-01-01T00:02:00.000Z" };
+    });
+    await expect(completed.service.refreshDecisionForSend({
+      ...approvalDeliveryFixture(),
+      localExpiresAt: "2030-01-01T00:00:01.000Z",
+      externalDecision: "APPROVED",
+      externalDecidedAt: "2030-01-01T00:00:00.000Z"
+    })).resolves.toEqual({ outcome: "EXPIRED" });
+    completed.service.dispose();
+  });
+
+  it("drains 1,000 pending approval rows in bounded leased batches without duplicates", async () => {
+    const rows = Array.from({ length: 1_000 }, (_, index) => approvalDeliveryFixture({
+      id: `load-delivery-${index}`,
+      approvalId: `load-approval-${index}`,
+      txIntentId: `load-intent-${index}`,
+      subjectId: `load-intent-${index}`,
+      toolCallId: `load-intent-${index}`,
+      status: "QUEUED"
+    }));
+    const claimed = new Set<string>();
+    const processed = new Set<string>();
+    let active = 0;
+    let maxActive = 0;
+    const repository = {
+      listWork: vi.fn(async ({ limit }: { limit: number }) =>
+        rows.filter((row) => !processed.has(row.id)).slice(0, limit)),
+      claim: vi.fn(async (input: {
+        deliveryId: string;
+        leaseOwner: string;
+        leaseExpiresAt: string;
+      }) => {
+        const row = rows.find((candidate) => candidate.id === input.deliveryId);
+        if (row === undefined || claimed.has(row.id) || processed.has(row.id)) {
+          return { outcome: "CONTENDED" as const, delivery: row };
+        }
+        claimed.add(row.id);
+        return {
+          outcome: "CLAIMED" as const,
+          delivery: {
+            ...row,
+            status: "CLAIMED" as const,
+            leaseOwner: input.leaseOwner,
+            leaseExpiresAt: input.leaseExpiresAt,
+            leaseVersion: 1,
+            attemptCount: 1
+          }
+        };
+      }),
+      listDecisionWork: vi.fn(async () => []),
+      claimDecision: vi.fn(async () => ({ outcome: "NOT_FOUND" as const }))
+    } as unknown as ExternalApprovalDeliveryRepository;
+    const deliveryService = {
+      processClaimedDelivery: vi.fn(async (delivery: ExternalApprovalDelivery) => {
+        active += 1;
+        maxActive = Math.max(maxActive, active);
+        await Promise.resolve();
+        processed.add(delivery.id);
+        active -= 1;
+        return { outcome: "DELIVERED" as const };
+      }),
+      processClaimedDecision: vi.fn(),
+      dispose: vi.fn()
+    } as unknown as ApprovalDeliveryService;
+    const worker = createApprovalDeliveryWorker({
+      repository,
+      service: deliveryService,
+      leaseOwner: "load-worker",
+      now: () => Date.parse("2030-01-01T00:00:00.000Z"),
+      config: {
+        enabled: false,
+        intervalMs: 1_000,
+        batchSize: 25,
+        concurrency: 4,
+        leaseDurationMs: 10_000
+      }
+    });
+
+    for (let batch = 0; batch < 40; batch += 1) {
+      await expect(worker.runOnce()).resolves.toHaveLength(25);
+    }
+    await expect(worker.runOnce()).resolves.toEqual([]);
+    await worker.stop();
+
+    expect(processed.size).toBe(1_000);
+    expect(claimed.size).toBe(1_000);
+    expect(deliveryService.processClaimedDelivery).toHaveBeenCalledTimes(1_000);
+    expect(maxActive).toBeLessThanOrEqual(4);
+    expect(repository.listWork).toHaveBeenCalledTimes(41);
+    expect(vi.mocked(repository.claim).mock.calls.every((call) =>
+      call[0].leaseOwner === "load-worker" &&
+      Date.parse(call[0].leaseExpiresAt) > Date.parse("2030-01-01T00:00:00.000Z")
+    )).toBe(true);
+  });
+
   it("blocks every curated mutation centrally while keeping reads and diagnostics available", async () => {
     const app = await buildRuntimeApp("disabled");
     const mutationPaths = [
@@ -107,7 +663,19 @@ describe("production runtime composition", () => {
         }
       },
       aelfNodeAdapter: readyNodeAdapter(),
-      aelfscanAdapter: readyAelfScanAdapter()
+      aelfscanAdapter: readyAelfScanAdapter(),
+      approvalReadinessSource: async () => ({
+        provider: "NYXID",
+        status: "ready",
+        readOnlyReady: true,
+        writeReady: true,
+        session: { status: "ready", ownerMatch: "verified" },
+        push: { required: true, status: "ready", deviceRegistered: true },
+        worker: { status: "ready" },
+        poller: { status: "ready", freshness: "fresh" },
+        queue: { status: "ready", queued: 0, retry: 0, ambiguous: 0 },
+        remediationCodes: []
+      })
     });
     apps.push(app);
     await app.ready();
@@ -272,7 +840,46 @@ function productionLikeRuntimeConfig(): RuntimeConfig {
       requestTimeoutMs: 1_000
     },
     domainProviders: loadDomainProviderConfig({}),
+    approval: nyxApprovalConfig(),
     writeMode: "enabled"
+  };
+}
+
+function testGatewayConfig(): RuntimeConfig["gateway"] {
+  return {
+    host: "127.0.0.1",
+    port: 8_787,
+    logLevel: "silent",
+    nodeEnv: "test",
+    gatewayBearerToken: gatewayToken
+  };
+}
+
+function nyxApprovalConfig(): RuntimeConfig["approval"] {
+  return {
+    provider: "NYXID",
+    profileDir: "/tmp/runtime-nyx-profile",
+    requirePush: true,
+    baseUrl: "https://nyx.example.test",
+    timeoutMs: 1_000,
+    pollIntervalMs: 1_000,
+    pollBatchSize: 10,
+    recoveryPageLimit: 2,
+    circuitFailureThreshold: 2,
+    circuitOpenMs: 1_000
+  };
+}
+
+function lifecycleWorker(calls: string[]): ApprovalDeliveryWorker {
+  return {
+    enabled: true,
+    async runOnce() {
+      calls.push("run");
+      return [];
+    },
+    async stop() {
+      calls.push("stop");
+    }
   };
 }
 
@@ -341,4 +948,116 @@ function readyAelfScanAdapter(): AelfScanAdapter {
       };
     }
   } as AelfScanAdapter;
+}
+
+function approvalRefreshFixture(now: () => number = () => Date.parse("2030-01-01T00:00:00.000Z")) {
+  const repository = {
+    claimDecisionForSend: vi.fn()
+  } as unknown as ConstructorParameters<typeof ApprovalDeliveryService>[0]["repository"];
+  const session = {
+    getApprovalStatus: vi.fn()
+  } as unknown as ConstructorParameters<typeof ApprovalDeliveryService>[0]["session"];
+  const service = new ApprovalDeliveryService({
+    repository,
+    session,
+    unitOfWork: {
+      applyExternalDecision: vi.fn()
+    } as unknown as ConstructorParameters<typeof ApprovalDeliveryService>[0]["unitOfWork"],
+    leaseOwner: "runtime-worker",
+    now,
+    jitter: () => 0,
+    config: {
+      baseRetryDelayMs: 1_000,
+      maxRetryDelayMs: 8_000,
+      recoveryPages: 2,
+      recoveryPageSize: 10
+    }
+  });
+  return { service, repository, session };
+}
+
+function approvalDeliveryFixture(overrides: Partial<ExternalApprovalDelivery> = {}): ExternalApprovalDelivery {
+  return {
+    id: "runtime-delivery",
+    approvalId: "runtime-approval",
+    txIntentId: "runtime-intent",
+    ownerNyxUserId: "runtime-owner",
+    provider: "NYXID",
+    subjectType: "TX_INTENT",
+    subjectId: "runtime-intent",
+    authorizationHash: "a".repeat(64),
+    operation: "TRANSFER",
+    payloadHash: "b".repeat(64),
+    projectionVersion: 1,
+    projectionJson: "{}",
+    projectionHash: "c".repeat(64),
+    toolName: "aelf.transfer",
+    toolCallId: "runtime-intent",
+    status: "DELIVERED",
+    nyxRequestId: "runtime-nyx-request",
+    externalExpiresAt: "2030-01-01T00:02:00.000Z",
+    externalDecision: "PENDING",
+    externalDecisionChannel: "unknown",
+    externalDecidedAt: null,
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    leaseVersion: 0,
+    attemptCount: 1,
+    nextAttemptAt: null,
+    lastErrorCode: null,
+    lastHttpStatus: null,
+    lastCheckedAt: null,
+    localExpiresAt: "2030-01-01T00:01:00.000Z",
+    createdAt: "2030-01-01T00:00:00.000Z",
+    updatedAt: "2030-01-01T00:00:00.000Z",
+    ...overrides
+  };
+}
+
+async function observedApprovalServiceFixture(
+  persistedOverrides: Partial<ExternalApprovalDelivery> = {},
+  failAudit = false,
+  approvalSession?: NyxApprovalSession
+) {
+  const persisted = approvalDeliveryFixture(persistedOverrides);
+  const repository = {
+    getByOwner: vi.fn(async (): Promise<ExternalApprovalDelivery | undefined> => persisted),
+    getByApproval: vi.fn(async (): Promise<ExternalApprovalDelivery | undefined> => undefined),
+    getReadinessSnapshot: vi.fn(async () => ({ queued: 0, retry: 0, ambiguous: 0 })),
+    listWork: vi.fn(async () => []),
+    listDecisionWork: vi.fn(async () => [])
+  };
+  const auditInputs: AuditEventInput[] = [];
+  const auditService: AuditService = {
+    record(input) {
+      if (failAudit) throw new Error("audit persistence unavailable");
+      auditInputs.push(input);
+      return {
+        ...input,
+        id: "audit-runtime-observed",
+        createdAt: "2030-01-01T00:00:01.000Z"
+      } satisfies AuditEventStored;
+    },
+    list() {
+      return [];
+    }
+  };
+  let service: ApprovalDeliveryService | undefined;
+  const app = await buildApp({
+    config: testGatewayConfig(),
+    approvalProviderConfig: nyxApprovalConfig(),
+    externalApprovalDeliveryRepository: repository as unknown as ExternalApprovalDeliveryRepository,
+    auditService,
+    ...(approvalSession === undefined ? {} : { approvalSession }),
+    approvalNow: () => Date.parse("2030-01-01T00:00:01.000Z"),
+    approvalTraceIdFactory: () => "trace-runtime-observed",
+    approvalDeliveryWorkerFactory(options) {
+      service = options.service;
+      return lifecycleWorker([]);
+    }
+  });
+  apps.push(app);
+  await app.ready();
+  if (service === undefined) throw new Error("Observed approval service was not composed");
+  return { service, repository, auditInputs };
 }

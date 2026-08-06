@@ -29,7 +29,7 @@ import type { ChainId, RiskLevel, TxIntentStatus } from "../db/schema.js";
 import { AtomicPersistenceError } from "../db/unit-of-work.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 import { mapAtomicPersistenceError, type DispatchPublicResult } from "./dispatch-service.js";
-import type { DomainIntentService } from "./domain-intent-service.js";
+import { buildSafeApprovalHistoryUrl, type DomainIntentService } from "./domain-intent-service.js";
 import type { NyxIdentityContext } from "./nyx-identity-service.js";
 import { normalizePrepareIdempotencyKey } from "./prepare-idempotency.js";
 
@@ -222,6 +222,25 @@ export class AwakenWriteService {
         workflowStage: stage,
         payload,
         summary,
+        approvalEvidence: operation === "AWAKEN_SWAP_APPROVE"
+          ? {
+              symbol: request.symbolIn,
+              amount: request.amountIn,
+              requiredAllowance: request.amountIn,
+              spender: context.swapHook,
+              tokenContract: context.tokenContract,
+              deadline: quote.expiresAt
+            }
+          : {
+              symbolIn: request.symbolIn,
+              symbolOut: request.symbolOut,
+              amountIn: request.amountIn,
+              minReceive: quote.minAmountOut,
+              slippageBps: request.slippageBps,
+              recipient: context.ownerAddress,
+              path: quote.quote.distributions[0]?.symbols ?? [],
+              deadline: quote.expiresAt
+            },
         providerSnapshot: snapshot,
         riskLevel,
         expiresAt: quote.expiresAt,
@@ -229,7 +248,10 @@ export class AwakenWriteService {
       });
       return this.toPublic(prepared.intent);
     } catch (error) {
-      if (error instanceof AtomicPersistenceError && error.code === "IDEMPOTENCY_PAYLOAD_MISMATCH") {
+      if (
+        error instanceof AtomicPersistenceError &&
+        (error.code === "IDEMPOTENCY_PAYLOAD_MISMATCH" || error.code === "ATOMIC_STATE_CONFLICT")
+      ) {
         const concurrentlyPersisted = await this.dependencies.txIntentRepository.findByIdempotencyKey(
           ownerNyxUserId,
           request.idempotencyKey
@@ -581,7 +603,10 @@ export class AwakenWriteService {
     };
     if (intent.approvalId !== null && intent.approvalId !== undefined) {
       result.approvalId = intent.approvalId;
-      result.approvalUrl = this.buildApprovalUrl(intent.approvalId);
+      const approvalUrl = this.buildApprovalUrl(intent.approvalId);
+      if (approvalUrl !== undefined) {
+        result.approvalUrl = approvalUrl;
+      }
     }
     if (intent.workflowId !== null && intent.workflowId !== undefined) {
       result.workflowId = intent.workflowId;
@@ -606,9 +631,8 @@ export class AwakenWriteService {
     return this.options.workflowIdFactory?.() ?? `awf_${randomUUID()}`;
   }
 
-  private buildApprovalUrl(approvalId: string): string {
-    const baseUrl = this.options.approvalBaseUrl?.replace(/\/+$/u, "") ?? "";
-    return `${baseUrl}/approvals/${approvalId}`;
+  private buildApprovalUrl(approvalId: string): string | undefined {
+    return buildSafeApprovalHistoryUrl(this.options.approvalBaseUrl, approvalId);
   }
 
   private now(): Date {
@@ -854,9 +878,6 @@ function assertDomainMetadata(intent: TxIntent) {
 }
 
 function assertSendStatus(status: TxIntentStatus): void {
-  if (status === "PENDING_APPROVAL") {
-    throw gatewayError("Awaken prepared transaction is waiting for approval", "APPROVAL_REQUIRED", 409);
-  }
   if (status === "DENIED") {
     throw gatewayError("Awaken prepared transaction approval was denied", "APPROVAL_DENIED", 403);
   }

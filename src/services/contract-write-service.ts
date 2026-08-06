@@ -18,7 +18,7 @@ import { AelfAddressError, resolveAelfAddressForChain } from "../domain/address.
 import { defaultRiskPolicyConfig } from "../domain/risk-policy.js";
 import type { TxIntent, TxIntentRepository } from "../db/repositories/tx-intent-repository.js";
 import type { WalletProfile, WalletProfileRepository } from "../db/repositories/wallet-profile-repository.js";
-import type { GatewayUnitOfWork } from "../db/unit-of-work.js";
+import { AtomicPersistenceError, type GatewayUnitOfWork } from "../db/unit-of-work.js";
 import type { ChainId, RiskLevel, TxIntentStatus } from "../db/schema.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 import {
@@ -26,6 +26,7 @@ import {
   mapAtomicPersistenceError,
   type DispatchPublicResult
 } from "./dispatch-service.js";
+import { buildSafeApprovalHistoryUrl, DomainIntentService } from "./domain-intent-service.js";
 import type { NyxIdentityContext } from "./nyx-identity-service.js";
 import { normalizePrepareIdempotencyKey } from "./prepare-idempotency.js";
 import { SpendHistoryService } from "./spend-history-service.js";
@@ -92,6 +93,7 @@ export type ContractWriteSendResult = DispatchPublicResult;
 
 export interface ContractWriteServiceOptions {
   unitOfWork?: GatewayUnitOfWork;
+  domainIntentService?: DomainIntentService;
   dispatchService?: DispatchService;
   advancedApprovalPolicy?: AdvancedApprovalPolicy;
   spendHistoryService?: SpendHistoryService;
@@ -174,6 +176,21 @@ export class ContractWriteService {
       params
     };
     const payloadHash = computeContractWritePayloadHash(payload);
+    const replay = await this.txIntentRepository.findByIdempotencyKey(ownerNyxUserId, idempotencyKey);
+    if (replay !== undefined) {
+      if (
+        replay.operation !== "CONTRACT_WRITE" ||
+        replay.walletId !== wallet.id ||
+        replay.chainId !== chainId ||
+        replay.fromAddress !== fromAddress ||
+        replay.toAddress !== contractAddress ||
+        replay.payloadHash !== payloadHash ||
+        replay.approvalId === null
+      ) {
+        throw idempotencyPayloadMismatch();
+      }
+      return toContractWriteIntentPublic(replay, this.buildApprovalUrl(replay.approvalId));
+    }
 
     const now = this.now();
     const expiresAt = new Date(now.getTime() + this.approvalTtlSeconds() * 1_000);
@@ -181,7 +198,7 @@ export class ContractWriteService {
     const approvalId = `appr_${randomUUID()}`;
     let persisted: { intent: TxIntent; approval: { id: string } };
     try {
-      persisted = await this.requireUnitOfWork().createIntentWithApproval({
+      persisted = await this.requireDomainIntentService().persistPreparedIntent({
         intent: {
           id: intentId,
           ownerNyxUserId,
@@ -205,13 +222,30 @@ export class ContractWriteService {
           id: approvalId,
           txIntentId: intentId,
           approverNyxUserId: ownerNyxUserId,
-          channel: "LOCAL",
           status: "PENDING",
           expiresAt,
           createdAt: now
+        },
+        projectionEvidence: {
+          from: fromAddress,
+          contract: contractAddress,
+          method: methodName,
+          paramsHash: hashStableValue(params)
         }
       });
     } catch (error) {
+      if (error instanceof AtomicPersistenceError && error.code === "ATOMIC_STATE_CONFLICT") {
+        const existing = await this.txIntentRepository.findByIdempotencyKey(ownerNyxUserId, idempotencyKey);
+        if (
+          existing !== undefined &&
+          existing.operation === "CONTRACT_WRITE" &&
+          existing.walletId === wallet.id &&
+          existing.chainId === chainId &&
+          existing.payloadHash === payloadHash
+        ) {
+          return toContractWriteIntentPublic(existing, this.buildApprovalUrl(existing.approvalId));
+        }
+      }
       throw mapAtomicPersistenceError(error);
     }
 
@@ -246,8 +280,7 @@ export class ContractWriteService {
       return undefined;
     }
 
-    const baseUrl = this.options.approvalBaseUrl?.replace(/\/+$/u, "") ?? "";
-    return `${baseUrl}/approvals/${approvalId}`;
+    return buildSafeApprovalHistoryUrl(this.options.approvalBaseUrl, approvalId);
   }
 
   private approvalTtlSeconds(): number {
@@ -281,12 +314,23 @@ export class ContractWriteService {
     return this.options.unitOfWork;
   }
 
+  private requireDomainIntentService(): DomainIntentService {
+    return this.options.domainIntentService ?? new DomainIntentService(this.requireUnitOfWork());
+  }
+
   private requireDispatchService(): DispatchService {
     if (this.options.dispatchService === undefined) {
       throw new Error("ContractWriteService requires DispatchService");
     }
     return this.options.dispatchService;
   }
+}
+
+function idempotencyPayloadMismatch(): GatewayHttpError {
+  return mapAtomicPersistenceError(new AtomicPersistenceError(
+    "IDEMPOTENCY_PAYLOAD_MISMATCH",
+    "Idempotency key is bound to a different immutable contract write"
+  ));
 }
 
 function toSpendHistoryInput(input: AdvancedApprovalPolicyInput) {

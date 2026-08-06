@@ -1,4 +1,5 @@
-import { readdir, readFile, stat } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { lstat, open, readdir, stat } from "node:fs/promises";
 import { extname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,40 +14,66 @@ export interface SecretScanOptions {
   includePaths?: readonly string[];
 }
 
-const defaultIncludePaths = [
-  ".env.example",
-  "docs",
-  "kitty-specs/1-nyxid-aelf-wallet-gateway-01KX0Q5W/contracts",
-  "kitty-specs/2-portkey-sdk-keystore-hardening-01KX18R7/contracts",
-  "kitty-specs/3-credential-node-live-integration-01KX1E8S/contracts",
-  "kitty-specs/3-credential-node-live-integration-01KX1E8S/quickstart.md",
-  "kitty-specs/3-credential-node-live-integration-01KX1E8S/research.md",
-  "kitty-specs/3-credential-node-live-integration-01KX1E8S/data-model.md",
-  "kitty-specs/4-ca-guardian-and-contract-allowlist-write-flow-01KX1JG3/contracts",
-  "kitty-specs/4-ca-guardian-and-contract-allowlist-write-flow-01KX1JG3/spec.md",
-  "kitty-specs/4-ca-guardian-and-contract-allowlist-write-flow-01KX1JG3/plan.md",
-  "kitty-specs/4-ca-guardian-and-contract-allowlist-write-flow-01KX1JG3/quickstart.md",
-  "kitty-specs/4-ca-guardian-and-contract-allowlist-write-flow-01KX1JG3/research.md",
-  "kitty-specs/4-ca-guardian-and-contract-allowlist-write-flow-01KX1JG3/data-model.md",
-  "kitty-specs/5-production-persistence-operator-readiness-01KX1S4P/contracts",
-  "kitty-specs/5-production-persistence-operator-readiness-01KX1S4P/spec.md",
-  "kitty-specs/5-production-persistence-operator-readiness-01KX1S4P/plan.md",
-  "kitty-specs/5-production-persistence-operator-readiness-01KX1S4P/quickstart.md",
-  "kitty-specs/5-production-persistence-operator-readiness-01KX1S4P/research.md",
-  "kitty-specs/5-production-persistence-operator-readiness-01KX1S4P/data-model.md",
-  "kitty-specs/6-local-approval-audit-dashboard-01KX2MXG/contracts",
-  "kitty-specs/6-local-approval-audit-dashboard-01KX2MXG/spec.md",
-  "kitty-specs/6-local-approval-audit-dashboard-01KX2MXG/plan.md",
-  "kitty-specs/6-local-approval-audit-dashboard-01KX2MXG/quickstart.md",
-  "kitty-specs/6-local-approval-audit-dashboard-01KX2MXG/research.md",
-  "kitty-specs/6-local-approval-audit-dashboard-01KX2MXG/data-model.md",
-  "tests/e2e-write-small-amount",
-  "tests/fixtures"
-] as const;
-
-const missionArtifactIncludePaths = ["kitty-specs"] as const;
-
-const allowedNegativeFixtures = new Set(["tests/fixtures/db/raw-secret-payload.json"]);
+const maxTrackedManifestBytes = 16 * 1024 * 1024;
+const maxScannedFileBytes = 1024 * 1024;
+const syntheticPlaceholderRules: ReadonlyArray<{ reason: string; pattern: RegExp }> = [
+  {
+    reason: "bearer credential",
+    pattern: /\bBearer\s+(?:TEST_ONLY_[A-Z0-9_]+|test-gateway-token|provider-token|provider-secret|node-secret|gateway-composition-token|local-secret|secret-token|local-dev-token|abcdefghi|synthetic-token-value|synthetic-csv-token-value)\b/u
+  },
+  {
+    reason: "private key field",
+    pattern: /\bprivateKey["']?\s*:\s*["'](?:TEST_ONLY_[A-Z0-9_]+|synthetic-test-placeholder|synthetic-secret|private-material|private-key-sentinel|provider-private-key|node-private-key|\[REDACTED\]|must-never-escape|block-private-key|nft-private-key|not-persisted|private-in-worker|manager-private-key|must-not-leak|priv-key-value|forbidden|must-never-persist|must-not-pass|secret|do-not-return|key)["']/u
+  },
+  { reason: "private key field", pattern: /\bprivate_key["']?\s*:\s*["']synthetic-leaked-private-material["']/u },
+  { reason: "private key field", pattern: /\bprivateKey["']?\s*:\s*(?:containsSecretMaterial|true|false|null|undefined)\b/u },
+  {
+    reason: "mnemonic field",
+    pattern: /\bmnemonic["']?\s*:\s*["'](?:test only mnemonic should not persist|seed words should not leak|nft seed words should not leak|seed words should never escape|manager mnemonic|one two three four|words)["']/u
+  },
+  { reason: "manager key field", pattern: /\bmanagerKey\s*:\s*(?:containsSecretMaterial|true|false|null|undefined)\b/u },
+  { reason: "manager key field", pattern: /\bmanagerKey\s*:\s*["'](?:manager-material|manager-private-material)["']/u },
+  { reason: "guardian secret field", pattern: /\bguardianSecret\s*:\s*(?:containsSecretMaterial|true|false|null|undefined)\b/u },
+  { reason: "guardian secret field", pattern: /\bguardianSecret\s*:\s*["']guardian-material["']/u },
+  {
+    reason: "verification code field",
+    pattern: /\bverificationCode["']?\s*[:=]\s*["'](?:TEST_ONLY_[A-Z0-9_]+|\[REDACTED\]|000000|123456|654321|918273)["']/u
+  },
+  {
+    reason: "wallet password field",
+    pattern: /\bwalletPassword["']?\s*:\s*["'](?:TEST_ONLY_[A-Z0-9_]+|wallet-password|test-wallet-password)["']/u
+  },
+  {
+    reason: "raw keystore field",
+    pattern: /\brawKeystore["']?\s*:\s*["'](?:\\?\{.*TEST_ONLY_[A-Z0-9_]+.*\}|provider-keystore|raw-keystore-secret|must-not-leak|should-not-pass|\[REDACTED\])["']/u
+  },
+  {
+    reason: "NyxID delegation token field",
+    pattern: /["']?(?:X[-_]NyxID[-_]Delegation[-_]Token|x-nyxid-delegation-token)["']?\s*[:=]\s*["'](?:TEST_ONLY_[A-Z0-9_]+|delegation-should-not-leak|delegation-token-should-not-render|delegation-secret|delegation-token|nyx-delegation)["']/u
+  },
+  {
+    reason: "provider secret field",
+    pattern: /\bproviderSecret["']?\s*:\s*["'](?:TEST_ONLY_[A-Z0-9_]+|event-provider-secret|must-not-leak|redact-me|\[REDACTED\])["']/u
+  },
+  { reason: "Postgres DSN credential", pattern: /postgres(?:ql)?:\/\/gateway_user:TEST_ONLY_DSN_PASSWORD@/u },
+  {
+    reason: "Postgres DSN credential",
+    pattern: /postgres(?:ql)?:\/\/gateway:(?:db-password-value|synthetic-password|synthetic-csv-password|synthetic-jsonl-password)@db[.](?:internal|invalid)\//u
+  },
+  { reason: "Postgres password field", pattern: /GATEWAY_POSTGRES_PASSWORD\s*:\s*["']TEST_ONLY_[A-Z0-9_]+["']/u },
+  { reason: "NyxID node registration token", pattern: /\bnyx_nreg_12345678\b/u },
+  { reason: "NyxID node auth token", pattern: /\bnyx_node_12345678\b/u },
+  {
+    reason: "raw 32-byte hex secret candidate",
+    pattern: /(?:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|9346d1f9f40ecdbd9e8a3e0954ca86e1b30852e3abe21b5d285003e8c4a6d7e7|45171014906803747607169e488392111bae28c6f53f413118078990716979f8)/u
+  },
+  {
+    reason: "personal filesystem path",
+    pattern: /\/Users\/(?:local-developer|csv-developer)\/workspace\/aelf-agent-gateway/u
+  },
+  { reason: "manager key field", pattern: /\bmanager_key["']?\s*:\s*["']manager-private-material["']/u },
+  { reason: "manager private field", pattern: /\bmanagerPrivate["']?\s*:\s*["']manager-private-material["']/u }
+];
 
 const textExtensions = new Set([
   ".csv",
@@ -58,7 +85,13 @@ const textExtensions = new Set([
   ".yml",
   ".md",
   ".txt",
-  ".log"
+  ".log",
+  ".ts",
+  ".mts",
+  ".cts",
+  ".js",
+  ".mjs",
+  ".cjs"
 ]);
 
 const forbiddenLinePatterns: ReadonlyArray<{ pattern: RegExp; reason: string }> = [
@@ -117,33 +150,82 @@ const allowedMissionArtifactFragments: ReadonlyArray<{ pattern: RegExp; reason: 
 
 export async function scanSecretLeaks(options: SecretScanOptions = {}): Promise<SecretScanFinding[]> {
   const rootDir = resolve(options.rootDir ?? process.cwd());
-  const includePaths = options.includePaths ?? defaultIncludePaths;
-  const files = await collectFiles(rootDir, includePaths);
+  const files = options.includePaths === undefined
+    ? await collectDefaultFiles(rootDir)
+    : await collectFiles(rootDir, options.includePaths);
   const findings: SecretScanFinding[] = [];
-  const scannedFiles = new Set<string>();
 
   for (const file of files) {
     const relativeFile = normalizePath(relative(rootDir, file));
-    scannedFiles.add(relativeFile);
-    if (allowedNegativeFixtures.has(relativeFile)) {
+    const content = await readBoundedText(file);
+    if (content === undefined) continue;
+    if (content === "oversized") {
+      findings.push({ file: relativeFile, line: 1, reason: "tracked text exceeds scan limit" });
       continue;
     }
-
-    const content = await readFile(file, "utf8");
-    findings.push(...scanText(relativeFile, content));
-  }
-
-  if (options.includePaths === undefined) {
-    const missionArtifactFiles = await collectFiles(rootDir, missionArtifactIncludePaths);
-    for (const file of missionArtifactFiles) {
-      const relativeFile = normalizePath(relative(rootDir, file));
-      if (scannedFiles.has(relativeFile)) continue;
-      const content = await readFile(file, "utf8");
-      findings.push(...scanText(relativeFile, content));
-    }
+    findings.push(...scanText(
+      relativeFile,
+      content,
+      isGeneratedCoordinationArtifact(relativeFile)
+        ? forbiddenLinePatterns
+        : [...forbiddenLinePatterns, ...forbiddenPrivacyPatterns]
+    ));
   }
 
   return findings;
+}
+
+async function collectDefaultFiles(rootDir: string): Promise<string[]> {
+  const gitMarker = await lstat(resolve(rootDir, ".git")).catch(() => undefined);
+  return gitMarker === undefined
+    ? await collectFiles(rootDir, ["."])
+    : await collectTrackedFiles(rootDir);
+}
+
+async function collectTrackedFiles(rootDir: string): Promise<string[]> {
+  const output = await new Promise<Buffer>((resolveOutput, reject) => {
+    execFile(
+      "git",
+      ["-C", rootDir, "ls-files", "-z"],
+      { encoding: "buffer", maxBuffer: maxTrackedManifestBytes },
+      (error, stdout) => {
+        if (error !== null) {
+          reject(new Error("secret-scan requires a readable git tracked-file manifest"));
+          return;
+        }
+        resolveOutput(Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout));
+      }
+    );
+  });
+
+  return output
+    .toString("utf8")
+    .split("\0")
+    .filter((path) => path.length > 0)
+    .map((path) => resolve(rootDir, path));
+}
+
+async function readBoundedText(path: string): Promise<string | "oversized" | undefined> {
+  const metadata = await lstat(path).catch(() => undefined);
+  if (metadata === undefined || !metadata.isFile()) {
+    return undefined;
+  }
+  const bytesToRead = Math.min(metadata.size, maxScannedFileBytes + 1);
+  const handle = await open(path, "r");
+  const content = Buffer.alloc(bytesToRead);
+  try {
+    await handle.read(content, 0, bytesToRead, 0);
+  } finally {
+    await handle.close();
+  }
+  if (content.includes(0)) return undefined;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(content);
+  } catch {
+    return undefined;
+  }
+  if (metadata.size > maxScannedFileBytes) return "oversized";
+  return content.toString("utf8");
 }
 
 async function collectFiles(rootDir: string, includePaths: readonly string[]): Promise<string[]> {
@@ -200,7 +282,17 @@ function scanText(
 
   lines.forEach((line, index) => {
     for (const { pattern, reason } of patterns) {
-      const candidateLine = removeAllowedMissionArtifactFragments(file, line, reason);
+      if (isSourceCode(file) && isStructuralFieldRule(reason) && !containsQuotedAssignedValue(line)) {
+        continue;
+      }
+      const candidateLine = removeSyntheticTestPlaceholderFragments(
+        file,
+        removeAllowedMissionArtifactFragments(file, line, reason),
+        reason
+      );
+      if (isAllowlistedPlaceholder(file, candidateLine, reason)) {
+        continue;
+      }
       if (pattern.test(candidateLine)) {
         findings.push({ file, line: index + 1, reason });
       }
@@ -208,6 +300,51 @@ function scanText(
   });
 
   return findings;
+}
+
+function isAllowlistedPlaceholder(file: string, line: string, reason: string): boolean {
+  if (file === ".gitleaks.toml") {
+    return true;
+  }
+  if (file === "scripts/secret-scan.ts") {
+    return true;
+  }
+  if (file.startsWith(".kittify/") && reason === "raw 32-byte hex secret candidate") {
+    return /(?:digest|sha256|hash)["']?\s*[:=]\s*["']?[a-f0-9]{64}/iu.test(line);
+  }
+  if (file === ".github/workflows/ci.yml" && reason === "Postgres DSN credential") {
+    return line.includes("postgresql://gateway:gateway@127.0.0.1:");
+  }
+  if (["README.md", "README_EN.md"].includes(file) && reason === "bearer credential") {
+    return line.includes("Bearer local-dev-token");
+  }
+  return false;
+}
+
+function removeSyntheticTestPlaceholderFragments(file: string, line: string, reason: string): string {
+  if (!file.startsWith("tests/")) return line;
+  return syntheticPlaceholderRules.reduce((candidate, rule) => {
+    if (rule.reason !== reason) return candidate;
+    let sanitized = candidate;
+    let previous: string;
+    do {
+      previous = sanitized;
+      sanitized = sanitized.replace(rule.pattern, "");
+    } while (sanitized !== previous);
+    return sanitized;
+  }, line);
+}
+
+function isSourceCode(file: string): boolean {
+  return /[.](?:[cm]?[jt]s)$/u.test(file);
+}
+
+function isStructuralFieldRule(reason: string): boolean {
+  return reason.endsWith(" field");
+}
+
+function containsQuotedAssignedValue(line: string): boolean {
+  return /[:=]\s*["'][^"'<>]{4,}["']/u.test(line);
 }
 
 function removeAllowedMissionArtifactFragments(file: string, line: string, reason: string): string {
@@ -230,6 +367,10 @@ function isTextFile(path: string): boolean {
 
 function normalizePath(path: string): string {
   return path.split("\\").join("/");
+}
+
+function isGeneratedCoordinationArtifact(path: string): boolean {
+  return path.endsWith("/analysis-report.md") || path.includes("/review-cycle-");
 }
 
 async function main(): Promise<void> {

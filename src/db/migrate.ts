@@ -15,7 +15,12 @@ import {
   databaseTableNames,
   postgresMigrationLedgerStatement,
   postgresV030SchemaMigrationStatements,
+  postgresV031ExternalApprovalMigrationStatements,
+  postgresV032ExternalApprovalFencingMigrationStatements,
+  postgresV033ApprovalProviderMigrationStatements,
   schemaMigrationStatements,
+  sqliteExternalApprovalDeliveriesTableSql,
+  sqliteExternalApprovalDeliveryIndexStatements,
   type DatabaseColumnDefinition
 } from "./schema.js";
 import {
@@ -27,7 +32,11 @@ import {
 const sqliteMigrationIds = [
   "0001_wp03_persistence_repositories",
   "0002_wp02_atomic_persistence_unit_of_work",
-  "0003_v030_domain_intent_metadata"
+  "0003_v030_domain_intent_metadata",
+  "0004_m11_external_approval_delivery",
+  "0005_m11_external_approval_poll_fencing",
+  "0006_m11_approval_provider_convergence",
+  "0007_m11_external_approval_constraint_convergence"
 ] as const;
 
 const postgresMigrationAdvisoryLockKey = [1095063108, 1463898704] as const;
@@ -44,6 +53,26 @@ const postgresSchemaMigrationPlan = [
     // The historical baseline markers shipped together; backfill them only after full v0.3 convergence succeeds.
     prerequisiteLedgerIds: ["0001_wp03_persistence_repositories", "0002_wp02_atomic_persistence_unit_of_work"],
     statements: postgresV030SchemaMigrationStatements
+  },
+  {
+    id: "0004_m11_external_approval_delivery",
+    prerequisiteLedgerIds: [],
+    statements: postgresV031ExternalApprovalMigrationStatements
+  },
+  {
+    id: "0005_m11_external_approval_poll_fencing",
+    prerequisiteLedgerIds: ["0004_m11_external_approval_delivery"],
+    statements: postgresV032ExternalApprovalFencingMigrationStatements
+  },
+  {
+    id: "0006_m11_approval_provider_convergence",
+    prerequisiteLedgerIds: ["0005_m11_external_approval_poll_fencing"],
+    statements: postgresV033ApprovalProviderMigrationStatements
+  },
+  {
+    id: "0007_m11_external_approval_constraint_convergence",
+    prerequisiteLedgerIds: ["0006_m11_approval_provider_convergence"],
+    statements: postgresV032ExternalApprovalFencingMigrationStatements
   }
 ] as const satisfies readonly PostgresSchemaMigration[];
 
@@ -72,6 +101,7 @@ export async function migrateDatabase(db: SqliteDatabase): Promise<void> {
     await ensureNftCollectionTargetWorkflowIndex(db);
     await ensureSqliteColumn(db, "audit_events", "approval_id", "TEXT");
     await db.exec("CREATE INDEX IF NOT EXISTS audit_events_approval_idx ON audit_events(approval_id)");
+    await migrateSqliteExternalApprovalDelivery(db);
 
     const appliedAt = new Date().toISOString();
     for (const migrationId of sqliteMigrationIds) {
@@ -87,6 +117,124 @@ export async function migrateDatabase(db: SqliteDatabase): Promise<void> {
   }
 
   await assertNoForbiddenSecretColumns(db);
+}
+
+async function migrateSqliteExternalApprovalDelivery(db: SqliteDatabase): Promise<void> {
+  await ensureSqliteColumn(db, "approval_events", "provider", "TEXT NOT NULL DEFAULT 'LOCAL' CHECK (provider IN ('LOCAL', 'NYXID'))");
+  await db.exec("UPDATE approval_events SET provider = 'LOCAL' WHERE provider IS NULL OR provider = ''");
+  const table = await db.get<{ sql: string | null }>(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'external_approval_deliveries'"
+  );
+  if (table === undefined) {
+    await db.exec(sqliteExternalApprovalDeliveriesTableSql);
+  } else if (!isCurrentSqliteExternalApprovalTable(table.sql)) {
+    await rebuildSqliteExternalApprovalDeliveryTable(db);
+  }
+  await ensureSqliteExternalApprovalDeliveryIndexes(db);
+}
+
+const sqliteExternalApprovalDeliveryColumns = [
+  "id",
+  "approval_id",
+  "tx_intent_id",
+  "owner_nyx_user_id",
+  "provider",
+  "subject_type",
+  "subject_id",
+  "authorization_hash",
+  "operation",
+  "payload_hash",
+  "projection_version",
+  "projection_json",
+  "projection_hash",
+  "tool_name",
+  "tool_call_id",
+  "status",
+  "nyx_request_id",
+  "external_expires_at",
+  "external_decision",
+  "external_decision_channel",
+  "external_decided_at",
+  "lease_owner",
+  "lease_expires_at",
+  "lease_version",
+  "attempt_count",
+  "next_attempt_at",
+  "last_error_code",
+  "last_http_status",
+  "last_checked_at",
+  "local_expires_at",
+  "created_at",
+  "updated_at"
+] as const;
+
+const sqliteExternalApprovalDeliveryIndexNames = [
+  "external_approval_deliveries_tx_intent_idx",
+  "external_approval_deliveries_nyx_request_idx",
+  "external_approval_deliveries_work_idx",
+  "external_approval_deliveries_owner_status_idx",
+  "external_approval_deliveries_poll_work_idx",
+  "external_approval_deliveries_owner_decision_idx"
+] as const;
+
+function isCurrentSqliteExternalApprovalTable(tableSql: string | null): boolean {
+  if (tableSql === null) {
+    return false;
+  }
+  const normalized = tableSql.replaceAll(/\s+/gu, " ").toLowerCase();
+  return [
+    "tx_intent_id text not null unique",
+    "authorization_hash not glob '*[^0-9a-f]*'",
+    "payload_hash not glob '*[^0-9a-f]*'",
+    "projection_hash not glob '*[^0-9a-f]*'",
+    "length(cast(projection_json as blob)) between 2 and 8192",
+    "lease_version integer not null default 0 check (lease_version >= 0)",
+    "external_decision = 'pending' and external_decided_at is null",
+    "external_decision = 'pending' or status = 'delivered'",
+    "last_http_status is null or last_http_status between 100 and 599"
+  ].every((marker) => normalized.includes(marker));
+}
+
+async function rebuildSqliteExternalApprovalDeliveryTable(db: SqliteDatabase): Promise<void> {
+  const legacyColumns = await db.all<Array<{ name: string }>>("PRAGMA table_info(external_approval_deliveries)");
+  const availableColumns = new Set(legacyColumns.map((column) => column.name));
+  const missingColumn = sqliteExternalApprovalDeliveryColumns.find(
+    (column) => column !== "lease_version" && !availableColumns.has(column)
+  );
+  if (missingColumn !== undefined) {
+    throw new Error(`Legacy external approval delivery table is missing required column: ${missingColumn}`);
+  }
+
+  for (const indexName of sqliteExternalApprovalDeliveryIndexNames) {
+    await db.exec(`DROP INDEX IF EXISTS ${indexName}`);
+  }
+  await db.exec("ALTER TABLE external_approval_deliveries RENAME TO external_approval_deliveries_v031");
+  await db.exec(sqliteExternalApprovalDeliveriesTableSql);
+  const selectColumns = sqliteExternalApprovalDeliveryColumns.map((column) =>
+    column === "lease_version" && !availableColumns.has(column) ? "0 AS lease_version" : column
+  );
+  await db.exec(
+    `INSERT INTO external_approval_deliveries (${sqliteExternalApprovalDeliveryColumns.join(", ")})
+     SELECT ${selectColumns.join(", ")} FROM external_approval_deliveries_v031`
+  );
+  await db.exec("DROP TABLE external_approval_deliveries_v031");
+}
+
+async function ensureSqliteExternalApprovalDeliveryIndexes(db: SqliteDatabase): Promise<void> {
+  const ownerDecisionColumns = await db.all<Array<{ name: string }>>(
+    "PRAGMA index_info(external_approval_deliveries_owner_decision_idx)"
+  );
+  const expectedOwnerDecisionColumns = ["owner_nyx_user_id", "external_decision", "updated_at"];
+  if (
+    ownerDecisionColumns.length > 0 &&
+    (ownerDecisionColumns.length !== expectedOwnerDecisionColumns.length ||
+      ownerDecisionColumns.some((column, index) => column.name !== expectedOwnerDecisionColumns[index]))
+  ) {
+    await db.exec("DROP INDEX external_approval_deliveries_owner_decision_idx");
+  }
+  for (const statement of sqliteExternalApprovalDeliveryIndexStatements) {
+    await db.exec(statement);
+  }
 }
 
 async function migrateSqliteDomainDispatchTable(db: SqliteDatabase): Promise<void> {

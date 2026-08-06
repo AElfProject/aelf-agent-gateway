@@ -2,684 +2,277 @@
   "mission_slug": "11-nyxid-mobile-approval-01KZ630N",
   "mission_number": "11",
   "mission_type": "software-dev",
-  "overall_verdict": "pass",
+  "overall_verdict": "pending",
   "criteria": [
     {
       "criterion_id": "FR-001",
-      "description": "Add an ApprovalProvider abstraction with nyxid and local implementations, separate from intent, signer, and dispatch services.",
+      "description": "Verify FR-001 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/contract/approval-provider-contract.test.ts",
-        "tests/security/nyxid-approval-boundary.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Provider port and architecture isolation are contract-checked."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-002",
-      "description": "GATEWAY_APPROVAL_PROVIDER accepts only nyxid or local and defaults to nyxid.",
+      "description": "Verify FR-002 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/unit/approval-provider-config.test.ts",
-        "src/config/approval-provider.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Absent setting selects NYXID; exact local/nyxid values only."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-003",
-      "description": "NyxID provider must use an operator-selected dedicated CLI profile directory and existing NyxID access/refresh session.",
+      "description": "Verify FR-003 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/unit/nyxid-approval-session.test.ts",
-        "tests/security/nyxid-approval-session-boundary.test.ts",
-        "docs/nyxid-mobile-approval-live-evidence.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Dedicated profile safety was also observed with sanitized permission results."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-004",
-      "description": "Access-token refresh must use NyxID's existing /api/v1/auth/refresh, rotate token files atomically, and serialize refresh attempts.",
+      "description": "Verify FR-004 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/unit/nyxid-approval-session.test.ts",
-        "docs/nyxid-mobile-approval-live-evidence.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Refresh and concurrent rotation are automated; operator confirmed a successful refresh."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-005",
-      "description": "Every NyxID-mode prepare must bind the authenticated Gateway owner to the profile token sub.",
+      "description": "Verify FR-005 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/unit/nyxid-approval-session.test.ts",
-        "tests/security/nyxid-approval-boundary.test.ts",
-        "docs/nyxid-mobile-approval-live-evidence.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Owner binding is fail-closed and a same-owner read-only check passed."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-006",
-      "description": "Intent, local approval, and external delivery row must be created/reused atomically.",
+      "description": "Verify FR-006 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/approval-atomicity.test.ts",
-        "tests/integration/external-approval-repository.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Intent, approval, and delivery atomicity are tested."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-007",
-      "description": "External delivery uses NyxID's existing POST /api/v1/approvals/requests without requiring any NyxID modification.",
+      "description": "Verify FR-007 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/provider-contract/nyxid-approval-client.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Pinned human-session create/read contract is exercised."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-008",
-      "description": "Nyx tool approvals must be per-request and bind tool_call_id to the exact persisted ApprovalSubject.subjectId; current governed writes use subjectType=TX_INTENT, subjectId=prepareId, and an authorizationHash computed from the subject, operation, immutable payload hash, projection version, and projection hash.",
+      "description": "Verify FR-008 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/contract/approval-provider-contract.test.ts",
-        "tests/unit/approval-projection.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Per-request subject and authorization binding are closed and immutable."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-009",
-      "description": "A per-operation allowlisted projector must build canonical mobile summaries from immutable stored data.",
+      "description": "Verify FR-009 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/unit/approval-projection.test.ts",
-        "tests/integration/approval-ui.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "All governed operation projections use allowlisted public evidence."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-010",
-      "description": "Memo/content, provider payload, arbitrary params, raw request body, guardian proof, verification code, auth headers, wallet secrets, and signed bytes must never be sent to NyxID.",
+      "description": "Verify FR-010 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/security/redaction.test.ts",
-        "tests/security/nyxid-approval-boundary.test.ts",
-        "pnpm secret:scan"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Forbidden outbound and observable fields are scanned."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-011",
-      "description": "External delivery must be durable, leased, retryable, and single-claim across SQLite/Postgres instances.",
+      "description": "Verify FR-011 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/nyxid-approval-delivery.test.ts",
-        "tests/integration/postgres-multi-instance-approval.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Leases, retries, and single claims are implemented; current real-Postgres rerun is tracked separately."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-012",
-      "description": "Recovery must reconcile the crash window after Nyx create and before local correlation persistence using exact owner plus tool_call_id.",
+      "description": "Verify FR-012 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/nyxid-approval-recovery.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Unique recovery and ambiguity quarantine are tested."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-013",
-      "description": "Successful external creation persists nyxRequestId, external expiry, last status, attempts, timestamps, and sanitized error class.",
+      "description": "Verify FR-013 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/external-approval-repository.test.ts",
-        "tests/security/nyxid-approval-boundary.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Correlation metadata is durable and sanitized."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-014",
-      "description": "Background polling must map Nyx pending, approved, rejected, and expired to monotonic local transitions.",
+      "description": "Verify FR-014 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/nyxid-approval-delivery.test.ts",
-        "tests/unit/external-approval-state.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Pending/approved/rejected/expired mapping is monotonic."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-015",
-      "description": "Every send must perform a bounded decision refresh before durable dispatch claim when its approval provider is NyxID.",
+      "description": "Verify FR-015 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/nyxid-approval-delivery.test.ts",
-        "tests/integration/dispatch-exactly-once.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Decision refresh precedes dispatch claim and negative paths avoid signing."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-016",
-      "description": "NyxID mode must reject local HTML/JSON approval decisions for Nyx-bound approvals.",
+      "description": "Verify FR-016 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/approval-ui.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Nyx-bound local decisions return APPROVAL_EXTERNALLY_MANAGED."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-017",
-      "description": "Local mode must preserve current approval behavior for approvals created under local provider binding.",
+      "description": "Verify FR-017 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/approval-ui.test.ts",
-        "tests/unit/approval-provider-config.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Explicit local mode remains compatible and stored provider binding wins."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-018",
-      "description": "Public approval responses may add optional provider, delivery status, external expiry, and safe approval URL fields without changing existing required fields.",
+      "description": "Verify FR-018 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/contract/openapi.test.ts",
-        "tests/integration/runtime-composition.test.ts",
-        "src/schemas/approval.ts",
-        "README.md",
-        "README_EN.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Production buildApp composition now projects optional provider, deliveryStatus, and externalExpiresAt; approvalUrl remains absent unless a safe Web Console URL is configured. This is automated remediation, not post-fix live proof."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-019",
-      "description": "All current governed write families must use the same provider boundary; partial coverage must not report ready.",
+      "description": "Verify FR-019 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/contract/nyxid-catalog.test.ts",
-        "tests/integration/operator-readiness.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Every governed projector is covered or readiness degrades."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-020",
-      "description": "Readiness and doctor must report Nyx API reachability, profile ownership, token refreshability, push settings/device, delivery worker, poller, and ambiguous counts.",
+      "description": "Verify FR-020 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/ops/nyxid-approval-doctor.test.ts",
-        "tests/integration/operator-readiness.test.ts",
-        "docs/nyxid-mobile-approval-live-evidence.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Sanitized exact candidate-plus-proxy doctor evidence passed all 9 checks with catalog 65 and ambiguity 0."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-021",
-      "description": "Nyx failures must use stable errors with Trace ID and retry guidance, without silent fallback.",
+      "description": "Verify FR-021 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/contract/approval-provider-contract.test.ts",
-        "tests/provider-contract/nyxid-approval-client.test.ts",
-        "README.md",
-        "README_EN.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Stable HTTP/retry errors and no silent fallback are documented and tested."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-022",
-      "description": "Audit must record provider, local/external approval IDs, decision channel, status and trace correlation without secret payloads.",
+      "description": "Verify FR-022 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/admin-audit.test.ts",
-        "tests/security/nyxid-approval-boundary.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Audit correlation is bounded and secret-redacted."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-023",
-      "description": "Existing send bodies remain {prepareId} with additionalProperties:false; no agent-provided approval summary is accepted.",
+      "description": "Verify FR-023 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/contract/openapi.test.ts",
-        "tests/contract/nyxid-catalog.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "All send contracts remain prepareId-only with no extra properties."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-024",
-      "description": "Existing exact NyxID catalog operation count and operation IDs remain unchanged unless generated documentation proves a compatibility-preserving reason.",
+      "description": "Verify FR-024 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "pnpm verify:catalog",
-        "pnpm docs:api:check",
-        "tests/contract/nyxid-catalog.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Exact 65-operation catalog is unchanged by approval integration."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-025",
-      "description": "Bilingual setup, migration, doctor, mobile acceptance, local fallback, incident and rollback documentation must ship with implementation.",
-      "proof_type": "code_review",
-      "evidence": [
-        "README.md",
-        "README_EN.md",
-        "docs/nyxid-aelf-gateway-operator-guide.md",
-        "docs/nyxid-mobile-approval-live-checklist.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Bilingual setup, migration, doctor, fallback, incident, acceptance, and rollback guidance is present."
+      "description": "Verify FR-025 is satisfied",
+      "proof_type": "automated_test",
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-026",
-      "description": "The emergency GATEWAY_WRITE_MODE guard must block every current mutation, including Awaken, DAO and NFT prepare/send routes.",
+      "description": "Verify FR-026 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/write-mode-completeness.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Emergency disabled mode blocks all current mutations while reads remain available."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-027",
-      "description": "Approval API and local UI summaries must use the same closed, operation-specific projection registry as Mobile delivery.",
+      "description": "Verify FR-027 is satisfied",
       "proof_type": "automated_test",
-      "evidence": [
-        "tests/unit/approval-projection.test.ts",
-        "tests/integration/approval-ui.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "API/UI/Mobile share the closed operation projection registry."
-    },
-    {
-      "criterion_id": "NFR-001",
-      "description": "Unauthorized signing must remain zero.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/nyxid-approval-delivery.test.ts",
-        "tests/integration/dispatch-exactly-once.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Negative approval paths assert zero unauthorized signing."
-    },
-    {
-      "criterion_id": "NFR-002",
-      "description": "Duplicate on-chain effect must remain zero.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/dispatch-exactly-once.test.ts",
-        "tests/failpoint/dispatch-crash-matrix.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Concurrency and crash replay preserve one on-chain effect."
-    },
-    {
-      "criterion_id": "NFR-003",
-      "description": "Approval correlation ambiguity must never be treated as approval.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/nyxid-approval-recovery.test.ts",
-        "tests/integration/operator-readiness.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Ambiguity never authorizes send."
-    },
-    {
-      "criterion_id": "NFR-004",
-      "description": "Secrets must remain absent from all observable surfaces.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "pnpm secret:scan",
-        "tests/security/redaction.test.ts",
-        "SECURITY.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Observable surfaces and changed documentation contain no forbidden material."
-    },
-    {
-      "criterion_id": "NFR-005",
-      "description": "External calls must be bounded.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/unit/approval-provider-config.test.ts",
-        "tests/provider-contract/nyxid-approval-client.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Timeout, polling, batch, recovery, and circuit settings are bounded."
-    },
-    {
-      "criterion_id": "NFR-006",
-      "description": "Mobile decision propagation must be timely under healthy conditions.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/nyxid-approval-delivery.test.ts",
-        "docs/nyxid-mobile-approval-live-evidence.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Automated propagation is covered; healthy controlled Mobile timing was not observed. The implementation criterion passes deterministic automated propagation and send-time refresh checks; the separate controlled Mobile timing observation remains BLOCKED_EXTERNAL and is not claimed as live proof."
-    },
-    {
-      "criterion_id": "NFR-007",
-      "description": "Token file mutation must be crash-safe.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/unit/nyxid-approval-session.test.ts",
-        "tests/security/nyxid-approval-session-boundary.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Token rotation is serialized, atomic, and permission-preserving."
-    },
-    {
-      "criterion_id": "NFR-008",
-      "description": "Provider failure must not impair reads.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/operator-readiness.test.ts",
-        "tests/integration/write-mode-completeness.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Provider degradation blocks writes without impairing reads."
-    },
-    {
-      "criterion_id": "NFR-009",
-      "description": "Owner isolation must apply to external IDs and status reads.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/security/nyxid-approval-boundary.test.ts",
-        "tests/integration/approval-ui.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Owner and external correlation isolation fail closed."
-    },
-    {
-      "criterion_id": "NFR-010",
-      "description": "New sensitive modules must meet strict coverage.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "pnpm test:coverage",
-        "pnpm verify:approval-coverage"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Post-remediation coverage passed: 86.39% lines, 80.63% branches, and all 5 sensitive modules satisfied the gate."
-    },
-    {
-      "criterion_id": "NFR-011",
-      "description": "Retry load must be controlled.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/runtime-composition.test.ts",
-        "tests/integration/postgres-approval-delivery.test.ts",
-        "pnpm smoke:approval-load"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Real-Postgres multi-instance and 1,000-row load gates passed with zero duplicates and zero unauthorized claims."
-    },
-    {
-      "criterion_id": "NFR-012",
-      "description": "Public behavior and docs must remain synchronized.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "pnpm docs:api:check",
-        "pnpm verify:completion",
-        "README.md",
-        "README_EN.md",
-        "docs/security-review.md",
-        "docs/completion-audit.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Public behavior and documentation are synchronized subject to final gate reconciliation."
-    },
-    {
-      "criterion_id": "C-001",
-      "description": "This mission may change only the aelf Agent Gateway repository; NyxID code, hosted API, mobile app and contracts remain unchanged.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "git diff --name-only"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "WP07 changes only Gateway documentation-owned paths."
-    },
-    {
-      "criterion_id": "C-002",
-      "description": "Existing governed writes retain prepare -> human approval -> send; send accepts only immutable prepareId.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/contract/openapi.test.ts",
-        "README.md",
-        "README_EN.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Prepare-human-decision-send remains explicit and send is prepareId-only."
-    },
-    {
-      "criterion_id": "C-003",
-      "description": "NyxID is a decision channel only and never receives wallet secrets, signer inputs or signed transaction bytes.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/security/nyxid-approval-boundary.test.ts",
-        "SECURITY.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "NyxID is decision-only and never receives signer material."
-    },
-    {
-      "criterion_id": "C-004",
-      "description": "The selected NyxID Tool Approval create endpoint requires a human access session; delegated, agent-key and service-account create are not assumed.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/provider-contract/nyxid-approval-client.test.ts",
-        "docs/nyxid-aelf-gateway-operator-guide.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Human access session is required; delegated create is not assumed."
-    },
-    {
-      "criterion_id": "C-005",
-      "description": "Initial NyxID mode supports one verified owner per local deployment and requires a dedicated CLI profile for that owner.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/unit/nyxid-approval-session.test.ts",
-        "docs/nyxid-mobile-approval-live-evidence.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "One verified owner and a dedicated profile are enforced."
-    },
-    {
-      "criterion_id": "C-006",
-      "description": "Approval mode is always per-request; grant or reusable authorization is forbidden for governed writes.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/contract/approval-provider-contract.test.ts"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Approval mode is per-request only."
-    },
-    {
-      "criterion_id": "C-007",
-      "description": "NyxID failure, missing Push readiness or unverifiable status must never silently fall back to local approval.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/nyxid-approval-delivery.test.ts",
-        "README.md",
-        "README_EN.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Failure, missing Push, and unknown status never trigger local fallback."
-    },
-    {
-      "criterion_id": "C-008",
-      "description": "Existing approvals retain the provider selected at creation; configuration changes apply only to new approvals.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/approval-ui.test.ts",
-        "docs/nyxid-aelf-gateway-operator-guide.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Stored provider binding controls existing approvals."
-    },
-    {
-      "criterion_id": "C-009",
-      "description": "Database changes are expand-only and preserve existing approval/audit/intent records during rollback.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "docs/nyxid-aelf-gateway-operator-guide.md",
-        "docs/security-review.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Rollback preserves expand-only approval, delivery, audit, and intent rows."
-    },
-    {
-      "criterion_id": "C-010",
-      "description": "No new NyxID management, token or generic tool operation is exposed in the agent-facing catalog.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/contract/nyxid-catalog.test.ts",
-        "pnpm verify:catalog"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "No Nyx management, token, approval, or generic operation is agent-facing."
-    },
-    {
-      "criterion_id": "C-011",
-      "description": "Mainnet write policy and existing per-domain feature flags remain unchanged by the approval-channel integration.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "tests/integration/write-mode-completeness.test.ts",
-        "docs/nyxid-mobile-approval-live-checklist.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Mainnet policy and domain flags are unchanged; no mainnet write occurred."
-    },
-    {
-      "criterion_id": "C-012",
-      "description": "Public documentation and test evidence contain only placeholders or sanitized public-chain identifiers.",
-      "proof_type": "automated_test",
-      "evidence": [
-        "pnpm secret:scan",
-        "docs/nyxid-mobile-approval-live-evidence.md"
-      ],
-      "pass_fail": "pass",
-      "verified_by": "codex",
-      "verified_at": "2026-08-06T00:40:00Z",
-      "notes": "Only placeholders and bounded sanitized observations are recorded."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     }
   ],
   "negative_invariants": []

@@ -2,13 +2,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ContractWriteProvider } from "../../src/adapters/contract-write-adapter.js";
+import { ContractWriteAdapter, type ContractWriteProvider } from "../../src/adapters/contract-write-adapter.js";
 import { buildApp } from "../../src/app.js";
 import { loadGatewayPolicyConfig } from "../../src/config/policy.js";
-import { closeDatabaseClient, type SqliteDatabase } from "../../src/db/client.js";
+import { closeDatabaseClient, createSqliteRepositoryBundle, type SqliteDatabase } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
+import { createApprovalDeliveryProjection } from "../../src/domain/approval-projection.js";
+import type { ApprovalProvider } from "../../src/domain/approval-provider.js";
 import type { PortkeyEoaProvider } from "../../src/adapters/portkey-eoa-adapter.js";
-import type { AelfContractWriteSender } from "../../src/services/contract-write-service.js";
+import type { NyxApprovalSession } from "../../src/adapters/nyxid-approval-session.js";
+import { ApprovalDeliveryService } from "../../src/services/approval-delivery-service.js";
+import { ContractWriteService, type AelfContractWriteSender } from "../../src/services/contract-write-service.js";
+import { DispatchService } from "../../src/services/dispatch-service.js";
+import { DomainIntentService } from "../../src/services/domain-intent-service.js";
 import type { AelfTransferSigner } from "../../src/services/transfer-service.js";
 import {
   providerWorkerProtocolVersion,
@@ -220,6 +226,140 @@ describe("HTTP integration boundary: contract write prepare approval send", () =
         })
       ])
     );
+  });
+
+  it("binds Nyx approval delivery to the exact contract write prepare", async () => {
+    const wallet = await createWallet(app);
+    const repositories = createSqliteRepositoryBundle(db);
+    const provider = testApprovalProvider("NYXID");
+    const events: string[] = [];
+    const session = {
+      getApprovalStatus: vi.fn(async () => {
+        events.push("refresh");
+        return { status: "approved" as const, expiresAt: "2030-01-01T00:05:00.000Z" };
+      })
+    } as unknown as NyxApprovalSession;
+    const decisionRefresher = new ApprovalDeliveryService({
+      repository: repositories.externalApprovalDeliveryRepository,
+      unitOfWork: repositories.unitOfWork,
+      session,
+      leaseOwner: "contract-send-refresh",
+      now: () => currentTime.getTime(),
+      jitter: () => 0,
+      config: { baseRetryDelayMs: 1_000, maxRetryDelayMs: 8_000, recoveryPages: 2, recoveryPageSize: 10 }
+    });
+    const dispatcher = new DispatchService({
+      unitOfWork: repositories.unitOfWork,
+      txIntentRepository: repositories.txIntentRepository,
+      approvalEventRepository: repositories.approvalEventRepository,
+      externalApprovalDeliveryRepository: repositories.externalApprovalDeliveryRepository,
+      approvalDecisionRefresher: decisionRefresher,
+      walletRepository: repositories.walletRepository,
+      txDispatchRepository: repositories.txDispatchRepository,
+      worker: dispatchWorker.rpc
+    }, {
+      now: () => currentTime,
+      onFailpoint: (point) => { if (point === "after-claim") events.push("claim"); }
+    });
+    const policy = loadGatewayPolicyConfig({
+      CONTRACT_WRITE_ENABLED: "true",
+      CONTRACT_ALLOWLIST_JSON: JSON.stringify([{
+        chainId: "AELF",
+        contractAddress,
+        methodName: "Transfer",
+        methodType: "write",
+        riskLevel: "HIGH",
+        paramsSchema: {
+          type: "object",
+          required: ["amount", "to"],
+          properties: { amount: { type: "string" }, to: { type: "string" } },
+          additionalProperties: false
+        }
+      }])
+    });
+    const service = new ContractWriteService(
+      policy,
+      repositories.walletRepository,
+      repositories.txIntentRepository,
+      new ContractWriteAdapter(policy, contractWriteProvider),
+      {
+        unitOfWork: repositories.unitOfWork,
+        domainIntentService: new DomainIntentService(repositories.unitOfWork, {
+          selectApprovalProvider: () => provider,
+          now: () => currentTime
+        }),
+        dispatchService: dispatcher,
+        now: () => currentTime,
+        approvalBaseUrl: "http://127.0.0.1:8787"
+      }
+    );
+    const prepared = await service.prepareAelfContractWrite(testIdentity(), {
+      fromWalletId: wallet.walletId,
+      chainId: "AELF",
+      contractAddress,
+      methodName: "Transfer",
+      params: { amount: "10", to: "ELF_RECEIVER_AELF" },
+      idempotencyKey: "idem-contract-nyx-binding"
+    });
+
+    await expect(repositories.approvalEventRepository.getById(prepared.approvalId ?? "")).resolves.toMatchObject({
+      provider: "NYXID",
+      channel: "NYXID",
+      txIntentId: prepared.prepareId
+    });
+    await expect(
+      repositories.externalApprovalDeliveryRepository.getByApproval(
+        aliceHeaders["x-nyxid-user-id"],
+        prepared.approvalId ?? ""
+      )
+    ).resolves.toMatchObject({
+      operation: "CONTRACT_WRITE",
+      subjectId: prepared.prepareId,
+      toolCallId: prepared.prepareId,
+      payloadHash: prepared.payloadHash,
+      status: "QUEUED"
+    });
+    const delivery = await repositories.externalApprovalDeliveryRepository.getByApproval(
+      aliceHeaders["x-nyxid-user-id"],
+      prepared.approvalId ?? ""
+    );
+    if (delivery === undefined) throw new Error("Contract Nyx delivery was not persisted");
+    const deliveryClaim = await repositories.externalApprovalDeliveryRepository.claim({
+      ownerNyxUserId: aliceHeaders["x-nyxid-user-id"],
+      deliveryId: delivery.id,
+      leaseOwner: "contract-delivery-worker",
+      leaseExpiresAt: "2030-01-01T00:00:30.000Z",
+      now: currentTime.toISOString()
+    });
+    if (deliveryClaim.outcome !== "CLAIMED") throw new Error("Contract Nyx delivery claim did not win");
+    await repositories.externalApprovalDeliveryRepository.markDelivered({
+      ownerNyxUserId: aliceHeaders["x-nyxid-user-id"],
+      deliveryId: delivery.id,
+      leaseOwner: "contract-delivery-worker",
+      leaseVersion: deliveryClaim.delivery.leaseVersion,
+      nyxRequestId: "nyx-contract-send",
+      externalExpiresAt: prepared.expiresAt,
+      checkedAt: currentTime.toISOString()
+    });
+
+    const concurrent = await Promise.all([
+      service.sendAelfContractWrite(testIdentity(), { prepareId: prepared.prepareId }),
+      service.sendAelfContractWrite(testIdentity(), { prepareId: prepared.prepareId })
+    ]);
+    const replay = await service.sendAelfContractWrite(testIdentity(), { prepareId: prepared.prepareId });
+
+    expect(concurrent.some((result) => result.status === "SENT" && result.txId === txId)).toBe(true);
+    expect(concurrent.every((result) => result.status === "SENT" || result.status === "SEND_IN_PROGRESS")).toBe(true);
+    expect(replay).toMatchObject({ status: "SENT", txId });
+    expect(events).toEqual(["refresh", "claim"]);
+    expect(session.getApprovalStatus).toHaveBeenCalledTimes(1);
+    expect(dispatchWorker.calls.filter((method) => method === "prepareDispatch")).toHaveLength(1);
+    expect(dispatchWorker.calls.filter((method) => method === "submitDispatch")).toHaveLength(1);
+    await expect(repositories.txDispatchRepository.getByOwner(
+      aliceHeaders["x-nyxid-user-id"],
+      prepared.prepareId
+    )).resolves.toMatchObject({ state: "SUBMITTED", txId });
+    decisionRefresher.dispose();
   });
 
   it("rejects already-sent transfer prepare ids on the contract write send route", async () => {
@@ -434,6 +574,33 @@ describe("HTTP integration boundary: contract write prepare approval send", () =
     });
   });
 });
+
+function testApprovalProvider(kind: "LOCAL" | "NYXID"): ApprovalProvider {
+  return {
+    kind,
+    async prepareDelivery(context) {
+      return createApprovalDeliveryProjection(context);
+    },
+    async refreshDecision() {
+      return { status: "PENDING", channel: "unknown" };
+    },
+    async readReadiness() {
+      return { kind, status: "ready", reasons: [] };
+    }
+  };
+}
+
+function testIdentity() {
+  return {
+    userId: aliceHeaders["x-nyxid-user-id"],
+    agentId: aliceHeaders["x-nyxid-agent-id"],
+    scopes: [],
+    roles: [],
+    isAdmin: false,
+    hasIdentityToken: true,
+    hasDelegationToken: true
+  };
+}
 
 async function openApp(policyOverrides: Record<string, string> = {}) {
   const nextApp = await buildApp({

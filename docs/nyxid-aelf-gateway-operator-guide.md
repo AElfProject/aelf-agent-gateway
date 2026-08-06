@@ -4,7 +4,7 @@
 
 This guide operates `aelf-agent-gateway` as the local/private signing boundary behind NyxID. NyxID exposes typed MCP tools from the Gateway OpenAPI document, while the Gateway keeps private keys, mnemonic material, wallet password values, raw keystore data, signer internals, and upstream credentials on the local host or private network.
 
-Mission 9 / v0.2.0 adds production JWT verification, a repository-owned Bun EOA/CA worker over an owner-only Unix socket, wallet provisioning, CA authorization sessions, concrete read providers, strict dual-chain routing, transactional persistence, and durable exactly-once dispatch. Mission 10 / v0.3.0 adds curated Awaken, TomorrowDAO, and eForest reads plus default-off governed writes through the same prepare/approval/send boundary. SQLite remains a development option; the production release gate uses real Postgres. Raw Portkey CA forward calls, raw CA recover/guardian tools, raw contract send, provider-native generic dispatch, bridge, mobile push approval, public dashboards, and unlimited approve remain forbidden or operator-gated capabilities.
+Mission 9 / v0.2.0 adds production JWT verification, a repository-owned Bun EOA/CA worker over an owner-only Unix socket, wallet provisioning, CA authorization sessions, concrete read providers, strict dual-chain routing, transactional persistence, and durable exactly-once dispatch. Mission 10 / v0.3.0 adds curated Awaken, TomorrowDAO, and eForest reads plus default-off governed writes through the same prepare/approval/send boundary. Mission 11 adds NyxID Tool Approval and Mobile Push as the default decision channel while preserving local signing and explicit send. SQLite remains a development option; the production release gate uses real Postgres. Raw Portkey CA forward calls, raw CA recover/guardian tools, raw contract send, provider-native generic dispatch, bridge, public dashboards, and unlimited approve remain forbidden or operator-gated capabilities.
 
 ## 1. Install And Verify
 
@@ -926,3 +926,157 @@ If any item is unavailable, record `BLOCKED_EXTERNAL` and the exact prerequisite
 4. 恢复最近一次 reviewed endpoint/contract/cap，或保持 provider disabled；以 read-only mode 重启并重新运行 doctor 与 operator readiness。
 5. Deny 未审批 preparation 或等待其过期；不得删除 wallet、intent、dispatch 或 evidence record。
 6. 已在链上确认的 approval 不会因 service rollback 消失。v0.3 的 65-operation Gateway catalog 不提供 standalone allowance-revoke operation。需要撤销时，operator 必须使用另行批准的 wallet/tool 在带外完成并监控该 external transaction；不得将其表述为 Gateway prepare/send action。
+
+## 14. NyxID Mobile Approval Operations / NyxID Mobile Approval 运维
+
+Mission 11 uses NyxID Tool Approval plus Mobile Push as the default human decision channel for approvals created after startup. NyxID records a decision only. The Gateway persists the immutable intent, refreshes the decision before dispatch claim, and keeps the signer and signed bytes local. An agent must still send the original `prepareId`; Mobile approval never signs, broadcasts, or sends automatically.
+
+Compatibility audit label: `mobile push approval`. In Mission 11 this is implemented as a private decision channel; controlled live write evidence remains operator-gated.
+
+Mission 11 默认让启动后新建的 approval 使用 NyxID Tool Approval + Mobile Push 作为人工决定通道。NyxID 只记录决定；Gateway 持久化 immutable intent，在 dispatch claim 前刷新决定，并把 signer 与 signed bytes 保留在本地。Agent 仍必须发送原始 `prepareId`；Mobile approval 不会自动签名、广播或 send。
+
+### 14.1 Dedicated Profile Setup / 专用 Profile 设置
+
+1. Use the installed NyxID human CLI to create or select a dedicated profile labeled `aelf-gateway-approval`. Do not reuse an agent key, service account, Credential Node credential, or another automation profile.
+2. Sign in interactively with the same human account whose verified identity owns Gateway requests. Confirm the CLI's current-user command succeeds and can refresh the access session; do not copy its output into evidence.
+3. Keep the profile in an owner-only directory. The directory must be owned by the Gateway process owner, mode `0700` or stricter, and not a symlink.
+4. `access_token`, `refresh_token`, `user_id`, and `base_url` must be same-owner regular files, not symlinks, with mode `0600` or stricter. Never show, copy, or diff their contents.
+5. Log into NyxID Mobile with the same account, enable Push, and register at least one device. Record only the bounded readiness result, never device metadata.
+6. Keep Credential Node, Gateway bearer/JWT identity, local wallet, Postgres, AELF/tDVV routing, and domain-provider setup from the earlier sections unchanged. The approval profile does not replace any of those boundaries.
+
+1. 使用已安装的 NyxID human CLI 创建或选择 label 为 `aelf-gateway-approval` 的专用 profile；不得复用 agent key、service account、Credential Node credential 或其他 automation profile。
+2. 使用与 Gateway request verified owner 相同的 human account 交互登录。确认 CLI current-user 命令成功且 access session 可刷新；不要把输出复制进 evidence。
+3. Profile 必须位于 owner-only directory：目录属于 Gateway process owner，权限 `0700` 或更严格，且不能是 symlink。
+4. `access_token`、`refresh_token`、`user_id`、`base_url` 必须是同 owner 的 regular file、非 symlink，权限 `0600` 或更严格；不得展示、复制或 diff 内容。
+5. 使用同一账号登录 NyxID Mobile，启用 Push 并注册至少一个 device；只记录 bounded readiness result，不记录 device metadata。
+6. 保持前述 Credential Node、Gateway bearer/JWT identity、本地 wallet、Postgres、AELF/tDVV routing 与 domain-provider 配置不变；approval profile 不替代任何既有 boundary。
+
+### 14.2 Configuration Contract / 配置契约
+
+| Variable | Default | Accepted bound and behavior |
+| --- | --- | --- |
+| `GATEWAY_APPROVAL_PROVIDER` | `nyxid` | Exact lowercase `nyxid` or `local`; unknown/blank values fail startup; no outage fallback |
+| `NYXID_APPROVAL_BASE_URL` | profile `base_url` | Absolute HTTPS, with loopback HTTP as the only development exception; credentials, query, and fragment are rejected |
+| `NYXID_APPROVAL_PROFILE_DIR` | current home + `.nyxid/profiles/aelf-gateway-approval` | Non-empty absolute path, at most 512 characters; filesystem safety is checked before use |
+| `NYXID_APPROVAL_REQUIRE_PUSH` | `true` | Exact `true` or `false`; when true, Push must be enabled and device count positive |
+| `NYXID_APPROVAL_TIMEOUT_MS` | `5000` | Inclusive `1000..15000` |
+| `NYXID_APPROVAL_POLL_INTERVAL_MS` | `5000` | Inclusive `1000..60000` |
+| `NYXID_APPROVAL_POLL_BATCH_SIZE` | `50` | Inclusive `1..100` |
+| `NYXID_APPROVAL_RECOVERY_PAGE_LIMIT` | `5` | Inclusive `1..20` |
+| `NYXID_APPROVAL_CIRCUIT_FAILURE_THRESHOLD` | `5` | Inclusive `1..50` |
+| `NYXID_APPROVAL_CIRCUIT_OPEN_MS` | `30000` | Inclusive `1000..300000` |
+
+Only the profile directory selector and optional provider base URL belong in approval-runtime environment configuration. `NYXID_APPROVAL_ACCESS_TOKEN`, `NYXID_APPROVAL_REFRESH_TOKEN`, `NYXID_APPROVAL_DEVICE_TOKEN`, `NYXID_APPROVAL_AUTHORIZATION`, profile content, profile JSON, and token-file content aliases are forbidden and fail startup. Use a placeholder absolute path such as `/srv/aelf-gateway/nyxid-approval-profile` in examples; never commit an operator's actual profile/home path.
+
+Approval runtime 环境配置只允许 profile directory selector 与可选 provider base URL。`NYXID_APPROVAL_ACCESS_TOKEN`、`NYXID_APPROVAL_REFRESH_TOKEN`、`NYXID_APPROVAL_DEVICE_TOKEN`、`NYXID_APPROVAL_AUTHORIZATION`、profile content、profile JSON 与 token-file content alias 都被禁止并会导致启动失败。示例使用 `/srv/aelf-gateway/nyxid-approval-profile` 这类绝对占位路径；不得提交 operator 的真实 profile/home path。
+
+The read-only doctor has a separate, optional runtime-readiness source contract:
+
+| Doctor variable | Default | Accepted bound and behavior |
+| --- | --- | --- |
+| `NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL` | unset | Preferred exact authenticated edge URL; path must end in `/admin/operator-readiness`; HTTPS except loopback HTTP |
+| `NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL` | unset | Legacy root-only URL; the doctor appends `admin/operator-readiness`; HTTPS except loopback HTTP |
+| `NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN` | unset | Target-edge bearer required with either URL; hosted Nyx proxy uses its short-lived caller token; trimmed length `8..4096`; never print it |
+| `NYXID_APPROVAL_DOCTOR_TIMEOUT_MS` | `5000` | Inclusive `1000..10000` |
+
+Configure exactly one URL source, never both. Exact URLs reject credentials, query, fragment, backslashes, braces/templates, encoded control/braces, and a path that lacks the fixed suffix; root URLs reject any non-root path. Redirects are not followed. A direct Gateway protected by JWT or trusted-user headers cannot derive admin identity from this bearer alone. In that deployment, use an authenticated edge/proxy that accepts the doctor bearer, injects the verified identity/delegation required by the Gateway, and exposes the exact fixed-suffix endpoint. The doctor never reads or emits identity/delegation JWTs. The legacy root source remains for a compatible authenticated edge or direct loopback development; do not describe bearer-only direct JWT/trusted-header access as production-ready.
+
+Read-only doctor 使用独立的可选 runtime-readiness source 契约：
+
+| Doctor 变量 | 默认值 | 合法边界与行为 |
+| --- | --- | --- |
+| `NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL` | 未设置 | 首选的 exact authenticated edge URL；path 必须以 `/admin/operator-readiness` 结尾；仅 HTTPS，loopback HTTP 除外 |
+| `NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL` | 未设置 | Legacy root-only URL；doctor 追加 `admin/operator-readiness`；仅 HTTPS，loopback HTTP 除外 |
+| `NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN` | 未设置 | 任一 URL 配置后必填的 target-edge bearer；hosted Nyx proxy 使用其短期 caller token；trim 后长度 `8..4096`；不得输出 |
+| `NYXID_APPROVAL_DOCTOR_TIMEOUT_MS` | `5000` | 闭区间 `1000..10000` |
+
+两个 URL source 必须且只能配置一个。Exact URL 拒绝 credential、query、fragment、backslash、brace/template、编码后的 control/brace，以及缺少固定 suffix 的 path；root URL 拒绝非 root path。Redirect 不会被跟随。JWT 或 trusted-user-header 保护的 direct Gateway 无法只凭该 bearer 推导 admin identity；此类部署必须使用 authenticated edge/proxy：它接收 doctor bearer、注入 Gateway 要求的 verified identity/delegation，并暴露带固定 suffix 的 exact endpoint。Doctor 不读取或输出 identity/delegation JWT。Legacy root source 只保留给兼容的 authenticated edge 或 direct loopback development；不得把 bearer-only direct JWT/trusted-header access 写成 production-ready。
+
+### 14.3 Startup And Readiness / 启动与 Readiness
+
+1. Keep `GATEWAY_WRITE_MODE=disabled`; stop accepting new prepares before changing provider configuration.
+2. Select `GATEWAY_APPROVAL_PROVIDER=nyxid`, configure the dedicated profile selector, and start the Mission 11 candidate on a private/loopback endpoint. Do not point the doctor at another repository build or an older candidate.
+3. Select the doctor source that matches the deployment. Prefer `NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL` for an authenticated proxy/edge path; use `NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL` only for a compatible root edge or direct loopback development. Inject the selected URL and `NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN` from local secret management without printing values. Never set both URL variables.
+   For a hosted proxy, construct or copy the exact readiness URL from the approved service slug route and verify the fixed suffix before use. Do not blindly reuse a service-list `proxy_url` UUID template: in the observed hosted environment that template returned `404`, while the verified slug-based exact endpoint succeeded. Keep the actual host, slug, URL, caller token, and node/service identifiers out of evidence.
+4. Run `pnpm doctor:nyxid-approval`; the command is read-only and performs only bounded profile reads and GET requests. A missing source reports runtime readiness unavailable; malformed/ambiguous source configuration fails closed.
+5. Require `PASS` for `CONFIG_PROVIDER`, `PROFILE_SAFETY`, `SESSION_REACHABILITY`, `OWNER_MATCH`, `PUSH_READY`, `RUNTIME_WORKER`, `RUNTIME_POLLER`, `CATALOG_COVERAGE`, and `AMBIGUITY`. The final report must be `ready` with exit `0`.
+6. In redacted operator readiness, verify the delivery worker and poller are current, catalog coverage is exactly 65 operations, queued/retry counts are bounded and draining, and ambiguity count is zero. Preserve only Trace correlation and bounded counts.
+7. Verify the local signer worker, transaction poller, Postgres, target chain routing, domain feature flags, wallet funding/authority, and rollback controls separately; approval readiness does not prove broadcast readiness.
+8. Enable a controlled write window only after every prerequisite is explicitly approved. If any check is `warn`/`fail`, the report is `degraded`, or the doctor exits `2`, leave writes disabled and keep read-only routes available.
+
+1. 保持 `GATEWAY_WRITE_MODE=disabled`；变更 provider 配置前停止接收新 prepare。
+2. 选择 `GATEWAY_APPROVAL_PROVIDER=nyxid`，配置专用 profile selector，并在 private/loopback endpoint 启动 Mission 11 candidate；不得把 doctor 指向其他 repo build 或旧 candidate。
+3. 按部署选择 doctor source：authenticated proxy/edge path 首选 `NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL`；`NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL` 只用于兼容的 root edge 或 direct loopback development。从 local secret management 注入选定 URL 与 `NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN`，不得输出值，也不得同时设置两个 URL 变量。
+   Hosted proxy 必须从已批准的 service slug route 构造或复制 exact readiness URL，并在使用前核对固定 suffix。不要盲用 service-list `proxy_url` UUID template：已观察的 hosted 环境中该 template 返回 `404`，而已验证的 slug-based exact endpoint 成功。Evidence 不得记录实际 host、slug、URL、caller token 或 node/service identifier。
+4. 运行 `pnpm doctor:nyxid-approval`；该命令严格只读，只执行 bounded profile read 与 GET。未配置 source 时报告 runtime readiness unavailable；source malformed/ambiguous 时 fail closed。
+5. `CONFIG_PROVIDER`、`PROFILE_SAFETY`、`SESSION_REACHABILITY`、`OWNER_MATCH`、`PUSH_READY`、`RUNTIME_WORKER`、`RUNTIME_POLLER`、`CATALOG_COVERAGE`、`AMBIGUITY` 必须全部 `PASS`，最终为 `ready`、exit `0`。
+6. 在脱敏 operator readiness 中确认 delivery worker/poller current、catalog coverage 精确为 65、queued/retry count bounded 且持续 drain、ambiguity 为零；只保留 Trace correlation 与 bounded count。
+7. 另行核验本地 signer worker、transaction poller、Postgres、target chain routing、domain feature flag、wallet funding/authority 与 rollback control；approval readiness 不等于 broadcast readiness。
+8. 只有全部 prerequisite 明确获批后才能开启 controlled write window。任何 check 为 `warn`/`fail`、report 为 `degraded` 或 doctor exit `2` 时，都必须保持 writes disabled，read-only route 继续可用。
+
+### 14.4 Normal Approval Flow / 正常 Approval 流程
+
+`GET /approvals/{approvalId}` may project optional `provider`, `deliveryStatus`, and `externalExpiresAt` from persisted delivery state. `approvalUrl` is independently optional: it is omitted when no validated Nyx Web Console URL is configured. Do not use its presence as a readiness signal and never construct a console URL from provider identifiers or templates.
+
+`GET /approvals/{approvalId}` 可以从持久化 delivery state 投影可选 `provider`、`deliveryStatus` 与 `externalExpiresAt`。`approvalUrl` 是独立可选字段：未配置且校验通过的 Nyx Web Console URL 时必须省略。不得把字段是否存在当作 readiness signal，也不得根据 provider identifier 或 template 自行拼接 console URL。
+
+1. Prepare exactly once with an owner-scoped idempotency key. Persist and retain the returned identifiers only in the private runtime; do not copy them into documentation or evidence.
+2. Review the Mobile projection: operation, chain, human amount/target evidence, fee/risk, expiry, and payload hash. Reject unexpected, missing, overlong, or raw provider fields.
+3. Approve or deny in Mobile. Treat this as authorization evidence only; it is not a transaction result.
+4. The same owner's agent submits only the original `{prepareId}` to the matching send route. A stale pending decision is refreshed before the dispatch claim.
+5. For a retry, reuse the same `prepareId`. `202 SEND_IN_PROGRESS` or the same public result is safe; never create a replacement intent to resolve uncertainty.
+
+1. 使用 owner-scoped idempotency key 只 prepare 一次。返回的 identifier 只保留在 private runtime，不能复制到文档或 evidence。
+2. 核对 Mobile projection 的 operation、chain、human amount/target evidence、fee/risk、expiry 与 payload hash；遇到 unexpected、missing、overlong 或 raw provider field 必须拒绝。
+3. 在 Mobile Approve 或 Deny。该动作只提供 authorization evidence，不是 transaction result。
+4. 同一 owner 的 agent 只向对应 send route 提交原始 `{prepareId}`；stale pending decision 会在 dispatch claim 前刷新。
+5. Retry 必须复用同一 `prepareId`。`202 SEND_IN_PROGRESS` 或同一 public result 是安全结果；不得创建 replacement intent 来消除不确定性。
+
+### 14.5 Explicit Local Fallback / 显式 Local Fallback
+
+There is no automatic fallback. Use this procedure only after a human decides that new approvals should use the local decision route:
+
+1. Set `GATEWAY_WRITE_MODE=disabled`, reject new prepare traffic, and announce the maintenance window.
+2. Let the delivery worker finish safe in-flight create/recovery/poll work. Drain or expire delivery leases and durable dispatch claims; quarantine `AMBIGUOUS`, unknown, or externally uncertain work instead of recreating it.
+3. Stop approval/delivery workers and the Gateway. Preserve the database, audit, Trace evidence, dedicated profile, encrypted journal, and all expand-only approval/delivery rows.
+4. Set `GATEWAY_APPROVAL_PROVIDER=local`, restart with writes still disabled, and verify local readiness plus owner isolation.
+5. Enable controlled writes. Only approvals created after this restart bind to `LOCAL`. Every existing Nyx-bound approval remains `NYXID`, rejects local HTML/JSON decisions, and must be completed, denied, expired, or quarantined under its stored provider.
+
+不存在 automatic fallback。只有 human 明确决定让之后的新 approval 使用 local decision route 时，才执行：
+
+1. 设置 `GATEWAY_WRITE_MODE=disabled`，拒绝新 prepare traffic，并公告 maintenance window。
+2. 让 delivery worker 完成安全的 in-flight create/recovery/poll；drain 或 expire delivery lease 与 durable dispatch claim。`AMBIGUOUS`、unknown 或 external uncertainty 必须 quarantine，不能重建。
+3. 停止 approval/delivery worker 与 Gateway；保留 database、audit、Trace evidence、专用 profile、encrypted journal 和全部 expand-only approval/delivery row。
+4. 设置 `GATEWAY_APPROVAL_PROVIDER=local`，保持 writes disabled 重启，并核验 local readiness 与 owner isolation。
+5. 再开启 controlled writes。只有重启后新建的 approval 绑定 `LOCAL`；已有 Nyx-bound approval 继续为 `NYXID`，拒绝 local HTML/JSON decision，且必须按其持久化 provider 完成、deny、expire 或 quarantine。
+
+### 14.6 Incident Playbooks / Incident 手册
+
+| Incident | Immediate containment | Recovery evidence and exit condition |
+| --- | --- | --- |
+| Session missing/expired/refresh failure | Disable writes; do not put tokens in env or copy the profile | Repair/re-login interactively; rerun doctor until session/owner/Push checks pass |
+| Push disabled/no device | Disable writes; do not bypass `NYXID_APPROVAL_REQUIRE_PUSH=true` | Same-account Mobile Push enabled, positive bounded device readiness, doctor pass |
+| Provider outage, timeout, open circuit, or protocol drift | Keep read-only routes up; stop new prepares/sends; preserve stable error and Trace evidence | Pinned read-only/provider contract passes and bounded probes recover; no raw upstream response retained |
+| Owner mismatch | Disable writes immediately; quarantine affected delivery; do not reveal either owner | Correct identity/profile binding and rerun doctor; never switch owner on an existing approval |
+| Stuck delivery/retry | Stop new prepares; inspect bounded queue/retry/lease state; allow only deterministic recovery | Unique exact correlation recovered or work remains quarantined; no replacement intent |
+| `AMBIGUOUS` correlation | Disable writes when authorization evidence is uncertain; preserve DB/audit/Trace | Human incident review outside the agent API; never choose a candidate by guess and never send |
+
+Every incident preserves DB, audit, Trace, and encrypted dispatch evidence. Never paste raw JSON, IDs, addresses, paths, DSNs, tokens, headers, device data, provider projections, signatures, or signed bytes into a ticket or checked-in evidence.
+
+每个 incident 都必须保留 DB、audit、Trace 与 encrypted dispatch evidence。不得把 raw JSON、ID、address、path、DSN、token、header、device data、provider projection、signature 或 signed bytes 粘贴到 ticket 或 checked-in evidence。
+
+### 14.7 Rollback / 回滚
+
+1. Disable writes and stop all new prepare/send traffic.
+2. Drain safe delivery leases and dispatch claims; quarantine uncertainty. Stop the delivery worker, approval poller, signer worker, then the Gateway.
+3. Preserve the dedicated profile, expand-only database rows, audit, Trace evidence, encrypted journal, and any terminal provider binding. Do not delete or reinterpret Nyx-bound approvals.
+4. Start the previous binary only in `local` plus read-only/disabled-write mode. Verify schema compatibility and read-only health before allowing any new local approval.
+5. Never run the old binary concurrently after any Nyx-bound row exists. It cannot safely own or reinterpret Mission 11 delivery state.
+6. Keep mainnet writes and multi-host sharing of one human profile outside this mission. A rollback drill or missing tDVV fixture never authorizes a mainnet substitute.
+
+1. Disable writes，并停止所有新 prepare/send traffic。
+2. Drain 安全的 delivery lease 与 dispatch claim；uncertainty 必须 quarantine。依次停止 delivery worker、approval poller、signer worker 与 Gateway。
+3. 保留专用 profile、expand-only database row、audit、Trace evidence、encrypted journal 与所有 terminal provider binding；不得删除或重解释 Nyx-bound approval。
+4. Previous binary 只能在 `local` + read-only/disabled-write mode 启动；允许任何新 local approval 前先核验 schema compatibility 与 read-only health。
+5. 一旦存在 Nyx-bound row，禁止 old binary 并发运行；它无法安全拥有或重解释 Mission 11 delivery state。
+6. Mainnet write 与多 host 共享一个 human profile 不在本 mission 范围内。Rollback drill 或缺失 tDVV fixture 绝不授权用 mainnet 替代。

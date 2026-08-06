@@ -1,13 +1,13 @@
 # Security Review: aelf Agent Gateway
 
 **Mission**: missions 2 through 8 plus `9-v0-2-0-production-closure-01KX5E57`
-**Scope**: production NyxID JWT/JWKS identity, repository-owned Bun worker, EOA/CA provisioning, CA authorization sessions, exactly-once dispatch, atomic SQLite/Postgres persistence, concrete read providers, strict dual-chain routing, emergency write-disable, secret redaction, operator recovery, and the existing governed wallet/read/admin surfaces.
+**Scope**: production NyxID JWT/JWKS identity, repository-owned Bun worker, EOA/CA provisioning, CA authorization sessions, NyxID Mobile Approval decision delivery, exactly-once dispatch, atomic SQLite/Postgres persistence, concrete read providers, strict dual-chain routing, emergency write-disable, secret redaction, operator recovery, and the existing governed wallet/read/admin surfaces.
 
 ## Verdict
 
-The 0.2.0 implementation is acceptable for a controlled live pilot after its external gates pass. The repository now has a governed Portkey SDK signer boundary through a long-running isolated worker, exact 38-operation catalog, verified production identity, atomic state transitions, durable single-dispatch recovery, concrete providers, and emergency write-disable. Automated security, provider, coverage, concurrency, crash-recovery, and real Postgres tests pass.
+The current implementation is acceptable for a controlled live pilot after its external gates pass. The repository now has a governed Portkey SDK signer boundary through a long-running isolated worker, exact 65-operation catalog, verified production identity, atomic state transitions, durable single-dispatch recovery, concrete providers, and emergency write-disable. The original 38-operation v0.2.0 catalog remains a compatibility subset rather than the current catalog size. Automated security, provider, coverage, concurrency, crash-recovery, and real Postgres tests pass.
 
-No wallet-secret blocker is known in the implemented path. Production release is nevertheless `blocked`, not `passed`: hosted NyxID JWT/delegation proof, funded tDVV EOA/CA/guardian/recover/contract drills, one controlled AELF EOA transfer, and the 48-hour observation have not run. CI does not claim those external outcomes. Mobile push approval, public/operator SaaS dashboard, cross-chain/eBridge, DEX, hardware wallet, MPC, and external signer daemon remain non-goals.
+No wallet-secret blocker is known in the implemented path. Production release is nevertheless `blocked`, not `passed`: the Mission 11 candidate runtime, controlled Mobile approve/deny/duplicate/restart drills, funded tDVV EOA/CA/guardian/recover/contract drills, one controlled AELF EOA transfer, and the observation windows have not all run. CI does not claim those external outcomes. NyxID Mobile Approval is implemented and automated-testable, but its controlled live write remains `BLOCKED_EXTERNAL`. Public/operator SaaS dashboard, cross-chain/eBridge, hardware wallet, MPC, and external signer daemon remain non-goals or separately governed work.
 
 ## Secret Exposure Review
 
@@ -290,9 +290,46 @@ Verdict: Pass.
 | AELF/tDVV wrong-chain routing | Distinct URLs and `AELF_NODE_ROUTING_MODE=strict`; deprecated single URL requires explicit legacy proxy mode | chain routing config and provider contract tests |
 | Provider outage or malicious payload | Concrete read adapters apply timeout, circuit breaker, schema normalization and secret rejection | provider contract tests and redaction suite |
 | Emergency unsafe writes | `GATEWAY_WRITE_MODE=disabled` blocks new write work; rollback drains `tx_dispatches` and preserves expand-only DB state | write-mode tests and Operator Guide |
-| Catalog privilege expansion | Exact allowlist of 38 operationIds, prepareId-only sends, forbidden raw/import/export/bridge/swap/DAO tools | OpenAPI and exact catalog contract tests |
+| Catalog privilege expansion | Exact allowlist of 65 operationIds, prepareId-only sends, and forbidden Nyx management/token/generic/signer tools | OpenAPI and exact catalog contract tests |
 
-North Star is `duplicate_onchain_effect_total = 0`. Release guardrails are `dispatch_unknown_total = 0`, exact catalog readiness `38/38`, and secret findings `0`. Local evidence satisfies the implementation gate; hosted/live evidence status is independently validated by `scripts/audit-original-plan.ts` and may not become `passed` merely because an evidence file exists.
+North Star is `duplicate_onchain_effect_total = 0`. Release guardrails are `dispatch_unknown_total = 0`, exact catalog readiness `65/65`, approval ambiguity `0`, unauthorized signer/broadcaster calls `0`, and secret findings `0`. Automated evidence and live evidence are independent; a file, fixture, or screenshot cannot promote an unexecuted live surface to `PASS`.
+
+## Mission 11 NyxID Mobile Approval Security Review
+
+### Boundary Verdict
+
+| Evidence class | Status | Security conclusion |
+| --- | --- | --- |
+| Provider/config/session/delivery/send automated contracts | `PASS` | Approved WP01-WP06 implementation keeps Nyx outside signer/dispatch internals, defaults new approvals to `NYXID`, preserves stored provider binding, and fails closed |
+| Doctor authenticated-edge boundary | `PASS` | Exact fixed-suffix or legacy root source is mutually exclusive and validation rejects redirects/credentials/query/fragment/templates; tests prove direct bearer-only JWT/trusted-header access fails while an identity-injecting proxy succeeds |
+| Read-only profile/session/owner/Push observation | `PASS` | Dedicated profile safety, refreshable human session, same-owner binding, and required Push were operator-verified with bounded sanitized results |
+| Candidate worker/poller/catalog/ambiguity doctor checks | `PASS` | Exact private candidate reached through hosted proxy/Credential Node routing; read-only doctor returned `ready`/exit `0`, all 9 checks passed, catalog was 65 and ambiguity was 0 |
+| Production approval projection remediation | `PASS` automated / live rerun `NOT_RUN` | Acceptance found the live candidate omitted optional delivery fields; approved `buildApp` composition and deletion-test regression now cover provider/status/expiry, private-correlation omission, and absent `approvalUrl` without a configured Web Console URL |
+| Controlled expiry fail-closed | `PASS` | Two delivered Nyx-bound prepares expired without a Mobile decision; original send returned `APPROVAL_EXPIRED`, no tx result, zero dispatch claims, and no signer/broadcaster effect |
+| Mobile approve/deny/duplicate/restart write scenarios | `BLOCKED_EXTERNAL` | No human decision completed and no on-chain tDVV write occurred; no signer/broadcaster success is claimed |
+| Mainnet and multi-host shared-profile scenarios | `NOT_RUN` | Forbidden/out of scope for this mission, not remediation paths |
+
+Overall Mission 11 security verdict: **automated boundary implemented; controlled live release remains `BLOCKED_EXTERNAL`**. This is not a production-ready or live-write pass.
+
+Compatibility audit label: `Mobile push approval`. It is implemented in Mission 11; only the controlled live acceptance is blocked.
+
+### Decision Channel And Signer Isolation
+
+- NyxID receives only a versioned, size-bounded, operation-specific public projection and returns a sanitized decision. It receives no wallet secret, signer input, raw transaction, signature, or signed bytes.
+- Mobile Approve changes authorization state only. The same verified owner must send the original `{prepareId}`; Gateway refreshes status before the durable dispatch claim, and only the local signer may sign.
+- Local HTML/JSON decisions return `APPROVAL_EXTERNALLY_MANAGED` for Nyx-bound approvals. Provider outage, invalid session, owner mismatch, missing Push, unknown/malformed status, expiry, and `AMBIGUOUS` never fall back to local.
+- Existing approvals retain persisted provider binding. An explicit switch to `local` applies only to approvals created afterward and cannot reinterpret a Nyx-bound row.
+
+### Sensitive Human Profile And Evidence
+
+- The dedicated human profile is owner-only local state. Directory and token/metadata file ownership, regular-file/no-symlink shape, and `0700`/`0600` permission bounds are verified before use.
+- Token values and profile contents are forbidden in environment aliases. Public responses may expose optional `provider`, delivery lifecycle status, and external expiry. A sanitized `approvalUrl` is exposed only when a validated Web Console URL is configured; otherwise it is omitted.
+- Evidence forbids personal paths, owner/approval/prepare/external-request IDs, addresses, DSNs, tokens, Authorization headers, device metadata, raw JSON, provider payloads/projections, signatures, and signed bytes.
+- Stable errors use the existing Trace ID envelope and omit raw upstream body, request URL/query, credentials, owner, and external request identifiers.
+
+### Fail-Closed Incident And Rollback
+
+Any uncertainty disables writes while preserving read-only health/docs/catalog access. Operators preserve database, audit, Trace, delivery leases, dispatch claims, and encrypted journal evidence; they never guess a correlation, create a replacement intent, or locally approve a Nyx-bound row. Rollback preserves expand-only data and the dedicated profile. A previous binary may start only in explicit local plus read-only/disabled-write mode and must never run concurrently after Nyx-bound rows exist.
 
 ## Operational Security Gates
 
@@ -330,5 +367,5 @@ The following must be separate governed missions before broader production use:
 1. Complete hosted NyxID JWT/delegation evidence when an operator account and Credential Node credentials are available.
 2. Complete funded tDVV EOA, CA, guardian, recover, contract, crash-injection, and 48-hour observation evidence.
 3. Complete AELF read coverage and one approved EOA tiny transfer. Mainnet CA/contract write is not a v0.2.0 pilot gate.
-4. Mobile push approval or public/operator dashboard, if needed beyond the local private Gateway UI.
+4. Public/operator dashboard, if needed beyond the local private Gateway and Mobile decision flow.
 5. Operator-gated cross-chain/eBridge, Awaken DEX, DAO/governance, hardware wallet, MPC, and external signer daemon evaluation.

@@ -6,15 +6,28 @@ import { join } from "node:path";
 import fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TomorrowDaoProviderConfig } from "../../src/config/domain-providers.js";
+import type { NyxApprovalSession } from "../../src/adapters/nyxid-approval-session.js";
+import {
+  providerWorkerProtocolVersion,
+  type PreparedDispatchResult,
+  type ProviderWorkerRpc,
+  type WorkerMethod,
+  type WorkerRequestFor,
+  type WorkerResponseFor
+} from "../../src/adapters/provider-worker-contract.js";
 import type { RepositoryBundle, StorageBackendConfig } from "../../src/db/client.js";
 import { bootstrapRepositoryBundle } from "../../src/db/migrate.js";
 import type { TxIntent, TxIntentRepository } from "../../src/db/repositories/tx-intent-repository.js";
 import type { TxIntentStatus } from "../../src/db/schema.js";
 import { canonicalizePublicJson, type PublicJsonObject } from "../../src/domain/domain-intent.js";
+import { createApprovalDeliveryProjection } from "../../src/domain/approval-projection.js";
+import type { ApprovalProvider } from "../../src/domain/approval-provider.js";
 import { registerErrorHandler } from "../../src/plugins/error-handler.js";
 import { registerTracePlugin } from "../../src/plugins/trace.js";
 import { registerDaoWriteRoutes } from "../../src/routes/dao-write.js";
 import { DomainIntentService } from "../../src/services/domain-intent-service.js";
+import { ApprovalDeliveryService } from "../../src/services/approval-delivery-service.js";
+import { DispatchService } from "../../src/services/dispatch-service.js";
 import {
   DaoWriteService,
   type DaoDecodedProposalInput,
@@ -77,6 +90,7 @@ describe("governed DAO prepare/send routes", () => {
   let tamperedRowExpiry: string | undefined;
   let derivedTreasuryContract: string;
   let lastPreparedProposal: DaoPreparedProposal | undefined;
+  let approvalProvider: ApprovalProvider;
 
   beforeEach(async () => {
     tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-dao-write-"));
@@ -93,7 +107,7 @@ describe("governed DAO prepare/send routes", () => {
       baseAddress: "A".repeat(48),
       aelfAddress: address("A", "AELF"),
       tdvvAddress: walletAddress,
-      storageRef: "worker://wallet/dao-eoa",
+      storageRef: "portkey-eoa://wallets/dao-eoa",
       active: true,
       createdAt: "2026-08-03T11:00:00.000Z"
     });
@@ -104,6 +118,7 @@ describe("governed DAO prepare/send routes", () => {
     tamperedRowExpiry = undefined;
     derivedTreasuryContract = allowedTarget;
     lastPreparedProposal = undefined;
+    approvalProvider = testApprovalProvider("LOCAL");
     voteContext = tokenBallotContext();
     contextReader = {
       getVoteContext: vi.fn(async () => voteContext)
@@ -155,7 +170,9 @@ describe("governed DAO prepare/send routes", () => {
     const service = new DaoWriteService(
       {
         config: daoConfig(),
-        domainIntentService: new DomainIntentService(bundle.unitOfWork),
+        domainIntentService: new DomainIntentService(bundle.unitOfWork, {
+          selectApprovalProvider: () => approvalProvider
+        }),
         txIntentRepository: guardedRepository,
         walletRepository: bundle.walletRepository,
         contextReader,
@@ -187,6 +204,98 @@ describe("governed DAO prepare/send routes", () => {
     await app.close();
     await bundle.close();
     await rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("binds Nyx approval delivery to the exact DAO proposal prepare", async () => {
+    approvalProvider = testApprovalProvider("NYXID");
+    now = new Date();
+    const response = await prepareTransfer("idem-dao-nyx-binding", {
+      expiry: new Date(now.getTime() + 4 * 60_000).toISOString()
+    });
+
+    expect(response.statusCode, response.body).toBe(200);
+    const body = response.json() as Record<string, any>;
+    await expect(bundle.approvalEventRepository.getById(body.approvalId)).resolves.toMatchObject({
+      provider: "NYXID",
+      channel: "NYXID",
+      txIntentId: body.prepareId
+    });
+    const delivery = await bundle.externalApprovalDeliveryRepository.getByApproval(ownerId, body.approvalId);
+    expect(delivery).toMatchObject({
+      operation: "DAO_PROPOSAL_CREATE",
+      subjectId: body.prepareId,
+      toolCallId: body.prepareId,
+      payloadHash: body.preview.payloadHash,
+      status: "QUEUED"
+    });
+    if (delivery === undefined) throw new Error("DAO Nyx delivery was not persisted");
+    const deliveryClaim = await bundle.externalApprovalDeliveryRepository.claim({
+      ownerNyxUserId: ownerId,
+      deliveryId: delivery.id,
+      leaseOwner: "dao-delivery-worker",
+      leaseExpiresAt: new Date(now.getTime() + 30_000).toISOString(),
+      now: now.toISOString()
+    });
+    if (deliveryClaim.outcome !== "CLAIMED") throw new Error("DAO Nyx delivery claim did not win");
+    await bundle.externalApprovalDeliveryRepository.markDelivered({
+      ownerNyxUserId: ownerId,
+      deliveryId: delivery.id,
+      leaseOwner: "dao-delivery-worker",
+      leaseVersion: deliveryClaim.delivery.leaseVersion,
+      nyxRequestId: "nyx-dao-send",
+      externalExpiresAt: body.expiresAt,
+      checkedAt: now.toISOString()
+    });
+    const events: string[] = [];
+    const session = {
+      getApprovalStatus: vi.fn(async () => {
+        events.push("refresh");
+        return { status: "approved" as const, expiresAt: body.expiresAt };
+      })
+    } as unknown as NyxApprovalSession;
+    const decisionRefresher = new ApprovalDeliveryService({
+      repository: bundle.externalApprovalDeliveryRepository,
+      unitOfWork: bundle.unitOfWork,
+      session,
+      leaseOwner: "dao-send-refresh",
+      now: () => now.getTime(),
+      jitter: () => 0,
+      config: { baseRetryDelayMs: 1_000, maxRetryDelayMs: 8_000, recoveryPages: 2, recoveryPageSize: 10 }
+    });
+    const worker = createNyxDispatchWorker("c".repeat(64));
+    const dispatcher = new DispatchService({
+      unitOfWork: bundle.unitOfWork,
+      txIntentRepository: bundle.txIntentRepository,
+      approvalEventRepository: bundle.approvalEventRepository,
+      externalApprovalDeliveryRepository: bundle.externalApprovalDeliveryRepository,
+      approvalDecisionRefresher: decisionRefresher,
+      walletRepository: bundle.walletRepository,
+      txDispatchRepository: bundle.txDispatchRepository,
+      worker: worker.rpc
+    }, {
+      now: () => now,
+      onFailpoint: (point) => { if (point === "after-claim") events.push("claim"); }
+    });
+    sender.dispatch = dispatcher.dispatch.bind(dispatcher);
+
+    const concurrent = await Promise.all([
+      app.inject({ method: "POST", url: "/dao/proposals/send", payload: { prepareId: body.prepareId } }),
+      app.inject({ method: "POST", url: "/dao/proposals/send", payload: { prepareId: body.prepareId } })
+    ]);
+    const replay = await app.inject({
+      method: "POST",
+      url: "/dao/proposals/send",
+      payload: { prepareId: body.prepareId }
+    });
+
+    expect(concurrent.some((result) => result.json().status === "SENT")).toBe(true);
+    expect(concurrent.every((result) => ["SENT", "SEND_IN_PROGRESS"].includes(result.json().status))).toBe(true);
+    expect(replay.json()).toMatchObject({ status: "SENT", txId: "c".repeat(64) });
+    expect(events).toEqual(["refresh", "claim"]);
+    expect(session.getApprovalStatus).toHaveBeenCalledTimes(1);
+    expect(worker.calls.filter((method) => method === "prepareDispatch")).toHaveLength(1);
+    expect(worker.calls.filter((method) => method === "submitDispatch")).toHaveLength(1);
+    decisionRefresher.dispose();
   });
 
   it("prepares an ABI-faithful transfer proposal and resolves an identical replay", async () => {
@@ -847,6 +956,85 @@ describe("governed DAO prepare/send routes", () => {
     return await app.inject({ method: "POST", url: "/dao/proposals/send", payload: { prepareId } });
   }
 });
+
+function testApprovalProvider(kind: "LOCAL" | "NYXID"): ApprovalProvider {
+  return {
+    kind,
+    async prepareDelivery(context) {
+      return createApprovalDeliveryProjection(context);
+    },
+    async refreshDecision() {
+      return { status: "PENDING", channel: "unknown" };
+    },
+    async readReadiness() {
+      return { kind, status: "ready", reasons: [] };
+    }
+  };
+}
+
+function createNyxDispatchWorker(txId: string): { rpc: ProviderWorkerRpc; calls: WorkerMethod[] } {
+  const calls: WorkerMethod[] = [];
+  const records = new Map<string, PreparedDispatchResult>();
+  const rpc: ProviderWorkerRpc = {
+    request: vi.fn(async <M extends WorkerMethod>(request: WorkerRequestFor<M>): Promise<WorkerResponseFor<M>> => {
+      calls.push(request.method);
+      if (request.method === "prepareDispatch") {
+        const payload = request.payload as { dispatchRef: string; prepareId: string; payloadHash: string };
+        const prepared = records.get(payload.prepareId) ?? {
+          dispatchRef: payload.dispatchRef,
+          prepareId: payload.prepareId,
+          payloadHash: payload.payloadHash,
+          txId,
+          signedDigest: "d".repeat(64),
+          state: "SIGNED" as const
+        };
+        records.set(payload.prepareId, prepared);
+        return workerSuccess(request, prepared);
+      }
+      if (request.method === "getDispatch") {
+        const dispatchRef = (request.payload as { dispatchRef: string }).dispatchRef;
+        const prepared = Array.from(records.values()).find((record) => record.dispatchRef === dispatchRef);
+        return prepared === undefined
+          ? workerFailure(request, "DISPATCH_NOT_FOUND")
+          : workerSuccess(request, prepared);
+      }
+      if (request.method === "submitDispatch") {
+        const prepared = records.get((request.payload as { prepareId: string }).prepareId);
+        return prepared === undefined
+          ? workerFailure(request, "DISPATCH_NOT_FOUND")
+          : workerSuccess(request, {
+              dispatchRef: prepared.dispatchRef,
+              txId: prepared.txId,
+              signedDigest: prepared.signedDigest,
+              state: "SUBMITTED"
+            });
+      }
+      return workerFailure(request, "METHOD_NOT_SUPPORTED");
+    }) as ProviderWorkerRpc["request"]
+  };
+  return { rpc, calls };
+}
+
+function workerSuccess<M extends WorkerMethod>(request: WorkerRequestFor<M>, result: unknown): WorkerResponseFor<M> {
+  return {
+    version: providerWorkerProtocolVersion,
+    requestId: request.requestId,
+    ok: true,
+    result
+  } as WorkerResponseFor<M>;
+}
+
+function workerFailure<M extends WorkerMethod>(
+  request: WorkerRequestFor<M>,
+  code: "DISPATCH_NOT_FOUND" | "METHOD_NOT_SUPPORTED"
+): WorkerResponseFor<M> {
+  return {
+    version: providerWorkerProtocolVersion,
+    requestId: request.requestId,
+    ok: false,
+    error: { code, message: "Dispatch worker request failed", retriable: false }
+  } as WorkerResponseFor<M>;
+}
 
 function proposalBasicInfo() {
   return {

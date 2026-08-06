@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { GatewayWriteMode } from "../config/write-mode.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 
-const guardedMutationRoutes = new Set([
+export const guardedMutationRouteKeys = Object.freeze([
   "POST /wallets",
   "POST /wallets/:walletId/active",
   "POST /ca/auth/sessions",
@@ -17,8 +17,26 @@ const guardedMutationRoutes = new Set([
   "POST /ca/guardians/prepare",
   "POST /ca/guardians/send",
   "POST /approvals/:approvalId",
-  "POST /approvals/:approvalId/decision"
-]);
+  "POST /approvals/:approvalId/decision",
+  "POST /defi/awaken/swaps/prepare",
+  "POST /defi/awaken/swaps/send",
+  "POST /dao/proposals/prepare",
+  "POST /dao/proposals/send",
+  "POST /dao/votes/prepare",
+  "POST /dao/votes/send",
+  "POST /nfts/collections/prepare",
+  "POST /nfts/collections/send",
+  "POST /nfts/items/prepare",
+  "POST /nfts/items/send",
+  "POST /nfts/listings/prepare",
+  "POST /nfts/listings/send",
+  "POST /nfts/purchases/prepare",
+  "POST /nfts/purchases/send",
+  "POST /nfts/transfers/prepare",
+  "POST /nfts/transfers/send"
+] as const);
+
+const guardedMutationRoutes: ReadonlySet<string> = new Set(guardedMutationRouteKeys);
 
 export async function registerWriteModePlugin(
   app: FastifyInstance,

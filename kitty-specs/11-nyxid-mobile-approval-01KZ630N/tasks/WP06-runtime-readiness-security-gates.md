@@ -347,4 +347,3 @@ Run from the repository root on the assigned WP workspace. Create one implementa
 - 2026-08-05T23:59:02Z – codex – shell_pid=82955 – Live remediation 200223e: production approval route now projects persisted Nyx delivery state; focused/full/build/lint/secret scan green; deletion test confirmed
 - 2026-08-05T23:59:17Z – codex – shell_pid=82955 – Started review via action command
 - 2026-08-06T00:00:18Z – codex – shell_pid=82955 – Started review via action command
-- 2026-08-06T00:04:01Z – user – shell_pid=82955 – Review passed: cycle-5 confirms production buildApp wires externalApprovalDeliveryRepository into ApprovalService; the black-box runtime regression fails under wiring deletion and passes after restoration; focused, build, lint, full suite, and secret scan are green; no API/auth/security or stale approvalUrl regressions.

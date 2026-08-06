@@ -13,7 +13,7 @@ import { AelfAddressError, resolveAelfAddressForChain } from "../domain/address.
 import { RiskPolicy } from "../domain/risk-policy.js";
 import type { TxIntent, TxIntentRepository } from "../db/repositories/tx-intent-repository.js";
 import type { WalletProfile, WalletProfileRepository } from "../db/repositories/wallet-profile-repository.js";
-import type { GatewayUnitOfWork } from "../db/unit-of-work.js";
+import { AtomicPersistenceError, type GatewayUnitOfWork } from "../db/unit-of-work.js";
 import type { ChainId, RiskLevel, TxIntentStatus } from "../db/schema.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 import {
@@ -21,6 +21,7 @@ import {
   mapAtomicPersistenceError,
   type DispatchPublicResult
 } from "./dispatch-service.js";
+import { buildSafeApprovalHistoryUrl, DomainIntentService } from "./domain-intent-service.js";
 import type { NyxIdentityContext } from "./nyx-identity-service.js";
 import { normalizePrepareIdempotencyKey } from "./prepare-idempotency.js";
 import { SpendHistoryService } from "./spend-history-service.js";
@@ -120,6 +121,7 @@ export interface TransferServiceOptions {
   spendHistoryService?: SpendHistoryService;
   feeEstimator?: TransferFeeEstimator;
   unitOfWork?: GatewayUnitOfWork;
+  domainIntentService?: DomainIntentService;
   dispatchService?: DispatchService;
   now?: () => Date;
   approvalBaseUrl?: string;
@@ -203,6 +205,21 @@ export class TransferService {
     await this.assertSufficientBalance(payload);
     const estimatedFee = await this.feeEstimator.estimateTransferFee(payload);
     const payloadHash = computeTransferPayloadHash(payload);
+    const replay = await this.txIntentRepository.findByIdempotencyKey(ownerNyxUserId, idempotencyKey);
+    if (replay !== undefined) {
+      if (
+        replay.operation !== "TRANSFER" ||
+        replay.walletId !== wallet.id ||
+        replay.chainId !== chainId ||
+        replay.fromAddress !== fromAddress ||
+        replay.toAddress !== toAddress ||
+        replay.payloadHash !== payloadHash ||
+        replay.approvalId === null
+      ) {
+        throw idempotencyPayloadMismatch();
+      }
+      return toTransferIntentPublic(replay, this.buildApprovalUrl(replay.approvalId));
+    }
 
     const now = this.now();
     const expiresAt = new Date(now.getTime() + riskDecision.approvalTtlSeconds * 1_000);
@@ -210,7 +227,7 @@ export class TransferService {
     const approvalId = `appr_${randomUUID()}`;
     let persisted: { intent: TxIntent; approval: { id: string } };
     try {
-      persisted = await this.requireUnitOfWork().createIntentWithApproval({
+      persisted = await this.requireDomainIntentService().persistPreparedIntent({
         intent: {
           id: intentId,
           ownerNyxUserId,
@@ -236,13 +253,31 @@ export class TransferService {
           id: approvalId,
           txIntentId: intentId,
           approverNyxUserId: ownerNyxUserId,
-          channel: "LOCAL",
           status: "PENDING",
           expiresAt,
           createdAt: now
+        },
+        projectionEvidence: {
+          from: fromAddress,
+          to: toAddress,
+          symbol,
+          humanAmount: payload.humanAmount,
+          estimatedFee: `${estimatedFee.amount} ${estimatedFee.symbol}`
         }
       });
     } catch (error) {
+      if (error instanceof AtomicPersistenceError && error.code === "ATOMIC_STATE_CONFLICT") {
+        const existing = await this.txIntentRepository.findByIdempotencyKey(ownerNyxUserId, idempotencyKey);
+        if (
+          existing !== undefined &&
+          existing.operation === "TRANSFER" &&
+          existing.walletId === wallet.id &&
+          existing.chainId === chainId &&
+          existing.payloadHash === payloadHash
+        ) {
+          return toTransferIntentPublic(existing, this.buildApprovalUrl(existing.approvalId));
+        }
+      }
       throw mapAtomicPersistenceError(error);
     }
 
@@ -305,12 +340,15 @@ export class TransferService {
       return undefined;
     }
 
-    const baseUrl = this.options.approvalBaseUrl?.replace(/\/+$/u, "") ?? "";
-    return `${baseUrl}/approvals/${approvalId}`;
+    return buildSafeApprovalHistoryUrl(this.options.approvalBaseUrl, approvalId);
   }
 
   private now(): Date {
     return this.options.now?.() ?? new Date();
+  }
+
+  private requireDomainIntentService(): DomainIntentService {
+    return this.options.domainIntentService ?? new DomainIntentService(this.requireUnitOfWork());
   }
 
   private async assertAdvancedApprovalPolicyAllowed(input: AdvancedApprovalPolicyInput): Promise<void> {
@@ -342,6 +380,13 @@ export class TransferService {
     }
     return this.options.dispatchService;
   }
+}
+
+function idempotencyPayloadMismatch(): GatewayHttpError {
+  return mapAtomicPersistenceError(new AtomicPersistenceError(
+    "IDEMPOTENCY_PAYLOAD_MISMATCH",
+    "Idempotency key is bound to a different immutable transfer"
+  ));
 }
 
 function toSpendHistoryInput(input: AdvancedApprovalPolicyInput) {

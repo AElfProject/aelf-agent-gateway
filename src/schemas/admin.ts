@@ -109,6 +109,7 @@ export const operatorReadinessResponseSchema = {
     "storage",
     "audit",
     "approvals",
+    "approvalProvider",
     "poller",
     "catalog",
     "writeMode",
@@ -304,6 +305,94 @@ export const operatorReadinessResponseSchema = {
         expiredCount: { type: "integer", minimum: 0 },
         terminalCount: { type: "integer", minimum: 0 },
         errorCode: { type: "string", enum: ["APPROVAL_READINESS_UNAVAILABLE"] }
+      },
+      additionalProperties: false
+    },
+    approvalProvider: {
+      type: "object",
+      required: [
+        "provider",
+        "status",
+        "readOnlyReady",
+        "writeReady",
+        "session",
+        "push",
+        "worker",
+        "poller",
+        "queue",
+        "remediationCodes"
+      ],
+      properties: {
+        provider: { type: "string", enum: ["LOCAL", "NYXID"] },
+        status: { type: "string", enum: ["ready", "degraded"] },
+        readOnlyReady: { type: "boolean", const: true },
+        writeReady: { type: "boolean" },
+        session: {
+          type: "object",
+          required: ["status", "ownerMatch"],
+          properties: {
+            status: { type: "string", enum: ["ready", "degraded", "disabled", "unknown"] },
+            ownerMatch: { type: "string", enum: ["disabled", "unknown", "verified", "mismatch"] }
+          },
+          additionalProperties: false
+        },
+        push: {
+          type: "object",
+          required: ["required", "status", "deviceRegistered"],
+          properties: {
+            required: { type: "boolean" },
+            status: { type: "string", enum: ["ready", "degraded", "disabled", "unknown"] },
+            deviceRegistered: { type: "boolean" }
+          },
+          additionalProperties: false
+        },
+        worker: {
+          type: "object",
+          required: ["status"],
+          properties: {
+            status: { type: "string", enum: ["ready", "degraded", "disabled"] }
+          },
+          additionalProperties: false
+        },
+        poller: {
+          type: "object",
+          required: ["status", "freshness"],
+          properties: {
+            status: { type: "string", enum: ["ready", "degraded", "disabled"] },
+            freshness: { type: "string", enum: ["disabled", "unknown", "fresh", "stale"] }
+          },
+          additionalProperties: false
+        },
+        queue: {
+          type: "object",
+          required: ["status", "queued", "retry", "ambiguous"],
+          properties: {
+            status: { type: "string", enum: ["ready", "degraded", "unavailable"] },
+            queued: { type: "integer", minimum: 0, maximum: 1000000 },
+            retry: { type: "integer", minimum: 0, maximum: 1000000 },
+            ambiguous: { type: "integer", minimum: 0, maximum: 1000000 }
+          },
+          additionalProperties: false
+        },
+        lastSuccessAgeSeconds: { type: "integer", minimum: 0, maximum: 1000000 },
+        remediationCodes: {
+          type: "array",
+          uniqueItems: true,
+          maxItems: 8,
+          items: {
+            type: "string",
+            enum: [
+              "APPROVAL_SESSION_REQUIRED",
+              "APPROVAL_OWNER_MISMATCH",
+              "APPROVAL_PUSH_NOT_READY",
+              "APPROVAL_WORKER_STOPPED",
+              "APPROVAL_POLLER_STALE",
+              "APPROVAL_PROVIDER_UNAVAILABLE",
+              "APPROVAL_DELIVERY_AMBIGUOUS",
+              "APPROVAL_PROJECTOR_COVERAGE_INCOMPLETE"
+            ]
+          }
+        }
       },
       additionalProperties: false
     },

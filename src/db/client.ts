@@ -7,6 +7,7 @@ import {
   createApprovalEventRepository,
   type ApprovalEventRepository
 } from "./repositories/approval-event-repository.js";
+import { createExternalApprovalDeliveryRepository, type ExternalApprovalDeliveryRepository } from "./repositories/external-approval-delivery-repository.js";
 import { createAuditEventRepository, type AuditEventRepository } from "./repositories/audit-event-repository.js";
 import {
   createCaAuthSessionRepository,
@@ -87,6 +88,7 @@ export interface RepositoryBundle {
   walletRepository: WalletProfileRepository;
   txIntentRepository: TxIntentRepository;
   approvalEventRepository: ApprovalEventRepository;
+  externalApprovalDeliveryRepository: ExternalApprovalDeliveryRepository;
   auditEventRepository: AuditEventRepository;
   walletProvisionRepository: WalletProvisionRepository;
   caAuthSessionRepository: CaAuthSessionRepository;
@@ -207,6 +209,7 @@ export function createSqliteRepositoryBundle(
     walletRepository: connectionGate(createWalletProfileRepository(db)),
     txIntentRepository: connectionGate(createTxIntentRepository(db)),
     approvalEventRepository: connectionGate(createApprovalEventRepository(db)),
+    externalApprovalDeliveryRepository: connectionGate(createExternalApprovalDeliveryRepository(db)),
     auditEventRepository: connectionGate(createAuditEventRepository(db)),
     walletProvisionRepository: connectionGate(createWalletProvisionRepository(db)),
     caAuthSessionRepository: connectionGate(createCaAuthSessionRepository(db)),

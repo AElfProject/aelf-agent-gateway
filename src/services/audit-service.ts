@@ -7,7 +7,11 @@ import type {
   AuditEventRepository
 } from "../db/repositories/audit-event-repository.js";
 import type { ChainId, RiskLevel } from "../db/schema.js";
-import { hashRedactedPayload, redactSecrets } from "../domain/secret-redaction.js";
+import {
+  containsSecretMaterial,
+  hashRedactedPayload,
+  redactSecrets
+} from "../domain/secret-redaction.js";
 
 export type AuditStatus = "SUCCESS" | "FAILURE";
 
@@ -106,6 +110,17 @@ export interface AuditPersistenceController {
   flush(): Promise<void>;
 }
 
+export interface ApprovalRuntimeAuditInput {
+  traceId: string;
+  provider: "NYXID" | "LOCAL";
+  localCorrelation: string;
+  externalCorrelation?: string | null;
+  correlationClass: "TX_INTENT" | "WORKFLOW";
+  decisionChannel: "mobile_push" | "web_console" | "unknown";
+  decisionStatus: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "FAILED";
+  eventTime: string;
+}
+
 declare module "fastify" {
   interface FastifyInstance {
     auditService: AuditService;
@@ -125,8 +140,9 @@ export function createInMemoryAuditService(): AuditService {
 
   return {
     record(input) {
+      const safeInput = sanitizeAuditInput(input);
       const event: AuditEventStored = {
-        ...input,
+        ...safeInput,
         id: `aud_${cryptoSafeId(events.length + 1)}`,
         createdAt: new Date().toISOString()
       };
@@ -162,22 +178,23 @@ export function createRepositoryAuditService(
 
   return {
     async record(input) {
+      const safeInput = sanitizeAuditInput(input);
       const event = await repository.create({
         id: options.idFactory?.() ?? createSortableAuditId(sequence++),
-        traceId: input.traceId,
-        operationId: input.operationId,
-        status: input.status,
+        traceId: safeInput.traceId,
+        operationId: safeInput.operationId,
+        status: safeInput.status,
         createdAt: options.now?.() ?? new Date(),
-        nyxUserId: input.nyxUserId ?? null,
-        agentId: input.agentId ?? null,
-        requestHash: input.requestHash ?? null,
-        responseHash: input.responseHash ?? null,
-        walletId: input.walletId ?? null,
-        chainId: toChainId(input.chainId),
-        approvalId: input.approvalId ?? null,
-        txId: input.txId ?? null,
-        riskLevel: toRiskLevel(input.riskLevel),
-        errorCode: input.errorCode ?? null
+        nyxUserId: safeInput.nyxUserId ?? null,
+        agentId: safeInput.agentId ?? null,
+        requestHash: safeInput.requestHash ?? null,
+        responseHash: safeInput.responseHash ?? null,
+        walletId: safeInput.walletId ?? null,
+        chainId: toChainId(safeInput.chainId),
+        approvalId: safeInput.approvalId ?? null,
+        txId: safeInput.txId ?? null,
+        riskLevel: toRiskLevel(safeInput.riskLevel),
+        errorCode: safeInput.errorCode ?? null
       });
 
       return toStoredAuditEvent(event);
@@ -193,6 +210,57 @@ export function createRepositoryAuditService(
       return records.map(toDashboardAuditEvent);
     }
   };
+}
+
+export async function recordApprovalRuntimeAudit(
+  service: AuditService,
+  input: ApprovalRuntimeAuditInput
+): Promise<AuditEventStored> {
+  const eventTime = normalizeApprovalEventTime(input.eventTime);
+  const channel = input.decisionChannel.toUpperCase();
+  const status = input.decisionStatus;
+  const event: AuditEventInput = {
+    traceId: input.traceId,
+    operationId: "syncNyxApprovalDecision",
+    requestHash: hashRedactedPayload({
+      provider: input.provider,
+      correlationClass: input.correlationClass,
+      localCorrelation: input.localCorrelation
+    }),
+    responseHash: hashRedactedPayload({
+      provider: input.provider,
+      correlationClass: input.correlationClass,
+      externalCorrelation: input.externalCorrelation ?? "none",
+      decisionChannel: channel,
+      decisionStatus: status,
+      eventTime
+    }),
+    status: status === "FAILED" ? "FAILURE" : "SUCCESS",
+    errorCode: `${input.provider}:${channel}:${status}`
+  };
+  assertFinalAuditRedaction(event);
+  return await service.record(event);
+}
+
+function normalizeApprovalEventTime(value: string): string {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) {
+    throw new Error("Approval runtime audit event time is invalid");
+  }
+  return new Date(timestamp).toISOString();
+}
+
+function assertFinalAuditRedaction(input: AuditEventInput): void {
+  const {
+    requestHash: _requestHash,
+    responseHash: _responseHash,
+    txId: _txId,
+    ...inspectable
+  } = input;
+  const redacted = redactSecrets(inspectable);
+  if (containsSecretMaterial(redacted)) {
+    throw new Error("Audit event failed the final redaction guard");
+  }
 }
 
 export async function listAuditDashboardEvents(
@@ -347,6 +415,61 @@ function toStoredAuditEvent(event: AuditEvent): AuditEventStored {
 
 export function registerAuditService(app: FastifyInstance, service: AuditService): void {
   app.decorate("auditService", service);
+}
+
+function sanitizeAuditInput(input: AuditEventInput): AuditEventInput {
+  const redacted = redactSecrets({
+    traceId: input.traceId,
+    operationId: input.operationId,
+    status: input.status,
+    nyxUserId: input.nyxUserId,
+    agentId: input.agentId,
+    requestHash: input.requestHash,
+    responseHash: input.responseHash,
+    walletId: input.walletId,
+    chainId: input.chainId,
+    approvalId: input.approvalId,
+    txId: input.txId,
+    riskLevel: input.riskLevel,
+    errorCode: input.errorCode
+  }) as AuditEventInput;
+  const safe: AuditEventInput = {
+    traceId: boundedAuditText(redacted.traceId, 256),
+    operationId: boundedAuditText(redacted.operationId, 120),
+    status: redacted.status === "SUCCESS" ? "SUCCESS" : "FAILURE"
+  };
+  assignIfPresent(safe, "nyxUserId", optionalAuditText(redacted.nyxUserId, 256));
+  assignIfPresent(safe, "agentId", optionalAuditText(redacted.agentId, 256));
+  assignIfPresent(safe, "requestHash", optionalAuditHash(redacted.requestHash));
+  assignIfPresent(safe, "responseHash", optionalAuditHash(redacted.responseHash));
+  assignIfPresent(safe, "walletId", optionalAuditText(redacted.walletId, 128));
+  assignIfPresent(safe, "chainId", optionalAuditText(redacted.chainId, 16));
+  assignIfPresent(safe, "approvalId", optionalAuditText(redacted.approvalId, 256));
+  assignIfPresent(safe, "txId", optionalAuditText(redacted.txId, 256));
+  assignIfPresent(safe, "riskLevel", optionalAuditText(redacted.riskLevel, 32));
+  assignIfPresent(safe, "errorCode", optionalAuditErrorCode(redacted.errorCode));
+  assertFinalAuditRedaction(safe);
+  return safe;
+}
+
+function boundedAuditText(value: string, maxLength: number): string {
+  if (typeof value !== "string" || value.length === 0 || value.length > maxLength) {
+    return "[REDACTED]";
+  }
+  return value;
+}
+
+function optionalAuditText(value: string | undefined, maxLength: number): string | undefined {
+  return value === undefined ? undefined : boundedAuditText(value, maxLength);
+}
+
+function optionalAuditHash(value: string | undefined): string | undefined {
+  return value !== undefined && /^[a-f0-9]{64}$/iu.test(value) ? value : undefined;
+}
+
+function optionalAuditErrorCode(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  return /^[A-Z0-9_:.-]{1,120}$/u.test(value) ? value : "[REDACTED]";
 }
 
 export function registerAuditHooks(app: FastifyInstance): void {

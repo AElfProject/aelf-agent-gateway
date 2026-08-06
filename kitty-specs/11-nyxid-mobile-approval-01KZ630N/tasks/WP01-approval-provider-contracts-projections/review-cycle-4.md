@@ -1,11 +1,11 @@
 ---
 affected_files:
-  - src/config/approval-provider.ts
-  - src/domain/approval-provider.ts
-  - src/domain/approval-projection.ts
-  - tests/unit/approval-provider-config.test.ts
-  - tests/unit/approval-projection.test.ts
-  - tests/contract/approval-provider-contract.test.ts
+  - path: src/config/approval-provider.ts
+  - path: src/domain/approval-provider.ts
+  - path: src/domain/approval-projection.ts
+  - path: tests/unit/approval-provider-config.test.ts
+  - path: tests/unit/approval-projection.test.ts
+  - path: tests/contract/approval-provider-contract.test.ts
 cycle_number: 4
 mission_slug: 11-nyxid-mobile-approval-01KZ630N
 reproduction_command: pnpm exec vitest run tests/unit/approval-provider-config.test.ts tests/unit/approval-projection.test.ts tests/contract/approval-provider-contract.test.ts

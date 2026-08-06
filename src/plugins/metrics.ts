@@ -27,6 +27,26 @@ export interface GatewayMetrics {
   snapshot(): GatewayMetricsSnapshot;
 }
 
+export type ApprovalRuntimeOutcome =
+  | "DELIVERED"
+  | "RECOVERED"
+  | "PENDING"
+  | "APPROVED"
+  | "REJECTED"
+  | "EXPIRED"
+  | "RETRY_SCHEDULED"
+  | "AMBIGUOUS"
+  | "FAILED_TERMINAL"
+  | "CONTENDED"
+  | "SKIPPED";
+
+export interface ApprovalRuntimeMetrics {
+  recordDeliveryOutcome(outcome: ApprovalRuntimeOutcome): void;
+  recordDecisionOutcome(outcome: ApprovalRuntimeOutcome, propagationMs?: number): void;
+  recordSessionRefresh(outcome: "success" | "failure" | "skipped"): void;
+  recordProviderError(error: unknown): void;
+}
+
 declare module "fastify" {
   interface FastifyInstance {
     metrics: GatewayMetrics;
@@ -180,12 +200,77 @@ export async function registerMetricsPlugin(app: FastifyInstance): Promise<void>
   );
 }
 
-function createInMemoryGatewayMetrics(): GatewayMetrics {
+interface MetricPolicy {
+  readonly kind: "counter" | "duration";
+  readonly labels: Readonly<Record<string, readonly string[] | RegExp>>;
+}
+
+const metricPolicies: Readonly<Record<string, MetricPolicy>> = {
+  gateway_http_requests_total: {
+    kind: "counter",
+    labels: {
+      method: ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"],
+      route: /^\/[A-Za-z0-9_{}./:-]{0,180}$/u,
+      status: /^[1-5][0-9]{2}$/u,
+      statusClass: /^[1-5]xx$/u,
+      outcome: ["failure", "success"]
+    }
+  },
+  gateway_operation_total: {
+    kind: "counter",
+    labels: {
+      operation: /^(?:[A-Za-z][A-Za-z0-9]{0,119}|unmatched)$/u,
+      category: /^(?:[a-z][a-z0-9_]{0,63}|other)$/u,
+      outcome: ["failure", "success"]
+    }
+  },
+  gateway_request_duration_ms: {
+    kind: "duration",
+    labels: {
+      operation: /^(?:[A-Za-z][A-Za-z0-9]{0,119}|unmatched)$/u,
+      outcome: ["failure", "success"]
+    }
+  },
+  gateway_policy_denied_total: {
+    kind: "counter",
+    labels: { code: ["POLICY_DENIED"] }
+  },
+  gateway_provider_unavailable_total: {
+    kind: "counter",
+    labels: { code: [...providerUnavailableCodes] }
+  },
+  approval_delivery_attempt_total: {
+    kind: "counter",
+    labels: { outcome: ["delivered", "recovered", "retry", "failed", "ambiguous", "contended", "skipped"] }
+  },
+  approval_decision_sync_total: {
+    kind: "counter",
+    labels: { status: ["pending", "approved", "rejected", "expired", "retry", "failed", "contended", "skipped"] }
+  },
+  approval_ambiguous_total: { kind: "counter", labels: {} },
+  approval_session_refresh_total: {
+    kind: "counter",
+    labels: { outcome: ["success", "failure", "skipped"] }
+  },
+  approval_provider_error_total: {
+    kind: "counter",
+    labels: {
+      class: ["unavailable", "unauthorized", "owner_mismatch", "push_not_ready", "protocol", "ambiguous", "other"]
+    }
+  },
+  approval_decision_propagation_ms: {
+    kind: "duration",
+    labels: { status: ["approved", "rejected", "expired"] }
+  }
+};
+
+export function createInMemoryGatewayMetrics(): GatewayMetrics {
   const counters = new Map<string, GatewayMetricPoint>();
   const durations = new Map<string, GatewayDurationMetricPoint>();
 
   return {
     incrementCounter(name, labels, amount = 1) {
+      assertMetricInput(name, "counter", labels);
       const key = metricKey(name, labels);
       const existing = counters.get(key);
 
@@ -198,6 +283,7 @@ function createInMemoryGatewayMetrics(): GatewayMetrics {
     },
 
     observeDuration(name, labels, durationMs) {
+      assertMetricInput(name, "duration", labels);
       const key = metricKey(name, labels);
       const normalizedDuration = Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : 0;
       const existing = durations.get(key);
@@ -237,6 +323,107 @@ function createInMemoryGatewayMetrics(): GatewayMetrics {
   };
 }
 
+export function createApprovalRuntimeMetrics(metrics: () => GatewayMetrics): ApprovalRuntimeMetrics {
+  return {
+    recordDeliveryOutcome(outcome) {
+      metrics().incrementCounter("approval_delivery_attempt_total", {
+        outcome: deliveryMetricOutcome(outcome)
+      });
+      if (outcome === "AMBIGUOUS") {
+        metrics().incrementCounter("approval_ambiguous_total", {});
+      }
+    },
+    recordDecisionOutcome(outcome, propagationMs) {
+      const status = decisionMetricStatus(outcome);
+      metrics().incrementCounter("approval_decision_sync_total", { status });
+      if (
+        propagationMs !== undefined &&
+        (status === "approved" || status === "rejected" || status === "expired")
+      ) {
+        metrics().observeDuration("approval_decision_propagation_ms", { status }, propagationMs);
+      }
+    },
+    recordSessionRefresh(outcome) {
+      metrics().incrementCounter("approval_session_refresh_total", { outcome });
+    },
+    recordProviderError(error) {
+      metrics().incrementCounter("approval_provider_error_total", {
+        class: classifyApprovalProviderError(error)
+      });
+    }
+  };
+}
+
+function deliveryMetricOutcome(outcome: ApprovalRuntimeOutcome): string {
+  switch (outcome) {
+    case "DELIVERED": return "delivered";
+    case "RECOVERED": return "recovered";
+    case "RETRY_SCHEDULED": return "retry";
+    case "AMBIGUOUS": return "ambiguous";
+    case "CONTENDED": return "contended";
+    case "SKIPPED": return "skipped";
+    default: return "failed";
+  }
+}
+
+function decisionMetricStatus(outcome: ApprovalRuntimeOutcome): string {
+  switch (outcome) {
+    case "PENDING": return "pending";
+    case "APPROVED": return "approved";
+    case "REJECTED": return "rejected";
+    case "EXPIRED": return "expired";
+    case "RETRY_SCHEDULED": return "retry";
+    case "CONTENDED": return "contended";
+    case "SKIPPED": return "skipped";
+    default: return "failed";
+  }
+}
+
+function classifyApprovalProviderError(error: unknown): string {
+  const code = error !== null && typeof error === "object" && "code" in error
+    ? String((error as { code?: unknown }).code)
+    : "";
+  if (code.includes("UNAVAILABLE")) return "unavailable";
+  if (code === "APPROVAL_SESSION_REQUIRED") return "unauthorized";
+  if (code.includes("OWNER_MISMATCH")) return "owner_mismatch";
+  if (code.includes("PUSH_NOT_READY")) return "push_not_ready";
+  if (code.includes("AMBIGUOUS")) return "ambiguous";
+  if (/(?:MALFORMED|MISMATCH|PROTOCOL)/u.test(code)) return "protocol";
+  switch (code) {
+    case "APPROVAL_SESSION_UNAUTHORIZED": return "unauthorized";
+    default: return "other";
+  }
+}
+
+function assertMetricInput(
+  name: string,
+  kind: MetricPolicy["kind"],
+  labels: Record<string, string>
+): void {
+  const policy = metricPolicies[name];
+  if (policy === undefined || policy.kind !== kind) {
+    throw new Error("Metric name or kind is not allowlisted");
+  }
+  const expectedKeys = Object.keys(policy.labels).sort();
+  const actualKeys = Object.keys(labels).sort();
+  if (JSON.stringify(actualKeys) !== JSON.stringify(expectedKeys)) {
+    throw new Error("metric labels do not match the allowlisted schema");
+  }
+  for (const key of expectedKeys) {
+    const value = labels[key];
+    const validator = policy.labels[key];
+    if (value === undefined || validator === undefined) {
+      throw new Error("metric labels do not match the allowlisted schema");
+    }
+    const allowed = validator instanceof RegExp
+      ? validator.test(value)
+      : validator.includes(value);
+    if (!allowed) {
+      throw new Error("metric labels do not match the allowlisted schema");
+    }
+  }
+}
+
 function metricKey(name: string, labels: Record<string, string>): string {
   return JSON.stringify({ name, labels: normalizeLabels(labels) });
 }
@@ -255,11 +442,11 @@ function readOperationId(request: FastifyRequest): string {
     }
   }
 
-  return `${request.method}:${request.url}`;
+  return "unmatched";
 }
 
 function readRoutePath(request: FastifyRequest): string {
-  return request.routeOptions.url ?? request.url;
+  return request.routeOptions.url ?? "/unmatched";
 }
 
 function extractErrorCode(payload: unknown): string | undefined {

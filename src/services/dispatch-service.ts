@@ -22,12 +22,21 @@ import {
 import type { TxDispatch, TxDispatchRepository } from "../db/repositories/tx-dispatch-repository.js";
 import type { TxIntent, TxIntentRepository } from "../db/repositories/tx-intent-repository.js";
 import type { WalletProfile, WalletProfileRepository } from "../db/repositories/wallet-profile-repository.js";
+import type { ApprovalEvent, ApprovalEventRepository } from "../db/repositories/approval-event-repository.js";
+import type { ExternalApprovalDeliveryRepository } from "../db/repositories/external-approval-delivery-repository.js";
 import type { TxDispatchOperation, TxIntentStatus } from "../db/schema.js";
 import {
   AtomicPersistenceError,
   type GatewayUnitOfWork
 } from "../db/unit-of-work.js";
 import { GatewayHttpError } from "../schemas/errors.js";
+import { ApprovalProviderError, type ApprovalProviderErrorCode } from "../domain/approval-provider.js";
+import {
+  assertExternalApprovalDelivery,
+  type ExternalApprovalDelivery
+} from "../domain/external-approval.js";
+import type { ApprovalCoordinatorOutcome } from "./approval-coordinator.js";
+import { mapApprovalProviderError } from "./domain-intent-service.js";
 import type { SendInProgressPublic } from "./production-closure-types.js";
 
 export type { DispatchFailpoint } from "../domain/tx-dispatch.js";
@@ -44,6 +53,11 @@ export type DispatchPublicResult = DispatchCompletedResult | SendInProgressPubli
 export interface DispatchServiceDependencies {
   unitOfWork: GatewayUnitOfWork;
   txIntentRepository: TxIntentRepository;
+  approvalEventRepository?: ApprovalEventRepository;
+  externalApprovalDeliveryRepository?: ExternalApprovalDeliveryRepository;
+  approvalDecisionRefresher?: Readonly<{
+    refreshDecisionForSend(delivery: ExternalApprovalDelivery): Promise<ApprovalCoordinatorOutcome>;
+  }>;
   walletRepository: WalletProfileRepository;
   txDispatchRepository: TxDispatchRepository;
   worker?: ProviderWorkerRpc;
@@ -102,18 +116,19 @@ export class DispatchService {
     prepareId: string,
     expectedOperation: TxDispatchOperation
   ): Promise<DispatchPublicResult> {
-    const context = await this.loadContext(ownerNyxUserId, prepareId, expectedOperation);
-    const terminal = toCompletedResult(context.intent);
-    if (terminal !== undefined) {
-      return terminal;
-    }
-
-    const key = `${context.intent.ownerNyxUserId}\0${context.intent.id}`;
+    const owner = normalizeRequired("ownerNyxUserId", ownerNyxUserId);
+    const id = normalizeRequired("prepareId", prepareId);
+    const key = `${owner}\0${id}\0${expectedOperation}`;
     if (this.inFlight.has(key)) {
+      const context = await this.loadContext(owner, id, expectedOperation);
+      const terminal = toCompletedResult(context.intent);
+      if (terminal !== undefined) {
+        return terminal;
+      }
       return this.toInProgress(context.intent);
     }
 
-    const execution = this.execute(context);
+    const execution = this.loadAuthorizeAndExecute(owner, id, expectedOperation);
     this.inFlight.set(key, execution);
     try {
       return await execution;
@@ -124,12 +139,26 @@ export class DispatchService {
     }
   }
 
+  private async loadAuthorizeAndExecute(
+    ownerNyxUserId: string,
+    prepareId: string,
+    expectedOperation: TxDispatchOperation
+  ): Promise<DispatchPublicResult> {
+    const context = await this.loadContext(ownerNyxUserId, prepareId, expectedOperation);
+    const terminal = toCompletedResult(context.intent);
+    return terminal ?? await this.authorizeAndExecute(context);
+  }
+
   async reconcile(dispatch: TxDispatch): Promise<DispatchPublicResult> {
     if (!isDispatchOperation(dispatch.operation)) {
       throw this.integrityError();
     }
     const context = await this.loadContext(dispatch.ownerNyxUserId, dispatch.prepareId, dispatch.operation);
     return await this.execute(context, true);
+  }
+
+  private async authorizeAndExecute(context: DispatchContext): Promise<DispatchPublicResult> {
+    return await this.execute(await this.authorizeForSend(context));
   }
 
   private async loadContext(
@@ -155,28 +184,6 @@ export class DispatchService {
       });
     }
 
-    if (intent.status === "PENDING_APPROVAL" && this.isExpired(intent.expiresAt)) {
-      if (intent.approvalId === null) {
-        throw new GatewayHttpError("Prepared transaction has no approval", {
-          code: "APPROVAL_REQUIRED",
-          statusCode: 409,
-          retriable: false
-        });
-      }
-      try {
-        const expired = await this.dependencies.unitOfWork.decideApprovalAndIntent({
-          ownerNyxUserId: owner,
-          approvalId: intent.approvalId,
-          decision: "EXPIRE",
-          decidedAt: this.now()
-        });
-        intent = expired.intent;
-      } catch (error) {
-        throw mapAtomicPersistenceError(error);
-      }
-    }
-
-    assertSendableStatus(intent.status);
     const wallet = await this.dependencies.walletRepository.getByOwner(owner, intent.walletId);
     if (wallet === undefined) {
       throw new GatewayHttpError("Wallet was not found for NyxID owner", {
@@ -199,6 +206,102 @@ export class DispatchService {
         });
       }
       throw error;
+    }
+  }
+
+  private async authorizeForSend(context: DispatchContext): Promise<DispatchContext> {
+    const approvalRepository = this.dependencies.approvalEventRepository;
+    if (approvalRepository === undefined) {
+      return await this.authorizeLegacyLocalContext(context);
+    }
+    if (context.intent.approvalId === null) {
+      throw approvalRequired();
+    }
+    const approval = await approvalRepository.getById(context.intent.approvalId);
+    assertApprovalBinding(context.intent, approval);
+    if (approval.provider === "LOCAL") {
+      return await this.authorizeLocalContext(context, approval);
+    }
+    return await this.authorizeNyxContext(context, approval);
+  }
+
+  private async authorizeLegacyLocalContext(context: DispatchContext): Promise<DispatchContext> {
+    if (context.intent.status === "PENDING_APPROVAL" && this.isExpired(context.intent.expiresAt)) {
+      return await this.expireLocalApproval(context);
+    }
+    assertSendableStatus(context.intent.status);
+    return context;
+  }
+
+  private async authorizeLocalContext(context: DispatchContext, approval: ApprovalEvent): Promise<DispatchContext> {
+    if (context.intent.status === "PENDING_APPROVAL" && this.isExpired(context.intent.expiresAt)) {
+      return await this.expireLocalApproval(context);
+    }
+    assertSendableStatus(context.intent.status);
+    if (approval.status !== "APPROVED") {
+      throw approvalRequired();
+    }
+    return context;
+  }
+
+  private async authorizeNyxContext(context: DispatchContext, approval: ApprovalEvent): Promise<DispatchContext> {
+    if (context.intent.status === "DENIED") {
+      throw providerGatewayError("APPROVAL_REJECTED");
+    }
+    if (context.intent.status === "EXPIRED") {
+      throw providerGatewayError("APPROVAL_EXPIRED");
+    }
+    const deliveryRepository = this.dependencies.externalApprovalDeliveryRepository;
+    const refresher = this.dependencies.approvalDecisionRefresher;
+    if (deliveryRepository === undefined || refresher === undefined) {
+      throw providerGatewayError("APPROVAL_PROVIDER_UNAVAILABLE");
+    }
+    const delivery = await deliveryRepository.getByApproval(context.intent.ownerNyxUserId, approval.id);
+    assertNyxBinding(context.intent, approval, delivery);
+    assertNyxDeliveryRefreshable(delivery);
+    const outcome = await refresher.refreshDecisionForSend(delivery);
+    if (outcome.outcome !== "APPROVED") {
+      throw mapRefreshOutcome(outcome);
+    }
+
+    const reloaded = await this.loadContext(context.intent.ownerNyxUserId, context.intent.id, context.operation);
+    const reloadedApproval = await this.dependencies.approvalEventRepository?.getById(approval.id);
+    const reloadedDelivery = await deliveryRepository.getByApproval(context.intent.ownerNyxUserId, approval.id);
+    assertApprovalBinding(reloaded.intent, reloadedApproval);
+    assertNyxBinding(reloaded.intent, reloadedApproval, reloadedDelivery);
+    assertNyxDeliveryRefreshable(reloadedDelivery);
+    if (
+      reloaded.intent.status !== "APPROVED" ||
+      reloadedApproval.status !== "APPROVED" ||
+      reloadedDelivery.externalDecision !== "APPROVED"
+    ) {
+      throw providerGatewayError("APPROVAL_PROVIDER_PROTOCOL_ERROR");
+    }
+    const effectiveExpiry = Math.min(
+      Date.parse(reloaded.intent.expiresAt),
+      Date.parse(reloadedDelivery.externalExpiresAt ?? "")
+    );
+    if (!Number.isFinite(effectiveExpiry) || this.now().getTime() >= effectiveExpiry) {
+      throw providerGatewayError("APPROVAL_EXPIRED");
+    }
+    return reloaded;
+  }
+
+  private async expireLocalApproval(context: DispatchContext): Promise<DispatchContext> {
+    if (context.intent.approvalId === null) {
+      throw approvalRequired();
+    }
+    try {
+      const expired = await this.dependencies.unitOfWork.decideApprovalAndIntent({
+        ownerNyxUserId: context.intent.ownerNyxUserId,
+        approvalId: context.intent.approvalId,
+        decision: "EXPIRE",
+        decidedAt: this.now()
+      });
+      assertSendableStatus(expired.intent.status);
+      return { ...context, intent: expired.intent };
+    } catch (error) {
+      throw mapAtomicPersistenceError(error);
     }
   }
 
@@ -478,7 +581,7 @@ export class DispatchService {
   }
 
   private isExpired(value: string): boolean {
-    return this.now().getTime() > new Date(value).getTime();
+    return this.now().getTime() >= new Date(value).getTime();
   }
 
   private async failpoint(point: DispatchFailpoint): Promise<void> {
@@ -558,6 +661,116 @@ function mapWorkerError(error: WorkerDispatchError): GatewayHttpError {
     code: error.code === "DISPATCH_NOT_FOUND" ? "DISPATCH_RECOVERY_REQUIRED" : "PROVIDER_WORKER_UNAVAILABLE",
     statusCode: error.retriable ? 503 : 502,
     retriable: error.retriable
+  });
+}
+
+function assertApprovalBinding(intent: TxIntent, approval: ApprovalEvent | undefined): asserts approval is ApprovalEvent {
+  if (
+    approval === undefined ||
+    approval.id !== intent.approvalId ||
+    approval.txIntentId !== intent.id ||
+    approval.approverNyxUserId !== intent.ownerNyxUserId
+  ) {
+    throw providerGatewayError("APPROVAL_PROVIDER_PROTOCOL_ERROR");
+  }
+}
+
+function assertNyxBinding(
+  intent: TxIntent,
+  approval: ApprovalEvent,
+  delivery: ExternalApprovalDelivery | undefined
+): asserts delivery is ExternalApprovalDelivery {
+  try {
+    if (approval.provider !== "NYXID" || delivery === undefined) {
+      throw new Error("Nyx delivery is missing");
+    }
+    assertExternalApprovalDelivery(delivery);
+    if (
+      delivery.provider !== "NYXID" ||
+      delivery.approvalId !== approval.id ||
+      delivery.txIntentId !== intent.id ||
+      delivery.ownerNyxUserId !== intent.ownerNyxUserId ||
+      delivery.subjectType !== "TX_INTENT" ||
+      delivery.subjectId !== intent.id ||
+      delivery.toolCallId !== intent.id ||
+      delivery.operation !== intent.operation ||
+      delivery.payloadHash !== intent.payloadHash ||
+      delivery.localExpiresAt !== intent.expiresAt ||
+      approval.expiresAt !== intent.expiresAt
+    ) {
+      throw new Error("Nyx delivery binding mismatch");
+    }
+  } catch {
+    throw providerGatewayError("APPROVAL_PROVIDER_PROTOCOL_ERROR");
+  }
+}
+
+function assertNyxDeliveryRefreshable(delivery: ExternalApprovalDelivery): void {
+  if (delivery.status === "QUEUED" || delivery.status === "CLAIMED" || delivery.status === "RETRY_WAIT") {
+    throw providerGatewayError("APPROVAL_DELIVERY_PENDING");
+  }
+  if (delivery.status === "AMBIGUOUS") {
+    throw providerGatewayError("APPROVAL_DELIVERY_AMBIGUOUS");
+  }
+  if (delivery.status === "FAILED_TERMINAL") {
+    throw providerGatewayError(toExternalProviderCode(delivery.lastErrorCode ?? undefined) ?? "APPROVAL_PROVIDER_PROTOCOL_ERROR");
+  }
+  if (delivery.externalDecision === "REJECTED") {
+    throw providerGatewayError("APPROVAL_REJECTED");
+  }
+  if (delivery.externalDecision === "EXPIRED") {
+    throw providerGatewayError("APPROVAL_EXPIRED");
+  }
+}
+
+function mapRefreshOutcome(outcome: ApprovalCoordinatorOutcome): GatewayHttpError {
+  if (outcome.outcome === "REJECTED") {
+    return providerGatewayError("APPROVAL_REJECTED");
+  }
+  if (outcome.outcome === "EXPIRED") {
+    return providerGatewayError("APPROVAL_EXPIRED");
+  }
+  if (outcome.outcome === "AMBIGUOUS") {
+    return providerGatewayError("APPROVAL_DELIVERY_AMBIGUOUS");
+  }
+  if (outcome.outcome === "FAILED_TERMINAL") {
+    const externalCode = toExternalProviderCode(outcome.errorCode);
+    return providerGatewayError(externalCode ?? "APPROVAL_PROVIDER_PROTOCOL_ERROR");
+  }
+  if (outcome.outcome === "RETRY_SCHEDULED" && outcome.errorCode !== "NYX_DECISION_PENDING") {
+    return providerGatewayError(
+      outcome.errorCode === "NYX_STATUS_UNAVAILABLE"
+        ? "APPROVAL_PROVIDER_UNAVAILABLE"
+        : "APPROVAL_PROVIDER_PROTOCOL_ERROR"
+    );
+  }
+  if (outcome.outcome === "SKIPPED") {
+    return providerGatewayError("APPROVAL_PROVIDER_PROTOCOL_ERROR");
+  }
+  return providerGatewayError("APPROVAL_DELIVERY_PENDING");
+}
+
+function toExternalProviderCode(errorCode: string | undefined): ApprovalProviderErrorCode | undefined {
+  if (
+    errorCode === "APPROVAL_OWNER_MISMATCH" ||
+    errorCode === "APPROVAL_SESSION_REQUIRED" ||
+    errorCode === "APPROVAL_PUSH_NOT_READY" ||
+    errorCode === "APPROVAL_PROVIDER_UNAVAILABLE"
+  ) {
+    return errorCode;
+  }
+  return undefined;
+}
+
+function providerGatewayError(code: ApprovalProviderErrorCode): GatewayHttpError {
+  return mapApprovalProviderError(new ApprovalProviderError(code));
+}
+
+function approvalRequired(): GatewayHttpError {
+  return new GatewayHttpError("Prepared transaction has no approved authorization", {
+    code: "APPROVAL_REQUIRED",
+    statusCode: 409,
+    retriable: false
   });
 }
 

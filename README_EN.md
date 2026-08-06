@@ -47,6 +47,7 @@ prepare -> human approval -> send(prepareId only) -> transaction polling
 | TomorrowDAO reads, proposals, and votes | Implemented, writes default off | Curated reads from `@tomorrowdao/agent-skills@0.2.0`; live writes require real DAO authority, a proposal fixture, and explicit contracts/caps |
 | eForest NFT read/create/list/buy/transfer | Implemented, writes default off | Curated schemas/read boundary from `@eforest-finance/agent-skills@0.4.3`; live writes require creator/owner rights and real marketplace assets |
 | Durable dispatch | Implemented | Atomic claim and encrypted signed-transaction journal |
+| NyxID Mobile Approval | Implemented; controlled live write pending | New approvals bind to `NYXID` by default; Mobile records the same owner's decision only, while the Gateway still signs/sends the original `prepareId` locally; no automatic `local` fallback |
 | Local approval and admin audit UI/export | Implemented | Protected by bearer auth and owner/admin identity |
 | Secret scan, redaction, and CI gates | Implemented | Build, contract, security, provider, coverage, Postgres, dependency, and load gates |
 
@@ -72,10 +73,11 @@ export GATEWAY_HOST=127.0.0.1
 export GATEWAY_BEARER_TOKEN=local-dev-token
 export NYXID_IDENTITY_MODE=trusted_headers
 export EOA_PROVIDER_MODE=mock
+export GATEWAY_APPROVAL_PROVIDER=local
 pnpm dev
 ```
 
-The default URL is `http://127.0.0.1:8787`. The startup script does not load `.env` automatically; inject configuration through the shell, process manager, container runtime, or secret manager.
+The default URL is `http://127.0.0.1:8787`. This setup selects `local` explicitly because an absent `GATEWAY_APPROVAL_PROVIDER` now defaults to `nyxid`. The startup script does not load `.env` automatically; inject configuration through the shell, process manager, container runtime, or secret manager.
 
 ### 3. Check The Service And Read APIs
 
@@ -97,9 +99,52 @@ Every route except `/health`, `/openapi.json`, and `/docs` requires the Gateway 
 
 The project, package, health service ID, and default NyxID service slug changed from `aelf-wallet-gateway` to `aelf-agent-gateway`. Existing installations must not discard old SQLite, EOA, or worker directories. Keep the old paths explicitly through environment variables or migrate them only after disabling writes and confirming that no dispatch is in progress. See [Naming Migration](docs/nyxid-aelf-gateway-operator-guide.md#naming-migration). An existing NyxID binding may temporarily keep the old slug and can be checked with `pnpm run doctor:nyxid-remote --service aelf-wallet-gateway`.
 
+## NyxID Mobile Approval (Mission 11)
+
+New approvals use NyxID Tool Approval plus Mobile Push as the human decision channel by default. Sign in a dedicated human CLI profile for the same owner that calls the Gateway. The default profile label is `aelf-gateway-approval`; an absolute placeholder may be selected explicitly:
+
+```bash
+export GATEWAY_APPROVAL_PROVIDER=nyxid
+export NYXID_APPROVAL_PROFILE_DIR=/srv/aelf-gateway/nyxid-approval-profile
+pnpm doctor:nyxid-approval
+```
+
+The profile directory must be owner-only and must not be a symlink. `access_token`, `refresh_token`, `user_id`, and `base_url` must be same-owner regular files with mode `0600` or stricter. Never copy token values, profile contents, or a real local path into examples, logs, or evidence. Before enabling writes, the read-only doctor must confirm provider/profile/session/owner/Push, the delivery worker, poller, exact 65-operation catalog, and zero ambiguity. A `degraded` report or exit `2` permits read-only routes only, not writes.
+
+For a hosted authenticated edge, use the exact `NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL`; its path must end in `/admin/operator-readiness`, with target-edge bearer `NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN` injected from secret management. A hosted Nyx proxy uses its short-lived caller token. Legacy `NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL` is only for an authenticated reverse proxy or direct loopback development; never configure both URL variables. A direct JWT/trusted-header Gateway cannot establish admin identity from the doctor bearer alone, so production uses an edge that injects verified identity/delegation. The doctor rejects credentials, query, fragment, redirect, and template/braces, and never reads or emits identity/delegation JWTs.
+
+Current sanitized evidence confirms that the read-only doctor reached a private Mission 11 candidate through the hosted proxy/Credential Node and returned `ready`, exit `0`, with 9/9 checks passing (catalog `65`, ambiguity `0`). Do not blindly use a service-list `proxy_url` UUID template; construct or copy the verified exact readiness URL from the approved hosted service slug route. The controlled expiry fail-closed scenario is `PASS`: after a Nyx-bound prepare received no Mobile decision and expired, sending its original identifier returned `APPROVAL_EXPIRED` with no dispatch, signer, or broadcaster effect. Mobile approve/send, deny, duplicate, and restart remain `BLOCKED_EXTERNAL`.
+
+The Nyx-bound write sequence is fixed:
+
+1. The agent calls the matching `*/prepare`; the Gateway persists the immutable intent, local approval, and external delivery, then returns `prepareId`/`approvalId`.
+2. The same owner checks operation, chain, bounded amount/target evidence, fee/risk, expiry, and payload hash in NyxID Mobile, then approves or denies. A Mobile decision does not sign, broadcast, or invoke send automatically.
+3. The agent sends only the original `{prepareId}` to the original `*/send`. The Gateway refreshes the decision before the dispatch claim, then its local signer signs and the Gateway broadcasts.
+4. Retrying the same `prepareId` causes no second signing/broadcast effect; an in-progress request may return `202 SEND_IN_PROGRESS`.
+
+`GET /approvals/{approvalId}` preserves all existing required fields and may add optional `provider`, `deliveryStatus`, `externalExpiresAt`, and a safe `approvalUrl` with no credentials, query, or fragment. `approvalUrl` appears only when a safe Web Console URL is configured and validated; otherwise it is omitted and clients must not guess or construct it. `deliveryStatus` is one of `QUEUED`, `CLAIMED`, `RETRY_WAIT`, `DELIVERED`, `AMBIGUOUS`, or `FAILED_TERMINAL`. The response never includes an external request ID, owner/session ID, token metadata, raw projection arguments, or provider payload.
+
+Live-candidate acceptance found that production composition omitted this external-delivery projection. The approved remediation closes it through a black-box `buildApp` regression and independent deletion testing. That closure is automated evidence, not a post-remediation live GET, and there is no live evidence of a configured Nyx Web Console URL.
+
+| Stable error | HTTP / retriable | Operational meaning |
+| --- | --- | --- |
+| `APPROVAL_EXTERNALLY_MANAGED` | 409 / false | A Nyx-bound approval cannot be decided through local HTML/JSON routes |
+| `APPROVAL_DELIVERY_PENDING` | 409 / true | The external request is not durably correlated or remains pending; do not guess or recreate it |
+| `APPROVAL_REJECTED` / `APPROVAL_EXPIRED` | 409 / false | Terminal denial/expiry; the signer is not reached |
+| `APPROVAL_PROVIDER_UNAVAILABLE` | 503 / true | Timeout, open circuit, or temporary 5xx; writes only are blocked |
+| `APPROVAL_SESSION_REQUIRED` / `APPROVAL_PUSH_NOT_READY` | 503 / false | The human session or required Push is not ready |
+| `APPROVAL_OWNER_MISMATCH` | 403 / false | The profile owner differs from the verified caller owner |
+| `APPROVAL_DELIVERY_AMBIGUOUS` | 409 / false | Multiple correlation candidates require quarantine/operator action |
+| `APPROVAL_PROVIDER_PROTOCOL_ERROR` | 502 / by class | The upstream response violates the pinned schema; retryability is classified |
+| `APPROVAL_SUBJECT_UNSUPPORTED` | 409 / false | The subject lacks an installed end-to-end execution contract |
+
+Migration is a persisted provider binding, not runtime reinterpretation: historical database rows remain `LOCAL`, and each existing approval keeps the provider stored when it was created. Configuration changes affect only later approvals. An absent `GATEWAY_APPROVAL_PROVIDER` selects `nyxid`; local approval requires explicit `local`; any other value fails startup. A Nyx outage, invalid session, owner mismatch, missing Push, unknown status, expiry, or ambiguity fails closed for writes/readiness, leaves health/docs/other read-only routes available, and never triggers automatic local fallback.
+
+See the [NyxID Mobile Approval Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md#14-nyxid-mobile-approval-operations--nyxid-mobile-approval-运维), [Live Checklist](docs/nyxid-mobile-approval-live-checklist.md), and current [Live Evidence](docs/nyxid-mobile-approval-live-evidence.md).
+
 ## EOA Transfer Workflow
 
-Use this walkthrough only after configuring a real EOA worker, separate AELF/tDVV RPC endpoints, a balance provider, and `GATEWAY_WRITE_MODE=enabled` as described in [Real EOA Mode](docs/nyxid-aelf-gateway-operator-guide.md#real-eoa-mode). Production requests receive verified JWTs from NyxID. The `X-NyxID-User-Id` header below is permitted only in non-production loopback development.
+The local decision route shown below applies only when `GATEWAY_APPROVAL_PROVIDER=local` was selected explicitly. With the default `nyxid` provider, use the Mobile decision flow above and do not call the local decision route. This walkthrough also requires a real EOA worker, separate AELF/tDVV RPC endpoints, a balance provider, and `GATEWAY_WRITE_MODE=enabled` as described in [Real EOA Mode](docs/nyxid-aelf-gateway-operator-guide.md#real-eoa-mode). Production requests receive verified JWTs from NyxID. The `X-NyxID-User-Id` header below is permitted only in non-production loopback development.
 
 Create an EOA, or set `WALLET_ID` to an existing public wallet ID:
 
@@ -348,7 +393,7 @@ See the [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md) for complete
 - Agent-facing private-key, mnemonic, keystore export, wallet backup/import/delete.
 - Arbitrary raw contract sends, raw CA forwarding, or unlimited token approvals.
 - Generic provider-native/MCP dispatch, unbounded allowance, or DEX/DAO/NFT writes outside Gateway prepare/approval/send.
-- Mobile push approval or a public/operator SaaS dashboard.
+- A public/operator SaaS dashboard beyond the private Gateway scope.
 - Hardware wallets, MPC, or an external signer daemon.
 - Live CA mutation, a controlled AELF mainnet transfer, and the 48-hour observation gate remain pending.
 - Mainnet CA and contract writes are not version 0.2.0 pilot requirements.

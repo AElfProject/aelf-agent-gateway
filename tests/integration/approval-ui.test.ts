@@ -7,9 +7,14 @@ import type { PortkeyCaProvider } from "../../src/adapters/portkey-ca-adapter.js
 import type { PortkeyEoaProvider } from "../../src/adapters/portkey-eoa-adapter.js";
 import { buildApp } from "../../src/app.js";
 import { loadGatewayPolicyConfig } from "../../src/config/policy.js";
-import { closeDatabaseClient, type SqliteDatabase } from "../../src/db/client.js";
+import { closeDatabaseClient, createSqliteRepositoryBundle, type SqliteDatabase } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
 import { createWalletProfileRepository } from "../../src/db/repositories/wallet-profile-repository.js";
+import { createProviderSnapshot } from "../../src/domain/domain-intent.js";
+import { createApprovalDeliveryProjection } from "../../src/domain/approval-projection.js";
+import type { ApprovalProvider } from "../../src/domain/approval-provider.js";
+import { ApprovalService } from "../../src/services/approval-service.js";
+import { DomainIntentService } from "../../src/services/domain-intent-service.js";
 import type { AelfContractWriteSender } from "../../src/services/contract-write-service.js";
 import type { AelfTransferSigner } from "../../src/services/transfer-service.js";
 import {
@@ -177,6 +182,242 @@ describe("HTTP integration boundary: local approval browser UI", () => {
     expect(deniedPage.body).toContain("DENIED");
     expect(repeatApprove.statusCode).toBe(409);
     expect(signer.signAndBroadcastTransfer).not.toHaveBeenCalled();
+  });
+
+  it("blocks JSON and HTML local decisions for a persisted Nyx approval", async () => {
+    const wallet = await createWallet();
+    const prepared = await prepareTransfer(wallet.walletId, "approval-ui-nyx-managed");
+    await db.run(
+      "UPDATE approval_events SET provider = 'NYXID', channel = 'NYXID' WHERE id = ?",
+      [prepared.body.approvalId]
+    );
+
+    const jsonDecision = await app.inject({
+      method: "POST",
+      url: `/approvals/${prepared.body.approvalId}`,
+      headers: aliceHeaders,
+      payload: { decision: "APPROVE" }
+    });
+    const htmlDecision = await app.inject({
+      method: "POST",
+      url: `/approvals/${prepared.body.approvalId}/decision?decision=deny`,
+      headers: htmlHeaders
+    });
+    const state = await db.get<{ approvalStatus: string; intentStatus: string }>(
+      `SELECT a.status AS approvalStatus, i.status AS intentStatus
+         FROM approval_events a
+         JOIN tx_intents i ON i.id = a.tx_intent_id
+        WHERE a.id = ?`,
+      [prepared.body.approvalId]
+    );
+
+    for (const response of [jsonDecision, htmlDecision]) {
+      expect(response.statusCode).toBe(409);
+      expect(response.json()).toMatchObject({
+        ok: false,
+        traceId: expect.any(String),
+        error: { code: "APPROVAL_EXTERNALLY_MANAGED", retriable: false }
+      });
+      expect(response.body).not.toMatch(/nyx_alice|nyxRequestId|accessToken|refreshToken|Bearer/iu);
+    }
+    expect(state).toEqual({ approvalStatus: "PENDING", intentStatus: "PENDING_APPROVAL" });
+    expect(signer.signAndBroadcastTransfer).not.toHaveBeenCalled();
+  });
+
+  it("returns sanitized Nyx delivery progress and DAO projector evidence", async () => {
+    const wallet = await createWallet();
+    const repositories = createSqliteRepositoryBundle(db);
+    const expiresAt = "2030-01-01T00:05:00.000Z";
+    const digest = "a".repeat(64);
+    const provider: ApprovalProvider = {
+      kind: "NYXID",
+      async prepareDelivery(context) {
+        return createApprovalDeliveryProjection(context);
+      },
+      async refreshDecision() {
+        return { status: "PENDING", channel: "unknown" };
+      },
+      async readReadiness() {
+        return { kind: "NYXID", status: "ready", reasons: [] };
+      }
+    };
+    const prepared = await new DomainIntentService(repositories.unitOfWork, {
+      selectApprovalProvider: () => provider,
+      now: () => new Date("2030-01-01T00:00:00.000Z")
+    }).prepare({
+      ownerNyxUserId: aliceHeaders["x-nyxid-user-id"],
+      walletId: wallet.walletId,
+      chainId: "tDVV",
+      fromAddress: `ELF_${baseAddress}_tDVV`,
+      toAddress: "ELF_DAO_VOTE_tDVV",
+      kind: "DAO_VOTE",
+      idempotencyKey: "approval-ui-dao-nyx",
+      workflowStage: "TARGET",
+      payload: {
+        daoId: digest,
+        proposalId: digest,
+        votingItemId: digest,
+        option: "APPROVE",
+        voteAmount: "5",
+        votingToken: "ELF",
+        voteContract: "ELF_DAO_VOTE_tDVV",
+        expiry: expiresAt
+      },
+      summary: { action: "CAST_DAO_VOTE", expiry: expiresAt },
+      approvalEvidence: {
+        daoId: `dao:${digest}`,
+        proposalId: `proposal:${digest}`,
+        votingItemId: `voting-item:${digest}`,
+        choice: "APPROVE",
+        amount: "5",
+        token: "ELF",
+        voteContract: "ELF_DAO_VOTE_tDVV",
+        expiry: expiresAt
+      },
+      providerSnapshot: createProviderSnapshot({
+        provider: "tomorrowdao",
+        packageVersion: "0.2.0",
+        chainId: "tDVV",
+        contracts: { vote: "ELF_DAO_VOTE_tDVV" },
+        observedAt: "2030-01-01T00:00:00.000Z",
+        expiresAt,
+        simulation: { canVote: true }
+      }),
+      riskLevel: "HIGH",
+      expiresAt,
+      createdAt: "2030-01-01T00:00:00.000Z"
+    });
+    const queued = await repositories.externalApprovalDeliveryRepository.getByApproval(
+      aliceHeaders["x-nyxid-user-id"],
+      prepared.approval.id
+    );
+    expect(queued).toBeDefined();
+    const claimed = await repositories.externalApprovalDeliveryRepository.claim({
+      ownerNyxUserId: aliceHeaders["x-nyxid-user-id"],
+      deliveryId: queued?.id ?? "",
+      leaseOwner: "approval-ui-delivery",
+      leaseExpiresAt: "2030-01-01T00:00:30.000Z",
+      now: "2030-01-01T00:00:01.000Z"
+    });
+    expect(claimed.outcome).toBe("CLAIMED");
+    if (claimed.outcome !== "CLAIMED") throw new Error("Expected claimed delivery");
+    await repositories.externalApprovalDeliveryRepository.markDelivered({
+      ownerNyxUserId: aliceHeaders["x-nyxid-user-id"],
+      deliveryId: claimed.delivery.id,
+      leaseOwner: "approval-ui-delivery",
+      leaseVersion: claimed.delivery.leaseVersion,
+      nyxRequestId: "request-not-public",
+      externalExpiresAt: "2030-01-01T00:04:00.000Z",
+      checkedAt: "2030-01-01T00:00:02.000Z"
+    });
+
+    const result = await new ApprovalService(
+      repositories.txIntentRepository,
+      repositories.approvalEventRepository,
+      {
+        unitOfWork: repositories.unitOfWork,
+        externalApprovalDeliveryRepository: repositories.externalApprovalDeliveryRepository,
+        externalApprovalUrl: "https://nyx.example.test/approvals",
+        now: () => new Date("2030-01-01T00:00:03.000Z")
+      }
+    ).getAelfApproval(testIdentity(), prepared.approval.id);
+
+    expect(result).toMatchObject({
+      provider: "NYXID",
+      deliveryStatus: "DELIVERED",
+      externalExpiresAt: "2030-01-01T00:04:00.000Z",
+      approvalUrl: "https://nyx.example.test/approvals",
+      summary: {
+        version: 1,
+        operation: "DAO_VOTE",
+        summary: "DAO vote",
+        details: { choice: "APPROVE", amount: "5", token: "ELF" }
+      }
+    });
+    expect(JSON.stringify(result)).not.toMatch(
+      /request-not-public|nyx_alice|accessToken|refreshToken|deviceToken|providerPayload|rawSigned/iu
+    );
+    expect(result.summary).not.toHaveProperty("from");
+    expect(result.summary).not.toHaveProperty("to");
+  });
+
+  it("omits approval URLs containing credentials, query secrets, or fragments", async () => {
+    const wallet = await createWallet();
+    const localPrepared = await prepareTransfer(wallet.walletId, "approval-ui-unsafe-local-url");
+    const repositories = createSqliteRepositoryBundle(db);
+    const localResult = await new ApprovalService(
+      repositories.txIntentRepository,
+      repositories.approvalEventRepository,
+      {
+        unitOfWork: repositories.unitOfWork,
+        approvalBaseUrl: "https://alice:local-secret@gateway.test/base?access_token=local-token#local-fragment"
+      }
+    ).getAelfApproval(testIdentity(), localPrepared.body.approvalId);
+
+    const createdAt = "2030-01-01T00:00:00.000Z";
+    const expiresAt = "2030-01-01T00:05:00.000Z";
+    const provider = testApprovalProvider("NYXID");
+    const nyxPrepared = await new DomainIntentService(repositories.unitOfWork, {
+      selectApprovalProvider: () => provider,
+      now: () => new Date("2030-01-01T00:00:00.000Z")
+    }).persistPreparedIntent({
+      intent: {
+        id: "prep_approval_ui_unsafe_nyx_url",
+        ownerNyxUserId: aliceHeaders["x-nyxid-user-id"],
+        walletId: wallet.walletId,
+        operation: "TRANSFER",
+        chainId: "AELF",
+        fromAddress: `ELF_${baseAddress}_AELF`,
+        toAddress: destination,
+        symbol: "ELF",
+        humanAmount: "1",
+        rawAmount: "100000000",
+        memo: null,
+        payloadHash: "b".repeat(64),
+        idempotencyKey: "approval-ui-unsafe-nyx-url",
+        status: "PENDING_APPROVAL",
+        riskLevel: "LOW",
+        estimatedFeeJson: JSON.stringify({ symbol: "ELF", amount: "0.01" }),
+        expiresAt,
+        createdAt,
+        updatedAt: createdAt
+      },
+      approval: {
+        id: "appr_approval_ui_unsafe_nyx_url",
+        txIntentId: "prep_approval_ui_unsafe_nyx_url",
+        approverNyxUserId: aliceHeaders["x-nyxid-user-id"],
+        status: "PENDING",
+        expiresAt,
+        createdAt
+      },
+      projectionEvidence: {
+        from: `ELF_${baseAddress}_AELF`,
+        to: destination,
+        symbol: "ELF",
+        humanAmount: "1",
+        estimatedFee: "0.01 ELF"
+      }
+    });
+    const nyxResult = await new ApprovalService(
+      repositories.txIntentRepository,
+      repositories.approvalEventRepository,
+      {
+        unitOfWork: repositories.unitOfWork,
+        externalApprovalDeliveryRepository: repositories.externalApprovalDeliveryRepository,
+        externalApprovalUrl: "https://bob:nyx-secret@nyx.example.test/history?token=nyx-token#nyx-fragment"
+      }
+    ).getAelfApproval(testIdentity(), nyxPrepared.approval.id);
+    const serialized = JSON.stringify({ localResult, nyxResult });
+    const persistedDelivery = await repositories.externalApprovalDeliveryRepository.getByApproval(
+      aliceHeaders["x-nyxid-user-id"],
+      nyxPrepared.approval.id
+    );
+
+    expect(localResult).not.toHaveProperty("approvalUrl");
+    expect(localResult.summary).not.toHaveProperty("approvalUrl");
+    expect(nyxResult).not.toHaveProperty("approvalUrl");
+    expect(serialized).not.toMatch(/local-secret|local-token|local-fragment|nyx-secret|nyx-token|nyx-fragment/iu);
+    expect(JSON.stringify(persistedDelivery)).not.toMatch(/nyx-secret|nyx-token|nyx-fragment/iu);
   });
 
   it("renders contract write approval evidence without raw params or transfer labels", async () => {
@@ -633,6 +874,33 @@ describe("HTTP integration boundary: local approval browser UI", () => {
     };
   }
 });
+
+function testIdentity() {
+  return {
+    userId: aliceHeaders["x-nyxid-user-id"],
+    agentId: aliceHeaders["x-nyxid-agent-id"],
+    scopes: [],
+    roles: [],
+    isAdmin: false,
+    hasIdentityToken: true,
+    hasDelegationToken: true
+  };
+}
+
+function testApprovalProvider(kind: "LOCAL" | "NYXID"): ApprovalProvider {
+  return {
+    kind,
+    async prepareDelivery(context) {
+      return createApprovalDeliveryProjection(context);
+    },
+    async refreshDecision() {
+      return { status: "PENDING", channel: "unknown" };
+    },
+    async readReadiness() {
+      return { kind, status: "ready", reasons: [] };
+    }
+  };
+}
 
 function workerSuccess<M extends WorkerMethod>(request: WorkerRequestFor<M>, result: unknown): WorkerResponseFor<M> {
   return {

@@ -1,20 +1,77 @@
 {
-  "event_count": 0,
-  "last_event_id": null,
-  "materialized_at": "",
-  "mission_number": "",
-  "mission_slug": "",
+  "event_count": 157,
+  "last_event_id": "01KZA8E6A207FGZ5G477XP8PVQ",
+  "materialized_at": "2026-08-06T00:44:11.458410+00:00",
+  "mission_number": "11",
+  "mission_slug": "11-nyxid-mobile-approval-01KZ630N",
   "mission_type": "software-dev",
   "summary": {
     "approved": 0,
     "blocked": 0,
     "canceled": 0,
     "claimed": 0,
-    "done": 0,
+    "done": 8,
     "for_review": 0,
     "in_progress": 0,
     "in_review": 0,
     "planned": 0
   },
-  "work_packages": {}
+  "work_packages": {
+    "WP01": {
+      "actor": "merge",
+      "force_count": 3,
+      "lane": "done",
+      "last_event_id": "01KZA8E0M6GE2GYRZG129E7ZFH",
+      "last_transition_at": "2026-08-06T00:44:05.638966+00:00"
+    },
+    "WP02": {
+      "actor": "merge",
+      "force_count": 8,
+      "lane": "done",
+      "last_event_id": "01KZA8E1JPEC4FX741ZWQGX9BM",
+      "last_transition_at": "2026-08-06T00:44:06.614757+00:00"
+    },
+    "WP03": {
+      "actor": "merge",
+      "force_count": 4,
+      "lane": "done",
+      "last_event_id": "01KZA8E2GWNRWB74GNDMCM6ZHC",
+      "last_transition_at": "2026-08-06T00:44:07.580942+00:00"
+    },
+    "WP04": {
+      "actor": "merge",
+      "force_count": 2,
+      "lane": "done",
+      "last_event_id": "01KZA8E3FFZS1W1XF2CNZWR3T1",
+      "last_transition_at": "2026-08-06T00:44:08.559640+00:00"
+    },
+    "WP05": {
+      "actor": "merge",
+      "force_count": 1,
+      "lane": "done",
+      "last_event_id": "01KZA8E4E1H67X7CG0MCMQAX59",
+      "last_transition_at": "2026-08-06T00:44:09.537078+00:00"
+    },
+    "WP06": {
+      "actor": "merge",
+      "force_count": 4,
+      "lane": "done",
+      "last_event_id": "01KZA8E5C46H8J050GZRJ450BR",
+      "last_transition_at": "2026-08-06T00:44:10.500569+00:00"
+    },
+    "WP07": {
+      "actor": "merge",
+      "force_count": 1,
+      "lane": "done",
+      "last_event_id": "01KZA8E6A207FGZ5G477XP8PVQ",
+      "last_transition_at": "2026-08-06T00:44:11.458410+00:00"
+    },
+    "WP08": {
+      "actor": "merge",
+      "force_count": 1,
+      "lane": "done",
+      "last_event_id": "01KZA8DZJXY4AC9YJNN3H2HWKY",
+      "last_transition_at": "2026-08-06T00:44:04.573323+00:00"
+    }
+  }
 }

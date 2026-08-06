@@ -228,6 +228,83 @@ describe("HTTP integration boundary: operator readiness", () => {
     });
   });
 
+  it("reports identifier-free Nyx approval write readiness separately from read availability", async () => {
+    await app.close();
+    app = await buildApp({
+      config: testGatewayConfig(),
+      repositoryBundle,
+      approvalProviderConfig: {
+        provider: "NYXID",
+        profileDir: "/tmp/identifier-must-not-escape",
+        requirePush: true,
+        timeoutMs: 1_000,
+        pollIntervalMs: 1_000,
+        pollBatchSize: 10,
+        recoveryPageLimit: 2,
+        circuitFailureThreshold: 2,
+        circuitOpenMs: 1_000
+      },
+      approvalReadinessSource: async () => ({
+        provider: "NYXID",
+        status: "ready",
+        readOnlyReady: true,
+        writeReady: true,
+        session: { status: "ready", ownerMatch: "verified" },
+        push: { required: true, status: "ready", deviceRegistered: true },
+        worker: { status: "ready" },
+        poller: { status: "ready", freshness: "fresh" },
+        queue: { status: "ready", queued: 2, retry: 1, ambiguous: 0 },
+        lastSuccessAgeSeconds: 4,
+        remediationCodes: []
+      }),
+      approvalDeliveryWorkerFactory: () => ({
+        enabled: true,
+        async runOnce() { return []; },
+        async stop() {}
+      })
+    });
+    await app.ready();
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/admin/operator-readiness",
+      headers: { ...adminHeaders, "x-trace-id": "trace-nyx-ready" }
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json().approvalProvider).toEqual({
+      provider: "NYXID",
+      status: "ready",
+      readOnlyReady: true,
+      writeReady: true,
+      session: { status: "ready", ownerMatch: "verified" },
+      push: { required: true, status: "ready", deviceRegistered: true },
+      worker: { status: "ready" },
+      poller: { status: "ready", freshness: "fresh" },
+      queue: { status: "ready", queued: 2, retry: 1, ambiguous: 0 },
+      lastSuccessAgeSeconds: 4,
+      remediationCodes: []
+    });
+    expect(response.body).not.toContain("identifier-must-not-escape");
+  });
+
+  it("accepts only closed approval metric labels and never stores identifier samples", () => {
+    app.metrics.incrementCounter("approval_delivery_attempt_total", { outcome: "retry" });
+    app.metrics.observeDuration("approval_decision_propagation_ms", { status: "approved" }, 42);
+
+    expect(() => app.metrics.incrementCounter("approval_delivery_attempt_total", {
+      outcome: "retry",
+      ownerNyxUserId: "owner-secret"
+    })).toThrow(/metric labels/u);
+    expect(() => app.metrics.incrementCounter("approval_delivery_attempt_total", {
+      outcome: "approval-request-identifier"
+    })).toThrow(/metric labels/u);
+
+    const snapshot = JSON.stringify(app.metrics.snapshot());
+    expect(snapshot).not.toContain("owner-secret");
+    expect(snapshot).not.toContain("approval-request-identifier");
+  });
+
   it("redacts postgres diagnostics to booleans and safe knobs", async () => {
     await app.close();
     await repositoryBundle.close();
@@ -377,6 +454,16 @@ async function buildOperatorApp(
   });
   await app.ready();
   return app;
+}
+
+function testGatewayConfig() {
+  return {
+    host: "127.0.0.1" as const,
+    port: 8787,
+    logLevel: "silent" as const,
+    nodeEnv: "test" as const,
+    gatewayBearerToken: gatewayToken
+  };
 }
 
 async function seedApprovalReadiness(repositoryBundle: RepositoryBundle): Promise<void> {

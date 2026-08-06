@@ -47,6 +47,7 @@ prepare -> human approval -> send(prepareId only) -> transaction polling
 | TomorrowDAO read/proposal/vote | 已实现，write default-off | `@tomorrowdao/agent-skills@0.2.0` curated reads；live write 需要真实 DAO 权限、proposal fixture 与显式 contract/cap 配置 |
 | eForest NFT read/create/list/buy/transfer | 已实现，write default-off | `@eforest-finance/agent-skills@0.4.3` curated schema/read boundary；live write 需要 creator/owner 权限和真实 marketplace asset |
 | Durable dispatch | 已实现 | 原子 claim；加密 signed transaction journal；并发/restart 不重复签名 |
+| NyxID Mobile Approval | 已实现，live write 待受控验收 | 新 approval 默认绑定 `NYXID`；Mobile 只记录同 owner 决定，Gateway 仍使用原始 `prepareId` 本地签名/广播；无自动 `local` fallback |
 | Local approval UI、admin audit dashboard/export | 已实现 | 受 Bearer 和 owner/admin scope 保护 |
 | Secret scanning、redaction、CI | 已实现 | release gate 包含 build/lint/full/contract/security/provider/coverage/Postgres/dependency/load checks |
 | Hosted NyxID/Credential Node live proof | tDVV EOA 已通过 | JWT route、read providers 与 EOA exactly-once live proof 已完成；CA/AELF/48h 仍待验收 |
@@ -73,10 +74,11 @@ export GATEWAY_HOST=127.0.0.1
 export GATEWAY_BEARER_TOKEN=local-dev-token
 export NYXID_IDENTITY_MODE=trusted_headers
 export EOA_PROVIDER_MODE=mock
+export GATEWAY_APPROVAL_PROVIDER=local
 pnpm dev
 ```
 
-默认监听 `http://127.0.0.1:8787`。启动脚本不会自动加载 `.env`；需要由 shell、process manager、container runtime 或 secret manager 注入环境变量。
+默认监听 `http://127.0.0.1:8787`。这里显式选择 `local`，因为缺少 `GATEWAY_APPROVAL_PROVIDER` 时默认值已是 `nyxid`；启动脚本不会自动加载 `.env`，需要由 shell、process manager、container runtime 或 secret manager 注入环境变量。
 
 ### 3. 检查服务和只读接口
 
@@ -98,9 +100,52 @@ curl -fsS http://127.0.0.1:8787/wallets \
 
 项目、package、health service ID 和新建 NyxID service slug 已从 `aelf-wallet-gateway` 调整为 `aelf-agent-gateway`。已有安装升级时不要直接丢弃旧 SQLite、EOA 或 worker 目录：可以继续通过环境变量显式使用旧路径，也可以在关闭写入并确认无在途 dispatch 后按 [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md#naming-migration) 迁移。现有 NyxID binding 可暂时保留旧 slug，并使用 `pnpm run doctor:nyxid-remote --service aelf-wallet-gateway` 验收；新部署使用 `aelf-agent-gateway`。
 
+## NyxID Mobile Approval（Mission 11）
+
+新建 approval 默认使用 NyxID Tool Approval + Mobile Push 作为人工决定通道。为 Gateway 单独登录一个与调用 owner 相同的 human CLI profile；默认 profile label 为 `aelf-gateway-approval`，也可通过绝对路径占位值显式选择：
+
+```bash
+export GATEWAY_APPROVAL_PROVIDER=nyxid
+export NYXID_APPROVAL_PROFILE_DIR=/srv/aelf-gateway/nyxid-approval-profile
+pnpm doctor:nyxid-approval
+```
+
+Profile 目录必须仅 owner 可访问、不能是 symlink；`access_token`、`refresh_token`、`user_id`、`base_url` 必须是同 owner 的 regular file，权限为 `0600` 或更严格。不要把 token 值、profile 内容或真实路径复制进配置示例、日志或 evidence。启用 write 前，read-only doctor 必须同时确认 provider/profile/session/owner/Push、delivery worker、poller、exact 65-operation catalog 和零 ambiguity；`degraded` 或 exit `2` 只允许 read-only 路由继续，不允许 write。
+
+Hosted authenticated edge 使用 exact `NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL`，path 必须以 `/admin/operator-readiness` 结尾，并配套从 secret management 注入 target-edge bearer `NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN`；hosted Nyx proxy 使用其短期 caller token。Legacy `NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL` 只适用于 authenticated reverse proxy 或 direct loopback development，两个 URL 变量不能同时设置。Direct JWT/trusted-header Gateway 不能只凭 doctor bearer 建立 admin identity；生产环境应由 edge 注入 verified identity/delegation。Doctor 拒绝 credential、query、fragment、redirect 与 template/braces，且不会读取或输出 identity/delegation JWT。
+
+当前 sanitized evidence 已确认 private Mission 11 candidate 经 hosted proxy/Credential Node 的 read-only doctor 为 `ready`、exit `0`、9/9 checks PASS（catalog `65`、ambiguity `0`）。Service-list `proxy_url` UUID template 不应盲用；应从已批准的 hosted service slug route 构造或复制已经验证的 exact readiness URL。受控 expiry fail-closed 场景已验证为 `PASS`：未收到 Mobile 决定的 Nyx-bound prepare 过期后，原始 send 返回 `APPROVAL_EXPIRED`，无 dispatch/signer/broadcast effect。Mobile approve/send、deny、duplicate 与 restart 尚未完成，继续为 `BLOCKED_EXTERNAL`。
+
+Nyx-bound write 的顺序固定为：
+
+1. Agent 调用对应 `*/prepare`，Gateway 持久化 immutable intent、local approval 与 external delivery，并返回 `prepareId`/`approvalId`。
+2. 同一 owner 在 NyxID Mobile 核对 operation、chain、amount/target 的 bounded evidence、fee/risk、expiry 与 payload hash，然后 Approve 或 Deny。Mobile 决定不会签名、不会广播，也不会自动调用 send。
+3. Agent 只能把最初的 `{prepareId}` 发送到原 `*/send`。Gateway 在 dispatch claim 前刷新决定，随后仍由本地 signer 签名并由 Gateway 广播。
+4. 对同一 `prepareId` 重试不会产生第二次签名/广播；在途请求可返回 `202 SEND_IN_PROGRESS`。
+
+`GET /approvals/{approvalId}` 保留原 required fields，并可选返回 `provider`、`deliveryStatus`、`externalExpiresAt` 与不含 credential/query/fragment 的安全 `approvalUrl`。`approvalUrl` 只有在安全 Web Console URL 已配置并通过校验时才出现；未配置时必须省略，不能由 client 猜测或拼接。`deliveryStatus` 只可能是 `QUEUED`、`CLAIMED`、`RETRY_WAIT`、`DELIVERED`、`AMBIGUOUS` 或 `FAILED_TERMINAL`；不会返回 external request ID、owner/session ID、token metadata、raw projection arguments 或 provider payload。
+
+Live candidate 验收曾发现 production composition 遗漏上述 external-delivery projection；approved remediation 已通过 black-box `buildApp` regression 与独立 deletion test 修复。该 closure 是 automated evidence，不代表 remediation revision 已完成 live GET；当前也没有配置 Nyx Web Console URL 的 live 证据。
+
+| 稳定错误 | HTTP / retriable | 操作含义 |
+| --- | --- | --- |
+| `APPROVAL_EXTERNALLY_MANAGED` | 409 / false | Nyx-bound approval 不能通过本地 HTML/JSON route 决定 |
+| `APPROVAL_DELIVERY_PENDING` | 409 / true | External request 尚未可靠关联或仍 pending；不得猜测或重建 |
+| `APPROVAL_REJECTED` / `APPROVAL_EXPIRED` | 409 / false | Terminal deny/expiry；不得到达 signer |
+| `APPROVAL_PROVIDER_UNAVAILABLE` | 503 / true | Timeout、open circuit 或临时 5xx，只阻断 write |
+| `APPROVAL_SESSION_REQUIRED` / `APPROVAL_PUSH_NOT_READY` | 503 / false | Human session 或 required Push 未就绪 |
+| `APPROVAL_OWNER_MISMATCH` | 403 / false | Profile owner 与已验证调用 owner 不一致 |
+| `APPROVAL_DELIVERY_AMBIGUOUS` | 409 / false | 多个 correlation candidate，必须 quarantine/人工处置 |
+| `APPROVAL_PROVIDER_PROTOCOL_ERROR` | 502 / by class | Upstream response 不符合 pinned schema，按分类决定是否可重试 |
+| `APPROVAL_SUBJECT_UNSUPPORTED` | 409 / false | 当前未安装该 approval subject 的完整执行契约 |
+
+迁移规则是 provider binding 持久化而不是运行时重解释：历史数据库行保持 `LOCAL`，已有 approval 继续使用创建时保存的 provider；配置变化只影响之后创建的 approval。缺少 `GATEWAY_APPROVAL_PROVIDER` 选择 `nyxid`；选择本地审批必须显式设置 `local`；其他值会启动失败。Nyx outage、invalid session、owner mismatch、missing Push、unknown status、expiry 或 ambiguity 都 fail closed，只阻断 write/readiness，不影响 health/docs/其他 read-only routes，也绝不触发自动 `local` fallback。
+
+完整配置、incident 与 rollback 见 [NyxID Mobile Approval Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md#14-nyxid-mobile-approval-operations--nyxid-mobile-approval-运维)，受控验收步骤见 [Live Checklist](docs/nyxid-mobile-approval-live-checklist.md)，当前真实状态见 [Live Evidence](docs/nyxid-mobile-approval-live-evidence.md)。
+
 ## EOA 转账流程
 
-以下示例仅用于已按 [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md#real-eoa-mode) 配置 real EOA worker、独立 AELF/tDVV RPC、余额 provider 和 `GATEWAY_WRITE_MODE=enabled` 的环境。生产环境由 NyxID 注入已验签 JWT；示例中的 `X-NyxID-User-Id` 只允许 non-production loopback 开发。
+以下命令中的本地决定 route 仅适用于已显式设置 `GATEWAY_APPROVAL_PROVIDER=local` 的环境；默认 `nyxid` 流程必须改由上节 Mobile 决定，不能调用本地决定 route。示例还要求已按 [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md#real-eoa-mode) 配置 real EOA worker、独立 AELF/tDVV RPC、余额 provider 和 `GATEWAY_WRITE_MODE=enabled`。生产环境由 NyxID 注入已验签 JWT；示例中的 `X-NyxID-User-Id` 只允许 non-production loopback 开发。
 
 先创建 EOA，或把已有公开 wallet ID 填入 `WALLET_ID`：
 
@@ -341,7 +386,7 @@ pnpm doctor:domain-providers
 - Agent-facing private key/mnemonic/keystore export、wallet backup/import/delete。
 - Raw arbitrary contract send、raw CA forward call、unlimited approve。
 - Generic provider-native/MCP dispatcher、unbounded allowance、未经 Gateway prepare/approval/send 的 DEX/DAO/NFT write。
-- Mobile push approval、public/operator SaaS dashboard。
+- 超出 private Gateway 范围的 public/operator SaaS dashboard。
 - Hardware wallet、MPC、external signer daemon。
 - Hosted NyxID live proof 仍是人工 evidence；live CA mutation 和 real mainnet tiny-amount write 尚未完成。
 - CA/API live registration、guardian provider SLA 与主网 write 仍需要受控环境 release evidence。

@@ -1,7 +1,7 @@
 ---
 affected_files:
-- tests/integration/approval-atomicity.test.ts
-- tests/integration/postgres-approval-delivery.test.ts
+- path: tests/integration/approval-atomicity.test.ts
+- path: tests/integration/postgres-approval-delivery.test.ts
 cycle_number: 5
 mission_slug: 11-nyxid-mobile-approval-01KZ630N
 reproduction_command: pnpm exec vitest run tests/integration/approval-atomicity.test.ts tests/integration/external-approval-repository.test.ts tests/integration/repository-contract.test.ts; GATEWAY_REQUIRE_POSTGRES_TESTS=true GATEWAY_POSTGRES_TEST_DSN='<real-postgres-dsn>' pnpm exec vitest run tests/integration/postgres-approval-delivery.test.ts

@@ -7,13 +7,22 @@ import type {
   ApprovalEventRepository
 } from "../db/repositories/approval-event-repository.js";
 import type { TxIntent, TxIntentRepository } from "../db/repositories/tx-intent-repository.js";
+import type { ExternalApprovalDeliveryRepository } from "../db/repositories/external-approval-delivery-repository.js";
+import type { ExternalApprovalDelivery } from "../domain/external-approval.js";
+import { createApprovalDeliveryProjection } from "../domain/approval-projection.js";
 import type { GatewayUnitOfWork } from "../db/unit-of-work.js";
+import { ApprovalProviderError } from "../domain/approval-provider.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 import { toCaOperationIntentPublic, type CaOperationIntentPublic } from "./ca-operation-service.js";
 import { toContractWriteIntentPublic, type ContractWriteIntentPublic } from "./contract-write-service.js";
 import type { NyxIdentityContext } from "./nyx-identity-service.js";
 import { mapApprovalStateError, toTransferIntentPublic, type TransferIntentPublic } from "./transfer-service.js";
 import { mapAtomicPersistenceError } from "./dispatch-service.js";
+import {
+  buildSafeApprovalHistoryUrl,
+  mapApprovalProviderError,
+  rehydrateApprovalContext
+} from "./domain-intent-service.js";
 
 export interface ApprovalDecisionInput {
   decision: ApprovalDecision;
@@ -29,6 +38,10 @@ export interface ApprovalSummary {
   riskLevel: TxIntent["riskLevel"];
   chainId: TxIntent["chainId"];
   walletId: string;
+  provider?: ApprovalEvent["provider"];
+  deliveryStatus?: "QUEUED" | "CLAIMED" | "RETRY_WAIT" | "DELIVERED" | "AMBIGUOUS" | "FAILED_TERMINAL";
+  externalExpiresAt?: string;
+  approvalUrl?: string;
 }
 
 export interface ApprovalTransferIntentPublic extends TransferIntentPublic {
@@ -38,6 +51,8 @@ export interface ApprovalTransferIntentPublic extends TransferIntentPublic {
 export interface ApprovalServiceOptions {
   now?: () => Date;
   approvalBaseUrl?: string;
+  externalApprovalUrl?: string;
+  externalApprovalDeliveryRepository?: ExternalApprovalDeliveryRepository;
   unitOfWork?: GatewayUnitOfWork;
 }
 
@@ -53,7 +68,7 @@ export class ApprovalService {
     const { approval, intent } = await this.getApprovalForOwner(ownerNyxUserId, approvalId);
     const current = await this.expireIfNeeded(ownerNyxUserId, approval, intent);
 
-    return this.toApprovalSummary(current.approval, current.intent);
+    return await this.toApprovalSummary(current.approval, current.intent);
   }
 
   async decideAelfApproval(
@@ -63,6 +78,9 @@ export class ApprovalService {
   ): Promise<ApprovalSummary> {
     const ownerNyxUserId = requireOwner(identity);
     const { approval, intent } = await this.getApprovalForOwner(ownerNyxUserId, approvalId);
+    if (approval.provider === "NYXID") {
+      throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_EXTERNALLY_MANAGED"));
+    }
     const now = this.now();
     try {
       const transitioned = await this.requireUnitOfWork().decideApprovalAndIntent({
@@ -74,7 +92,7 @@ export class ApprovalService {
       if (transitioned.approval.status === "EXPIRED") {
         throw mapApprovalStateError(new ApprovalStateError("APPROVAL_EXPIRED", "Approval is expired"));
       }
-      return this.toApprovalSummary(transitioned.approval, transitioned.intent);
+      return await this.toApprovalSummary(transitioned.approval, transitioned.intent);
     } catch (error) {
       if (error instanceof GatewayHttpError) {
         throw error;
@@ -129,17 +147,35 @@ export class ApprovalService {
     }
   }
 
-  private toApprovalSummary(approval: ApprovalEvent, intent: TxIntent): ApprovalSummary {
+  private async toApprovalSummary(approval: ApprovalEvent, intent: TxIntent): Promise<ApprovalSummary> {
+    let delivery: ExternalApprovalDelivery | undefined;
+    if (approval.provider === "NYXID" && this.options.externalApprovalDeliveryRepository !== undefined) {
+      delivery = await this.options.externalApprovalDeliveryRepository.getByApproval(
+        intent.ownerNyxUserId,
+        approval.id
+      );
+    }
     const summary: ApprovalSummary = {
       approvalId: approval.id,
       prepareId: intent.id,
       status: approval.status,
       expiresAt: approval.expiresAt,
-      summary: toApprovalIntentPublic(intent, this.buildApprovalUrl(approval.id)),
+      summary: toApprovalIntentPublic(intent, approval, delivery, this.buildApprovalUrl(approval.id)),
       riskLevel: intent.riskLevel,
       chainId: intent.chainId,
-      walletId: intent.walletId
+      walletId: intent.walletId,
+      provider: approval.provider
     };
+    const approvalUrl = this.buildPublicApprovalUrl(approval);
+    if (approvalUrl !== undefined) {
+      summary.approvalUrl = approvalUrl;
+    }
+    if (delivery !== undefined) {
+      summary.deliveryStatus = delivery.status;
+      if (delivery.externalExpiresAt !== null) {
+        summary.externalExpiresAt = delivery.externalExpiresAt;
+      }
+    }
     const decidedAt = approval.approvedAt ?? approval.deniedAt;
     if (decidedAt !== null) {
       summary.decidedAt = decidedAt;
@@ -148,9 +184,22 @@ export class ApprovalService {
     return summary;
   }
 
-  private buildApprovalUrl(approvalId: string): string {
-    const baseUrl = this.options.approvalBaseUrl?.replace(/\/+$/u, "") ?? "";
-    return `${baseUrl}/approvals/${approvalId}`;
+  private buildApprovalUrl(approvalId: string): string | undefined {
+    return buildSafeApprovalHistoryUrl(this.options.approvalBaseUrl, approvalId);
+  }
+
+  private buildPublicApprovalUrl(approval: ApprovalEvent): string | undefined {
+    const configured = approval.provider === "NYXID"
+      ? this.options.externalApprovalUrl
+      : this.options.approvalBaseUrl === undefined
+        ? undefined
+        : this.buildApprovalUrl(approval.id);
+    if (configured === undefined) {
+      return undefined;
+    }
+    return approval.provider === "NYXID"
+      ? buildSafeApprovalHistoryUrl(configured)
+      : buildSafeApprovalHistoryUrl(this.options.approvalBaseUrl, approval.id);
   }
 
   private now(): Date {
@@ -167,13 +216,21 @@ export class ApprovalService {
 
 function toApprovalIntentPublic(
   intent: TxIntent,
-  approvalUrl: string
+  approval: ApprovalEvent,
+  delivery: ExternalApprovalDelivery | undefined,
+  approvalUrl: string | undefined
 ): ApprovalTransferIntentPublic | ContractWriteIntentPublic | CaOperationIntentPublic {
   if (intent.operation === "CONTRACT_WRITE") {
     return toContractWriteIntentPublic(intent, approvalUrl);
   }
   if (intent.operation === "CA_RECOVER" || intent.operation === "CA_GUARDIAN_MUTATION") {
     return toCaOperationIntentPublic(intent, approvalUrl);
+  }
+  if (intent.operation !== "TRANSFER") {
+    const projection = createApprovalDeliveryProjection(
+      rehydrateApprovalContext(intent, approval, delivery)
+    );
+    return JSON.parse(projection.arguments) as ApprovalTransferIntentPublic;
   }
 
   const publicIntent: ApprovalTransferIntentPublic = toTransferIntentPublic(intent, approvalUrl);
