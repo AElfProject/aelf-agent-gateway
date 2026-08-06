@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +15,12 @@ import { providerWorkerProtocolVersion } from "../../src/adapters/provider-worke
 import { createSqliteRepositoryBundle, type RepositoryBundle } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
 import { createProviderSnapshot } from "../../src/domain/domain-intent.js";
+import type {
+  DomainIntentKind,
+  DomainWorkflowStage,
+  ProviderSnapshot,
+  PublicJsonObject
+} from "../../src/domain/domain-intent.js";
 import { DispatchService } from "../../src/services/dispatch-service.js";
 import { DomainIntentService } from "../../src/services/domain-intent-service.js";
 import { EncryptedDispatchJournal } from "../../provider-worker/journal.js";
@@ -30,6 +37,21 @@ const prepareId = "prepare-domain-seed-approval";
 const approvalId = "approval-domain-seed-approval";
 const now = new Date("2029-12-31T23:00:00.000Z");
 const expiresAt = "2030-01-01T00:00:00.000Z";
+const tokenContractSetHash = "a".repeat(64);
+const tokenQuoteId = "b".repeat(64);
+const tokenProxyHash = "c".repeat(64);
+const require = createRequire(import.meta.url);
+const AElf = require("aelf-sdk") as {
+  utils: { base58: { encode(value: Uint8Array): string } };
+};
+const tokenMultiAelf = tokenAddress(1);
+const tokenSymbolRegister = tokenAddress(2);
+const tokenAdapter = tokenAddress(3);
+const tokenMultiTdvv = tokenAddress(4);
+const tokenProxy = tokenAddress(5);
+const tokenOwner = tokenAddress(6);
+const tokenIssuer = tokenAddress(7);
+const tokenRecipient = tokenAddress(8);
 
 describe("domain dispatch exactly-once integration", () => {
   let tempDir: string;
@@ -185,7 +207,279 @@ describe("domain dispatch exactly-once integration", () => {
       state: "SUBMITTED"
     });
   });
+
+  it("dispatches Token prerequisite, purchase, create, and proxy issue exactly once per intent", async () => {
+    await bundle.walletRepository.create({
+      id: walletId,
+      ownerNyxUserId: owner,
+      walletType: "EOA",
+      baseAddress: tokenOwner,
+      aelfAddress: `ELF_${tokenOwner}_AELF`,
+      tdvvAddress: `ELF_${tokenOwner}_tDVV`,
+      storageRef: "token_domain_wallet_ref",
+      active: true,
+      createdAt: now
+    });
+    let prepareSequence = 0;
+    let approvalSequence = 0;
+    const domainIntentService = new DomainIntentService(bundle.unitOfWork, {
+      now: () => now,
+      createId: (prefix) => {
+        if (prefix === "prep") {
+          prepareSequence += 1;
+          return `prep_token_exactly_once_${prepareSequence}`;
+        }
+        approvalSequence += 1;
+        return `approval_token_exactly_once_${approvalSequence}`;
+      }
+    });
+    const preparedCases: Array<{ prepareId: string; kind: DomainIntentKind }> = [];
+    for (const fixture of tokenDispatchFixtures()) {
+      const prepared = await domainIntentService.prepare({
+        ownerNyxUserId: owner,
+        walletId,
+        chainId: fixture.chainId,
+        fromAddress: fixture.chainId === "AELF" ? `ELF_${tokenOwner}_AELF` : `ELF_${tokenOwner}_tDVV`,
+        toAddress: fixture.toAddress,
+        kind: fixture.kind,
+        idempotencyKey: `token-exactly-once-${fixture.kind.toLowerCase()}`,
+        workflowId: "token-exactly-once-workflow",
+        workflowStage: fixture.workflowStage,
+        payload: fixture.payload,
+        summary: { action: fixture.kind, workflowId: "token-exactly-once-workflow" },
+        providerSnapshot: fixture.providerSnapshot,
+        riskLevel: "HIGH",
+        expiresAt,
+        createdAt: now
+      });
+      await bundle.unitOfWork.decideApprovalAndIntent({
+        ownerNyxUserId: owner,
+        approvalId: prepared.approval.id,
+        decision: "APPROVE",
+        decidedAt: new Date("2029-12-31T23:01:00.000Z")
+      });
+      preparedCases.push({ prepareId: prepared.intent.id, kind: fixture.kind });
+    }
+
+    const signCounts = new Map<string, number>();
+    const submitCounts = new Map<string, number>();
+    const sdk = createSdk({
+      async prepareSignedTransaction(request) {
+        const planned = planDomainContractOperation(request);
+        expect(planned).toMatchObject({
+          contractAddress: expect.any(String),
+          methodName: expect.stringMatching(/^(?:Approve|Buy|CreateToken|ForwardCall)$/u),
+          params: expect.any(Object)
+        });
+        signCounts.set(request.prepareId, (signCounts.get(request.prepareId) ?? 0) + 1);
+        const signed = Buffer.from(`token-signed:${request.prepareId}:${request.payloadHash}`, "utf8");
+        return { txId: sha256(signed), signedTransaction: signed };
+      },
+      async submitSignedTransaction(input) {
+        const prepareId = input.signedTransaction.toString("utf8").split(":")[1];
+        if (prepareId === undefined) {
+          throw new Error("Token signed fixture must bind prepareId");
+        }
+        submitCounts.set(prepareId, (submitCounts.get(prepareId) ?? 0) + 1);
+        expect(sha256(input.signedTransaction)).toBe(input.txId);
+        return { txId: input.txId };
+      }
+    });
+    const worker = new EoaWorkerProvider({ journal, sdk, now: () => now });
+    const dispatcher = new DispatchService(
+      {
+        unitOfWork: bundle.unitOfWork,
+        txIntentRepository: bundle.txIntentRepository,
+        walletRepository: bundle.walletRepository,
+        txDispatchRepository: bundle.txDispatchRepository,
+        worker: toRpc(createProviderWorkerRpcRouter(worker))
+      },
+      { now: () => now, retryAfterSeconds: 1 }
+    );
+
+    for (const prepared of preparedCases) {
+      const results = await Promise.all(
+        Array.from({ length: 100 }, async () =>
+          await dispatcher.dispatch(owner, prepared.prepareId, prepared.kind)
+        )
+      );
+      expect(results.filter((result) => result.status === "SENT")).toHaveLength(1);
+      expect(results.filter((result) => result.status === "SEND_IN_PROGRESS")).toHaveLength(99);
+      expect(signCounts.get(prepared.prepareId)).toBe(1);
+      expect(submitCounts.get(prepared.prepareId)).toBe(1);
+      const persisted = await bundle.txDispatchRepository.getByOwner(owner, prepared.prepareId);
+      expect(persisted).toMatchObject({
+        operation: prepared.kind,
+        state: "SUBMITTED",
+        txId: expect.any(String),
+        signedDigest: expect.any(String)
+      });
+    }
+
+    await expect(
+      dispatcher.dispatch("different-owner", preparedCases[0]?.prepareId ?? "missing", "TOKEN_SEED_APPROVE")
+    ).rejects.toMatchObject({ statusCode: 404 });
+    expect([...signCounts.values()]).toEqual([1, 1, 1, 1]);
+    expect([...submitCounts.values()]).toEqual([1, 1, 1, 1]);
+  });
 });
+
+interface TokenDispatchFixture {
+  kind: DomainIntentKind;
+  chainId: "AELF" | "tDVV";
+  workflowStage: DomainWorkflowStage;
+  toAddress: string;
+  payload: PublicJsonObject;
+  providerSnapshot: ProviderSnapshot;
+}
+
+function tokenDispatchFixtures(): TokenDispatchFixture[] {
+  const confirmedSeed = {
+    chainId: "AELF",
+    purchasePrepareId: "prep_token_seed_purchase_confirmed",
+    purchaseTxId: "tx_token_seed_purchase_confirmed",
+    seedSymbol: "SEED-321",
+    tokenSymbol: "AGENT"
+  };
+  const aelfContracts = {
+    multiToken: tokenMultiAelf,
+    symbolRegister: tokenSymbolRegister,
+    tokenAdapter
+  };
+  const simulation = { contractSetHash: tokenContractSetHash, succeeded: true };
+  const snapshot = (input: {
+    chainId: "AELF" | "tDVV";
+    contracts: Record<string, string>;
+    quote?: PublicJsonObject;
+    simulation?: PublicJsonObject;
+  }): ProviderSnapshot => createProviderSnapshot({
+    provider: "eforest",
+    packageVersion: "0.4.3",
+    chainId: input.chainId,
+    contracts: input.contracts,
+    observedAt: now.toISOString(),
+    expiresAt,
+    ...(input.quote === undefined ? {} : { quote: input.quote }),
+    ...(input.simulation === undefined ? {} : { simulation: input.simulation })
+  });
+  const quote = {
+    quoteId: tokenQuoteId,
+    contractSetHash: tokenContractSetHash,
+    maxPayment: "2",
+    symbol: "AGENT",
+    tokenType: "FT",
+    status: "AVAILABLE",
+    priceSymbol: "ELF",
+    priceAmount: "2",
+    quotedAt: now.toISOString(),
+    expiresAt
+  };
+
+  return [
+    {
+      kind: "TOKEN_SEED_APPROVE",
+      chainId: "AELF",
+      workflowStage: "PREREQUISITE",
+      toAddress: tokenMultiAelf,
+      payload: {
+        contract: tokenMultiAelf,
+        method: "Approve",
+        contractInput: { symbol: "SEED-321", spender: tokenAdapter, amount: "1" },
+        confirmedSeed,
+        spender: tokenAdapter,
+        maxSeedAmount: "1",
+        contractSetHash: tokenContractSetHash
+      },
+      providerSnapshot: snapshot({ chainId: "AELF", contracts: aelfContracts, simulation })
+    },
+    {
+      kind: "TOKEN_SEED_PURCHASE",
+      chainId: "AELF",
+      workflowStage: "TARGET",
+      toAddress: tokenSymbolRegister,
+      payload: {
+        contract: tokenSymbolRegister,
+        method: "Buy",
+        contractInput: { symbol: "AGENT", issueTo: tokenOwner },
+        symbol: "AGENT",
+        priceSymbol: "ELF",
+        paymentAmount: "2",
+        paymentDecimals: 8,
+        maxPayment: "2",
+        issueTo: tokenOwner,
+        quoteId: tokenQuoteId,
+        quotedAt: now.toISOString(),
+        quoteExpiresAt: expiresAt,
+        contractSetHash: tokenContractSetHash,
+        paymentApprovalPrepareId: "prep_token_seed_payment_approve_confirmed"
+      },
+      providerSnapshot: snapshot({ chainId: "AELF", contracts: aelfContracts, quote })
+    },
+    {
+      kind: "TOKEN_CREATE",
+      chainId: "AELF",
+      workflowStage: "TARGET",
+      toAddress: tokenAdapter,
+      payload: {
+        contract: tokenAdapter,
+        method: "CreateToken",
+        contractInput: {
+          symbol: "AGENT",
+          tokenName: "Agent Token",
+          seedSymbol: "SEED-321",
+          totalSupply: "1000000000000000000",
+          decimals: 8,
+          owner: tokenOwner,
+          issuer: tokenIssuer,
+          isBurnable: true,
+          issueChainId: 1_866_392,
+          externalInfo: { value: { website: "https://example.invalid/token" } }
+        },
+        confirmedSeed,
+        issueChain: "tDVV",
+        contractSetHash: tokenContractSetHash
+      },
+      providerSnapshot: snapshot({ chainId: "AELF", contracts: aelfContracts, simulation })
+    },
+    {
+      kind: "TOKEN_ISSUE",
+      chainId: "tDVV",
+      workflowStage: "TARGET",
+      toAddress: tokenProxy,
+      payload: {
+        contract: tokenProxy,
+        method: "ForwardCall",
+        contractInput: {
+          proxyAccountHash: tokenProxyHash,
+          contractAddress: tokenMultiTdvv,
+          methodName: "Issue",
+          issueInput: {
+            symbol: "AGENT",
+            amount: "500000000000000000",
+            memo: "Initial bounded issue",
+            to: tokenRecipient
+          }
+        },
+        confirmedCreate: {
+          chainId: "tDVV",
+          createPrepareId: "prep_token_create_confirmed",
+          createTxId: "tx_token_create_confirmed",
+          symbol: "AGENT",
+          proxyIssuer: tokenIssuer,
+          proxyAccountHash: tokenProxyHash,
+          totalSupply: "1000000000000000000"
+        },
+        maxIssueAmount: "500000000000000000",
+        contractSetHash: tokenContractSetHash
+      },
+      providerSnapshot: snapshot({
+        chainId: "tDVV",
+        contracts: { multiToken: tokenMultiTdvv, proxyAccount: tokenProxy },
+        simulation
+      })
+    }
+  ];
+}
 
 function createSdk(overrides: Pick<EoaWorkerSdk, "prepareSignedTransaction" | "submitSignedTransaction">): EoaWorkerSdk {
   return {
@@ -213,4 +507,8 @@ function toRpc(router: ReturnType<typeof createProviderWorkerRpcRouter>): Provid
 
 function sha256(value: Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function tokenAddress(fill: number): string {
+  return AElf.utils.base58.encode(Buffer.alloc(32, fill));
 }

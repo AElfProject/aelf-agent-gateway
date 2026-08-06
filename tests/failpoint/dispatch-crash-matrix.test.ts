@@ -28,13 +28,16 @@ import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
 import {
   closeDatabaseClient,
   createSqliteRepositoryBundle,
+  type RepositoryBundle,
   type SqliteDatabase
 } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
 import type { TxDispatch } from "../../src/db/repositories/tx-dispatch-repository.js";
 import { createProviderSnapshot } from "../../src/domain/domain-intent.js";
 import type { DispatchFailpoint } from "../../src/services/dispatch-service.js";
+import { DispatchService } from "../../src/services/dispatch-service.js";
 import { DomainIntentService } from "../../src/services/domain-intent-service.js";
+import { planDomainContractOperation } from "../../provider-worker/providers/domain-contract-planner.js";
 
 const gatewayToken = "dispatch-crash-matrix-token";
 const fixedNow = new Date("2030-01-01T00:00:00.000Z");
@@ -44,6 +47,9 @@ const domainOwnerAddress = `ELF_${domainOwnerBase}_AELF`;
 const domainCollectionContract = `ELF_${"C".repeat(48)}_AELF`;
 const domainMultiTokenContract = `ELF_${"T".repeat(48)}_AELF`;
 const domainMarketContract = `ELF_${"M".repeat(48)}_AELF`;
+const tokenSymbolRegisterContract = `ELF_${"S".repeat(48)}_AELF`;
+const tokenAdapterContract = `ELF_${"D".repeat(48)}_AELF`;
+const tokenContractSetHash = "a".repeat(64);
 
 const crashWindows = [
   { point: "after-claim", databaseState: "CLAIMED", journalState: undefined },
@@ -208,6 +214,99 @@ describe("durable dispatch crash matrix", () => {
     30_000
   );
 
+  it.each(
+    (["TOKEN_SEED_APPROVE", "TOKEN_CREATE"] as const).flatMap((kind) =>
+      crashWindows.map((window) => ({ kind, ...window }))
+    )
+  )(
+    "recovers $kind at $point with the same journaled Token transaction",
+    async ({ kind, point, databaseState, journalState }) => {
+      const tempDir = await mkdtemp(join(tmpdir(), "gateway-token-crash-"));
+      const dataDir = join(tempDir, "worker-journal");
+      const databasePath = join(tempDir, "gateway.sqlite");
+      const journalKey = randomBytes(32);
+      const sdk = new CrashMatrixEoaSdk();
+      const ownerNyxUserId = `nyx_token_${kind.toLowerCase()}_${point.replaceAll("-", "_")}`;
+      let runtime: TokenCrashRuntime | undefined;
+
+      try {
+        let armed = true;
+        runtime = await openTokenCrashRuntime({
+          databasePath,
+          dataDir,
+          journalKey,
+          sdk,
+          onFailpoint(current) {
+            if (armed && current === point) {
+              armed = false;
+              throw new Error(`SIMULATED_TOKEN_CRASH:${kind}:${point}`);
+            }
+          }
+        });
+        const prepareId = await createApprovedTokenIntent(
+          runtime.bundle,
+          ownerNyxUserId,
+          kind,
+          point
+        );
+        await expect(
+          runtime.dispatcher.dispatch(ownerNyxUserId, prepareId, kind)
+        ).rejects.toThrow(`SIMULATED_TOKEN_CRASH:${kind}:${point}`);
+
+        const beforeRestart = await readBundleDispatch(
+          runtime.bundle,
+          ownerNyxUserId,
+          prepareId
+        );
+        expect(beforeRestart).toMatchObject({ operation: kind, state: databaseState });
+        const beforeWorker = journalState === undefined
+          ? undefined
+          : await runtime.worker.getDispatch(beforeRestart.workerDispatchRef);
+        expect(beforeWorker?.state).toBe(journalState);
+
+        await closeTokenCrashRuntime(runtime);
+        runtime = await openTokenCrashRuntime({
+          databasePath,
+          dataDir,
+          journalKey,
+          sdk
+        });
+        await expect(
+          runtime.dispatcher.dispatch(ownerNyxUserId, prepareId, kind)
+        ).resolves.toMatchObject({ prepareId, status: "SEND_IN_PROGRESS" });
+        const claimed = await readBundleDispatch(runtime.bundle, ownerNyxUserId, prepareId);
+        await expect(runtime.dispatcher.reconcile(claimed)).resolves.toMatchObject({
+          prepareId,
+          status: "SENT"
+        });
+        await expect(
+          runtime.dispatcher.dispatch(ownerNyxUserId, prepareId, kind)
+        ).resolves.toMatchObject({ prepareId, status: "SENT" });
+
+        const persisted = await readBundleDispatch(runtime.bundle, ownerNyxUserId, prepareId);
+        const workerRecord = await runtime.worker.getDispatch(persisted.workerDispatchRef);
+        expect(persisted).toMatchObject({
+          operation: kind,
+          state: "SUBMITTED",
+          txId: workerRecord.txId,
+          signedDigest: workerRecord.signedDigest
+        });
+        if (beforeWorker !== undefined) {
+          expect(workerRecord.txId).toBe(beforeWorker.txId);
+          expect(workerRecord.signedDigest).toBe(beforeWorker.signedDigest);
+        }
+        expect(sdk.prepareCount).toBe(1);
+        expect(sdk.submitCalls).toBe(1);
+        expect(sdk.businessSubmissions).toEqual(new Set([workerRecord.txId]));
+      } finally {
+        await closeTokenCrashRuntime(runtime);
+        journalKey.fill(0);
+        await rm(tempDir, { recursive: true, force: true });
+      }
+    },
+    30_000
+  );
+
   it("marks an integrity mismatch UNKNOWN, removes it from automation, and degrades readiness", async () => {
     const tempDir = await mkdtemp(join(tmpdir(), "gateway-dispatch-unknown-"));
     const dataDir = join(tempDir, "worker-journal");
@@ -301,6 +400,60 @@ interface CrashRuntime {
   db: SqliteDatabase;
   journal: EncryptedDispatchJournal;
   worker: EoaWorkerProvider;
+}
+
+interface TokenCrashRuntime {
+  bundle: RepositoryBundle;
+  journal: EncryptedDispatchJournal;
+  worker: EoaWorkerProvider;
+  dispatcher: DispatchService;
+}
+
+interface OpenTokenCrashRuntimeOptions {
+  databasePath: string;
+  dataDir: string;
+  journalKey: Uint8Array;
+  sdk: CrashMatrixEoaSdk;
+  onFailpoint?: (point: DispatchFailpoint) => void | Promise<void>;
+}
+
+async function openTokenCrashRuntime(
+  options: OpenTokenCrashRuntimeOptions
+): Promise<TokenCrashRuntime> {
+  const db = await bootstrapDatabase({ filename: options.databasePath, busyTimeoutMs: 1_000 });
+  const bundle = createSqliteRepositoryBundle(db, { closeClient: true });
+  const journal = await EncryptedDispatchJournal.open({
+    dataDir: options.dataDir,
+    key: options.journalKey
+  });
+  const worker = new EoaWorkerProvider({
+    journal,
+    sdk: options.sdk,
+    now: () => fixedNow
+  });
+  const dispatcher = new DispatchService(
+    {
+      unitOfWork: bundle.unitOfWork,
+      txIntentRepository: bundle.txIntentRepository,
+      walletRepository: bundle.walletRepository,
+      txDispatchRepository: bundle.txDispatchRepository,
+      worker: createInProcessWorkerRpc(worker, false)
+    },
+    {
+      now: () => fixedNow,
+      retryAfterSeconds: 1,
+      ...(options.onFailpoint === undefined ? {} : { onFailpoint: options.onFailpoint })
+    }
+  );
+  return { bundle, journal, worker, dispatcher };
+}
+
+async function closeTokenCrashRuntime(runtime: TokenCrashRuntime | undefined): Promise<void> {
+  if (runtime === undefined) {
+    return;
+  }
+  await runtime.journal.close();
+  await runtime.bundle.close();
 }
 
 async function openRuntime(options: OpenRuntimeOptions): Promise<CrashRuntime> {
@@ -574,6 +727,109 @@ async function createApprovedDomainIntent(
   return prepareId;
 }
 
+async function createApprovedTokenIntent(
+  bundle: RepositoryBundle,
+  ownerNyxUserId: string,
+  kind: "TOKEN_SEED_APPROVE" | "TOKEN_CREATE",
+  seed: string
+): Promise<string> {
+  const suffix = `${kind.toLowerCase()}_${seed.replaceAll("-", "_")}`;
+  const prepareId = `prep_${suffix}`;
+  const approvalId = `appr_${suffix}`;
+  const walletId = `wallet_${suffix}`;
+  const workflowId = `workflow_${suffix}`;
+  await bundle.walletRepository.create({
+    id: walletId,
+    ownerNyxUserId,
+    walletType: "EOA",
+    baseAddress: domainOwnerBase,
+    aelfAddress: domainOwnerAddress,
+    tdvvAddress: `ELF_${domainOwnerBase}_tDVV`,
+    storageRef: `token_crash_wallet_ref_${suffix}`,
+    active: true,
+    createdAt: fixedNow
+  });
+  const confirmedSeed = {
+    chainId: "AELF",
+    purchasePrepareId: `prep_confirmed_purchase_${suffix}`,
+    purchaseTxId: `tx_confirmed_purchase_${suffix}`,
+    seedSymbol: "SEED-321",
+    tokenSymbol: "AGENT"
+  };
+  const payload = kind === "TOKEN_SEED_APPROVE"
+    ? {
+        contract: domainMultiTokenContract,
+        method: "Approve",
+        contractInput: {
+          symbol: "SEED-321",
+          spender: tokenAdapterContract,
+          amount: "1"
+        },
+        confirmedSeed,
+        spender: tokenAdapterContract,
+        maxSeedAmount: "1",
+        contractSetHash: tokenContractSetHash
+      }
+    : {
+        contract: tokenAdapterContract,
+        method: "CreateToken",
+        contractInput: {
+          symbol: "AGENT",
+          tokenName: "Agent Token",
+          seedSymbol: "SEED-321",
+          totalSupply: "1000000000000000000",
+          decimals: 8,
+          owner: domainOwnerAddress,
+          issuer: `ELF_${"I".repeat(48)}_AELF`,
+          isBurnable: true,
+          issueChainId: 1_866_392,
+          externalInfo: { value: { website: "https://example.invalid/token" } }
+        },
+        confirmedSeed,
+        issueChain: "tDVV",
+        contractSetHash: tokenContractSetHash
+      };
+  const service = new DomainIntentService(bundle.unitOfWork, {
+    now: () => fixedNow,
+    createId: (prefix) => prefix === "prep" ? prepareId : approvalId
+  });
+  const prepared = await service.prepare({
+    ownerNyxUserId,
+    walletId,
+    chainId: "AELF",
+    fromAddress: domainOwnerAddress,
+    toAddress: kind === "TOKEN_SEED_APPROVE" ? domainMultiTokenContract : tokenAdapterContract,
+    kind,
+    idempotencyKey: `token-crash-idempotency-${suffix}`,
+    workflowId,
+    workflowStage: kind === "TOKEN_SEED_APPROVE" ? "PREREQUISITE" : "TARGET",
+    payload,
+    summary: { action: kind, workflowId },
+    providerSnapshot: createProviderSnapshot({
+      provider: "eforest",
+      packageVersion: "0.4.3",
+      chainId: "AELF",
+      contracts: {
+        multiToken: domainMultiTokenContract,
+        symbolRegister: tokenSymbolRegisterContract,
+        tokenAdapter: tokenAdapterContract
+      },
+      observedAt: fixedNow.toISOString(),
+      expiresAt: domainExpiresAt,
+      simulation: { contractSetHash: tokenContractSetHash, succeeded: true }
+    }),
+    riskLevel: "HIGH",
+    expiresAt: domainExpiresAt
+  });
+  await bundle.unitOfWork.decideApprovalAndIntent({
+    ownerNyxUserId,
+    approvalId: prepared.approval.id,
+    decision: "APPROVE",
+    decidedAt: fixedNow
+  });
+  return prepareId;
+}
+
 async function sendNftCollection(app: FastifyInstance, ownerNyxUserId: string, prepareId: string) {
   return await app.inject({
     method: "POST",
@@ -596,6 +852,18 @@ async function readDispatch(db: SqliteDatabase, ownerNyxUserId: string, prepareI
   const dispatch = await repository.getByOwner(ownerNyxUserId, prepareId);
   if (dispatch === undefined) {
     throw new Error(`Expected durable dispatch ${prepareId}`);
+  }
+  return dispatch;
+}
+
+async function readBundleDispatch(
+  bundle: RepositoryBundle,
+  ownerNyxUserId: string,
+  prepareId: string
+): Promise<TxDispatch> {
+  const dispatch = await bundle.txDispatchRepository.getByOwner(ownerNyxUserId, prepareId);
+  if (dispatch === undefined) {
+    throw new Error(`Expected durable Token dispatch ${prepareId}`);
   }
   return dispatch;
 }
@@ -634,6 +902,9 @@ class CrashMatrixEoaSdk implements EoaWorkerSdk {
   }
 
   async prepareSignedTransaction(input: WorkerRequestFor<"prepareDispatch">["payload"]): Promise<PreparedSignedTransaction> {
+    if (input.operation.startsWith("TOKEN_")) {
+      planDomainContractOperation(input);
+    }
     this.prepareCount += 1;
     return {
       txId: digest(`tx:${input.prepareId}`),
@@ -648,7 +919,7 @@ class CrashMatrixEoaSdk implements EoaWorkerSdk {
       throw new Error("Crash matrix SDK received mismatched signed bytes");
     }
     this.businessSubmissions.add(input.txId);
-    return { txId: input.txId };
+    return { duplicate: true as const };
   }
 }
 

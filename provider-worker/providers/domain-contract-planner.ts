@@ -2,9 +2,13 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import type {
   DomainWorkerDispatchOperation,
-  PrepareDispatchRequest
+  PrepareDispatchRequest,
+  TokenWorkerDispatchOperation
 } from "../../src/adapters/provider-worker-contract.js";
-import { domainWorkerDispatchOperationValues } from "../../src/adapters/provider-worker-contract.js";
+import {
+  domainWorkerDispatchOperationValues,
+  tokenWorkerDispatchOperationValues
+} from "../../src/adapters/provider-worker-contract.js";
 import {
   assertPersistedDomainIntentMetadata,
   canonicalizePublicJson,
@@ -37,6 +41,20 @@ interface PlannerProtobufType {
   decode(bytes: Uint8Array): unknown;
 }
 
+interface PlannerAelfSdk {
+  pbjs: {
+    Root: {
+      fromJSON(schema: unknown): { lookupType(name: string): PlannerProtobufType };
+    };
+  };
+  utils: {
+    base58: {
+      decode(value: string): Uint8Array;
+      encode(value: Uint8Array): string;
+    };
+  };
+}
+
 interface DaoPlannerProtobufTypes {
   updateMetadataInput: PlannerProtobufType;
   createProposalInput: PlannerProtobufType;
@@ -63,6 +81,7 @@ const signedInt64Maximum = 9_223_372_036_854_775_807n;
 const minimumDaoActiveSeconds = 3_600n;
 const maximumDaoActiveSeconds = 15_552_000n;
 let daoPlannerProtobufTypes: DaoPlannerProtobufTypes | undefined;
+let tokenIssueInputType: PlannerProtobufType | undefined;
 
 export function planDomainContractOperation(
   request: PrepareDispatchRequest
@@ -215,6 +234,12 @@ function planExactOperation(input: ImmutableDomainDispatchPayload): DomainContra
     return operation(voteContract, "Vote", params);
   }
 
+  if (isTokenOperation(input.domainKind)) {
+    return planTokenExactCall(input as ImmutableDomainDispatchPayload & {
+      domainKind: TokenWorkerDispatchOperation;
+    });
+  }
+
   assertExactContractKeys(contracts, ["collection", "market", "multiToken"]);
   const collectionContract = requireText(contracts.collection);
   const multiTokenContract = requireText(contracts.multiToken);
@@ -257,6 +282,190 @@ function planExactOperation(input: ImmutableDomainDispatchPayload): DomainContra
   }
 
   return planNftExactCall(input.domainKind, input.domainPayload, input.providerSnapshot, contracts);
+}
+
+function planTokenExactCall(
+  input: ImmutableDomainDispatchPayload & { domainKind: TokenWorkerDispatchOperation }
+): DomainContractOperation {
+  const payload = input.domainPayload;
+  const contracts = input.providerSnapshot.contracts;
+  requireBoundedText(input.workflowId, 128, "Token workflowId");
+  assertTokenSnapshotCurrent(input.providerSnapshot);
+
+  if (input.domainKind === "TOKEN_ISSUE") {
+    assertTokenContext(input, "tDVV", "TARGET");
+    assertExactContractKeys(contracts, ["multiToken", "proxyAccount"]);
+    requireEqual(payload.contract, contracts.proxyAccount);
+    requireEqual(payload.method, "ForwardCall");
+    const persistedInput = requirePublicObject(payload.contractInput, "Token ForwardCall input");
+    const confirmedCreate = requirePublicObject(
+      payload.confirmedCreate,
+      "Token confirmed create evidence"
+    );
+    requireEqual(persistedInput.proxyAccountHash, confirmedCreate.proxyAccountHash);
+    requireEqual(persistedInput.contractAddress, contracts.multiToken);
+    requireEqual(persistedInput.methodName, "Issue");
+    requireBoundedText(confirmedCreate.proxyIssuer, 512, "Token proxy issuer");
+    const issueInput = requirePublicObject(persistedInput.issueInput, "Token IssueInput");
+    return operation(contracts.proxyAccount, "ForwardCall", {
+      proxyAccountHash: requireHash(
+        persistedInput.proxyAccountHash,
+        "Token proxy account hash"
+      ),
+      contractAddress: requireText(contracts.multiToken),
+      methodName: "Issue",
+      args: encodeTokenIssueInput(issueInput)
+    });
+  }
+
+  assertExactContractKeys(contracts, ["multiToken", "symbolRegister", "tokenAdapter"]);
+  if (input.domainKind === "TOKEN_SEED_PAYMENT_APPROVE") {
+    assertTokenContext(input, "AELF", "PREREQUISITE");
+    requireEqual(payload.contract, contracts.multiToken);
+    requireEqual(payload.method, "Approve");
+    requireEqual(payload.symbol, "ELF");
+    requireEqual(payload.spender, contracts.symbolRegister);
+    const params = requirePublicObject(payload.contractInput, "Token ELF approval input");
+    requireEqual(params.symbol, "ELF");
+    requireEqual(params.spender, contracts.symbolRegister);
+    requireEqual(params.amount, payload.rawAmount);
+    return operation(contracts.multiToken, "Approve", params);
+  }
+  if (input.domainKind === "TOKEN_SEED_PURCHASE") {
+    assertTokenContext(input, "AELF", "TARGET");
+    requireEqual(payload.contract, contracts.symbolRegister);
+    requireEqual(payload.method, "Buy");
+    requireBoundedText(
+      payload.paymentApprovalPrepareId,
+      128,
+      "Token payment approval binding"
+    );
+    requireEqual(payload.quotedAt, input.providerSnapshot.observedAt);
+    requireEqual(payload.quoteExpiresAt, input.providerSnapshot.expiresAt);
+    const params = requirePublicObject(payload.contractInput, "Token SEED purchase input");
+    requireEqual(params.symbol, payload.symbol);
+    requireEqual(params.issueTo, payload.issueTo);
+    return operation(contracts.symbolRegister, "Buy", params);
+  }
+  if (input.domainKind === "TOKEN_SEED_APPROVE") {
+    assertTokenContext(input, "AELF", "PREREQUISITE");
+    requireEqual(payload.contract, contracts.multiToken);
+    requireEqual(payload.method, "Approve");
+    requireEqual(payload.spender, contracts.tokenAdapter);
+    requireEqual(payload.maxSeedAmount, "1");
+    const confirmedSeed = requirePublicObject(payload.confirmedSeed, "Token confirmed SEED evidence");
+    requireBoundedText(
+      confirmedSeed.purchasePrepareId,
+      128,
+      "Token purchase prerequisite binding"
+    );
+    const params = requirePublicObject(payload.contractInput, "Token SEED approval input");
+    requireEqual(params.symbol, confirmedSeed.seedSymbol);
+    requireEqual(params.spender, contracts.tokenAdapter);
+    requireEqual(params.amount, "1");
+    return operation(contracts.multiToken, "Approve", params);
+  }
+
+  if (input.domainKind !== "TOKEN_CREATE") {
+    throw new Error("Unsupported Token worker operation");
+  }
+  assertTokenContext(input, "AELF", "TARGET");
+  requireEqual(payload.contract, contracts.tokenAdapter);
+  requireEqual(payload.method, "CreateToken");
+  const confirmedSeed = requirePublicObject(payload.confirmedSeed, "Token confirmed SEED evidence");
+  requireBoundedText(
+    confirmedSeed.purchasePrepareId,
+    128,
+    "Token purchase prerequisite binding"
+  );
+  const params = requirePublicObject(payload.contractInput, "Token create input");
+  requireEqual(params.symbol, confirmedSeed.tokenSymbol);
+  requireEqual(params.seedSymbol, confirmedSeed.seedSymbol);
+  return operation(contracts.tokenAdapter, "CreateToken", params);
+}
+
+function assertTokenContext(
+  input: ImmutableDomainDispatchPayload,
+  chainId: "AELF" | "tDVV",
+  workflowStage: DomainWorkflowStage
+): void {
+  requireEqual(input.chainId, chainId);
+  requireEqual(input.workflowStage, workflowStage);
+}
+
+function assertTokenSnapshotCurrent(snapshot: ProviderSnapshot): void {
+  const expiresAt = Date.parse(snapshot.expiresAt);
+  if (Number.isNaN(expiresAt) || expiresAt <= Date.now()) {
+    throw new Error("Token provider snapshot is stale");
+  }
+}
+
+function encodeTokenIssueInput(input: PublicJsonObject): string {
+  const symbol = requireBoundedText(input.symbol, 16, "Token issue symbol");
+  const amount = requireUnsignedInt64Text(input.amount, "Token issue amount");
+  const memo = requireBoundedString(input.memo, 256, "Token issue memo");
+  const recipient = requireBoundedText(input.to, 160, "Token issue recipient");
+  const aelfSdk = requirePlannerAelfSdk();
+  const recipientBytes = aelfSdk.utils.base58.decode(recipient);
+  if (
+    recipientBytes.byteLength !== 32 ||
+    aelfSdk.utils.base58.encode(recipientBytes) !== recipient
+  ) {
+    throw new Error("Token issue recipient address is not canonical");
+  }
+  const bytes = getTokenIssueInputType().encode({
+    symbol,
+    amount,
+    memo,
+    to: { value: recipientBytes }
+  }).finish();
+  if (bytes.byteLength === 0) {
+    throw new Error("Token IssueInput encoding is empty");
+  }
+  return Buffer.from(bytes).toString("base64");
+}
+
+function getTokenIssueInputType(): PlannerProtobufType {
+  tokenIssueInputType ??= requirePlannerAelfSdk().pbjs.Root.fromJSON({
+    nested: {
+      token: {
+        nested: {
+          IssueInput: {
+            fields: {
+              symbol: { type: "string", id: 1 },
+              amount: { type: "int64", id: 2 },
+              memo: { type: "string", id: 3 },
+              to: { type: "aelf.Address", id: 4 }
+            }
+          }
+        }
+      },
+      aelf: {
+        nested: {
+          Address: { fields: { value: { type: "bytes", id: 1 } } }
+        }
+      }
+    }
+  }).lookupType("token.IssueInput");
+  return tokenIssueInputType;
+}
+
+function requirePlannerAelfSdk(): PlannerAelfSdk {
+  const require = createRequire(import.meta.url);
+  const sdk = require("aelf-sdk") as PlannerAelfSdk;
+  if (
+    sdk.pbjs?.Root === undefined ||
+    sdk.utils?.base58 === undefined ||
+    typeof sdk.utils.base58.decode !== "function" ||
+    typeof sdk.utils.base58.encode !== "function"
+  ) {
+    throw new Error("Pinned AElf codec is unavailable");
+  }
+  return sdk;
+}
+
+function isTokenOperation(value: DomainIntentKind): value is TokenWorkerDispatchOperation {
+  return tokenWorkerDispatchOperationValues.includes(value as TokenWorkerDispatchOperation);
 }
 
 function planNftExactCall(

@@ -7,7 +7,12 @@ import {
   publicError,
   sanitizeWorkerError
 } from "../../provider-worker/rpc.js";
-import { workerDispatchOperationValues } from "../../src/adapters/provider-worker-contract.js";
+import {
+  parseWorkerRequest,
+  workerDispatchOperationValues,
+  workerMethodValues
+} from "../../src/adapters/provider-worker-contract.js";
+import { tokenOperationKinds } from "../../src/domain/token-operation.js";
 
 describe("provider worker RPC routing", () => {
   it("rejects unsupported handlers and sanitizes every public error family", async () => {
@@ -62,6 +67,101 @@ describe("provider worker RPC routing", () => {
     expect(ca.provisionWallet).toHaveBeenCalledOnce();
     expect(eoa.prepareDispatch).toHaveBeenCalledOnce();
     expect(ca.prepareDispatch).toHaveBeenCalledOnce();
+  });
+
+  it("advertises the deterministic Token effect catalog without adding provider-native RPC methods", async () => {
+    const eoa = fakeEoa();
+    const router = createProviderWorkerRpcRouter(eoa as never);
+
+    await expect(router.handle(request("health", {}))).resolves.toMatchObject({
+      methods: [...workerMethodValues],
+      dispatchOperations: [...workerDispatchOperationValues]
+    });
+    expect(workerDispatchOperationValues.slice(-tokenOperationKinds.length)).toEqual(tokenOperationKinds);
+    expect(workerMethodValues).not.toEqual(
+      expect.arrayContaining([
+        "executeProvider",
+        "sendRawTransaction",
+        "buySeed",
+        "createToken",
+        "issueToken"
+      ])
+    );
+
+    for (const method of [
+      "executeProvider",
+      "sendRawTransaction",
+      "buySeed",
+      "createToken",
+      "issueToken"
+    ]) {
+      expect(() => parseWorkerRequest(request(method, {}))).toThrow(/unknown worker method/iu);
+    }
+  });
+
+  it("routes Token prepare to EOA exactly once and rejects CA without fallback", async () => {
+    const eoa = fakeEoa();
+    const ca = fakeCa();
+    const router = createProviderWorkerRpcRouter(eoa as never, ca as never);
+    const tokenPayload = {
+      walletType: "EOA",
+      operation: "TOKEN_CREATE"
+    };
+
+    await expect(router.handle(request("prepareDispatch", tokenPayload))).resolves.toEqual({
+      owner: "eoa-signer"
+    });
+    await expect(
+      router.handle(request("prepareDispatch", { ...tokenPayload, walletType: "CA" }))
+    ).rejects.toMatchObject({ code: "METHOD_NOT_SUPPORTED", retriable: false });
+
+    expect(eoa.prepareDispatch).toHaveBeenCalledOnce();
+    expect(ca.prepareDispatch).not.toHaveBeenCalled();
+  });
+
+  it("rejects unknown Token operations and secret or mutable execution fields at the RPC parser", () => {
+    const basePayload = {
+      dispatchRef: "dispatch_token",
+      prepareId: "prepare_token",
+      payloadHash: "a".repeat(64),
+      walletType: "EOA",
+      walletRef: "wallet_token",
+      operation: "TOKEN_CREATE",
+      chainId: "AELF",
+      immutablePayload: { safe: "metadata" }
+    };
+
+    expect(() => parseWorkerRequest(request("prepareDispatch", basePayload))).not.toThrow();
+    expect(() =>
+      parseWorkerRequest(
+        request("prepareDispatch", { ...basePayload, operation: "TOKEN_ARBITRARY" })
+      )
+    ).toThrow(/operation is not supported/iu);
+
+    for (const forbidden of [
+      "privateKey",
+      "signedBytes",
+      "rawTransaction",
+      "providerPayload",
+      "providerCommand"
+    ]) {
+      expect(() =>
+        parseWorkerRequest(
+          request("prepareDispatch", {
+            ...basePayload,
+            immutablePayload: { safe: "metadata", [forbidden]: "forbidden-value" }
+          })
+        )
+      ).toThrow(/forbidden|invalid JSON field/iu);
+    }
+
+    for (const forbidden of ["provider", "providerMethod", "contractMethod", "rawTx"]) {
+      expect(() =>
+        parseWorkerRequest(
+          request("prepareDispatch", { ...basePayload, [forbidden]: "mutable-execution-input" })
+        )
+      ).toThrow(/additional field/iu);
+    }
   });
 
   it("falls through only for exact missing-record errors and preserves the original error without CA", async () => {
