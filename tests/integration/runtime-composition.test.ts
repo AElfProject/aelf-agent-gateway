@@ -602,6 +602,12 @@ describe("production runtime composition", () => {
       "/ca/recover/send",
       "/ca/guardians/prepare",
       "/ca/guardians/send",
+      "/tokens/seeds/purchase/prepare",
+      "/tokens/seeds/purchase/send",
+      "/tokens/create/prepare",
+      "/tokens/create/send",
+      "/tokens/issues/prepare",
+      "/tokens/issues/send",
       "/approvals/approval-1",
       "/approvals/approval-1/decision"
     ];
@@ -620,6 +626,12 @@ describe("production runtime composition", () => {
       (await app.inject({ method: "GET", url: "/chains", headers: userHeaders })).statusCode
     ).toBe(200);
     expect((await app.inject({ method: "GET", url: "/openapi.json" })).statusCode).toBe(200);
+    const tokenQuote = await app.inject({
+      method: "GET",
+      url: "/tokens/seeds/quote?symbol=AGENT",
+      headers: userHeaders
+    });
+    expect(tokenQuote.statusCode).not.toBe(423);
     expect(
       (
         await app.inject({

@@ -102,8 +102,10 @@ import { registerNftWriteRoutes } from "./routes/nft-write.js";
 import { registerPortfolioRoutes } from "./routes/portfolio.js";
 import { registerTransactionRoutes } from "./routes/transactions.js";
 import { registerTransferRoutes } from "./routes/transfers.js";
+import { registerTokenLifecycleRoutes } from "./routes/token-lifecycle.js";
 import { registerWalletRoutes } from "./routes/wallets.js";
 import type { ChainId, GatewayConfig } from "./schemas/common.js";
+import { GatewayHttpError } from "./schemas/errors.js";
 import {
   createRepositoryAuditService,
   createInMemoryAuditService,
@@ -166,6 +168,11 @@ import {
   type NftWriteReader
 } from "./services/nft-write-service.js";
 import { TxPollerService } from "./services/tx-poller-service.js";
+import {
+  TokenLifecycleService,
+  type TokenBudgetAuthorizer,
+  type TokenLifecycleChainReader
+} from "./services/token-lifecycle-service.js";
 import { SpendHistoryService } from "./services/spend-history-service.js";
 import { WalletService } from "./services/wallet-service.js";
 import {
@@ -250,6 +257,10 @@ export interface BuildAppOptions {
   tomorrowDaoAdapter?: TomorrowDaoAdapter;
   eforestAdapter?: EforestAdapter;
   domainChainReadAdapter?: DomainChainReadAdapter;
+  tokenLifecycleChainReader?: TokenLifecycleChainReader;
+  tokenBudgetAuthorizer?: TokenBudgetAuthorizer;
+  tokenLifecycleNow?: () => Date;
+  tokenWorkflowIdFactory?: () => string;
   eforestReadSdk?: EforestReadSdk;
   portfolioProvider?: PortfolioProvider;
   aelfscanAdapter?: AelfScanAdapter;
@@ -531,6 +542,28 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     allowanceReader: domainChainReadAdapter,
     sender: dispatchService
   });
+  const tokenLifecycleService = new TokenLifecycleService(
+    {
+      config: domainProviderConfig.eforest,
+      walletRepository,
+      txIntentRepository,
+      txDispatchRepository,
+      approvalEventRepository,
+      domainIntentService,
+      quoteReader: eforestAdapter,
+      chainReader: options.tokenLifecycleChainReader ?? domainChainReadAdapter,
+      budgetAuthorizer: options.tokenBudgetAuthorizer ?? denyTokenBudgetAuthorizer,
+      sender: dispatchService,
+      maxIssueAmount: domainProviderConfig.eforest.maxSupply
+    },
+    {
+      ...(options.tokenLifecycleNow === undefined ? {} : { now: options.tokenLifecycleNow }),
+      ...(options.tokenWorkflowIdFactory === undefined
+        ? {}
+        : { workflowIdFactory: options.tokenWorkflowIdFactory }),
+      ...(options.approvalBaseUrl === undefined ? {} : { approvalBaseUrl: options.approvalBaseUrl })
+    }
+  );
   const transferOptions = buildTransferOptions(
     options,
     eoaProvider,
@@ -682,6 +715,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await registerMetricsPlugin(app);
   await registerAuthPlugin(app, config, identityService);
   await registerWriteModePlugin(app, writeMode);
+  registerTokenWriteModeGuard(app, writeMode);
   app.decorate("extensionSeams", extensionSeams);
   registerAuditService(app, auditService);
   registerAuditHooks(app);
@@ -697,6 +731,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await registerDaoWriteRoutes(app, daoWriteService);
   await registerNftReadRoutes(app, nftReadService);
   await registerNftWriteRoutes(app, nftWriteService);
+  await registerTokenLifecycleRoutes(app, tokenLifecycleService);
   await registerContractViewRoutes(app, contractViewService);
   await registerTransferRoutes(app, transferService);
   await registerContractWriteRoutes(app, contractWriteService);
@@ -811,9 +846,43 @@ function createEforestAdapter(
   return new EforestAdapter({
     apiBaseUrl: config.eforest.apiBaseUrl ?? "http://provider-disabled.invalid/",
     sdk,
+    ...(config.eforest.token === undefined
+      ? {}
+      : { tokenLifecycle: config.eforest.token }),
     timeoutMs: config.eforest.timeoutMs,
     circuitFailureThreshold: config.eforest.circuitFailureThreshold,
     circuitOpenMs: config.eforest.circuitOpenMs
+  });
+}
+
+const denyTokenBudgetAuthorizer: TokenBudgetAuthorizer = {
+  async getAuthorization() {
+    return undefined;
+  }
+};
+
+const tokenMutationPaths = new Set([
+  "/tokens/seeds/purchase/prepare",
+  "/tokens/seeds/purchase/send",
+  "/tokens/create/prepare",
+  "/tokens/create/send",
+  "/tokens/issues/prepare",
+  "/tokens/issues/send"
+]);
+
+function registerTokenWriteModeGuard(app: FastifyInstance, mode: GatewayWriteMode): void {
+  app.addHook("onRequest", async (request) => {
+    if (
+      mode === "disabled" &&
+      request.method === "POST" &&
+      tokenMutationPaths.has(request.routeOptions.url ?? "")
+    ) {
+      throw new GatewayHttpError("Gateway writes are temporarily disabled", {
+        code: "WRITES_DISABLED",
+        statusCode: 423,
+        retriable: false
+      });
+    }
   });
 }
 
