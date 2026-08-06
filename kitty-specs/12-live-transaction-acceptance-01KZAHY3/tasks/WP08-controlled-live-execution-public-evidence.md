@@ -386,3 +386,4 @@ Review this WP as high-risk human-controlled evidence, not as an ordinary docume
 
 - 2026-08-06T19:58:14Z – codex – shell_pid=82955 – Started implementation via action command
 - 2026-08-06T20:50:21Z – codex – Completed read-only live acceptance: 22/22 release gates passed, 14/14 cases received terminal status, public schema/projection/privacy checks passed, zero writes and zero spend, safe-close verified
+- 2026-08-06T20:51:10Z – codex – shell_pid=82955 – Moved to for_review
