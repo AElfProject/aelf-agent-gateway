@@ -1,15 +1,4 @@
 ---
-affected_files: []
-cycle_number: 4
-mission_slug: 12-live-transaction-acceptance-01KZAHY3
-reproduction_command:
-reviewed_at: '2026-08-06T15:06:44Z'
-reviewer_agent: unknown
-verdict: rejected
-wp_id: WP05
----
-
----
 affected_files:
 - scripts/live-acceptance.ts
 - tests/ops/live-acceptance-production-composition.test.ts
