@@ -53,15 +53,11 @@ owned_files:
 - src/config/env.ts
 - src/config/token-budget-authorization.ts
 - src/domain/nyxid-catalog-contract.ts
-- src/app.ts
-- src/plugins/write-mode.ts
 - tests/contract/approval-provider-contract.test.ts
 - tests/contract/token-lifecycle-openapi.test.ts
 - tests/contract/nyxid-catalog.test.ts
 - tests/integration/token-lifecycle-prepare-send.test.ts
 - tests/integration/token-dispatch-exactly-once.test.ts
-- tests/integration/runtime-composition.test.ts
-- tests/integration/write-mode-completeness.test.ts
 - tests/provider-contract/token-chain-prerequisite-provider.test.ts
 - tests/unit/token-budget-authorization-adapter.test.ts
 role: implementer

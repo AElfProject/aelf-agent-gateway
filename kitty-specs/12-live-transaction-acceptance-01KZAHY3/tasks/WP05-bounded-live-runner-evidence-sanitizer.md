@@ -3,6 +3,7 @@ work_package_id: WP05
 title: Bounded live runner and evidence sanitizer
 dependencies:
 - WP01
+- WP03
 - WP04
 requirement_refs:
 - FR-001
@@ -38,23 +39,38 @@ agent_profile: node-norris
 authoritative_surface: scripts/
 create_intent:
 - src/domain/live-acceptance.ts
+- src/domain/transaction-effect.ts
 - scripts/live-acceptance.ts
 - scripts/publish-live-evidence.ts
 - tests/unit/live-acceptance-budget.test.ts
 - tests/unit/live-evidence-sanitizer.test.ts
 - tests/ops/live-acceptance-runner.test.ts
+- tests/ops/live-acceptance-production-composition.test.ts
 - tests/security/live-evidence-boundary.test.ts
 execution_mode: code_change
 model: ''
 owned_files:
 - contracts/live-evidence.schema.json
 - src/domain/live-acceptance.ts
+- src/domain/transaction-effect.ts
+- src/adapters/aelf-node-adapter.ts
+- src/schemas/transaction.ts
+- src/services/chain-query-service.ts
+- src/app.ts
+- src/config/write-mode.ts
+- src/plugins/write-mode.ts
 - scripts/live-acceptance.ts
 - scripts/publish-live-evidence.ts
 - package.json
+- vitest.config.ts
+- tests/unit/aelf-node-adapter.test.ts
 - tests/unit/live-acceptance-budget.test.ts
 - tests/unit/live-evidence-sanitizer.test.ts
+- tests/integration/transaction-result.test.ts
+- tests/integration/runtime-composition.test.ts
+- tests/integration/write-mode-completeness.test.ts
 - tests/ops/live-acceptance-runner.test.ts
+- tests/ops/live-acceptance-production-composition.test.ts
 - tests/security/live-evidence-boundary.test.ts
 role: implementer
 tags: []
@@ -82,12 +98,16 @@ If no profile is specified, run `spec-kitty agent profile list` and select the b
 
 ## Context
 
-WP05 仅依赖 WP01 已冻结的 Token operation、canonical amount 与 durable intent 语义；不得复制或改写 Gateway 的 prepare/approval/send/dispatch 状态机。
+WP05 依赖 WP01、WP03 与 WP04 已冻结的 Token operation、canonical amount、production composition 与 durable dispatch 语义；不得复制或改写 Gateway 的 prepare/approval/send/dispatch 状态机。
 WP06 将在本包之上增加 readiness doctor 与 release gates，WP07 将编写公开 acceptance catalog，WP08 才负责真实受控执行和提交 evidence artifact。
 因此本包实现工具、边界与自动化证明，但任何测试或默认命令都不得发起 live write。
 
 设计依据来自 `spec.md` 的 FR-001–FR-005、FR-010–FR-011、FR-013–FR-014，`plan.md` 的 IC-04/IC-05，以及 `data-model.md` 的 `Live Acceptance Run`、`Live Case Result`、`Public Evidence Row`。
 公开 JSON 必须与 `contracts/live-evidence.schema.json` 对齐：root 仅有 `revision`、`generatedAt`、`cases`，case 仅可投影 contract 中声明的字段。
+
+Cycle-3 architecture correction：WP03 已审批后，将 `src/app.ts`、write-mode composition 与其 production tests 顺序移交给 WP05。WP05 必须通过真实 `buildApp` 路径证明每个 write window 只有一个 domain 可写；不得用 injected replacement app 或隐藏 CORE projection 代替真实 route guard。新增 closed `transaction-effect` projection，由 AELF node adapter、transaction schema 和 chain query service 共同提供 confirmed value、allowance、fee、effect count 与 duplicate observation；live runner 不得解析 `rawDetails`、测试自造 protobuf 或开放 provider payload 作为 PASS/预算证据。
+
+同一 correction 还要求：fresh gate 从 READY 变为 external gap 时，在原 `caseId` 上持久化准确的 `BLOCKED_EXTERNAL` prerequisite；整个 post-composition 生命周期由 outer cleanup boundary 覆盖，initial EXECUTING save、restart settlement、active-domain save、final audit save 和 pair install/restore fault 都必须尝试并验证 rollback。production-composition 与 fresh-process restart tests 必须使用真实 `buildApp`、持久化 Gateway repositories 与新的进程边界，不得替换 prepare/send/app。`scripts/live-acceptance.ts`、`scripts/publish-live-evidence.ts` 与 `src/domain/live-acceptance.ts` 均需达到 lines 95%、branches 90%，并在 `vitest.config.ts` 中 fail closed。
 
 以下 safety invariant 不可协商：
 
@@ -108,7 +128,7 @@ WP06 将在本包之上增加 readiness doctor 与 release gates，WP07 将编�
 spec-kitty agent action implement WP05 --agent codex
 ```
 
-采用 RED → GREEN → REFACTOR；仅修改 frontmatter 中列出的八个 `owned_files`，不要修改 contract、docs、readiness service、Gateway route 或其他 WP 文件。
+采用 RED → GREEN → REFACTOR；仅修改 frontmatter 中列出的 expanded `owned_files`，不要修改 docs、readiness service、Gateway route 或其他 WP 文件。WP03 对 production composition/write-mode 测试的 ownership 已在其审批后顺序移交给本包。
 
 ### Subtask T025: Define the closed live-run model and exact budget rules
 
@@ -291,12 +311,16 @@ spec-kitty agent action implement WP05 --agent codex
 8. 证明 private ledger 绝不被 public publisher 原样复制，public row unknown fields 被拒绝，transaction reference 不会携带 account address。
 9. 证明 signal/exception/UNKNOWN/degraded paths 都执行 stop、保留 evidence，并最终恢复 write-disabled NyxID；若验证失败则 non-zero 且不标 COMPLETE。
 10. 运行 focused tests、typecheck、lint、build 与 secret scan；不得通过放宽既有 scanner、coverage threshold 或 assertion 使测试通过。
-11. 检查 `git diff --name-only` 仅包含八个 owned paths；创建至少一个符合 English git-cz + Emoji 的 WP05 implementation commit，不执行 push。
+11. 检查 `git diff --name-only` 仅包含 frontmatter 声明的 owned paths；创建至少一个符合 English git-cz + Emoji 的 WP05 implementation commit，不执行 push。
 
 **Files**
 
 - Modify `package.json`（仅新增 safe runner/publisher scripts）。
+- Create `src/domain/transaction-effect.ts` and modify the AELF node adapter/schema/query service to expose one closed typed confirmed-effect projection; `rawDetails` remains diagnostic-only and cannot authorize PASS or budget settlement.
+- Modify `src/app.ts`, `src/config/write-mode.ts`, `src/plugins/write-mode.ts` and their production composition/completeness tests so CORE and a provider domain can never be writable together.
+- Modify `vitest.config.ts` so all three WP05 critical modules fail below 95% lines / 90% branches.
 - Modify `tests/ops/live-acceptance-runner.test.ts`（end-to-end orchestration matrix）。
+- Create `tests/ops/live-acceptance-production-composition.test.ts` for real `buildApp`, persisted repository, duplicate observation, and fresh-process restart proof.
 - Create/modify `tests/security/live-evidence-boundary.test.ts`（public/private boundary matrix）。
 
 **Validation**
@@ -311,18 +335,22 @@ spec-kitty agent action implement WP05 --agent codex
 ## Definition of Done
 
 - [ ] 已通过精确命令 `spec-kitty agent action implement WP05 --agent codex` 启动实现，并首先加载 `node-norris` profile。
-- [ ] T025–T030 全部完成，diff 仅包含八个 `owned_files`，且 `create_intent` 中七个新文件与实际创建文件一致。
+- [ ] T025–T030 全部完成，diff 仅包含 frontmatter 声明的 expanded `owned_files`，且 `create_intent` 与实际创建文件一致。
 - [ ] runner 无参数/缺 acknowledgement 时严格 read-only，任何 automated test 都产生 zero live prepare/send/broadcast。
 - [ ] normal aggregate cap 不超过 2 ELF including fees，每个 case 使用更小 cap，reservation 与 confirmed spend 在下一 write 前一致。
 - [ ] Token budget 初态为 `UNAPPROVED`，独立于 normal budget；无本次 quote-bound explicit cap 时绝不 purchase SEED。
 - [ ] immutable prepare、same-owner local human approval、prepareId-only send、exactly-once result 与 reconciliation 顺序不可绕过；Mobile delivery 未被调用。
 - [ ] one-domain-at-a-time、degraded/UNKNOWN stop 与 no-substitute `BLOCKED_EXTERNAL` 均有自动化证明。
+- [ ] production `buildApp` route guard 证明 CORE 与任一 provider domain 不会同时可写；测试不替换 app composition。
+- [ ] confirmed value、allowance、fee、effect count 与 duplicate outcome 只来自 closed typed transaction-effect projection，不解析 `rawDetails`。
+- [ ] fresh READY→external-gap 在同一 case 持久化准确 `BLOCKED_EXTERNAL`，所有 early/final persistence fault 都通过 outer cleanup 验证 rollback。
+- [ ] fresh-process restart 使用持久化 Gateway/private-ledger repositories；第二次相同 send 的 zero additional transaction/effect 有 typed durable evidence。
 - [ ] private ledger 仅允许 repo 外 absolute path，mode 精确 `0600`，restart/atomic persistence/error redaction tests 通过。
 - [ ] public JSON 符合 `live-evidence.schema.json`，Markdown 与 JSON 同源、双语、case-complete 且 deterministic。
 - [ ] public output 对 address、wallet ID、local path、credential、provider payload/raw response 与 signed bytes 的 findings 为零。
 - [ ] `PASS` 只来自 confirmed public transaction result；WP08 无法用 dry-run、mock、provider submission 或 external gap 伪造 PASS。
 - [ ] 所有 normal/exception/signal stop path 都尝试并验证最终 write-disabled NyxID approval；验证失败不得标记 COMPLETE。
-- [ ] focused Vitest、typecheck、lint、build 与 secret scan 全部通过，未削弱现有测试或安全门禁。
+- [ ] focused Vitest、typecheck、lint、build 与 secret scan 全部通过；runner、publisher、live-acceptance domain 各自达到 lines 95%、branches 90%，未削弱现有测试或安全门禁。
 - [ ] 至少存在一个 WP05 implementation commit，使用 English git-cz + Emoji；未执行 `git push`。
 
 ## Risks
@@ -355,7 +383,7 @@ spec-kitty agent action implement WP05 --agent codex
 spec-kitty agent action implement WP05 --agent codex
 ```
 
-独立执行 focused tests、typecheck、lint、build、secret scan，并核对 `git diff --name-only` 只包含本 WP 的八个 owned paths。不要运行 live transaction，也不要 push。
+独立执行 focused tests、typecheck、lint、build、secret scan，并核对 `git diff --name-only` 只包含本 WP frontmatter 的 expanded owned paths。必须删除/绕过 fake `buildApp`、`rawDetails` 或 rollback finally 时观察关键 tests 转红；不要运行 live transaction，也不要 push。
 
 ## Activity Log
 
