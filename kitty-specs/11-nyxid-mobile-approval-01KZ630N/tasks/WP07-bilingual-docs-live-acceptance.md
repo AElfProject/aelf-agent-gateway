@@ -258,3 +258,7 @@ spec-kitty agent action implement WP07 --agent codex
 - 2026-08-06T00:18:53Z – codex – shell_pid=82955 – Started review via action command
 - 2026-08-06T00:24:19Z – codex – shell_pid=82955 – Started review via action command
 - 2026-08-06T00:30:20Z – user – shell_pid=82955 – Cycle-1 review rejected two factual documentation inconsistencies
+- 2026-08-06T00:31:43Z – codex – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T00:32:44Z – codex – shell_pid=82955 – Cycle-1 remediation 57b6fc7: identifier boundaries distinguish API/audit contracts from checked-in evidence; current catalog is 65 with historical 38 subset; focused gates green
+- 2026-08-06T00:33:52Z – codex – shell_pid=82955 – Started review via action command
+- 2026-08-06T00:35:41Z – user – shell_pid=82955 – Review passed: f1b148c closes WP07 cycle-1 identifier-boundary and catalog-count blockers; SECURITY.md preserves required approvalId/prepareId, bounded authorized audit correlation, and bilingual secret-free surfaces; security review states current exact 65 with historical v0.2 subset 38; diff/docs/catalog/completion/secret gates are green.

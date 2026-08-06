@@ -1,3 +1,20 @@
+---
+affected_files:
+- SECURITY.md
+- docs/security-review.md
+cycle_number: 1
+mission_slug: 11-nyxid-mobile-approval-01KZ630N
+reproduction_command: pnpm docs:api:check && pnpm verify:catalog && pnpm verify:completion && pnpm secret:scan
+reviewed_at: '2026-08-06T00:30:20Z'
+reviewer_agent: codex:gpt-5:reviewer-renata:reviewer
+verdict: rejected
+wp_id: WP07
+review_artifact_override_at: "2026-08-06T00:35:40Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP07"
+review_artifact_override_reason: "Review passed: f1b148c closes WP07 cycle-1 identifier-boundary and catalog-count blockers; SECURITY.md preserves required approvalId/prepareId, bounded authorized audit correlation, and bilingual secret-free surfaces; security review states current exact 65 with historical v0.2 subset 38; diff/docs/catalog/completion/secret gates are green."
+---
+
 # WP07 cycle-1 review feedback
 
 **Verdict**: REJECTED for two current-document factual inconsistencies. Commit reviewed: `0988465` (with WP06 remediation `200223e` present through merge `304f36e`).
