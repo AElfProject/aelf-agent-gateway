@@ -1,5 +1,9 @@
 import { parseAelfAddress, resolveAelfAddressForChain } from "../domain/address.js";
 import type { ChainId } from "../schemas/common.js";
+import {
+  loadAelfNodeRoutingConfig,
+  toStrictChainEndpointIdentity
+} from "./provider-endpoints.js";
 
 const chainIds = ["AELF", "tDVV"] as const satisfies readonly ChainId[];
 const decimalPattern = /^(?:0|[1-9]\d*)(?:\.\d+)?$/u;
@@ -34,6 +38,45 @@ interface EforestContracts {
   market: string;
 }
 
+export interface EforestTokenAelfContracts {
+  multiToken: string;
+  symbolRegister: string;
+  tokenAdapter: string;
+  proxy: string;
+}
+
+export interface EforestTokenTdvvContracts {
+  multiToken: string;
+  proxy: string;
+}
+
+export interface EforestTokenContractSet {
+  schemaVersion: 1;
+  provider: "eforest";
+  providerPackageVersion: "0.4.3";
+  apiBaseUrl: string;
+  tokenType: "FT";
+  paymentSymbol: "ELF";
+  quoteTtlMs: number;
+  chains: {
+    AELF: { rpcUrl: string; contracts: EforestTokenAelfContracts };
+    tDVV: { rpcUrl: string; contracts: EforestTokenTdvvContracts };
+  };
+}
+
+export interface EforestTokenLifecycleConfig {
+  quoteEnabled: boolean;
+  tokenType: "FT";
+  paymentSymbol: "ELF";
+  quoteTtlMs: number;
+  providerPackageVersion: "0.4.3";
+  chains: {
+    AELF: DomainChainConfig<EforestTokenAelfContracts>;
+    tDVV: DomainChainConfig<EforestTokenTdvvContracts>;
+  };
+  contractSet?: EforestTokenContractSet;
+}
+
 export interface AwakenProviderConfig extends ProviderCircuitConfig {
   enabled: boolean;
   apiBaseUrl?: string;
@@ -65,6 +108,7 @@ export interface EforestProviderConfig extends ProviderCircuitConfig {
   maxPaymentBySymbol: Readonly<Record<string, string>>;
   allowedSymbolPrefixes: readonly string[];
   chains: Record<ChainId, DomainChainConfig<EforestContracts>>;
+  token?: EforestTokenLifecycleConfig;
 }
 
 export interface DomainProviderConfig {
@@ -73,9 +117,17 @@ export interface DomainProviderConfig {
   eforest: EforestProviderConfig;
 }
 
+export type LoadedEforestProviderConfig = EforestProviderConfig & {
+  token: EforestTokenLifecycleConfig;
+};
+
+export type LoadedDomainProviderConfig = Omit<DomainProviderConfig, "eforest"> & {
+  eforest: LoadedEforestProviderConfig;
+};
+
 export function loadDomainProviderConfig(
   env: Record<string, string | undefined> = process.env
-): DomainProviderConfig {
+): LoadedDomainProviderConfig {
   const errors: string[] = [];
   const awaken = loadAwakenConfig(env, errors);
   const tomorrowDao = loadTomorrowDaoConfig(env, errors);
@@ -176,7 +228,7 @@ function loadTomorrowDaoConfig(
 function loadEforestConfig(
   env: Record<string, string | undefined>,
   errors: string[]
-): EforestProviderConfig {
+): LoadedEforestProviderConfig {
   const enabled = readBoolean(env, "EFOREST_PROVIDER_ENABLED", false, errors);
   const apiBaseUrl = readEndpoint(env, "EFOREST_API_BASE_URL", errors);
   const cmsBaseUrl = readEndpoint(env, "EFOREST_CMS_BASE_URL", errors);
@@ -209,6 +261,8 @@ function loadEforestConfig(
     }
   }
 
+  const token = loadEforestTokenLifecycleConfig(env, enabled, apiBaseUrl, errors);
+
   return {
     enabled,
     ...(apiBaseUrl === undefined ? {} : { apiBaseUrl }),
@@ -220,8 +274,159 @@ function loadEforestConfig(
     maxSupply,
     maxPaymentBySymbol,
     allowedSymbolPrefixes,
-    chains
+    chains,
+    token
   };
+}
+
+function loadEforestTokenLifecycleConfig(
+  env: Record<string, string | undefined>,
+  providerEnabled: boolean,
+  apiBaseUrl: string | undefined,
+  errors: string[]
+): EforestTokenLifecycleConfig {
+  const quoteEnabled = readBoolean(env, "EFOREST_TOKEN_QUOTE_ENABLED", false, errors);
+  const aelfWriteEnabled = readBoolean(env, "EFOREST_TOKEN_WRITE_ENABLED_AELF", false, errors);
+  const tdvvWriteEnabled = readBoolean(env, "EFOREST_TOKEN_WRITE_ENABLED_TDVV", false, errors);
+  const writeEnabled = aelfWriteEnabled || tdvvWriteEnabled;
+  const active = quoteEnabled || writeEnabled;
+
+  if (active && !providerEnabled) {
+    errors.push("EFOREST_PROVIDER_ENABLED must be true when the Token lifecycle is enabled");
+  }
+  if (quoteEnabled && apiBaseUrl === undefined) {
+    errors.push("EFOREST_API_BASE_URL is required when EFOREST_TOKEN_QUOTE_ENABLED=true");
+  }
+  if (writeEnabled && !quoteEnabled) {
+    errors.push("EFOREST_TOKEN_QUOTE_ENABLED must be true when Token writes are enabled");
+  }
+
+  const tokenType = readFixedValue(env, "EFOREST_TOKEN_TYPE", "FT", errors);
+  const paymentSymbol = readFixedValue(env, "EFOREST_TOKEN_PAYMENT_SYMBOL", "ELF", errors);
+  const quoteTtlMs = readIntegerInRange(
+    env,
+    "EFOREST_TOKEN_QUOTE_TTL_MS",
+    60_000,
+    1_000,
+    300_000,
+    errors
+  );
+  const rpcUrls = active ? loadTokenRpcUrls(env, errors) : undefined;
+
+  const aelfContracts = loadEforestTokenAelfContracts(env, active, errors);
+  const tdvvContracts = loadEforestTokenTdvvContracts(env, active, errors);
+  const chains: EforestTokenLifecycleConfig["chains"] = {
+    AELF: {
+      writeEnabled: aelfWriteEnabled,
+      ...(aelfContracts === undefined ? {} : { contracts: aelfContracts })
+    },
+    tDVV: {
+      writeEnabled: tdvvWriteEnabled,
+      ...(tdvvContracts === undefined ? {} : { contracts: tdvvContracts })
+    }
+  };
+
+  const contractSet = active && apiBaseUrl !== undefined && rpcUrls !== undefined &&
+    aelfContracts !== undefined && tdvvContracts !== undefined
+    ? {
+        schemaVersion: 1 as const,
+        provider: "eforest" as const,
+        providerPackageVersion: "0.4.3" as const,
+        apiBaseUrl,
+        tokenType,
+        paymentSymbol,
+        quoteTtlMs,
+        chains: {
+          AELF: { rpcUrl: rpcUrls.AELF, contracts: aelfContracts },
+          tDVV: { rpcUrl: rpcUrls.tDVV, contracts: tdvvContracts }
+        }
+      }
+    : undefined;
+
+  return {
+    quoteEnabled,
+    tokenType,
+    paymentSymbol,
+    quoteTtlMs,
+    providerPackageVersion: "0.4.3",
+    chains,
+    ...(contractSet === undefined ? {} : { contractSet })
+  };
+}
+
+function loadTokenRpcUrls(
+  env: Record<string, string | undefined>,
+  errors: string[]
+): Record<ChainId, string> | undefined {
+  let identity;
+  try {
+    identity = toStrictChainEndpointIdentity(loadAelfNodeRoutingConfig(env));
+  } catch (error) {
+    errors.push(error instanceof Error ? error.message : "Invalid Token chain endpoint configuration");
+    return undefined;
+  }
+
+  const aelfRpcUrl = identity.rpcUrls.AELF;
+  const tdvvRpcUrl = identity.rpcUrls.tDVV;
+  if (aelfRpcUrl === undefined) {
+    errors.push("AELF_NODE_AELF_RPC_URL is required when the Token lifecycle is enabled");
+  }
+  if (tdvvRpcUrl === undefined) {
+    errors.push("AELF_NODE_TDVV_RPC_URL is required when the Token lifecycle is enabled");
+  }
+  return aelfRpcUrl === undefined || tdvvRpcUrl === undefined
+    ? undefined
+    : { AELF: aelfRpcUrl, tDVV: tdvvRpcUrl };
+}
+
+function loadEforestTokenAelfContracts(
+  env: Record<string, string | undefined>,
+  required: boolean,
+  errors: string[]
+): EforestTokenAelfContracts | undefined {
+  const fields = {
+    multiToken: readContractAddress(env, "EFOREST_TOKEN_AELF_MULTITOKEN_CONTRACT", "AELF", errors),
+    symbolRegister: readContractAddress(env, "EFOREST_TOKEN_AELF_SYMBOL_REGISTER_CONTRACT", "AELF", errors),
+    tokenAdapter: readContractAddress(env, "EFOREST_TOKEN_AELF_TOKEN_ADAPTER_CONTRACT", "AELF", errors),
+    proxy: readContractAddress(env, "EFOREST_TOKEN_AELF_PROXY_CONTRACT", "AELF", errors)
+  };
+  if (required) pushMissingContractErrors(fields, "EFOREST_TOKEN_AELF", errors);
+  return allDefined(fields) ? fields as EforestTokenAelfContracts : undefined;
+}
+
+function loadEforestTokenTdvvContracts(
+  env: Record<string, string | undefined>,
+  required: boolean,
+  errors: string[]
+): EforestTokenTdvvContracts | undefined {
+  const fields = {
+    multiToken: readContractAddress(env, "EFOREST_TOKEN_TDVV_MULTITOKEN_CONTRACT", "tDVV", errors),
+    proxy: readContractAddress(env, "EFOREST_TOKEN_TDVV_PROXY_CONTRACT", "tDVV", errors)
+  };
+  if (required) pushMissingContractErrors(fields, "EFOREST_TOKEN_TDVV", errors);
+  return allDefined(fields) ? fields as EforestTokenTdvvContracts : undefined;
+}
+
+function pushMissingContractErrors(
+  fields: Record<string, string | undefined>,
+  prefix: string,
+  errors: string[]
+): void {
+  const suffixByKey: Record<string, string> = {
+    multiToken: "MULTITOKEN_CONTRACT",
+    symbolRegister: "SYMBOL_REGISTER_CONTRACT",
+    tokenAdapter: "TOKEN_ADAPTER_CONTRACT",
+    proxy: "PROXY_CONTRACT"
+  };
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined) errors.push(`${prefix}_${suffixByKey[key]} is required when the Token lifecycle is enabled`);
+  }
+}
+
+function allDefined<T extends Record<string, string | undefined>>(
+  value: T
+): value is T & Record<keyof T, string> {
+  return Object.values(value).every((entry) => entry !== undefined);
 }
 
 function loadCircuitConfig(
@@ -346,6 +551,39 @@ function readPositiveInteger(
     return fallback;
   }
   return parsed;
+}
+
+function readIntegerInRange(
+  env: Record<string, string | undefined>,
+  setting: string,
+  fallback: number,
+  minimum: number,
+  maximum: number,
+  errors: string[]
+): number {
+  const value = env[setting]?.trim();
+  if (value === undefined || value.length === 0) {
+    return fallback;
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < minimum || parsed > maximum) {
+    errors.push(`${setting} must be between ${minimum} and ${maximum}`);
+    return fallback;
+  }
+  return parsed;
+}
+
+function readFixedValue<const Value extends string>(
+  env: Record<string, string | undefined>,
+  setting: string,
+  expected: Value,
+  errors: string[]
+): Value {
+  const value = env[setting]?.trim() || expected;
+  if (value !== expected) {
+    errors.push(`${setting} must be ${expected}`);
+  }
+  return expected;
 }
 
 function readBasisPoints(
