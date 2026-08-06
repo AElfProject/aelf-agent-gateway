@@ -1,22 +1,11 @@
 ---
-affected_files: []
-cycle_number: 3
-mission_slug: 12-live-transaction-acceptance-01KZAHY3
-reproduction_command:
-reviewed_at: '2026-08-06T18:26:58Z'
-reviewer_agent: unknown
-verdict: rejected
-wp_id: WP06
----
-
----
 affected_files:
 - src/adapters/eforest-adapter.ts
 - tests/ops/domain-provider-doctor.test.ts
 cycle_number: 3
 mission_slug: 12-live-transaction-acceptance-01KZAHY3
 reproduction_command: "pnpm exec vitest run tests/ops/domain-provider-doctor.test.ts --testNamePattern 'production-composed serialized readiness path'"
-reviewed_at: '2026-08-06T18:25:25Z'
+reviewed_at: '2026-08-06T18:26:58Z'
 reviewer_agent: reviewer-renata
 verdict: rejected
 wp_id: WP06
