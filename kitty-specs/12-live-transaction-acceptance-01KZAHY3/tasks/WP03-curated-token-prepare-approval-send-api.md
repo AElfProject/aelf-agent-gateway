@@ -27,7 +27,7 @@ subtasks:
 - T016
 - T017
 - T018
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/
@@ -35,20 +35,35 @@ create_intent:
 - src/schemas/token-lifecycle.ts
 - src/routes/token-lifecycle.ts
 - src/services/token-lifecycle-service.ts
+- src/adapters/token-budget-authorization-adapter.ts
+- src/config/token-budget-authorization.ts
 - tests/contract/token-lifecycle-openapi.test.ts
 - tests/integration/token-lifecycle-prepare-send.test.ts
+- tests/integration/token-dispatch-exactly-once.test.ts
+- tests/provider-contract/token-chain-prerequisite-provider.test.ts
+- tests/unit/token-budget-authorization-adapter.test.ts
 execution_mode: code_change
 model: ''
 owned_files:
 - src/schemas/token-lifecycle.ts
 - src/routes/token-lifecycle.ts
 - src/services/token-lifecycle-service.ts
+- src/adapters/domain-chain-read-adapter.ts
+- src/adapters/token-budget-authorization-adapter.ts
+- src/config/env.ts
+- src/config/token-budget-authorization.ts
 - src/domain/nyxid-catalog-contract.ts
 - src/app.ts
+- src/plugins/write-mode.ts
+- tests/contract/approval-provider-contract.test.ts
 - tests/contract/token-lifecycle-openapi.test.ts
 - tests/contract/nyxid-catalog.test.ts
 - tests/integration/token-lifecycle-prepare-send.test.ts
+- tests/integration/token-dispatch-exactly-once.test.ts
 - tests/integration/runtime-composition.test.ts
+- tests/integration/write-mode-completeness.test.ts
+- tests/provider-contract/token-chain-prerequisite-provider.test.ts
+- tests/unit/token-budget-authorization-adapter.test.ts
 role: implementer
 tags: []
 shell_pid: "82955"
@@ -85,6 +100,10 @@ The quote is read-only and is not a reservation. Purchase preparation binds the 
 Chain boundaries are fixed by the mission: SEED purchase and the explicitly reviewed Token creation prerequisites may use `AELF`; initial issue for this acceptance targets `tDVV`. Do not widen these routes into arbitrary-chain DApp writes. The configured provider/contract registry remains authoritative and must be consumed through WP02's typed adapter, never selected with hard-coded provider-name branches.
 
 The acceptance window may use explicit same-owner local approval, but this WP must preserve the existing provider-neutral approval persistence and must not add local auto-approval, Mobile delivery, or fallback from NyxID failures. Approval changes only the human decision channel; it never bypasses owner binding, immutable projection/hash, expiry, prerequisite confirmation, dispatch claim, signed-journal reuse, or reconciliation.
+
+Cycle-1 architecture correction: the production server path, not only injected tests, must support an explicit owner-controlled Token-cap authorization stored outside the repository with exact `0600` permissions. Absence, expiry, quote drift, owner/wallet mismatch, malformed content, insecure permissions, or a cap below complete exposure must fail closed. No default authorization or public cap-administration route is permitted. The production chain reader must resolve the confirmed SEED from the confirmed AELF purchase transaction and the confirmed create/token/proxy state from typed node and contract-view boundaries; test-only resolvers do not satisfy this package.
+
+This package also owns the authoritative write-mode inventory and its completeness test for the six Token mutation routes. Remove any Token-only second hook from `app.ts`; prepare and send must use the same global write gate, and send must re-check the current domain/provider readiness before dispatch. The exact-catalog approval contract test moves here because WP03 is the package that changes the catalog from 65 to 72 operations. Final doctor and README synchronization remain downstream WP06/WP07 responsibilities.
 
 No private key, mnemonic, keystore, credential, auth token, raw provider request/response, arbitrary contract arguments, unsigned/signed transaction bytes, or worker journal content may enter an agent-facing schema, API response, error, log, audit projection, or Gateway persistence field. Public transaction IDs may appear only in the existing sanitized durable result projection after reconciliation.
 
@@ -333,3 +352,5 @@ Run it from the repository root in the assigned WP workspace. Produce one implem
 - 2026-08-06T08:59:59Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
 - 2026-08-06T09:49:05Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review: commit 0b11a62; 110 focused Token/catalog/runtime tests, typecheck/lint/build/security/provider/catalog and fresh PostgreSQL release gates pass. Full/coverage/docs remain blocked only by ownership-external 65-to-72 catalog and 31-to-37 write-mode fixtures.
 - 2026-08-06T09:51:10Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T10:04:23Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T10:19:32Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
