@@ -1,3 +1,20 @@
+---
+affected_files:
+- path: tests/integration/domain-dispatch-exactly-once.test.ts
+- path: tests/provider-contract/token-worker-dispatch.test.ts
+cycle_number: 3
+mission_slug: 12-live-transaction-acceptance-01KZAHY3
+reproduction_command: pnpm exec vitest run tests/integration/domain-dispatch-exactly-once.test.ts tests/provider-contract/token-worker-dispatch.test.ts
+reviewed_at: '2026-08-06T08:19:55Z'
+reviewer_agent: reviewer-renata
+verdict: rejected
+wp_id: WP04
+review_artifact_override_at: "2026-08-06T08:56:48Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP04"
+review_artifact_override_reason: "Review passed in cycle 4 after closing the stale cycle-3 rejection: architecture commits b77423c/99aa1ad explicitly assign cross-row Token prerequisite authorization to downstream WP03 as a release blocker; d4e6b15 proves coherent rebuilt-metadata prerequisite/proxy-issuer/recipient integrity failures before sign/submit; WP04 one-effect dispatch, journal continuity, crash recovery, exact catalog/contract boundaries, and all focused/full/coverage/static/provider/security/docs/fresh PostgreSQL release gates pass."
+---
+
 # WP04 Review Cycle 3 — Changes Requested
 
 ## Findings
