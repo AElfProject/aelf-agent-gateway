@@ -21,7 +21,7 @@ subtasks:
 - T022
 - T023
 - T024
-agent: codex
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: provider-worker/
@@ -41,6 +41,7 @@ owned_files:
 - tests/failpoint/dispatch-crash-matrix.test.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # WP04: One-effect Token worker dispatch
@@ -373,3 +374,9 @@ Review the implementation as a security and durability boundary, not only as a m
 8. Search RPC types, logs, errors, fixtures, and snapshots for private keys, mnemonics, keystores, auth material, raw provider responses, raw/signed transactions, local paths, and real account identity.
 9. Confirm existing journal and reconciliation semantics are reused rather than duplicated, and that `UNKNOWN` stops automation without destructive cleanup.
 10. Run the focused commands above and ensure regressions for existing domain operations and CA routing remain green.
+
+## Activity Log
+
+- 2026-08-06T06:08:01Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
+- 2026-08-06T06:34:15Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for independent review
+- 2026-08-06T06:35:48Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
