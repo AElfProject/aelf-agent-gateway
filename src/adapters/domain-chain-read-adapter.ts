@@ -52,6 +52,8 @@ interface DomainProtobufTypes {
   createProposalInput: ProtobufType;
   createTransferProposalInput: ProtobufType;
   createVetoProposalInput: ProtobufType;
+  managerCreateTokenInput: ProtobufType;
+  encodeAddress(bytes: Uint8Array): string;
 }
 
 export interface DomainChainReadAdapterOptions {
@@ -109,16 +111,28 @@ export class DomainChainReadAdapter implements
   async resolveConfirmedSeed(input: {
     owner: string;
     walletId: string;
+    workflowId: string;
     purchasePrepareId: string;
     purchaseTxId: string;
     tokenSymbol: string;
+    purchaseContract: string;
+    seedTokenContract: string;
+    tokenAdapterContract: string;
   }): Promise<ConfirmedSeedResolution> {
     assertTokenPrerequisiteIdentifier(input.walletId);
+    assertTokenPrerequisiteIdentifier(input.workflowId);
     assertTokenPrerequisiteIdentifier(input.purchasePrepareId);
     assertTransactionId(input.purchaseTxId);
     if (!/^[A-Z]{1,10}$/u.test(input.tokenSymbol)) throw tokenPrerequisiteError();
 
     const contracts = this.requireTokenContracts("AELF");
+    if (
+      !sameAelfAddress(input.purchaseContract, contracts.symbolRegister, "AELF") ||
+      !sameAelfAddress(input.seedTokenContract, contracts.multiToken, "AELF") ||
+      !sameAelfAddress(input.tokenAdapterContract, contracts.tokenAdapter, "AELF")
+    ) {
+      throw tokenPrerequisiteError();
+    }
     const transaction = await this.readConfirmedTransaction({
       chainId: "AELF",
       txId: input.purchaseTxId,
@@ -153,23 +167,52 @@ export class DomainChainReadAdapter implements
     ownerAelf: string;
     ownerTdvv: string;
     walletId: string;
+    workflowId: string;
     createPrepareId: string;
     createTxId: string;
     symbol: string;
+    createContract: string;
+    tokenContract: string;
+    proxyContract: string;
+    createInput: Readonly<Record<string, unknown>>;
   }): Promise<ConfirmedCreateResolution> {
     assertTokenPrerequisiteIdentifier(input.walletId);
+    assertTokenPrerequisiteIdentifier(input.workflowId);
     assertTokenPrerequisiteIdentifier(input.createPrepareId);
     assertTransactionId(input.createTxId);
     if (!/^[A-Z]{1,10}$/u.test(input.symbol)) throw tokenPrerequisiteError();
 
     const aelfContracts = this.requireTokenContracts("AELF");
     const tdvvContracts = this.requireTokenContracts("tDVV");
-    await this.readConfirmedTransaction({
+    if (
+      !sameAelfAddress(input.createContract, aelfContracts.tokenAdapter, "AELF") ||
+      !sameAelfAddress(input.tokenContract, tdvvContracts.multiToken, "tDVV") ||
+      !sameAelfAddress(input.proxyContract, tdvvContracts.proxy, "tDVV")
+    ) {
+      throw tokenPrerequisiteError();
+    }
+    const transaction = await this.readConfirmedTransaction({
       chainId: "AELF",
       txId: input.createTxId,
       owner: input.ownerAelf,
       target: aelfContracts.tokenAdapter
     });
+    const transactionCall = readTransactionCall(transaction.rawDetails);
+    if (transactionCall.methodName !== "CreateToken") {
+      throw tokenPrerequisiteError();
+    }
+    const reviewedCreateInput = normalizeReviewedCreateInput(input.createInput);
+    const confirmedCreateInput = decodeConfirmedCreateInput(
+      this.protobuf,
+      transactionCall.paramsBase64
+    );
+    if (
+      reviewedCreateInput.symbol !== input.symbol ||
+      !sameAelfAddress(reviewedCreateInput.owner, input.ownerAelf, "AELF") ||
+      canonicalizePublicJson(confirmedCreateInput) !== canonicalizePublicJson(reviewedCreateInput)
+    ) {
+      throw tokenPrerequisiteError();
+    }
     const tokenInfo = await this.view("tDVV", tdvvContracts.multiToken, "GetTokenInfo", {
       symbol: input.symbol
     });
@@ -181,6 +224,12 @@ export class DomainChainReadAdapter implements
     if (
       symbol !== input.symbol ||
       tokenOwner !== input.ownerTdvv ||
+      readText(tokenInfo, "tokenName") !== reviewedCreateInput.tokenName ||
+      readBoundedInteger(tokenInfo, "decimals", 18) !== reviewedCreateInput.decimals ||
+      readBoolean(tokenInfo, "isBurnable") !== reviewedCreateInput.isBurnable ||
+      canonicalizePublicJson(readExternalInfo(tokenInfo.externalInfo)) !==
+        canonicalizePublicJson(reviewedCreateInput.externalInfo) ||
+      totalSupply !== reviewedCreateInput.totalSupply ||
       BigInt(issuedSupply) > BigInt(totalSupply)
     ) {
       throw tokenPrerequisiteError();
@@ -572,6 +621,7 @@ function createDaoProtobufTypes(): DomainProtobufTypes {
   const require = createRequire(import.meta.url);
   const aelfSdk = require("aelf-sdk") as {
     pbjs: { Root: { fromJSON(schema: unknown): { lookupType(name: string): ProtobufType } } };
+    utils: { encodeAddressRep(value: string): string };
   };
   const root = aelfSdk.pbjs.Root.fromJSON({
     nested: {
@@ -605,6 +655,19 @@ function createDaoProtobufTypes(): DomainProtobufTypes {
       } },
       CreateVetoProposalInput: { fields: {
         proposalBasicInfo: { type: "ProposalBasicInfo", id: 1 }, vetoProposalId: { type: "Hash", id: 2 }
+      } },
+      ExternalInfos: { fields: {
+        value: { keyType: "string", type: "string", id: 1 }
+      } },
+      ManagerCreateTokenInput: { fields: {
+        symbol: { type: "string", id: 1 }, seedSymbol: { type: "string", id: 2 },
+        amount: { type: "int64", id: 3 }, memo: { type: "string", id: 4 },
+        tokenName: { type: "string", id: 5 }, totalSupply: { type: "int64", id: 6 },
+        decimals: { type: "int32", id: 7 }, issuer: { type: "Address", id: 8 },
+        isBurnable: { type: "bool", id: 9 },
+        lockWhiteList: { rule: "repeated", type: "Address", id: 10 },
+        issueChainId: { type: "int32", id: 11 },
+        externalInfo: { type: "ExternalInfos", id: 12 }, owner: { type: "Address", id: 13 }
       } }
     }
   });
@@ -612,7 +675,9 @@ function createDaoProtobufTypes(): DomainProtobufTypes {
     updateMetadataInput: root.lookupType("UpdateMetadataInput"),
     createProposalInput: root.lookupType("CreateProposalInput"),
     createTransferProposalInput: root.lookupType("CreateTransferProposalInput"),
-    createVetoProposalInput: root.lookupType("CreateVetoProposalInput")
+    createVetoProposalInput: root.lookupType("CreateVetoProposalInput"),
+    managerCreateTokenInput: root.lookupType("ManagerCreateTokenInput"),
+    encodeAddress: (bytes) => aelfSdk.utils.encodeAddressRep(Buffer.from(bytes).toString("hex"))
   };
 }
 
@@ -709,14 +774,23 @@ function readIntegerText(record: Record<string, unknown>, ...keys: string[]): st
 }
 function readHashText(record: Record<string, unknown>, ...keys: string[]): string {
   for (const key of keys) {
-    const value = record[key];
-    if (typeof value === "string" && /^[a-f0-9]{64}$/u.test(value)) return value;
-    if (isRecord(value)) {
-      const nested = value.value;
-      if (typeof nested === "string" && /^[a-f0-9]{64}$/u.test(nested)) return nested;
-    }
+    const hash = normalizeHashValue(record[key]);
+    if (hash !== undefined) return hash;
   }
   throw tokenPrerequisiteError();
+}
+
+function normalizeHashValue(value: unknown): string | undefined {
+  if (typeof value === "string" && /^[a-f0-9]{64}$/iu.test(value)) {
+    return value.toLowerCase();
+  }
+  if (Buffer.isBuffer(value) || value instanceof Uint8Array) {
+    return value.byteLength === 32 ? Buffer.from(value).toString("hex") : undefined;
+  }
+  if (isRecord(value) && Object.keys(value).length === 1 && "value" in value) {
+    return normalizeHashValue(value.value);
+  }
+  return undefined;
 }
 function readNumber(record: Record<string, unknown>, key: string): number {
   const value = record[key];
@@ -779,6 +853,150 @@ function findTransactionLogs(value: unknown, depth: number): unknown[] {
     if (nested.length > 0) return nested;
   }
   return [];
+}
+
+function readTransactionCall(
+  value: unknown,
+  depth = 0
+): Readonly<{ methodName: string; paramsBase64: string }> {
+  if (!isRecord(value) || depth > 3) throw tokenPrerequisiteError();
+  for (const key of ["Transaction", "transaction"]) {
+    const transaction = value[key];
+    if (isRecord(transaction)) {
+      const paramsBase64 = readText(transaction, "Params", "params");
+      if (!isCanonicalBase64(paramsBase64, 32_768)) throw tokenPrerequisiteError();
+      return {
+        methodName: readText(transaction, "MethodName", "methodName"),
+        paramsBase64
+      };
+    }
+  }
+  for (const key of ["data", "Data", "result", "Result", "transactionResult", "TransactionResult"]) {
+    if (value[key] !== undefined) {
+      try {
+        return readTransactionCall(value[key], depth + 1);
+      } catch {
+        // Continue through the bounded set of official response wrappers.
+      }
+    }
+  }
+  throw tokenPrerequisiteError();
+}
+
+function decodeConfirmedCreateInput(
+  protobuf: DomainProtobufTypes,
+  paramsBase64: string
+): PublicJsonObject {
+  let decoded: Record<string, unknown>;
+  try {
+    decoded = asRecord(
+      protobuf.managerCreateTokenInput.decode(Buffer.from(paramsBase64, "base64")),
+      "CreateToken input"
+    );
+  } catch {
+    throw tokenPrerequisiteError();
+  }
+  const lockWhiteList = decoded.lockWhiteList;
+  if (
+    readUnsignedLong(decoded.amount, "amount", "0") !== "0" ||
+    (optionalText(decoded.memo) ?? "") !== "" ||
+    (lockWhiteList !== undefined && (!Array.isArray(lockWhiteList) || lockWhiteList.length !== 0))
+  ) {
+    throw tokenPrerequisiteError();
+  }
+  return {
+    symbol: readText(decoded, "symbol"),
+    tokenName: readText(decoded, "tokenName"),
+    seedSymbol: readText(decoded, "seedSymbol"),
+    totalSupply: readUnsignedLong(decoded.totalSupply, "totalSupply"),
+    decimals: readBoundedInteger(decoded, "decimals", 18),
+    owner: decodeAelfAddress(protobuf, decoded.owner),
+    issuer: decodeAelfAddress(protobuf, decoded.issuer),
+    isBurnable: readBoolean(decoded, "isBurnable"),
+    issueChainId: readNumber(decoded, "issueChainId"),
+    externalInfo: readExternalInfo(decoded.externalInfo)
+  };
+}
+
+function normalizeReviewedCreateInput(value: unknown): PublicJsonObject & {
+  symbol: string;
+  tokenName: string;
+  totalSupply: string;
+  decimals: number;
+  owner: string;
+  isBurnable: boolean;
+  externalInfo: PublicJsonObject;
+} {
+  const input = asRecord(value, "reviewed CreateToken input");
+  const expectedKeys = [
+    "decimals", "externalInfo", "isBurnable", "issueChainId", "issuer", "owner",
+    "seedSymbol", "symbol", "tokenName", "totalSupply"
+  ];
+  if (Object.keys(input).sort().join("\0") !== expectedKeys.join("\0")) {
+    throw tokenPrerequisiteError();
+  }
+  return {
+    symbol: readText(input, "symbol"),
+    tokenName: readText(input, "tokenName"),
+    seedSymbol: readText(input, "seedSymbol"),
+    totalSupply: readUnsignedLong(input.totalSupply, "totalSupply"),
+    decimals: readBoundedInteger(input, "decimals", 18),
+    owner: normalizeAelfAddress(input.owner),
+    issuer: normalizeAelfAddress(input.issuer),
+    isBurnable: readBoolean(input, "isBurnable"),
+    issueChainId: readNumber(input, "issueChainId"),
+    externalInfo: readExternalInfo(input.externalInfo)
+  };
+}
+
+function decodeAelfAddress(protobuf: DomainProtobufTypes, value: unknown): string {
+  const address = asRecord(value, "CreateToken address");
+  const bytes = address.value;
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength !== 32) {
+    throw tokenPrerequisiteError();
+  }
+  return protobuf.encodeAddress(bytes);
+}
+
+function normalizeAelfAddress(value: unknown): string {
+  if (typeof value !== "string") throw tokenPrerequisiteError();
+  try {
+    return parseAelfAddress(value).baseAddress;
+  } catch {
+    throw tokenPrerequisiteError();
+  }
+}
+
+function readExternalInfo(value: unknown): PublicJsonObject {
+  const externalInfo = asRecord(value, "externalInfo");
+  const entries = asRecord(externalInfo.value, "externalInfo.value");
+  const normalized: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(entries)) {
+    if (key.length === 0 || key.length > 128 || typeof entry !== "string" || entry.length > 2_048) {
+      throw tokenPrerequisiteError();
+    }
+    normalized[key] = entry;
+  }
+  return { value: normalized };
+}
+
+function readUnsignedLong(value: unknown, field: string, defaultValue?: string): string {
+  if (value === undefined && defaultValue !== undefined) return defaultValue;
+  const text = String(value);
+  if (!/^(?:0|[1-9][0-9]*)$/u.test(text)) throw tokenPrerequisiteError();
+  return text;
+}
+
+function isCanonicalBase64(value: string, maxBytes: number): boolean {
+  if (
+    value.length === 0 ||
+    value.length > Math.ceil(maxBytes / 3) * 4 ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(value)
+  ) {
+    return false;
+  }
+  const bytes = Buffer.from(value, "base64");
+  return bytes.byteLength <= maxBytes && bytes.toString("base64") === value;
 }
 
 function assertTokenPrerequisiteIdentifier(value: string): void {

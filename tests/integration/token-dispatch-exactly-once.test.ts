@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EncryptedDispatchJournal } from "../../provider-worker/journal.js";
 import {
   EoaWorkerProvider,
@@ -71,7 +71,7 @@ const proxyAelf = address("F", "AELF");
 const multiTokenTdvv = address("G", "tDVV");
 const proxyTdvv = address("H", "tDVV");
 
-type TargetFamily = "purchase" | "create" | "issue";
+type TargetFamily = "purchase" | "seed-approve" | "create" | "issue";
 
 const dispatchCrashWindows = [
   "after-claim",
@@ -82,7 +82,7 @@ const dispatchCrashWindows = [
 ] as const satisfies readonly DispatchFailpoint[];
 
 describe("Token lifecycle real WP04 exactly-once dispatch", () => {
-  it.each(["purchase", "create", "issue"] as const)(
+  it.each(["purchase", "seed-approve", "create", "issue"] as const)(
     "signs and submits one %s effect across 100 concurrent sends and terminal replay",
     async (family) => {
       const paths = await tempRuntimePaths("token-exactly-once");
@@ -316,6 +316,140 @@ describe("Token lifecycle real WP04 exactly-once dispatch", () => {
       await rm(paths.directory, { recursive: true, force: true });
     }
   });
+
+  it.each(["seed-approve", "create", "issue"] as const)(
+    "blocks %s before the real WP04 claim when the production resolver is absent",
+    async (family) => {
+      const paths = await tempRuntimePaths("token-resolver-absent");
+      const sdk = new CountingEoaSdk();
+      let runtime: TokenRuntime | undefined;
+      try {
+        runtime = await openRuntime({ ...paths, sdk, chainReader: unusedChainReader });
+        const prepared = await createApprovedTarget(runtime, family, `resolver-absent-${family}`);
+
+        await expect(sendTarget(runtime, prepared)).rejects.toMatchObject({
+          code: "TOKEN_EXTERNAL_PREREQUISITE_BLOCKED",
+          retriable: true
+        });
+        await expect(
+          runtime.bundle.txDispatchRepository.getByOwner(
+            prepared.ownerNyxUserId,
+            prepared.prepareId
+          )
+        ).resolves.toBeUndefined();
+        expect(sdk.prepareCount).toBe(0);
+        expect(sdk.submitCount).toBe(0);
+      } finally {
+        await closeRuntime(runtime);
+        paths.journalKey.fill(0);
+        await rm(paths.directory, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it.each([
+    ["seed-approve", "error"],
+    ["seed-approve", "drift"],
+    ["create", "error"],
+    ["create", "drift"],
+    ["issue", "error"],
+    ["issue", "drift"]
+  ] as const)(
+    "keeps %s at zero claim/sign/submit when the fresh resolver returns %s",
+    async (family, outcome) => {
+      const paths = await tempRuntimePaths("token-resolver-fail-closed");
+      const sdk = new CountingEoaSdk();
+      const resolveConfirmedSeed = vi.fn(confirmedChainReader.resolveConfirmedSeed);
+      const resolveConfirmedCreate = vi.fn(confirmedChainReader.resolveConfirmedCreate);
+      if (family !== "issue") {
+        resolveConfirmedSeed.mockImplementationOnce(async (input) => {
+          if (outcome === "error") throw new Error("private provider detail");
+          return {
+            chainId: "AELF",
+            purchasePrepareId: input.purchasePrepareId,
+            purchaseTxId: input.purchaseTxId,
+            seedSymbol: "SEED-999",
+            tokenSymbol: input.tokenSymbol
+          };
+        });
+      } else {
+        resolveConfirmedCreate.mockImplementationOnce(async (input) => {
+          if (outcome === "error") throw new Error("private provider detail");
+          return {
+            chainId: "tDVV",
+            createPrepareId: input.createPrepareId,
+            createTxId: input.createTxId,
+            symbol: input.symbol,
+            proxyIssuer: ownerTdvv,
+            proxyAccountHash: "d".repeat(64),
+            totalSupply: "1000000000000000000",
+            issuedSupply: "100"
+          };
+        });
+      }
+      let runtime: TokenRuntime | undefined;
+      try {
+        runtime = await openRuntime({
+          ...paths,
+          sdk,
+          chainReader: {
+            ...confirmedChainReader,
+            resolveConfirmedSeed,
+            resolveConfirmedCreate
+          }
+        });
+        const prepared = await createApprovedTarget(runtime, family, `${outcome}-${family}`);
+
+        const sendResult = sendTarget(runtime, prepared);
+        await expect(sendResult).rejects.toMatchObject({
+          code: outcome === "error"
+            ? "TOKEN_EXTERNAL_PREREQUISITE_BLOCKED"
+            : "TOKEN_PREREQUISITE_INTEGRITY"
+        });
+        await expect(sendResult).rejects.not.toThrow("private provider detail");
+        await expect(
+          runtime.bundle.txDispatchRepository.getByOwner(
+            prepared.ownerNyxUserId,
+            prepared.prepareId
+          )
+        ).resolves.toBeUndefined();
+        expect(sdk.prepareCount).toBe(0);
+        expect(sdk.submitCount).toBe(0);
+
+        if (family !== "issue") {
+          expect(resolveConfirmedSeed).toHaveBeenCalledWith(expect.objectContaining({
+            owner: ownerAelf,
+            walletId: expect.stringContaining(`wallet_${family}`),
+            workflowId: expect.stringContaining(`workflow_${family}`),
+            tokenSymbol: "AGENT",
+            purchaseContract: symbolRegister,
+            seedTokenContract: multiTokenAelf,
+            tokenAdapterContract: tokenAdapter
+          }));
+        } else {
+          expect(resolveConfirmedCreate).toHaveBeenCalledWith(expect.objectContaining({
+            ownerAelf,
+            ownerTdvv,
+            walletId: expect.stringContaining("wallet_issue"),
+            workflowId: expect.stringContaining("workflow_issue"),
+            symbol: "AGENT",
+            createContract: tokenAdapter,
+            tokenContract: multiTokenTdvv,
+            proxyContract: proxyTdvv,
+            createInput: expect.objectContaining({
+              symbol: "AGENT",
+              seedSymbol: "SEED-321",
+              tokenName: "Agent Token"
+            })
+          }));
+        }
+      } finally {
+        await closeRuntime(runtime);
+        paths.journalKey.fill(0);
+        await rm(paths.directory, { recursive: true, force: true });
+      }
+    }
+  );
 });
 
 interface RuntimePaths {
@@ -327,6 +461,7 @@ interface RuntimePaths {
 
 interface OpenRuntimeOptions extends RuntimePaths {
   sdk: CountingEoaSdk;
+  chainReader?: TokenLifecycleChainReader;
   dispatchFailpoint?: (point: DispatchFailpoint) => void | Promise<void>;
   workerFailpoint?: (point: EoaWorkerFailpoint) => void | Promise<void>;
 }
@@ -345,7 +480,11 @@ interface PreparedTarget {
   ownerNyxUserId: string;
   prepareId: string;
   approvalId: string;
-  operation: "TOKEN_SEED_PURCHASE" | "TOKEN_CREATE" | "TOKEN_ISSUE";
+  operation:
+    | "TOKEN_SEED_PURCHASE"
+    | "TOKEN_SEED_APPROVE"
+    | "TOKEN_CREATE"
+    | "TOKEN_ISSUE";
 }
 
 async function tempRuntimePaths(prefix: string): Promise<RuntimePaths> {
@@ -403,7 +542,7 @@ async function openRuntime(options: OpenRuntimeOptions): Promise<TokenRuntime> {
           throw new Error("not used by send-only test");
         }
       },
-      chainReader: unusedChainReader,
+      chainReader: options.chainReader ?? createReceiverBoundConfirmedChainReader(),
       budgetAuthorizer: {
         async getAuthorization(input) {
           return authorization(input.ownerNyxUserId, input.walletId, input.authorizationId);
@@ -446,7 +585,7 @@ async function createApprovedTarget(
   });
 
   let prerequisite: ConfirmedPrerequisite | undefined;
-  if (family === "create") {
+  if (family === "seed-approve" || family === "create") {
     prerequisite = await createConfirmedPrerequisite(
       runtime,
       ownerNyxUserId,
@@ -469,9 +608,11 @@ async function createApprovedTarget(
 
   const operation = family === "purchase"
     ? "TOKEN_SEED_PURCHASE"
-    : family === "create"
-      ? "TOKEN_CREATE"
-      : "TOKEN_ISSUE";
+    : family === "seed-approve"
+      ? "TOKEN_SEED_APPROVE"
+      : family === "create"
+        ? "TOKEN_CREATE"
+        : "TOKEN_ISSUE";
   const prepareId = `prep_${family}_${safeSuffix}`;
   const approvalId = `appr_${family}_${safeSuffix}`;
   const service = new DomainIntentService(runtime.bundle.unitOfWork, {
@@ -485,13 +626,15 @@ async function createApprovedTarget(
     fromAddress: operation === "TOKEN_ISSUE" ? ownerTdvv : ownerAelf,
     toAddress: operation === "TOKEN_SEED_PURCHASE"
       ? symbolRegister
-      : operation === "TOKEN_CREATE"
-        ? tokenAdapter
-        : proxyTdvv,
+      : operation === "TOKEN_SEED_APPROVE"
+        ? multiTokenAelf
+        : operation === "TOKEN_CREATE"
+          ? tokenAdapter
+          : proxyTdvv,
     kind: operation,
     idempotencyKey: `idempotency_${family}_${safeSuffix}`,
     workflowId,
-    workflowStage: "TARGET",
+    workflowStage: operation === "TOKEN_SEED_APPROVE" ? "PREREQUISITE" : "TARGET",
     payload: targetPayload(operation, prerequisite),
     summary: targetSummary(operation, ownerNyxUserId, walletId, workflowId),
     providerSnapshot: targetSnapshot(operation),
@@ -590,6 +733,28 @@ function targetPayload(
   prerequisite: ConfirmedPrerequisite | undefined
 ): PublicJsonObject {
   if (operation === "TOKEN_SEED_PURCHASE") return purchasePayload(null);
+  if (operation === "TOKEN_SEED_APPROVE") {
+    if (prerequisite === undefined) throw new Error("SEED approval prerequisite is missing");
+    return {
+      contract: multiTokenAelf,
+      method: "Approve",
+      contractInput: {
+        symbol: "SEED-321",
+        spender: tokenAdapter,
+        amount: "1"
+      },
+      confirmedSeed: {
+        chainId: "AELF",
+        purchasePrepareId: prerequisite.prepareId,
+        purchaseTxId: prerequisite.txId,
+        seedSymbol: "SEED-321",
+        tokenSymbol: "AGENT"
+      },
+      spender: tokenAdapter,
+      maxSeedAmount: "1",
+      contractSetHash
+    };
+  }
   if (operation === "TOKEN_CREATE") {
     if (prerequisite === undefined) throw new Error("Create prerequisite is missing");
     return createPayload(prerequisite);
@@ -734,7 +899,7 @@ function targetSnapshot(operation: TokenOperationKind) {
       }
     });
   }
-  if (operation === "TOKEN_CREATE") {
+  if (operation === "TOKEN_SEED_APPROVE" || operation === "TOKEN_CREATE") {
     return createProviderSnapshot({
       ...common,
       chainId: "AELF",
@@ -766,6 +931,9 @@ async function sendTarget(
     return await runtime.service.sendSeedPurchase(identity, { prepareId: prepared.prepareId });
   }
   if (prepared.family === "create") {
+    return await runtime.service.sendTokenCreate(identity, { prepareId: prepared.prepareId });
+  }
+  if (prepared.family === "seed-approve") {
     return await runtime.service.sendTokenCreate(identity, { prepareId: prepared.prepareId });
   }
   return await runtime.service.sendTokenIssue(identity, { prepareId: prepared.prepareId });
@@ -899,6 +1067,47 @@ const unusedChainReader: TokenLifecycleChainReader = {
     throw new Error("not used by send-only test");
   }
 };
+
+const confirmedChainReader: TokenLifecycleChainReader = {
+  ...unusedChainReader,
+  async resolveConfirmedSeed(input) {
+    return {
+      chainId: "AELF",
+      purchasePrepareId: input.purchasePrepareId,
+      purchaseTxId: input.purchaseTxId,
+      seedSymbol: "SEED-321",
+      tokenSymbol: input.tokenSymbol
+    };
+  },
+  async resolveConfirmedCreate(input) {
+    return {
+      chainId: "tDVV",
+      createPrepareId: input.createPrepareId,
+      createTxId: input.createTxId,
+      symbol: input.symbol,
+      proxyIssuer: ownerTdvv,
+      proxyAccountHash,
+      totalSupply: "1000000000000000000",
+      issuedSupply: "100"
+    };
+  }
+};
+
+function createReceiverBoundConfirmedChainReader(): TokenLifecycleChainReader {
+  let reader: TokenLifecycleChainReader;
+  reader = {
+    ...unusedChainReader,
+    async resolveConfirmedSeed(input) {
+      if (this !== reader) throw new Error("Production resolver receiver was not preserved");
+      return confirmedChainReader.resolveConfirmedSeed!(input);
+    },
+    async resolveConfirmedCreate(input) {
+      if (this !== reader) throw new Error("Production resolver receiver was not preserved");
+      return confirmedChainReader.resolveConfirmedCreate!(input);
+    }
+  };
+  return reader;
+}
 
 function authorization(
   ownerNyxUserId: string,

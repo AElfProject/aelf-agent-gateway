@@ -1,3 +1,5 @@
+// @ts-expect-error The pinned aelf-sdk runtime does not publish TypeScript declarations.
+import AElf from "aelf-sdk";
 import { describe, expect, it, vi } from "vitest";
 import type { AelfNodeAdapter, AelfTransactionResult } from "../../src/adapters/aelf-node-adapter.js";
 import {
@@ -10,8 +12,10 @@ import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
 
 const address = (marker: string, chainId: "AELF" | "tDVV") =>
   `ELF_${marker.repeat(48)}_${chainId}`;
-const ownerAelf = address("A", "AELF");
-const ownerTdvv = address("A", "tDVV");
+const ownerBaseAddress = AElf.utils.encodeAddressRep(Buffer.alloc(32, 1).toString("hex"));
+const ownerAelf = `ELF_${ownerBaseAddress}_AELF`;
+const ownerTdvv = `ELF_${ownerBaseAddress}_tDVV`;
+const otherOwnerAelf = `ELF_${AElf.utils.encodeAddressRep(Buffer.alloc(32, 2).toString("hex"))}_AELF`;
 const multiTokenAelf = address("B", "AELF");
 const symbolRegister = address("C", "AELF");
 const tokenAdapter = address("D", "AELF");
@@ -22,6 +26,31 @@ const proxyIssuer = address("H", "tDVV");
 const purchaseTxId = "1".repeat(64);
 const createTxId = "2".repeat(64);
 const proxyAccountHash = "3".repeat(64);
+const createInput = {
+  symbol: "AGENT",
+  tokenName: "Agent Token",
+  seedSymbol: "SEED-321",
+  totalSupply: "1000",
+  decimals: 8,
+  owner: ownerAelf,
+  issuer: ownerAelf,
+  isBurnable: true,
+  issueChainId: 1_866_392,
+  externalInfo: { value: { website: "https://example.invalid/token" } }
+};
+const seedResolverContracts = {
+  workflowId: "workflow_token",
+  purchaseContract: symbolRegister,
+  seedTokenContract: multiTokenAelf,
+  tokenAdapterContract: tokenAdapter
+};
+const createResolverContracts = {
+  workflowId: "workflow_token",
+  createContract: tokenAdapter,
+  tokenContract: multiTokenTdvv,
+  proxyContract: proxyTdvv,
+  createInput
+};
 
 describe("production Token chain prerequisite reader", () => {
   it("derives an owned confirmed SEED from the exact AELF purchase transaction and typed views", async () => {
@@ -29,6 +58,7 @@ describe("production Token chain prerequisite reader", () => {
 
     await expect(
       harness.adapter.resolveConfirmedSeed({
+        ...seedResolverContracts,
         owner: ownerAelf,
         walletId: "wallet_token",
         purchasePrepareId: "prep_purchase",
@@ -66,13 +96,14 @@ describe("production Token chain prerequisite reader", () => {
   it("accepts canonical-equivalent base addresses returned by the AELF node", async () => {
     const harness = createHarness({
       purchaseTransaction: {
-        from: "A".repeat(48),
+        from: ownerBaseAddress,
         to: "C".repeat(48)
       }
     });
 
     await expect(
       harness.adapter.resolveConfirmedSeed({
+        ...seedResolverContracts,
         owner: ownerAelf,
         walletId: "wallet_token",
         purchasePrepareId: "prep_purchase",
@@ -87,6 +118,7 @@ describe("production Token chain prerequisite reader", () => {
 
     await expect(
       harness.adapter.resolveConfirmedCreate({
+        ...createResolverContracts,
         ownerAelf,
         ownerTdvv,
         walletId: "wallet_token",
@@ -125,6 +157,146 @@ describe("production Token chain prerequisite reader", () => {
     ]);
   });
 
+  it("rejects an unrelated confirmed TokenAdapter transaction before current-state views", async () => {
+    const harness = createHarness({ createMethod: "UnrelatedMethod" });
+
+    await expect(
+      harness.adapter.resolveConfirmedCreate({
+        ...createResolverContracts,
+        ownerAelf,
+        ownerTdvv,
+        walletId: "wallet_token",
+        createPrepareId: "prep_create",
+        createTxId,
+        symbol: "AGENT"
+      })
+    ).rejects.toThrow(/confirmed Token prerequisite/u);
+    expect(harness.views).toEqual([]);
+  });
+
+  it("rejects a confirmed CreateToken transaction with different immutable input", async () => {
+    const harness = createHarness({
+      createInput: { ...createInput, tokenName: "Different Token" }
+    });
+
+    await expect(
+      harness.adapter.resolveConfirmedCreate({
+        ...createResolverContracts,
+        ownerAelf,
+        ownerTdvv,
+        walletId: "wallet_token",
+        createPrepareId: "prep_create",
+        createTxId,
+        symbol: "AGENT",
+        createInput
+      })
+    ).rejects.toThrow(/confirmed Token prerequisite/u);
+    expect(harness.views).toEqual([]);
+  });
+
+  it("rejects a requested symbol that differs from the exact decoded CreateToken input", async () => {
+    const harness = createHarness({ tokenInfoSymbol: "OTHER" });
+
+    await expect(
+      harness.adapter.resolveConfirmedCreate({
+        ...createResolverContracts,
+        ownerAelf,
+        ownerTdvv,
+        walletId: "wallet_token",
+        createPrepareId: "prep_create",
+        createTxId,
+        symbol: "OTHER"
+      })
+    ).rejects.toThrow(/confirmed Token prerequisite/u);
+    expect(harness.views).toEqual([]);
+  });
+
+  it("rejects decoded CreateToken ownership that differs from the current wallet owner", async () => {
+    const driftedInput = { ...createInput, owner: otherOwnerAelf };
+    const harness = createHarness({ createInput: driftedInput });
+
+    await expect(
+      harness.adapter.resolveConfirmedCreate({
+        ...createResolverContracts,
+        createInput: driftedInput,
+        ownerAelf,
+        ownerTdvv,
+        walletId: "wallet_token",
+        createPrepareId: "prep_create",
+        createTxId,
+        symbol: "AGENT"
+      })
+    ).rejects.toThrow(/confirmed Token prerequisite/u);
+    expect(harness.views).toEqual([]);
+  });
+
+  it.each([
+    ["plain hex", proxyAccountHash, proxyAccountHash],
+    ["uppercase hex", "AB".repeat(32), "ab".repeat(32)],
+    ["wrapped hex", { value: proxyAccountHash }, proxyAccountHash],
+    ["direct Buffer bytes", Buffer.from(proxyAccountHash, "hex"), proxyAccountHash],
+    [
+      "direct Uint8Array bytes",
+      new Uint8Array(Buffer.from(proxyAccountHash, "hex")),
+      proxyAccountHash
+    ],
+    ["wrapped Buffer bytes", { value: Buffer.from(proxyAccountHash, "hex") }, proxyAccountHash],
+    [
+      "wrapped Uint8Array bytes",
+      { value: new Uint8Array(Buffer.from(proxyAccountHash, "hex")) },
+      proxyAccountHash
+    ]
+  ] as const)("accepts the official %s proxy Hash shape and exact view input", async (
+    _shape,
+    proxyHash,
+    expectedHash
+  ) => {
+    const harness = createHarness({ proxyHash });
+
+    await expect(
+      harness.adapter.resolveConfirmedCreate({
+        ...createResolverContracts,
+        ownerAelf,
+        ownerTdvv,
+        walletId: "wallet_token",
+        createPrepareId: "prep_create",
+        createTxId,
+        symbol: "AGENT",
+        createInput
+      })
+    ).resolves.toMatchObject({ proxyAccountHash: expectedHash });
+    expect(harness.views.at(-1)).toEqual({
+      chainId: "tDVV",
+      contractAddress: proxyTdvv,
+      methodName: "GetProxyAccountByProxyAccountAddress",
+      params: { address: proxyIssuer }
+    });
+  });
+
+  it.each([
+    ["direct 31 bytes", Buffer.alloc(31, 3)],
+    ["direct 33 bytes", new Uint8Array(33)],
+    ["wrapped 31 bytes", { value: Buffer.alloc(31, 3) }],
+    ["wrapped 33 bytes", { value: new Uint8Array(33) }],
+    ["array bytes", { value: Array.from(Buffer.alloc(32, 3)) }],
+    ["wrong wrapper", { hash: proxyAccountHash }],
+    ["short hex", { value: "3".repeat(62) }]
+  ] as const)("rejects the malformed %s proxy Hash shape", async (_shape, proxyHash) => {
+    const harness = createHarness({ proxyHash });
+
+    await expect(
+      harness.adapter.resolveConfirmedCreate({
+        ...createResolverContracts,
+        ownerAelf,
+        ownerTdvv,
+        walletId: "wallet_token",
+        createPrepareId: "prep_create",
+        createTxId,
+        symbol: "AGENT"
+      })
+    ).rejects.toThrow(/confirmed Token prerequisite/u);
+  });
+
   it.each([
     ["pending", { status: "PENDING" }],
     ["failed", { status: "FAILED" }],
@@ -137,6 +309,7 @@ describe("production Token chain prerequisite reader", () => {
 
     await expect(
       harness.adapter.resolveConfirmedSeed({
+        ...seedResolverContracts,
         owner: ownerAelf,
         walletId: "wallet_token",
         purchasePrepareId: "prep_purchase",
@@ -156,6 +329,7 @@ describe("production Token chain prerequisite reader", () => {
 
     await expect(
       harness.adapter.resolveConfirmedSeed({
+        ...seedResolverContracts,
         owner: ownerAelf,
         walletId: "wallet_token",
         purchasePrepareId: "prep_purchase",
@@ -176,6 +350,7 @@ describe("production Token chain prerequisite reader", () => {
 
     await expect(
       harness.adapter.resolveConfirmedCreate({
+        ...createResolverContracts,
         ownerAelf,
         ownerTdvv,
         walletId: "wallet_token",
@@ -186,9 +361,57 @@ describe("production Token chain prerequisite reader", () => {
     ).rejects.toThrow(/confirmed Token prerequisite/u);
   });
 
+  it.each([
+    ["token name", { tokenName: "Different Token" }],
+    ["decimals", { tokenDecimals: 6 }],
+    ["burnability", { tokenIsBurnable: false }],
+    ["external info", { tokenExternalInfo: { value: { website: "https://drift.invalid" } } }]
+  ] as const)("fails closed for mismatched current %s state", async (_name, override) => {
+    const harness = createHarness(override);
+
+    await expect(
+      harness.adapter.resolveConfirmedCreate({
+        ...createResolverContracts,
+        ownerAelf,
+        ownerTdvv,
+        walletId: "wallet_token",
+        createPrepareId: "prep_create",
+        createTxId,
+        symbol: "AGENT"
+      })
+    ).rejects.toThrow(/confirmed Token prerequisite/u);
+  });
+
+  it.each([
+    ["create", { createContract: symbolRegister }],
+    ["token", { tokenContract: proxyTdvv }],
+    ["proxy", { proxyContract: multiTokenTdvv }]
+  ] as const)("rejects a drifted current %s contract before querying the node", async (
+    _name,
+    override
+  ) => {
+    const harness = createHarness();
+
+    await expect(
+      harness.adapter.resolveConfirmedCreate({
+        ...createResolverContracts,
+        ...override,
+        ownerAelf,
+        ownerTdvv,
+        walletId: "wallet_token",
+        createPrepareId: "prep_create",
+        createTxId,
+        symbol: "AGENT"
+      })
+    ).rejects.toThrow(/confirmed Token prerequisite/u);
+    expect(harness.node.getTransactionResult).not.toHaveBeenCalled();
+    expect(harness.views).toEqual([]);
+  });
+
   it("uses only the reviewed node result and contract-view read methods", async () => {
     const harness = createHarness();
     await harness.adapter.resolveConfirmedSeed({
+      ...seedResolverContracts,
       owner: ownerAelf,
       walletId: "wallet_token",
       purchasePrepareId: "prep_purchase",
@@ -197,6 +420,7 @@ describe("production Token chain prerequisite reader", () => {
     });
     harness.views.length = 0;
     await harness.adapter.resolveConfirmedCreate({
+      ...createResolverContracts,
       ownerAelf,
       ownerTdvv,
       walletId: "wallet_token",
@@ -222,10 +446,16 @@ function createHarness(options: {
   seedBalance?: string;
   seedInfoSymbol?: string;
   tokenInfoSymbol?: string;
+  tokenName?: string;
+  tokenDecimals?: number;
+  tokenIsBurnable?: boolean;
+  tokenExternalInfo?: typeof createInput.externalInfo;
   tokenOwner?: string;
-  proxyHash?: string;
+  proxyHash?: unknown;
   totalSupply?: string;
   issuedSupply?: string;
+  createMethod?: string;
+  createInput?: typeof createInput;
 } = {}) {
   const views: ContractViewProviderInput[] = [];
   const node: AelfNodeAdapter = {
@@ -243,7 +473,12 @@ function createHarness(options: {
       return transaction({
         txId: createTxId,
         to: tokenAdapter,
-        rawDetails: {},
+        rawDetails: {
+          Transaction: {
+            MethodName: options.createMethod ?? "CreateToken",
+            Params: encodeCreateInput(options.createInput ?? createInput)
+          }
+        },
         ...options.createTransaction
       });
     })
@@ -265,6 +500,10 @@ function createHarness(options: {
       if (input.chainId === "tDVV" && input.methodName === "GetTokenInfo") {
         return {
           symbol: options.tokenInfoSymbol ?? "AGENT",
+          tokenName: options.tokenName ?? createInput.tokenName,
+          decimals: options.tokenDecimals ?? createInput.decimals,
+          isBurnable: options.tokenIsBurnable ?? createInput.isBurnable,
+          externalInfo: options.tokenExternalInfo ?? createInput.externalInfo,
           issuer: proxyIssuer,
           owner: options.tokenOwner ?? ownerTdvv,
           totalSupply: options.totalSupply ?? "1000",
@@ -284,6 +523,50 @@ function createHarness(options: {
   });
   return { adapter, node, views };
 }
+
+function encodeCreateInput(input: typeof createInput): string {
+  const addressMessage = (value: string) => ({
+    value: Buffer.from(
+      AElf.utils.decodeAddressRep(value.replace(/^ELF_|_(?:AELF|tDVV)$/gu, "")),
+      "hex"
+    )
+  });
+  const type = tokenAdapterCodec.lookupType("ManagerCreateTokenInput");
+  const message = type.fromObject({
+    ...input,
+    owner: addressMessage(input.owner),
+    issuer: addressMessage(input.issuer)
+  });
+  const error = type.verify(message);
+  if (error !== null) throw new Error(error);
+  return Buffer.from(type.encode(message).finish()).toString("base64");
+}
+
+const tokenAdapterCodec = AElf.pbjs.Root.fromJSON({
+  nested: {
+    Address: { fields: { value: { type: "bytes", id: 1 } } },
+    ExternalInfos: {
+      fields: { value: { keyType: "string", type: "string", id: 1 } }
+    },
+    ManagerCreateTokenInput: {
+      fields: {
+        symbol: { type: "string", id: 1 },
+        seedSymbol: { type: "string", id: 2 },
+        amount: { type: "int64", id: 3 },
+        memo: { type: "string", id: 4 },
+        tokenName: { type: "string", id: 5 },
+        totalSupply: { type: "int64", id: 6 },
+        decimals: { type: "int32", id: 7 },
+        issuer: { type: "Address", id: 8 },
+        isBurnable: { type: "bool", id: 9 },
+        lockWhiteList: { rule: "repeated", type: "Address", id: 10 },
+        issueChainId: { type: "int32", id: 11 },
+        externalInfo: { type: "ExternalInfos", id: 12 },
+        owner: { type: "Address", id: 13 }
+      }
+    }
+  }
+});
 
 function transaction(override: Partial<AelfTransactionResult>): AelfTransactionResult {
   return {

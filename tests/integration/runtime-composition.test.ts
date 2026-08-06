@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../../src/app.js";
 import {
   createApprovalDeliveryWorker,
+  type CreateApprovalDeliveryWorkerOptions,
   type ApprovalDeliveryWorker
 } from "../../src/workers/approval-delivery-worker.js";
 import type { ExternalApprovalDeliveryRepository } from "../../src/db/repositories/external-approval-delivery-repository.js";
@@ -369,6 +370,318 @@ describe("production runtime composition", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+
+  it.each(["delivery", "refresh"] as const)(
+    "keeps Token send on NyxID with zero claim/sign/broadcast when real %s fails",
+    async (failurePoint) => {
+      const database = await bootstrapDatabase({ filename: ":memory:" });
+      const repositories = createSqliteRepositoryBundle(database);
+      const ownerNyxUserId = userHeaders["x-nyxid-user-id"];
+      const walletId = `runtime-nyx-token-${failurePoint}`;
+      const expiresAt = "2030-01-01T00:05:00.000Z";
+      const externalExpiresAt = "2030-01-01T00:04:00.000Z";
+      const quoteId = "b".repeat(64);
+      const contractSetHash = "a".repeat(64);
+      const authorizationId = `runtime-nyx-budget-${failurePoint}`;
+      const workerRequests: string[] = [];
+      let approvalRuntime:
+        | Pick<CreateApprovalDeliveryWorkerOptions, "repository" | "service" | "leaseOwner">
+        | undefined;
+      let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+      try {
+        await repositories.walletRepository.create({
+          id: walletId,
+          ownerNyxUserId,
+          walletType: "EOA",
+          baseAddress: tokenOwnerAelf,
+          aelfAddress: tokenOwnerAelf,
+          tdvvAddress: tokenOwnerTdvv,
+          storageRef: `runtime-nyx-wallet-ref-${failurePoint}`,
+          active: true,
+          createdAt: "2030-01-01T00:00:00.000Z"
+        });
+        const nyxProvider: ApprovalProvider = {
+          kind: "NYXID",
+          async prepareDelivery(context) {
+            return createApprovalDeliveryProjection(context);
+          },
+          async refreshDecision() {
+            return { status: "PENDING", channel: "unknown" };
+          },
+          async readReadiness() {
+            return { kind: "NYXID", status: "ready", reasons: [] };
+          }
+        };
+        const prepared = await new DomainIntentService(repositories.unitOfWork, {
+          selectApprovalProvider: () => nyxProvider,
+          now: () => new Date("2030-01-01T00:00:00.000Z")
+        }).prepare({
+          ownerNyxUserId,
+          walletId,
+          chainId: "AELF",
+          fromAddress: tokenOwnerAelf,
+          toAddress: tokenSymbolRegister,
+          kind: "TOKEN_SEED_PURCHASE",
+          idempotencyKey: `runtime-nyx-token-${failurePoint}`,
+          workflowId: `runtime-nyx-workflow-${failurePoint}`,
+          workflowStage: "TARGET",
+          payload: {
+            contract: tokenSymbolRegister,
+            method: "Buy",
+            contractInput: { symbol: "AGENT", issueTo: tokenIssueTo },
+            symbol: "AGENT",
+            priceSymbol: "ELF",
+            paymentAmount: "2",
+            paymentDecimals: 8,
+            maxPayment: "2.5",
+            issueTo: tokenIssueTo,
+            quoteId,
+            quotedAt: "2030-01-01T00:00:00.000Z",
+            quoteExpiresAt: expiresAt,
+            contractSetHash,
+            paymentApprovalPrepareId: null
+          },
+          summary: {
+            action: "TOKEN_SEED_PURCHASE",
+            walletId,
+            workflowId: `runtime-nyx-workflow-${failurePoint}`,
+            symbol: "AGENT",
+            issueTo: tokenIssueTo,
+            paymentAmount: "2",
+            quoteId,
+            contractSetHash,
+            budgetReference: authorizationId,
+            approvedTokenCap: "3",
+            projectedExposure: "2.3",
+            expectedFee: "0.1",
+            reserve: "0.2",
+            expectedPrerequisiteCount: 1,
+            budgetExpiresAt: expiresAt,
+            prerequisitePrepareId: null,
+            deadline: expiresAt
+          },
+          approvalEvidence: {
+            symbol: "AGENT",
+            priceSymbol: "ELF",
+            paymentAmount: "2",
+            maxPayment: "2.5",
+            issueTo: tokenIssueTo,
+            quoteId,
+            quoteExpiresAt: expiresAt,
+            contractSetHash,
+            paymentApprovalPrepareId: "NONE"
+          },
+          providerSnapshot: createProviderSnapshot({
+            provider: "eforest",
+            packageVersion: "0.4.3",
+            chainId: "AELF",
+            contracts: {
+              multiToken: tokenMultiTokenAelf,
+              symbolRegister: tokenSymbolRegister,
+              tokenAdapter
+            },
+            observedAt: "2030-01-01T00:00:00.000Z",
+            expiresAt,
+            quote: {
+              quoteId,
+              contractSetHash,
+              maxPayment: "2.5",
+              symbol: "AGENT",
+              tokenType: "FT",
+              status: "AVAILABLE",
+              priceSymbol: "ELF",
+              priceAmount: "2",
+              quotedAt: "2030-01-01T00:00:00.000Z",
+              expiresAt
+            }
+          }),
+          riskLevel: "HIGH",
+          expiresAt
+        });
+        const queued = await repositories.externalApprovalDeliveryRepository.getByApproval(
+          ownerNyxUserId,
+          prepared.approval.id
+        );
+        if (queued === undefined) throw new Error("Nyx Token delivery was not persisted");
+
+        const approvalSession: NyxApprovalSession = {
+          async load() { throw new Error("not used"); },
+          async refresh() { throw new Error("not used"); },
+          async proveOwner() { throw new Error("not used"); },
+          async readReadiness() {
+            return {
+              status: "ready",
+              push: { required: true, enabled: true, registered: true }
+            };
+          },
+          async createApproval() {
+            throw new Error("private Nyx delivery failure");
+          },
+          async listApprovalRequests() {
+            return { requests: [], total: 0, page: 1, perPage: 10 };
+          },
+          async getApprovalStatus() {
+            throw new Error("private Nyx refresh failure");
+          }
+        };
+        const worker: ProviderWorkerRpc = {
+          async request(request) {
+            workerRequests.push(request.method);
+            if (request.method !== "health") {
+              throw new Error("Token worker must not be reached");
+            }
+            return {
+              version: providerWorkerProtocolVersion,
+              requestId: request.requestId,
+              ok: true,
+              result: {
+                healthy: true,
+                protocolVersion: providerWorkerProtocolVersion,
+                journalReady: true,
+                methods: [...workerMethodValues]
+              }
+            } as never;
+          }
+        };
+        app = await buildApp({
+          config: testGatewayConfig(),
+          identityConfig: { mode: "trusted_headers", adminSubjectIds: new Set<string>() },
+          writeMode: "enabled",
+          database,
+          domainProviderConfig: runtimeTokenProviderConfig(),
+          approvalProviderConfig: nyxApprovalConfig(),
+          approvalSession,
+          approvalNow: () => Date.parse("2030-01-01T00:00:03.000Z"),
+          approvalDeliveryWorkerFactory(options) {
+            approvalRuntime = options;
+            return lifecycleWorker([]);
+          },
+          providerWorkerClient: worker,
+          tokenBudgetAuthorizer: {
+            async getAuthorization(input) {
+              return {
+                authorizationId: input.authorizationId,
+                ownerNyxUserId: input.ownerNyxUserId,
+                walletId: input.walletId,
+                status: "APPROVED",
+                quoteId,
+                contractSetHash,
+                paymentAmount: "2",
+                approvedCap: "3",
+                projectedExposure: "2.3",
+                expectedFee: "0.1",
+                reserve: "0.2",
+                expectedPrerequisiteCount: 1,
+                expiresAt
+              };
+            }
+          },
+          tokenLifecycleChainReader: {
+            async getAllowance() { throw new Error("not used"); },
+            async getBalance() { throw new Error("not used"); },
+            async getTokenInfo() { throw new Error("not used"); }
+          },
+          tokenLifecycleNow: () => new Date("2030-01-01T00:00:03.000Z")
+        });
+        await app.ready();
+        if (approvalRuntime === undefined) throw new Error("Nyx approval runtime was not composed");
+
+        if (failurePoint === "delivery") {
+          const claim = await approvalRuntime.repository.claim({
+            ownerNyxUserId,
+            deliveryId: queued.id,
+            leaseOwner: approvalRuntime.leaseOwner,
+            leaseExpiresAt: "2030-01-01T00:00:30.000Z",
+            now: "2030-01-01T00:00:01.000Z"
+          });
+          if (claim.outcome !== "CLAIMED") throw new Error("Nyx delivery claim did not win");
+          await expect(approvalRuntime.service.processClaimedDelivery(claim.delivery)).resolves
+            .toMatchObject({ outcome: "RETRY_SCHEDULED" });
+        } else {
+          const deliveryClaim = await repositories.externalApprovalDeliveryRepository.claim({
+            ownerNyxUserId,
+            deliveryId: queued.id,
+            leaseOwner: "runtime-nyx-delivery",
+            leaseExpiresAt: "2030-01-01T00:00:30.000Z",
+            now: "2030-01-01T00:00:01.000Z"
+          });
+          if (deliveryClaim.outcome !== "CLAIMED") throw new Error("Nyx delivery claim did not win");
+          await repositories.externalApprovalDeliveryRepository.markDelivered({
+            ownerNyxUserId,
+            deliveryId: queued.id,
+            leaseOwner: "runtime-nyx-delivery",
+            leaseVersion: deliveryClaim.delivery.leaseVersion,
+            nyxRequestId: "runtime-nyx-request",
+            externalExpiresAt,
+            checkedAt: "2030-01-01T00:00:01.000Z"
+          });
+          const decisionClaim = await repositories.externalApprovalDeliveryRepository.claimDecision({
+            ownerNyxUserId,
+            deliveryId: queued.id,
+            leaseOwner: "runtime-nyx-decision",
+            leaseExpiresAt: "2030-01-01T00:00:30.000Z",
+            now: "2030-01-01T00:00:02.000Z"
+          });
+          if (decisionClaim.outcome !== "CLAIMED") throw new Error("Nyx decision claim did not win");
+          await repositories.unitOfWork.applyExternalDecision({
+            ownerNyxUserId,
+            deliveryId: queued.id,
+            decision: "APPROVED",
+            decidedAt: "2030-01-01T00:00:02.000Z",
+            checkedAt: "2030-01-01T00:00:02.000Z",
+            decisionChannel: "mobile",
+            leaseOwner: "runtime-nyx-decision",
+            leaseVersion: decisionClaim.delivery.leaseVersion,
+            nyxRequestId: "runtime-nyx-request",
+            subjectId: queued.subjectId,
+            authorizationHash: queued.authorizationHash,
+            toolName: queued.toolName,
+            toolCallId: queued.toolCallId
+          });
+        }
+
+        const response = await app.inject({
+          method: "POST",
+          url: "/tokens/seeds/purchase/send",
+          headers: userHeaders,
+          payload: { prepareId: prepared.intent.id }
+        });
+        expect(response.statusCode).toBe(failurePoint === "delivery" ? 409 : 503);
+        expect(response.json().error.code).toBe(
+          failurePoint === "delivery"
+            ? "TOKEN_APPROVAL_REQUIRED"
+            : "APPROVAL_PROVIDER_UNAVAILABLE"
+        );
+        expect(response.body).not.toContain("private Nyx");
+        await expect(
+          repositories.txDispatchRepository.getByOwner(ownerNyxUserId, prepared.intent.id)
+        ).resolves.toBeUndefined();
+        const approval = await repositories.approvalEventRepository.getByTxIntentId(
+          prepared.intent.id
+        );
+        expect(approval).toMatchObject({
+          provider: "NYXID",
+          channel: "NYXID",
+          status: failurePoint === "delivery" ? "PENDING" : "APPROVED"
+        });
+        const delivery = await repositories.externalApprovalDeliveryRepository.getByApproval(
+          ownerNyxUserId,
+          prepared.approval.id
+        );
+        expect(delivery).toMatchObject({ provider: "NYXID" });
+        expect(await database.get<{ count: number }>(
+          "SELECT COUNT(*) AS count FROM approval_events WHERE tx_intent_id = ? AND provider = 'LOCAL'",
+          [prepared.intent.id]
+        )).toEqual({ count: 0 });
+        expect(workerRequests).not.toContain("prepareDispatch");
+        expect(workerRequests).not.toContain("submitDispatch");
+      } finally {
+        await app?.close();
+        await closeDatabaseClient(database);
+      }
+    },
+    30_000
+  );
 
   it("starts one Nyx delivery worker after readiness and drains it exactly once on close", async () => {
     const calls: string[] = [];

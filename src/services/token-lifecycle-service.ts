@@ -120,17 +120,26 @@ export interface TokenLifecycleChainReader {
   resolveConfirmedSeed?(input: {
     owner: string;
     walletId: string;
+    workflowId: string;
     purchasePrepareId: string;
     purchaseTxId: string;
     tokenSymbol: string;
+    purchaseContract: string;
+    seedTokenContract: string;
+    tokenAdapterContract: string;
   }): Promise<ConfirmedSeedResolution>;
   resolveConfirmedCreate?(input: {
     ownerAelf: string;
     ownerTdvv: string;
     walletId: string;
+    workflowId: string;
     createPrepareId: string;
     createTxId: string;
     symbol: string;
+    createContract: string;
+    tokenContract: string;
+    proxyContract: string;
+    createInput: Readonly<Record<string, unknown>>;
   }): Promise<ConfirmedCreateResolution>;
 }
 
@@ -481,9 +490,13 @@ export class TokenLifecycleService {
       confirmedSeed = await chainReader.resolveConfirmedSeed({
         owner: context.ownerAelf,
         walletId: request.walletId,
+        workflowId: purchase.workflowId,
         purchasePrepareId: purchase.intent.id,
         purchaseTxId: purchase.txId,
-        tokenSymbol: request.symbol
+        tokenSymbol: request.symbol,
+        purchaseContract: context.symbolRegister,
+        seedTokenContract: context.multiTokenAelf,
+        tokenAdapterContract: context.tokenAdapter
       });
     } catch {
       throw blockedExternalPrerequisite();
@@ -710,9 +723,14 @@ export class TokenLifecycleService {
         ownerAelf: context.ownerAelf,
         ownerTdvv: context.ownerTdvv,
         walletId: request.walletId,
+        workflowId: create.workflowId,
         createPrepareId: create.intent.id,
         createTxId: create.txId,
-        symbol: request.symbol
+        symbol: request.symbol,
+        createContract: context.tokenAdapter,
+        tokenContract: context.multiTokenTdvv,
+        proxyContract: context.proxyTdvv,
+        createInput
       });
     } catch {
       throw blockedExternalPrerequisite();
@@ -1029,6 +1047,8 @@ export class TokenLifecycleService {
       ) {
         throw prerequisiteError("CHAIN_EVIDENCE");
       }
+      const context = await this.resolveWriteContext(ownerNyxUserId, intent.walletId);
+      assertCurrentSeedIntentBinding(intent, payload, purchase, context);
       const prerequisitePrepareId = summary.prerequisitePrepareId;
       if (intent.operation === "TOKEN_CREATE" && prerequisitePrepareId !== null) {
         const approvalId = requiredReference(prerequisitePrepareId, "prerequisitePrepareId");
@@ -1040,12 +1060,23 @@ export class TokenLifecycleService {
           workflowStage: "PREREQUISITE",
           workflowId
         });
-        const context = await this.resolveWriteContext(ownerNyxUserId, intent.walletId);
         assertSeedApprovalBinding(
           approval.payload,
           evidence as unknown as ConfirmedSeedResolution,
           context
         );
+      }
+      const freshSeed = await this.resolveFreshConfirmedSeed({
+        intent,
+        workflowId,
+        purchase,
+        evidence,
+        context
+      });
+      if (intent.operation === "TOKEN_SEED_APPROVE") {
+        assertSeedApprovalBinding(payload, freshSeed, context);
+      } else {
+        assertCreateTargetBinding(payload, freshSeed, context);
       }
       return;
     }
@@ -1062,6 +1093,101 @@ export class TokenLifecycleService {
     if (evidence.createTxId !== create.txId || evidence.symbol !== summary.symbol) {
       throw prerequisiteError("CHAIN_EVIDENCE");
     }
+    const context = await this.resolveWriteContext(ownerNyxUserId, intent.walletId);
+    assertCurrentIssueIntentBinding(intent, payload, create, context);
+    await this.resolveFreshConfirmedCreate({
+      intent,
+      workflowId,
+      create,
+      evidence,
+      payload,
+      context
+    });
+  }
+
+  private async resolveFreshConfirmedSeed(input: {
+    intent: TxIntent;
+    workflowId: string;
+    purchase: ConfirmedTokenPrerequisite;
+    evidence: Record<string, unknown>;
+    context: TokenWriteContext;
+  }): Promise<ConfirmedSeedResolution> {
+    const chainReader = this.dependencies.chainReader;
+    if (chainReader.resolveConfirmedSeed === undefined) throw blockedExternalPrerequisite();
+    let fresh: ConfirmedSeedResolution;
+    try {
+      fresh = await chainReader.resolveConfirmedSeed({
+        owner: input.context.ownerAelf,
+        walletId: input.intent.walletId,
+        workflowId: input.workflowId,
+        purchasePrepareId: input.purchase.intent.id,
+        purchaseTxId: input.purchase.txId,
+        tokenSymbol: requiredReference(input.evidence.tokenSymbol, "tokenSymbol"),
+        purchaseContract: input.context.symbolRegister,
+        seedTokenContract: input.context.multiTokenAelf,
+        tokenAdapterContract: input.context.tokenAdapter
+      });
+    } catch {
+      throw blockedExternalPrerequisite();
+    }
+    assertConfirmedSeedResolution(fresh, {
+      purchasePrepareId: input.purchase.intent.id,
+      purchaseTxId: input.purchase.txId,
+      tokenSymbol: requiredReference(input.evidence.tokenSymbol, "tokenSymbol")
+    });
+    if (!samePublicJson(input.evidence, fresh)) {
+      throw prerequisiteError("CHAIN_EVIDENCE");
+    }
+    return fresh;
+  }
+
+  private async resolveFreshConfirmedCreate(input: {
+    intent: TxIntent;
+    workflowId: string;
+    create: ConfirmedTokenPrerequisite;
+    evidence: Record<string, unknown>;
+    payload: Record<string, unknown>;
+    context: TokenWriteContext;
+  }): Promise<void> {
+    const chainReader = this.dependencies.chainReader;
+    if (chainReader.resolveConfirmedCreate === undefined) throw blockedExternalPrerequisite();
+    const createInput = requiredRecord(input.create.payload.contractInput, "create input");
+    let fresh: ConfirmedCreateResolution;
+    try {
+      fresh = await chainReader.resolveConfirmedCreate({
+        ownerAelf: input.context.ownerAelf,
+        ownerTdvv: input.context.ownerTdvv,
+        walletId: input.intent.walletId,
+        workflowId: input.workflowId,
+        createPrepareId: input.create.intent.id,
+        createTxId: input.create.txId,
+        symbol: requiredReference(input.evidence.symbol, "symbol"),
+        createContract: input.context.tokenAdapter,
+        tokenContract: input.context.multiTokenTdvv,
+        proxyContract: input.context.proxyTdvv,
+        createInput
+      });
+    } catch {
+      throw blockedExternalPrerequisite();
+    }
+    assertConfirmedCreateResolution(fresh, {
+      createPrepareId: input.create.intent.id,
+      createTxId: input.create.txId,
+      symbol: requiredReference(input.evidence.symbol, "symbol")
+    });
+    const immutableFreshEvidence = {
+      chainId: fresh.chainId,
+      createPrepareId: fresh.createPrepareId,
+      createTxId: fresh.createTxId,
+      symbol: fresh.symbol,
+      proxyIssuer: fresh.proxyIssuer,
+      proxyAccountHash: fresh.proxyAccountHash,
+      totalSupply: fresh.totalSupply
+    } satisfies PublicJsonObject;
+    if (!samePublicJson(input.evidence, immutableFreshEvidence)) {
+      throw prerequisiteError("CHAIN_EVIDENCE");
+    }
+    assertFreshIssueCapacity(input.payload, fresh);
   }
 
   private async revalidateBudgetAuthorization(
@@ -2124,6 +2250,101 @@ function assertSeedApprovalBinding(
     evidence.tokenSymbol !== confirmedSeed.tokenSymbol
   ) {
     throw prerequisiteError("ALLOWANCE_BINDING");
+  }
+}
+
+function assertCurrentSeedIntentBinding(
+  intent: TxIntent,
+  payload: Record<string, unknown>,
+  purchase: ConfirmedTokenPrerequisite,
+  context: TokenWriteContext
+): void {
+  const purchaseInput = requiredRecord(purchase.payload.contractInput, "purchase input");
+  const expectedTarget = intent.operation === "TOKEN_SEED_APPROVE"
+    ? context.multiTokenAelf
+    : context.tokenAdapter;
+  const expectedMethod = intent.operation === "TOKEN_SEED_APPROVE" ? "Approve" : "CreateToken";
+  if (
+    purchase.intent.chainId !== "AELF" ||
+    purchase.intent.fromAddress !== context.ownerAelf ||
+    purchase.intent.toAddress !== context.symbolRegister ||
+    purchase.payload.contract !== context.symbolRegister ||
+    purchase.payload.method !== "Buy" ||
+    purchaseInput.symbol !== purchase.payload.symbol ||
+    intent.chainId !== "AELF" ||
+    intent.fromAddress !== context.ownerAelf ||
+    intent.toAddress !== expectedTarget ||
+    payload.contract !== expectedTarget ||
+    payload.method !== expectedMethod
+  ) {
+    throw prerequisiteError("CONTRACT_BINDING");
+  }
+}
+
+function assertCreateTargetBinding(
+  payload: Record<string, unknown>,
+  confirmedSeed: ConfirmedSeedResolution,
+  context: TokenWriteContext
+): void {
+  const createInput = requiredRecord(payload.contractInput, "create input");
+  if (
+    payload.contract !== context.tokenAdapter ||
+    payload.method !== "CreateToken" ||
+    createInput.symbol !== confirmedSeed.tokenSymbol ||
+    createInput.seedSymbol !== confirmedSeed.seedSymbol ||
+    createInput.owner !== context.ownerAelf
+  ) {
+    throw prerequisiteError("CONTRACT_BINDING");
+  }
+}
+
+function assertCurrentIssueIntentBinding(
+  intent: TxIntent,
+  payload: Record<string, unknown>,
+  create: ConfirmedTokenPrerequisite,
+  context: TokenWriteContext
+): void {
+  const createInput = requiredRecord(create.payload.contractInput, "create input");
+  const issueForward = requiredRecord(payload.contractInput, "issue forward input");
+  const issueInput = requiredRecord(issueForward.issueInput, "issue input");
+  if (
+    create.intent.chainId !== "AELF" ||
+    create.intent.fromAddress !== context.ownerAelf ||
+    create.intent.toAddress !== context.tokenAdapter ||
+    create.payload.contract !== context.tokenAdapter ||
+    create.payload.method !== "CreateToken" ||
+    intent.chainId !== "tDVV" ||
+    intent.fromAddress !== context.ownerTdvv ||
+    intent.toAddress !== context.proxyTdvv ||
+    payload.contract !== context.proxyTdvv ||
+    payload.method !== "ForwardCall" ||
+    issueForward.contractAddress !== context.multiTokenTdvv ||
+    issueForward.methodName !== "Issue" ||
+    issueInput.symbol !== createInput.symbol
+  ) {
+    throw prerequisiteError("CONTRACT_BINDING");
+  }
+}
+
+function assertFreshIssueCapacity(
+  payload: Record<string, unknown>,
+  confirmedCreate: ConfirmedCreateResolution
+): void {
+  const issueForward = requiredRecord(payload.contractInput, "issue forward input");
+  const issueInput = requiredRecord(issueForward.issueInput, "issue input");
+  const amount = normalizePositiveInteger(requiredReference(issueInput.amount, "amount"), "amount");
+  const maxIssueAmount = normalizePositiveInteger(
+    requiredReference(payload.maxIssueAmount, "maxIssueAmount"),
+    "maxIssueAmount"
+  );
+  const remainingSupply = BigInt(confirmedCreate.totalSupply) - BigInt(confirmedCreate.issuedSupply);
+  if (
+    issueForward.proxyAccountHash !== confirmedCreate.proxyAccountHash ||
+    issueInput.symbol !== confirmedCreate.symbol ||
+    BigInt(amount) > BigInt(maxIssueAmount) ||
+    BigInt(amount) > remainingSupply
+  ) {
+    throw prerequisiteError("CHAIN_EVIDENCE");
   }
 }
 
