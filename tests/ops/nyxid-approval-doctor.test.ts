@@ -161,7 +161,7 @@ describe("read-only NyxID approval doctor", () => {
     await expect(dependencies.readRuntime()).resolves.toEqual({
       worker: "ready",
       poller: "ready",
-      catalogOperationCount: 65,
+      catalogOperationCount: 72,
       ambiguousCount: 0
     });
     expect(String(fetchSpy.mock.calls[0]?.[0]))
@@ -350,7 +350,7 @@ function healthyDependencies(calls: string[]): NyxApprovalDoctorDependencies {
       return {
         worker: "ready" as const,
         poller: "ready" as const,
-        catalogOperationCount: 65,
+        catalogOperationCount: 72,
         ambiguousCount: 0
       };
     })
@@ -378,7 +378,7 @@ function readyRuntimeResponse(): Response {
       poller: { status: "ready", freshness: "fresh" },
       queue: { ambiguous: 0 }
     },
-    catalog: { requiredOperationIds: 65 }
+    catalog: { requiredOperationIds: 72 }
   }), { status: 200, headers: { "content-type": "application/json" } });
 }
 

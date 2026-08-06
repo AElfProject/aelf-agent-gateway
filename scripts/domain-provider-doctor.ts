@@ -5,6 +5,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { loadDomainProviderConfig, type DomainProviderConfig } from "../src/config/domain-providers.js";
 import { loadProviderWorkerConfig } from "../src/config/provider-worker.js";
 import { loadGatewayWriteMode } from "../src/config/write-mode.js";
+import { workerDispatchOperationValues } from "../src/adapters/provider-worker-contract.js";
 import {
   nyxIdV030RequiredCatalogOperations,
   nyxIdRequiredOperationIds,
@@ -30,7 +31,7 @@ export interface DomainProviderDoctorReport {
   readOnly: true;
   generatedAt: string;
   checks: DoctorCheck[];
-  domains: Record<"awaken" | "tomorrowDao" | "eforest", DomainPhaseDoctorReport>;
+  domains: Record<"awaken" | "tomorrowDao" | "eforest" | "token", DomainPhaseDoctorReport>;
 }
 
 export interface DoctorHttpRequest {
@@ -52,8 +53,10 @@ export interface DomainProviderDoctorOptions {
 }
 
 interface RuntimeReadiness {
+  status?: unknown;
   worker?: unknown;
   catalog?: unknown;
+  dispatch?: unknown;
   domainProviders?: unknown;
 }
 
@@ -91,8 +94,36 @@ const bundleContracts = [
   },
   {
     file: "eforest-agent-skills.mjs",
-    exports: ["getForestSchema", "getReadonlyForestNetworkConfig", "validateForestSchema"]
+    exports: [
+      "getEforestTokenSeedQuote",
+      "getForestSchema",
+      "getReadonlyForestNetworkConfig",
+      "validateForestSchema"
+    ]
   }
+] as const;
+const exactWorkerDispatchOperations = [
+  "TRANSFER",
+  "CONTRACT_WRITE",
+  "CA_RECOVER",
+  "CA_GUARDIAN_MUTATION",
+  "AWAKEN_SWAP_APPROVE",
+  "AWAKEN_SWAP",
+  "DAO_PROPOSAL_CREATE",
+  "DAO_VOTE",
+  "NFT_COLLECTION_CREATE_APPROVE",
+  "NFT_COLLECTION_CREATE",
+  "NFT_ITEM_CREATE",
+  "NFT_LIST_APPROVE",
+  "NFT_LIST",
+  "NFT_BUY_APPROVE",
+  "NFT_BUY",
+  "NFT_TRANSFER",
+  "TOKEN_SEED_PAYMENT_APPROVE",
+  "TOKEN_SEED_PURCHASE",
+  "TOKEN_SEED_APPROVE",
+  "TOKEN_CREATE",
+  "TOKEN_ISSUE"
 ] as const;
 
 export async function runDomainProviderDoctor(
@@ -116,7 +147,9 @@ export async function runDomainProviderDoctor(
     "Set DOMAIN_PROVIDER_DOCTOR_BASE_URL and, when required, DOMAIN_PROVIDER_DOCTOR_ADMIN_TOKEN"
   );
   let workerCheck = staticWorkerCheck(configuration.workerMode);
+  const workerCapabilitiesCheck = checkWorkerCapabilities();
   let domains = staticDomainReadiness(configuration.domainConfig, configuration.writeMode, configuration.workerMode);
+  let activationCheck = staticActivationCheck(configuration.domainConfig);
 
   if (configuration.gatewayBaseUrl !== undefined) {
     const runtime = await readRuntime(configuration.gatewayBaseUrl, configuration.adminToken, io);
@@ -132,11 +165,25 @@ export async function runDomainProviderDoctor(
     }
     if (runtime.readiness !== undefined) {
       workerCheck = runtimeWorkerCheck(runtime.readiness);
-      domains = runtimeDomainReadiness(runtime.readiness, workerCheck.status === "PASS");
+      domains = {
+        ...runtimeDomainReadiness(runtime.readiness, workerCheck.status === "PASS"),
+        token: staticTokenReadiness(
+          configuration.domainConfig,
+          configuration.writeMode,
+          configuration.workerMode
+        )
+      };
+      activationCheck = runtimeActivationCheck(runtime.readiness, configuration.domainConfig);
     }
   }
 
-  checks.push(catalogCheck, endpointCheck, workerCheck);
+  const sendBlocked = [catalogCheck, endpointCheck, workerCapabilitiesCheck, workerCheck, activationCheck]
+    .some((check) => check.status === "BLOCKED_EXTERNAL");
+  if (sendBlocked) {
+    domains = blockAllSends(domains);
+  }
+
+  checks.push(catalogCheck, endpointCheck, workerCapabilitiesCheck, workerCheck, activationCheck);
 
   return {
     readOnly: true,
@@ -261,18 +308,18 @@ function checkStaticCatalog(): DoctorCheck {
   const operationIds = nyxIdV030RequiredCatalogOperations.map((operation) => operation.operationId);
   const unique = new Set(operationIds);
   if (
-    nyxIdV030RequiredCatalogOperations.length !== 65 ||
-    nyxIdRequiredOperationIds.length !== 65 ||
-    unique.size !== 65 ||
+    nyxIdV030RequiredCatalogOperations.length !== 72 ||
+    nyxIdRequiredOperationIds.length !== 72 ||
+    unique.size !== 72 ||
     operationIds.some((operationId, index) => nyxIdRequiredOperationIds[index] !== operationId)
   ) {
     return blocked(
       "catalog-contract",
-      "The compiled v0.3 exact catalog is not the required 65-operation contract",
+      "The compiled v0.3 exact catalog is not the required 72-operation contract",
       "Restore the reviewed v0.3 catalog and regenerate the bilingual README sections"
     );
   }
-  return pass("catalog-contract", "Compiled v0.3 catalog contains exactly 65 unique approved operations");
+  return pass("catalog-contract", "Compiled v0.3 catalog contains exactly 72 unique approved operations");
 }
 
 function checkRuntimeCatalog(openApi: unknown, readiness: RuntimeReadiness | undefined): DoctorCheck {
@@ -281,17 +328,35 @@ function checkRuntimeCatalog(openApi: unknown, readiness: RuntimeReadiness | und
   const readinessMatches =
     catalog !== undefined &&
     catalog.status === "ready" &&
-    catalog.requiredOperationIds === 65 &&
-    catalog.requiredOperationCount === 65 &&
+    catalog.requiredOperationIds === 72 &&
+    catalog.requiredOperationCount === 72 &&
     catalog.forbiddenOperationIdsPresent === 0;
   if (!validation.valid || !readinessMatches) {
     return blocked(
       "catalog-contract",
-      "Runtime OpenAPI or readiness catalog drifted from the exact 65-operation contract",
+      "Runtime OpenAPI or readiness catalog drifted from the exact 72-operation contract",
       "Restore runtime/catalog agreement and rerun pnpm docs:api:check"
     );
   }
-  return pass("catalog-contract", "Runtime OpenAPI and readiness match the exact 65-operation catalog");
+  return pass("catalog-contract", "Runtime OpenAPI and readiness match the exact 72-operation catalog");
+}
+
+function checkWorkerCapabilities(): DoctorCheck {
+  const actual = [...workerDispatchOperationValues];
+  const exact =
+    actual.length === exactWorkerDispatchOperations.length &&
+    new Set(actual).size === exactWorkerDispatchOperations.length &&
+    actual.every((operation, index) => exactWorkerDispatchOperations[index] === operation);
+  return exact
+    ? pass(
+        "worker-capabilities",
+        "Compiled worker exposes the exact 21-operation one-effect dispatch contract"
+      )
+    : blocked(
+        "worker-capabilities",
+        "Compiled worker dispatch capabilities drifted",
+        "Restore the reviewed one-effect worker operation set before any send"
+      );
 }
 
 async function readRuntime(
@@ -355,7 +420,10 @@ function staticWorkerCheck(workerMode: "disabled" | "managed" | "external" | und
 function runtimeWorkerCheck(readiness: RuntimeReadiness): DoctorCheck {
   const worker = readOptionalRecord(readiness.worker);
   if (worker?.status === "ready" && worker.healthy === true) {
-    return pass("worker-readiness", "Runtime reports the isolated provider worker healthy");
+    return pass(
+      "worker-readiness",
+      "Runtime reports the isolated provider worker healthy with exact capability negotiation"
+    );
   }
   if (worker?.status === "disabled" || worker?.mode === "disabled") {
     return notRun(
@@ -409,8 +477,49 @@ function staticDomainReadiness(
         ),
       writeMode,
       workerMode
-    )
+    ),
+    token: staticTokenReadiness(config, writeMode, workerMode)
   };
+}
+
+function staticTokenReadiness(
+  config: DomainProviderConfig | undefined,
+  writeMode: "enabled" | "disabled" | undefined,
+  workerMode: "disabled" | "managed" | "external" | undefined
+): DomainPhaseDoctorReport {
+  const token = config?.eforest.token;
+  if (token === undefined || !token.quoteEnabled) {
+    return notRunDomain("Token quote and lifecycle configuration are disabled");
+  }
+  if (token.contractSet === undefined) {
+    return blockedDomain("The exact AELF/tDVV Token contract set is required");
+  }
+  const writeConfigured = Object.values(token.chains).some(
+    (chain) => chain.writeEnabled && chain.contracts !== undefined
+  );
+  const read = pass(
+    "token.read",
+    "Curated read-only Token quote export and exact chain contract set are configured"
+  );
+  const prepare = writeConfigured
+    ? pass("token.prepare", "Reviewed Token lifecycle contracts are configured")
+    : notRun(
+        "token.prepare",
+        "Token prepare is disabled",
+        "Enable one reviewed Token write chain only for a bounded acceptance case"
+      );
+  const send = writeConfigured && writeMode === "enabled" && workerMode !== undefined && workerMode !== "disabled"
+    ? blocked(
+        "token.send",
+        "Token send lacks current run-bound independent cap evidence",
+        "Record a newly explicit same-owner complete Token cap before any purchase"
+      )
+    : notRun(
+        "token.send",
+        "Token send is disabled",
+        "A quote or configured contract set never authorizes Token spending"
+      );
+  return { read, prepare, send };
 }
 
 function staticDomain(
@@ -452,7 +561,7 @@ function staticDomain(
 function runtimeDomainReadiness(
   readiness: RuntimeReadiness,
   workerReady: boolean
-): DomainProviderDoctorReport["domains"] {
+): Omit<DomainProviderDoctorReport["domains"], "token"> {
   const domains = readOptionalRecord(readiness.domainProviders);
   if (domains === undefined) {
     return blockedDomains("Runtime readiness must expose per-domain read, prepare, and send state");
@@ -517,8 +626,114 @@ function blockedDomains(prerequisite: string): DomainProviderDoctorReport["domai
   return {
     awaken: blockedDomain(prerequisite),
     tomorrowDao: blockedDomain(prerequisite),
-    eforest: blockedDomain(prerequisite)
+    eforest: blockedDomain(prerequisite),
+    token: blockedDomain(prerequisite)
   };
+}
+
+function staticActivationCheck(config: DomainProviderConfig | undefined): DoctorCheck {
+  if (config === undefined) {
+    return blocked(
+      "activation-boundary",
+      "Write-family activation could not be evaluated",
+      "Restore valid provider configuration before any prepare or send"
+    );
+  }
+  const activeFamilies = configuredWriteFamilies(config);
+  if (activeFamilies.length > 1) {
+    return blocked(
+      "activation-boundary",
+      "More than one write family is configured",
+      "Disable every write family except the single reviewed acceptance family"
+    );
+  }
+  return pass(
+    "activation-boundary",
+    `${activeFamilies.length} configured write family satisfies the single-family boundary`
+  );
+}
+
+function runtimeActivationCheck(
+  readiness: RuntimeReadiness,
+  config: DomainProviderConfig | undefined
+): DoctorCheck {
+  const dispatch = readOptionalRecord(readiness.dispatch);
+  if (
+    readiness.status !== "ready" ||
+    dispatch === undefined ||
+    dispatch.status !== "ready" ||
+    !Number.isSafeInteger(dispatch.unknownCount) ||
+    Number(dispatch.unknownCount) < 0 ||
+    Number(dispatch.unknownCount) > 0 ||
+    dispatch.errorCode !== undefined
+  ) {
+    return blocked(
+      "activation-boundary",
+      "Runtime readiness or durable dispatch state is degraded",
+      "Restore required readiness and reconcile every UNKNOWN dispatch before continuing"
+    );
+  }
+  const domains = readOptionalRecord(readiness.domainProviders);
+  if (domains === undefined) {
+    return blocked(
+      "activation-boundary",
+      "Runtime write-family state is unavailable",
+      "Restore sanitized per-domain readiness before any prepare or send"
+    );
+  }
+  const runtimeFamilies = ["awaken", "tomorrowDao", "eforest"].filter((name) => {
+    const domain = readOptionalRecord(domains[name]);
+    const prepare = readOptionalRecord(domain?.prepare);
+    const send = readOptionalRecord(domain?.send);
+    return prepare?.status === "ready" || send?.status === "ready";
+  });
+  const tokenActive = config?.eforest.token === undefined
+    ? false
+    : Object.values(config.eforest.token.chains).some((chain) => chain.writeEnabled);
+  const activeCount = runtimeFamilies.length + (tokenActive ? 1 : 0);
+  if (activeCount > 1) {
+    return blocked(
+      "activation-boundary",
+      "Runtime reports more than one active write family",
+      "Disable every write family except the single reviewed acceptance family"
+    );
+  }
+  return pass(
+    "activation-boundary",
+    `${activeCount} active write family satisfies the runtime boundary`
+  );
+}
+
+function configuredWriteFamilies(config: DomainProviderConfig): string[] {
+  const active: string[] = [];
+  if (Object.values(config.awaken.chains).some((chain) => chain.writeEnabled)) active.push("awaken");
+  if (Object.values(config.tomorrowDao.chains).some((chain) => chain.writeEnabled)) active.push("tomorrowDao");
+  if (Object.values(config.eforest.chains).some((chain) => chain.writeEnabled)) active.push("eforest");
+  if (
+    config.eforest.token !== undefined &&
+    Object.values(config.eforest.token.chains).some((chain) => chain.writeEnabled)
+  ) {
+    active.push("token");
+  }
+  return active;
+}
+
+function blockAllSends(
+  domains: DomainProviderDoctorReport["domains"]
+): DomainProviderDoctorReport["domains"] {
+  return Object.fromEntries(
+    Object.entries(domains).map(([name, domain]) => [
+      name,
+      {
+        ...domain,
+        send: blocked(
+          `${name}.send`,
+          "Send is blocked by a required readiness gate",
+          "Resolve every blocking catalog, worker, dispatch, and activation check before send"
+        )
+      }
+    ])
+  ) as unknown as DomainProviderDoctorReport["domains"];
 }
 
 function blockedDomain(prerequisite: string): DomainPhaseDoctorReport {

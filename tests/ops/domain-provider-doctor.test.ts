@@ -29,6 +29,7 @@ const bundleExports: Record<string, Record<string, unknown>> = {
   ]),
   "eforest-agent-skills.mjs": functions([
     "getForestSchema",
+    "getEforestTokenSeedQuote",
     "getReadonlyForestNetworkConfig",
     "validateForestSchema"
   ])
@@ -68,20 +69,44 @@ describe("domain provider doctor read-only boundary", () => {
         expect.objectContaining({ id: "endpoint-config", status: "PASS" }),
         expect.objectContaining({ id: "catalog-contract", status: "PASS" }),
         expect.objectContaining({ id: "gateway-read-endpoints", status: "PASS" }),
-        expect.objectContaining({ id: "worker-readiness", status: "PASS" })
+        expect.objectContaining({ id: "worker-capabilities", status: "PASS" }),
+        expect.objectContaining({ id: "worker-readiness", status: "PASS" }),
+        expect.objectContaining({ id: "activation-boundary", status: "PASS" })
       ])
     );
-    for (const domain of Object.values(report.domains)) {
-      expect(domain.read.status).toBe("PASS");
-      expect(domain.prepare.status).toBe("PASS");
-      expect(domain.send.status).toBe("PASS");
-    }
+    expect(report.domains.awaken).toMatchObject({
+      read: { status: "PASS" },
+      prepare: { status: "PASS" },
+      send: { status: "PASS" }
+    });
+    expect(report.domains.tomorrowDao).toMatchObject({
+      read: { status: "PASS" },
+      prepare: { status: "NOT_RUN" },
+      send: { status: "NOT_RUN" }
+    });
+    expect(report.domains.eforest).toMatchObject({
+      read: { status: "PASS" },
+      prepare: { status: "NOT_RUN" },
+      send: { status: "NOT_RUN" }
+    });
+    expect(report.domains.token).toMatchObject({
+      read: { status: "PASS", detail: expect.stringContaining("quote") },
+      prepare: { status: "NOT_RUN" },
+      send: { status: "NOT_RUN" }
+    });
     expect(hasBlockingDoctorCheck(report)).toBe(false);
     expect(requests.map(({ url, method }) => `${method} ${url.pathname}`)).toEqual([
       "GET /health",
       "GET /openapi.json",
       "GET /admin/operator-readiness"
     ]);
+    expect(requests.map(({ url }) => url.pathname)).not.toEqual(
+      expect.arrayContaining([
+        "/tokens/seeds/quote",
+        "/tokens/seeds/purchase/prepare",
+        "/tokens/seeds/purchase/send"
+      ])
+    );
     expect(requests.every(({ authorization }) => authorization === "Bearer local-doctor-token")).toBe(true);
 
     const output = formatDomainProviderDoctorReport(report);
@@ -158,6 +183,7 @@ describe("domain provider doctor read-only boundary", () => {
     expect(Object.values(report.domains).map((domain) => domain.send.status)).toEqual([
       "BLOCKED_EXTERNAL",
       "BLOCKED_EXTERNAL",
+      "BLOCKED_EXTERNAL",
       "BLOCKED_EXTERNAL"
     ]);
     expect(output).not.toContain("https://gateway.internal.example");
@@ -217,6 +243,76 @@ describe("domain provider doctor read-only boundary", () => {
     });
     expect(catalogCheck?.detail).not.toContain("readiness match");
   });
+
+  it.each([
+    [
+      "multiple active write families",
+      () => {
+        const readiness = readinessFixture();
+        readiness.domainProviders.tomorrowDao = structuredClone(readyDomainReadiness);
+        return readiness;
+      }
+    ],
+    [
+      "durable UNKNOWN dispatch",
+      () => ({
+        ...readinessFixture(),
+        status: "degraded",
+        dispatch: { status: "degraded", unknownCount: 1 }
+      })
+    ],
+    [
+      "unreadable durable dispatch state",
+      () => ({
+        ...readinessFixture(),
+        status: "degraded",
+        dispatch: {
+          status: "degraded",
+          unknownCount: 0,
+          errorCode: "DISPATCH_READINESS_UNAVAILABLE"
+        }
+      })
+    ]
+  ])("blocks every send for %s", async (_case, fixture) => {
+    const io = passingIo(async (url) => {
+      if (url.pathname === "/openapi.json") return openApiFixture();
+      if (url.pathname === "/admin/operator-readiness") return fixture();
+      return { ok: true };
+    });
+
+    const report = await runDomainProviderDoctor({ env: configuredEnvironment(), io });
+
+    expect(report.checks).toContainEqual(expect.objectContaining({
+      id: "activation-boundary",
+      status: "BLOCKED_EXTERNAL"
+    }));
+    for (const domain of Object.values(report.domains)) {
+      expect(domain.send.status).not.toBe("PASS");
+    }
+  });
+
+  it("keeps adversarial dependency failures out of reports", async () => {
+    const sentinels = [
+      "doctor-provider-body-sentinel",
+      ["/Users/doctor", "private/provider.json"].join("/"),
+      ["Bearer", "doctor-runtime-credential-sentinel"].join(" "),
+      "doctor-raw-response-sentinel",
+      "doctor-signed-bytes-sentinel"
+    ];
+    const io = passingIo(async () => {
+      throw new Error(sentinels.join("|"));
+    }, { missingBundle: "eforest-agent-skills.mjs" });
+
+    const report = await runDomainProviderDoctor({ env: configuredEnvironment(), io });
+    const serialized = JSON.stringify(report);
+    const formatted = formatDomainProviderDoctorReport(report);
+
+    expect(hasBlockingDoctorCheck(report)).toBe(true);
+    for (const sentinel of sentinels) {
+      expect(serialized).not.toContain(sentinel);
+      expect(formatted).not.toContain(sentinel);
+    }
+  });
 });
 
 function passingIo(
@@ -248,30 +344,48 @@ function configuredEnvironment(): Record<string, string> {
     TOMORROWDAO_PROVIDER_ENABLED: "true",
     TOMORROWDAO_API_BASE_URL: "https://dao.example",
     EFOREST_PROVIDER_ENABLED: "true",
-    EFOREST_API_BASE_URL: "https://eforest.example"
+    EFOREST_API_BASE_URL: "https://eforest.example",
+    EFOREST_TOKEN_QUOTE_ENABLED: "true",
+    AELF_NODE_AELF_RPC_URL: "https://aelf-node.example/rpc",
+    AELF_NODE_TDVV_RPC_URL: "https://tdvv-node.example/rpc",
+    EFOREST_TOKEN_AELF_MULTITOKEN_CONTRACT: address("K", "AELF"),
+    EFOREST_TOKEN_AELF_SYMBOL_REGISTER_CONTRACT: address("L", "AELF"),
+    EFOREST_TOKEN_AELF_TOKEN_ADAPTER_CONTRACT: address("M", "AELF"),
+    EFOREST_TOKEN_AELF_PROXY_CONTRACT: address("N", "AELF"),
+    EFOREST_TOKEN_TDVV_MULTITOKEN_CONTRACT: address("O", "tDVV"),
+    EFOREST_TOKEN_TDVV_PROXY_CONTRACT: address("P", "tDVV")
   };
 }
 
+const readyDomainReadiness = {
+  enabled: true,
+  read: { configured: true, status: "ready" },
+  prepare: { configured: true, status: "ready" },
+  send: { configured: true, status: "ready" }
+};
+
 function readinessFixture() {
-  const readyDomain = {
+  const readOnlyDomain = {
     enabled: true,
     read: { configured: true, status: "ready" },
-    prepare: { configured: true, status: "ready" },
-    send: { configured: true, status: "ready" }
+    prepare: { configured: false, status: "disabled" },
+    send: { configured: false, status: "disabled" }
   };
   return {
     ok: true,
+    status: "ready",
     worker: { mode: "managed", status: "ready", healthy: true },
     catalog: {
       status: "ready",
-      requiredOperationIds: 65,
-      requiredOperationCount: 65,
+      requiredOperationIds: 72,
+      requiredOperationCount: 72,
       forbiddenOperationIdsPresent: 0
     },
+    dispatch: { status: "ready", unknownCount: 0 },
     domainProviders: {
-      awaken: structuredClone(readyDomain),
-      tomorrowDao: structuredClone(readyDomain),
-      eforest: structuredClone(readyDomain)
+      awaken: structuredClone(readyDomainReadiness),
+      tomorrowDao: structuredClone(readOnlyDomain),
+      eforest: structuredClone(readOnlyDomain)
     }
   };
 }
@@ -306,3 +420,6 @@ function openApiFixture(): { paths: Record<string, Record<string, unknown>> } {
 function functions(names: readonly string[]): Record<string, unknown> {
   return Object.fromEntries(names.map((name) => [name, () => undefined]));
 }
+
+const address = (marker: string, chainId: "AELF" | "tDVV") =>
+  `ELF_${marker.repeat(48)}_${chainId}`;

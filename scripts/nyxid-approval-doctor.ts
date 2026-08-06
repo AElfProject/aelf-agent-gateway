@@ -142,7 +142,7 @@ async function appendRuntimeChecks(
     checks.push(runtime.poller === "ready"
       ? check("RUNTIME_POLLER", "pass")
       : check("RUNTIME_POLLER", "fail", "APPROVAL_POLLER_RESTART_REQUIRED"));
-    checks.push(runtime.catalogOperationCount === 65
+    checks.push(runtime.catalogOperationCount === 72
       ? check("CATALOG_COVERAGE", "pass")
       : check("CATALOG_COVERAGE", "fail", "CATALOG_SYNC_REQUIRED"));
     checks.push(runtime.ambiguousCount === 0
