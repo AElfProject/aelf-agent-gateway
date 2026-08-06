@@ -1,3 +1,4 @@
+import path from "node:path";
 import { loadNyxIdIdentityConfig, type NyxIdIdentityConfig } from "../config/identity.js";
 import { loadProviderWorkerConfig, type ProviderWorkerConfig } from "../config/provider-worker.js";
 import { loadGatewayWriteMode, type GatewayWriteMode } from "../config/write-mode.js";
@@ -9,6 +10,10 @@ import {
   loadApprovalProviderConfig,
   type ApprovalProviderConfig
 } from "./approval-provider.js";
+import {
+  loadTokenBudgetAuthorizationConfig,
+  type TokenBudgetAuthorizationConfig
+} from "./token-budget-authorization.js";
 
 export interface RuntimeConfig {
   gateway: GatewayConfig;
@@ -18,6 +23,7 @@ export interface RuntimeConfig {
   providerWorker: ProviderWorkerConfig;
   domainProviders: DomainProviderConfig;
   approval: ApprovalProviderConfig;
+  tokenBudgetAuthorization: TokenBudgetAuthorizationConfig;
   writeMode: GatewayWriteMode;
 }
 
@@ -33,6 +39,7 @@ export function loadRuntimeConfig(input: Record<string, string | undefined> = pr
   const domainProviders = loadDomainProviderConfig(input);
   assertNoApprovalProfileContents(input);
   const approval = loadApprovalProviderConfig(withApprovalProfileDefault(input));
+  const tokenBudgetAuthorization = loadTokenBudgetAuthorizationConfig(input);
   const writeMode = loadGatewayWriteMode(input);
 
   return {
@@ -43,6 +50,7 @@ export function loadRuntimeConfig(input: Record<string, string | undefined> = pr
     providerWorker,
     domainProviders,
     approval,
+    tokenBudgetAuthorization,
     writeMode
   };
 }
@@ -83,4 +91,3 @@ function assertGatewayBearerToken(gateway: GatewayConfig, policy: GatewayPolicyC
     throw new Error("GATEWAY_BEARER_TOKEN is required when Gateway bearer authentication is required");
   }
 }
-import path from "node:path";

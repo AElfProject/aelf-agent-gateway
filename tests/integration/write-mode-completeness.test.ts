@@ -41,7 +41,13 @@ const expectedGuardedMutationRouteKeys = [
   "POST /nfts/purchases/prepare",
   "POST /nfts/purchases/send",
   "POST /nfts/transfers/prepare",
-  "POST /nfts/transfers/send"
+  "POST /nfts/transfers/send",
+  "POST /tokens/seeds/purchase/prepare",
+  "POST /tokens/seeds/purchase/send",
+  "POST /tokens/create/prepare",
+  "POST /tokens/create/send",
+  "POST /tokens/issues/prepare",
+  "POST /tokens/issues/send"
 ] as const;
 
 describe("global write mode completeness", () => {
@@ -59,10 +65,10 @@ describe("global write mode completeness", () => {
     await Promise.all([disabledApp.close(), enabledApp.close()]);
   });
 
-  it("freezes an exact, unique and well-formed inventory of 31 mutation route keys", async () => {
+  it("freezes an exact, unique and well-formed inventory of 37 mutation route keys", async () => {
     expect(guardedMutationRouteKeys).toEqual(expectedGuardedMutationRouteKeys);
-    expect(guardedMutationRouteKeys).toHaveLength(31);
-    expect(new Set(guardedMutationRouteKeys)).toHaveLength(31);
+    expect(guardedMutationRouteKeys).toHaveLength(37);
+    expect(new Set(guardedMutationRouteKeys)).toHaveLength(37);
     expect(Object.isFrozen(guardedMutationRouteKeys)).toBe(true);
 
     for (const routeKey of guardedMutationRouteKeys) {
@@ -138,7 +144,8 @@ describe("global write mode completeness", () => {
       "/wallets",
       "/defi/awaken/swaps/prepare",
       "/dao/proposals/prepare",
-      "/nfts/collections/prepare"
+      "/nfts/collections/prepare",
+      "/tokens/create/prepare"
     ]) {
       const response = await enabledApp.inject({
         method: "POST",

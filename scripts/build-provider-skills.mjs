@@ -322,12 +322,68 @@ function eforestReadOnlyPlugin() {
   return {
     name: "eforest-read-only-runtime",
     setup(buildContext) {
+      buildContext.onResolve({ filter: /^axios$/ }, (args) => {
+        if (
+          !args.importer.includes("@eforest-finance/agent-skills/lib/api-client") &&
+          !args.importer.includes("@eforest-finance/agent-skills/lib/config")
+        ) {
+          return undefined;
+        }
+        return { path: "quote-http", namespace };
+      });
+      buildContext.onResolve({ filter: /^aelf-sdk$/ }, (args) => {
+        if (!args.importer.includes("@eforest-finance/agent-skills/lib/api-client")) {
+          return undefined;
+        }
+        return { path: "unsupported-aelf-sdk", namespace };
+      });
       buildContext.onResolve({ filter: /^\.\/(signer-context|aelf-client)$/ }, (args) => {
-        if (!args.importer.includes("@eforest-finance/agent-skills/lib/config")) {
+        if (
+          !args.importer.includes("@eforest-finance/agent-skills/lib/config") &&
+          !args.importer.includes("@eforest-finance/agent-skills/lib/api-client")
+        ) {
           return undefined;
         }
         return { path: args.path.slice(2), namespace };
       });
+      buildContext.onLoad({ filter: /^quote-http$/, namespace }, () => ({
+        loader: "ts",
+        contents: `
+          async function get(
+            input: string,
+            options: { params?: Record<string, unknown> } = {}
+          ): Promise<{ data: unknown }> {
+            const url = new URL(input);
+            if (url.protocol !== "http:" && url.protocol !== "https:") {
+              throw new Error("eForest quote endpoint must use HTTP(S)");
+            }
+            if (url.username.length > 0 || url.password.length > 0) {
+              throw new Error("eForest quote endpoint must not contain credentials");
+            }
+            for (const [key, value] of Object.entries(options.params ?? {})) {
+              if (value !== undefined && value !== null) url.searchParams.set(key, String(value));
+            }
+            const response = await fetch(url, {
+              method: "GET",
+              headers: { accept: "application/json" }
+            });
+            if (!response.ok) throw new Error("eForest quote request failed");
+            return { data: await response.json() };
+          }
+
+          export default Object.freeze({ get });
+          export type AxiosInstance = never;
+        `
+      }));
+      buildContext.onLoad({ filter: /^unsupported-aelf-sdk$/, namespace }, () => ({
+        loader: "ts",
+        contents: `
+          function unavailable(): never {
+            throw new Error("eForest chain SDK is unavailable in the read-only quote runtime");
+          }
+          export default Object.freeze({ utils: { sha256: unavailable }, wallet: { sign: unavailable } });
+        `
+      }));
       buildContext.onLoad({ filter: /^signer-context$/, namespace }, () => ({
         loader: "ts",
         contents: `
@@ -341,6 +397,9 @@ function eforestReadOnlyPlugin() {
         contents: `
           export function getWallet(): never {
             throw new Error("eForest wallet access is unavailable in the read-only runtime");
+          }
+          export function sleep(): never {
+            throw new Error("eForest polling is unavailable in the read-only quote runtime");
           }
         `
       }));

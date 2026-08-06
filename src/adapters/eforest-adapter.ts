@@ -1,5 +1,9 @@
+import { createHash } from "node:crypto";
 import type { ChainId } from "../schemas/common.js";
+import { canonicalizePublicJson } from "../domain/domain-intent.js";
+import type { EforestTokenLifecycleConfig } from "../config/domain-providers.js";
 import {
+  DomainReadProviderError,
   DomainProviderExecutor,
   assertSafeProviderPayload,
   assignDefined,
@@ -31,6 +35,21 @@ export interface EforestReadSdk {
     apiBaseUrl: string,
     input: { chainId: ChainId; buyer: string; paymentSymbol: string }
   ): Promise<unknown>;
+  getTokenSeedQuote?(apiBaseUrl: string, symbol: string, tokenType: "FT"): Promise<unknown>;
+}
+
+export type EforestTokenSeedStatus = "AVAILABLE" | "AUCTION" | "REGISTERED" | "UNKNOWN";
+
+export interface EforestTokenSeedQuote {
+  symbol: string;
+  tokenType: "FT";
+  status: EforestTokenSeedStatus;
+  priceSymbol?: "ELF";
+  priceAmount?: string;
+  quoteId: string;
+  contractSetHash: string;
+  quotedAt: string;
+  expiresAt: string;
 }
 
 export interface EforestCollection {
@@ -110,6 +129,8 @@ export interface EforestTotalOfferAmount {
 export interface EforestAdapterOptions extends DomainProviderExecutorOptions {
   apiBaseUrl: string;
   sdk: EforestReadSdk;
+  tokenLifecycle?: EforestTokenLifecycleConfig;
+  now?: () => Date;
 }
 
 export class EforestAdapter {
@@ -216,6 +237,77 @@ export class EforestAdapter {
     return result;
   }
 
+  async getTokenSeedQuote(input: { symbol: string }): Promise<EforestTokenSeedQuote> {
+    if (!/^[A-Z]{1,10}$/u.test(input.symbol)) {
+      throw new Error("Token symbol must be an uppercase FT symbol between 1 and 10 letters");
+    }
+    const token = this.requireTokenQuoteConfig();
+    if (this.options.sdk.getTokenSeedQuote === undefined) {
+      throw tokenQuoteUnavailable("eForest Token quote reader is unavailable");
+    }
+
+    const record = await this.call("token-seed-quote", "AELF", async () => {
+      try {
+        return await this.options.sdk.getTokenSeedQuote!(this.options.apiBaseUrl, input.symbol, "FT");
+      } catch {
+        throw new Error("eForest Token quote request failed");
+      }
+    });
+    const symbol = matchingSymbol(record, input.symbol);
+    if (record.tokenType !== undefined && record.tokenType !== "FT") {
+      throw malformed("eforest", "Provider tokenType does not match FT");
+    }
+
+    const status = normalizeTokenSeedStatus(record.status);
+    const quotedAtDate = this.options.now?.() ?? new Date();
+    if (!Number.isFinite(quotedAtDate.getTime())) {
+      throw malformed("eforest", "Token quote clock is invalid");
+    }
+    const quotedAt = quotedAtDate.toISOString();
+    const expiresAt = boundedQuoteExpiry(record.expiresAt, quotedAtDate, token.quoteTtlMs);
+    const contractSetHash = sha256(token.contractSet);
+
+    let priceSymbol: "ELF" | undefined;
+    let priceAmount: string | undefined;
+    if (status === "AVAILABLE") {
+      const tokenPrice = providerRecord("eforest", record.tokenPrice, "tokenPrice");
+      const providerPriceSymbol = requiredProviderText(
+        "eforest",
+        tokenPrice.symbol,
+        "tokenPrice.symbol",
+        16
+      );
+      if (providerPriceSymbol !== token.paymentSymbol) {
+        throw malformed("eforest", "Token quote payment symbol does not match configured ELF");
+      }
+      priceSymbol = "ELF";
+      priceAmount = canonicalPositivePrice(tokenPrice.amount);
+    }
+
+    const quoteId = sha256({
+      symbol,
+      tokenType: "FT",
+      status,
+      priceSymbol: priceSymbol ?? null,
+      priceAmount: priceAmount ?? null,
+      contractSetHash,
+      quotedAt,
+      expiresAt
+    });
+    const quote: EforestTokenSeedQuote = {
+      symbol,
+      tokenType: "FT",
+      status,
+      ...(priceSymbol === undefined ? {} : { priceSymbol }),
+      ...(priceAmount === undefined ? {} : { priceAmount }),
+      quoteId,
+      contractSetHash,
+      quotedAt,
+      expiresAt
+    };
+    return Object.freeze(quote);
+  }
+
   async getActiveListingAllowance(input: {
     chainId: ChainId;
     symbol: string;
@@ -254,6 +346,35 @@ export class EforestAdapter {
 
   dispose(): void {
     this.executor.dispose();
+  }
+
+  private requireTokenQuoteConfig(): EforestTokenLifecycleConfig & {
+    contractSet: NonNullable<EforestTokenLifecycleConfig["contractSet"]>;
+  } {
+    const token = this.options.tokenLifecycle;
+    if (token?.quoteEnabled !== true || token.contractSet === undefined) {
+      throw tokenQuoteUnavailable("eForest Token quote configuration is unavailable");
+    }
+    if (
+      token.tokenType !== "FT" ||
+      token.paymentSymbol !== "ELF" ||
+      token.providerPackageVersion !== "0.4.3" ||
+      !Number.isSafeInteger(token.quoteTtlMs) ||
+      token.quoteTtlMs < 1_000 ||
+      token.quoteTtlMs > 300_000 ||
+      token.contractSet.schemaVersion !== 1 ||
+      token.contractSet.provider !== "eforest" ||
+      token.contractSet.providerPackageVersion !== token.providerPackageVersion ||
+      token.contractSet.tokenType !== token.tokenType ||
+      token.contractSet.paymentSymbol !== token.paymentSymbol ||
+      token.contractSet.quoteTtlMs !== token.quoteTtlMs ||
+      canonicalEndpoint(this.options.apiBaseUrl) !== token.contractSet.apiBaseUrl
+    ) {
+      throw tokenQuoteUnavailable("eForest Token quote configuration is inconsistent");
+    }
+    return token as EforestTokenLifecycleConfig & {
+      contractSet: NonNullable<EforestTokenLifecycleConfig["contractSet"]>;
+    };
   }
 
   private async call(
@@ -317,4 +438,83 @@ function requiredBoolean(value: unknown, field: string): boolean {
     throw malformed("eforest", `${field} is required`);
   }
   return result;
+}
+
+function normalizeTokenSeedStatus(value: unknown): EforestTokenSeedStatus {
+  if (value === 0) return "AVAILABLE";
+  if (value === 1) return "AUCTION";
+  if (value === 2) return "REGISTERED";
+  return "UNKNOWN";
+}
+
+function canonicalPositivePrice(value: unknown): string {
+  let decimal: string;
+  if (typeof value === "number") {
+    if (
+      !Number.isFinite(value) ||
+      value <= 0 ||
+      !Number.isSafeInteger(value * 100_000_000)
+    ) {
+      throw malformed("eforest", "tokenPrice.amount must be an exact positive decimal");
+    }
+    decimal = String(value);
+  } else if (typeof value === "string") {
+    decimal = value;
+  } else {
+    throw malformed("eforest", "tokenPrice.amount must be an exact positive decimal");
+  }
+  if (decimal.length > 80 || !/^(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/u.test(decimal)) {
+    throw malformed("eforest", "tokenPrice.amount must be an exact positive decimal");
+  }
+  const [whole, fraction = ""] = decimal.split(".");
+  const canonicalFraction = fraction.replace(/0+$/u, "");
+  const canonical = canonicalFraction.length === 0 ? whole! : `${whole!}.${canonicalFraction}`;
+  if (!/[1-9]/u.test(canonical)) {
+    throw malformed("eforest", "tokenPrice.amount must be greater than zero");
+  }
+  return canonical;
+}
+
+function boundedQuoteExpiry(value: unknown, quotedAt: Date, quoteTtlMs: number): string {
+  const gatewayExpiry = quotedAt.getTime() + quoteTtlMs;
+  if (!Number.isSafeInteger(gatewayExpiry) || gatewayExpiry <= quotedAt.getTime()) {
+    throw malformed("eforest", "Token quote expiry is invalid");
+  }
+  if (value === undefined || value === null || value === "") {
+    return new Date(gatewayExpiry).toISOString();
+  }
+  const providerExpiryText = requiredProviderText("eforest", value, "expiresAt", 64);
+  const providerExpiry = Date.parse(providerExpiryText);
+  if (!Number.isFinite(providerExpiry) || providerExpiry <= quotedAt.getTime()) {
+    throw malformed("eforest", "Provider Token quote is stale");
+  }
+  return new Date(Math.min(providerExpiry, gatewayExpiry)).toISOString();
+}
+
+function sha256(value: unknown): string {
+  return createHash("sha256").update(canonicalizePublicJson(value)).digest("hex");
+}
+
+function canonicalEndpoint(value: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw tokenQuoteUnavailable("eForest Token quote endpoint is invalid");
+  }
+  if (
+    (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+    parsed.username.length > 0 ||
+    parsed.password.length > 0 ||
+    parsed.search.length > 0 ||
+    parsed.hash.length > 0
+  ) {
+    throw tokenQuoteUnavailable("eForest Token quote endpoint is invalid");
+  }
+  parsed.pathname = `${parsed.pathname.replace(/\/+$/u, "")}/`;
+  return parsed.href;
+}
+
+function tokenQuoteUnavailable(message: string): DomainReadProviderError {
+  return new DomainReadProviderError("eforest", "UNAVAILABLE", message);
 }

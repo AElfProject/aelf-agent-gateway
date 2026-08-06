@@ -26,6 +26,11 @@ export interface SanitizedChainReadiness {
   chains: Record<ChainId, { configured: boolean; status: "ready" | "degraded" }>;
 }
 
+export interface StrictChainEndpointIdentity {
+  mode: "strict";
+  rpcUrls: Partial<Record<ChainId, string>>;
+}
+
 const defaultTimeoutMs = 5_000;
 const defaultFailureThreshold = 3;
 const defaultOpenDurationMs = 30_000;
@@ -133,6 +138,16 @@ export function createAelfNodeRoutingConfig(input: {
 
 export function resolveAelfNodeRpcUrl(config: AelfNodeRoutingConfig, chainId: ChainId): string | undefined {
   return config.mode === "legacy-multi-chain-proxy" ? config.legacyProxyUrl : config.rpcUrls[chainId];
+}
+
+export function toStrictChainEndpointIdentity(config: AelfNodeRoutingConfig): StrictChainEndpointIdentity {
+  if (config.mode !== "strict") {
+    throw new Error("Token lifecycle requires strict chain-specific RPC routing");
+  }
+  return {
+    mode: "strict",
+    rpcUrls: { ...config.rpcUrls }
+  };
 }
 
 export function toSanitizedChainReadiness(config: AelfNodeRoutingConfig): SanitizedChainReadiness {
