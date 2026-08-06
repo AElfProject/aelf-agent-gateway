@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sanitized Live Transaction Evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["revision", "generatedAt", "cases"],
+  "properties": {
+    "revision": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "cases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["caseId", "executedAt", "chainId", "status", "observation"],
+        "properties": {
+          "caseId": { "type": "string", "pattern": "^[A-Z]+-[0-9]{2}$" },
+          "executedAt": { "type": "string", "format": "date-time" },
+          "chainId": { "enum": ["AELF", "tDVV", "n/a"] },
+          "status": { "enum": ["PASS", "BLOCKED_EXTERNAL", "NOT_RUN"] },
+          "boundedValue": { "type": "string", "maxLength": 64 },
+          "effectCount": { "type": "integer", "minimum": 0, "maximum": 16 },
+          "transactionReference": { "type": "string", "maxLength": 160 },
+          "observation": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "prerequisite": { "type": "string", "maxLength": 500 }
+        }
+      }
+    }
+  }
+}

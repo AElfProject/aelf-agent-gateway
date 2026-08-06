@@ -1,0 +1,9 @@
+evidence_id,source_id,observed_at_utc,claim,status,sanitized_observation,implication
+E-001,S-001,2026-08-06T03:27Z,"Official catalog assigns Symbol Market token lifecycle to eForest 0.4.3",verified,"Catalog lists buy seed create token and issue token",Use pinned curated provider
+E-002,S-002,2026-08-06T03:28Z,"SEED purchase occurs on AELF and token may issue on tDVV",verified,"Reviewed source separates exact allowance purchase creation sync and issue",Model stages independently
+E-003,S-003,2026-08-06T03:28Z,"Available FT symbols with six or more characters quote at 2 ELF",live_read,"Multiple unregistered candidate symbols returned status available and 2 ELF",Token cap must exceed 2 ELF because fees are additional
+E-004,S-004,2026-08-06T03:33Z,"Test EOA has no AELF ELF and sufficient tDVV ELF for bounded cases",live_read,"AELF balance 0; tDVV balance approximately 14.864 ELF; account identity omitted",Token purchase blocked; ordinary tDVV cases may proceed after readiness
+E-005,S-005,2026-08-06T03:34Z,"No funded NFT or non-ELF asset fixture was observed",live_read,"Explorer returned only tDVV ELF and no NFT fixture",NFT market writes require new disposable fixture or remain blocked
+E-006,S-006,2026-08-06T03:25Z,"Token lifecycle is not in the exact 65-operation Gateway catalog",verified,"Workflow catalog marks TOK-01 through TOK-06 as not exposed",Add seven curated operations and exact-catalog tests
+E-007,S-007,2026-08-06T03:25Z,"Live PASS requires actual public-chain evidence and blocked fixtures must remain explicit",verified,"Checklist defines PASS BLOCKED_EXTERNAL and NOT_RUN plus one-domain write gate",Use exact public evidence vocabulary
+E-008,S-008,2026-08-06T03:26Z,"Local approval may be selected explicitly but cannot become an automatic NyxID fallback",verified,"Mission review confirms fail-closed provider binding and no live Mobile completion claim",Use a bounded operator exception window and restore NyxID afterward

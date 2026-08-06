@@ -1,0 +1,16 @@
+{
+  "coordination_branch": "kitty/mission-12-live-transaction-acceptance-01KZAHY3",
+  "created_at": "2026-08-06T03:30:10.365280+00:00",
+  "flattened": false,
+  "friendly_name": "12. Small-Value Live Transaction Acceptance",
+  "mission_id": "01KZAHY3SWFZQ8QCY9823MHHX6",
+  "mission_number": null,
+  "mission_slug": "12-live-transaction-acceptance-01KZAHY3",
+  "mission_type": "software-dev",
+  "pr_bound": true,
+  "purpose_context": "A test operator needs externally verifiable evidence that the Gateway can execute real tDVV transfers, contract writes, Awaken, DAO, NFT, and token lifecycle workflows without exposing credentials or exceeding approved budgets. The mission separates the normal 2 ELF test budget from a quote-first Token creation budget and records unsupported or permission-gated cases honestly.",
+  "purpose_tldr": "Prove supported aelf agent write workflows with bounded real transactions and publish sanitized evidence.",
+  "slug": "12-live-transaction-acceptance-01KZAHY3",
+  "target_branch": "codex/12-live-transaction-acceptance",
+  "topology": "coord"
+}
