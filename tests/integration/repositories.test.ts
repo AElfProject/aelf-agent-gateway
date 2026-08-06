@@ -13,6 +13,7 @@ import {
   type CreateTxIntentInput
 } from "../../src/db/repositories/tx-intent-repository.js";
 import { createWalletProfileRepository, type WalletProfile } from "../../src/db/repositories/wallet-profile-repository.js";
+import { createSqliteGatewayUnitOfWork } from "../../src/db/unit-of-work.js";
 import {
   buildDomainIntentMetadata,
   createProviderSnapshot,
@@ -295,12 +296,29 @@ describe("SQLite repository persistence", () => {
     const intentRepository = createTxIntentRepository(db);
     const approvalRepository = createApprovalEventRepository(db);
     const dispatchRepository = createTxDispatchRepository(db);
+    const unitOfWork = createSqliteGatewayUnitOfWork(db);
     const wallet = await walletRepository.create(walletInput("wlt_token_roundtrip", "nyx_token", true));
     const inputs = tokenIntentInputs(wallet);
     const persisted = [];
 
     for (const input of inputs) {
-      const created = await intentRepository.create(input);
+      const created = input.operation === "TOKEN_ISSUE"
+        ? (
+            await unitOfWork.createIntentWithApproval({
+              intent: input,
+              approval: {
+                id: "appr_token_issue",
+                txIntentId: input.id,
+                approverNyxUserId: input.ownerNyxUserId,
+                provider: "LOCAL",
+                channel: "LOCAL",
+                status: "PENDING",
+                expiresAt: input.expiresAt,
+                createdAt: tokenObservedAt
+              }
+            })
+          ).intent
+        : await intentRepository.create(input);
       persisted.push(created);
       await expect(intentRepository.getByOwner(wallet.ownerNyxUserId, created.id)).resolves.toEqual(created);
       await expect(
@@ -349,38 +367,46 @@ describe("SQLite repository persistence", () => {
     ).rejects.toThrow();
 
     const issueIntent = persisted[4]!;
-    const pendingApproval = await approvalRepository.create({
-      id: "appr_token_issue",
-      txIntentId: issueIntent.id,
-      approverNyxUserId: issueIntent.ownerNyxUserId,
-      provider: "LOCAL",
-      channel: "LOCAL",
-      expiresAt: tokenExpiresAt,
-      createdAt: tokenObservedAt
+    await expect(
+      unitOfWork.decideApprovalAndIntent({
+        ownerNyxUserId: "nyx_other",
+        approvalId: "appr_token_issue",
+        decision: "APPROVE",
+        decidedAt: "2030-01-01T00:01:00.000Z"
+      })
+    ).rejects.toMatchObject({ code: "PERSISTED_RESOURCE_NOT_FOUND" });
+    await expect(approvalRepository.getById("appr_token_issue")).resolves.toMatchObject({
+      status: "PENDING"
     });
-    const approved = await approvalRepository.transitionStatus(
-      pendingApproval.id,
-      "APPROVED",
-      "2030-01-01T00:01:00.000Z"
-    );
-    expect(approved).toMatchObject({
+    await expect(intentRepository.getByOwner(issueIntent.ownerNyxUserId, issueIntent.id)).resolves.toMatchObject({
+      approvalId: "appr_token_issue",
+      status: "PENDING_APPROVAL"
+    });
+    await expect(intentRepository.getByOwner("nyx_other", issueIntent.id)).resolves.toBeUndefined();
+
+    const decided = await unitOfWork.decideApprovalAndIntent({
+      ownerNyxUserId: issueIntent.ownerNyxUserId,
+      approvalId: "appr_token_issue",
+      decision: "APPROVE",
+      decidedAt: "2030-01-01T00:01:00.000Z"
+    });
+    expect(decided.approval).toMatchObject({
       id: "appr_token_issue",
       txIntentId: issueIntent.id,
       approverNyxUserId: issueIntent.ownerNyxUserId,
       status: "APPROVED"
     });
-    await intentRepository.attachApproval(
-      issueIntent.ownerNyxUserId,
-      issueIntent.id,
-      pendingApproval.id,
-      "2030-01-01T00:01:00.000Z"
-    );
-    await intentRepository.updateStatus(issueIntent.ownerNyxUserId, issueIntent.id, {
-      status: "APPROVED",
-      updatedAt: "2030-01-01T00:01:00.000Z"
+    expect(decided.intent).toMatchObject({
+      id: issueIntent.id,
+      approvalId: "appr_token_issue",
+      ownerNyxUserId: issueIntent.ownerNyxUserId,
+      status: "APPROVED"
+    });
+    await expect(approvalRepository.getById("appr_token_issue")).resolves.toMatchObject({
+      status: "APPROVED"
     });
     await expect(intentRepository.getByOwner(issueIntent.ownerNyxUserId, issueIntent.id)).resolves.toMatchObject({
-      approvalId: pendingApproval.id,
+      approvalId: "appr_token_issue",
       status: "APPROVED"
     });
     const dispatch = await dispatchRepository.create({
