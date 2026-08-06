@@ -1,0 +1,364 @@
+schema_version: 1
+mission_id: 01KZ630NHGZN3ZSWXBR9M15MES
+mission_slug: 11-nyxid-mobile-approval-01KZ630N
+mission_number: 11
+friendly_name: NyxID Mobile Approval Integration
+mission_type: software-dev
+target_branch: codex/11-nyxid-mobile-approval
+created_at: '2026-08-06T00:44:46.456245+00:00'
+created_by:
+  kind: runtime
+  id: spec-kitty-generator
+  display: Spec Kitty Generator
+provenance:
+  kind: runtime_post_completion
+  invoked_at: '2026-08-06T00:44:46.456245+00:00'
+  policy_resolved_from:
+    enabled: <default>
+    timing: <default>
+    failure_policy: <default>
+    write_record: <default>
+    generate_proposals: <default>
+    apply_proposals: <default>
+    permissions.write_record: <default>
+    permissions.inspect_mission_artifacts: <default>
+    permissions.propose_glossary_changes: <default>
+    permissions.propose_drg_changes: <default>
+    permissions.propose_doctrine_changes: <default>
+    permissions.apply_low_risk_changes: <default>
+    permissions.apply_structural_changes: <default>
+    precedence: <default>
+    generator: <default>
+policy_source:
+  enabled: <default>
+  timing: <default>
+  failure_policy: <default>
+  write_record: <default>
+  generate_proposals: <default>
+  apply_proposals: <default>
+  permissions.write_record: <default>
+  permissions.inspect_mission_artifacts: <default>
+  permissions.propose_glossary_changes: <default>
+  permissions.propose_drg_changes: <default>
+  permissions.propose_doctrine_changes: <default>
+  permissions.apply_low_risk_changes: <default>
+  permissions.apply_structural_changes: <default>
+  precedence: <default>
+  generator: <default>
+findings_status: has_findings
+helped:
+- id: h-001
+  category: implementation
+  summary: WP08 completed without rejection cycles
+  evidence_refs:
+  - e-013
+not_helpful:
+- id: n-025
+  category: doc
+  summary: analysis-report.md present with findings
+  evidence_refs:
+  - e-038
+  details: An analysis-report.md artifact is present for this mission. Review its findings to understand documented 
+    issues and decisions.
+- id: n-018
+  category: implementation
+  summary: WP01 needed 4 implementation cycles
+  evidence_refs:
+  - e-031
+  details: WP WP01 entered in_progress 4 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-019
+  category: implementation
+  summary: WP02 needed 4 implementation cycles
+  evidence_refs:
+  - e-032
+  details: WP WP02 entered in_progress 4 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-020
+  category: implementation
+  summary: WP03 needed 5 implementation cycles
+  evidence_refs:
+  - e-033
+  details: WP WP03 entered in_progress 5 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-021
+  category: implementation
+  summary: WP04 needed 2 implementation cycles
+  evidence_refs:
+  - e-034
+  details: WP WP04 entered in_progress 2 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-022
+  category: implementation
+  summary: WP05 needed 2 implementation cycles
+  evidence_refs:
+  - e-035
+  details: WP WP05 entered in_progress 2 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-023
+  category: implementation
+  summary: WP06 needed 5 implementation cycles
+  evidence_refs:
+  - e-036
+  details: WP WP06 entered in_progress 5 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-024
+  category: implementation
+  summary: WP07 needed 2 implementation cycles
+  evidence_refs:
+  - e-037
+  details: WP WP07 entered in_progress 2 times. Multiple implementation cycles suggest rework not captured as a 
+    documented review rejection; the WP scope or contract may need refinement.
+- id: n-006
+  category: process
+  summary: WP01 had 1 lane bounce(s) before approval
+  evidence_refs:
+  - e-019
+  details: WP WP01 moved backward across workflow lanes 1 time(s) outside the documented reviewer-feedback flow.
+- id: n-010
+  category: process
+  summary: WP01 required 3 --force override(s) during workflow
+  evidence_refs:
+  - e-023
+  details: WP WP01 required 3 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-007
+  category: process
+  summary: WP02 had 1 lane bounce(s) before approval
+  evidence_refs:
+  - e-020
+  details: WP WP02 moved backward across workflow lanes 1 time(s) outside the documented reviewer-feedback flow.
+- id: n-011
+  category: process
+  summary: WP02 required 8 --force override(s) during workflow
+  evidence_refs:
+  - e-024
+  details: WP WP02 required 8 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-012
+  category: process
+  summary: WP03 required 4 --force override(s) during workflow
+  evidence_refs:
+  - e-025
+  details: WP WP03 required 4 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-013
+  category: process
+  summary: WP04 required 2 --force override(s) during workflow
+  evidence_refs:
+  - e-026
+  details: WP WP04 required 2 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-008
+  category: process
+  summary: WP05 had 1 lane bounce(s) before approval
+  evidence_refs:
+  - e-021
+  details: WP WP05 moved backward across workflow lanes 1 time(s) outside the documented reviewer-feedback flow.
+- id: n-014
+  category: process
+  summary: WP05 required 1 --force override(s) during workflow
+  evidence_refs:
+  - e-027
+  details: WP WP05 required 1 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-009
+  category: process
+  summary: WP06 had 2 lane bounce(s) before approval
+  evidence_refs:
+  - e-022
+  details: WP WP06 moved backward across workflow lanes 2 time(s) outside the documented reviewer-feedback flow.
+- id: n-015
+  category: process
+  summary: WP06 required 4 --force override(s) during workflow
+  evidence_refs:
+  - e-028
+  details: WP WP06 required 4 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-016
+  category: process
+  summary: WP07 required 1 --force override(s) during workflow
+  evidence_refs:
+  - e-029
+  details: WP WP07 required 1 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-017
+  category: process
+  summary: WP08 required 1 --force override(s) during workflow
+  evidence_refs:
+  - e-030
+  details: WP WP08 required 1 operator-driven --force lane transition(s). Force overrides typically indicate the runtime
+    guard failed or the operator routed around it; investigate the underlying cause.
+- id: n-001
+  category: review_loop
+  summary: WP01 required 2 rejection cycle(s) before approval
+  evidence_refs:
+  - e-014
+  details: WP WP01 was sent back from review to planning 2 time(s).
+- id: n-002
+  category: review_loop
+  summary: WP02 required 3 rejection cycle(s) before approval
+  evidence_refs:
+  - e-015
+  details: WP WP02 was sent back from review to planning 3 time(s).
+- id: n-003
+  category: review_loop
+  summary: WP03 required 4 rejection cycle(s) before approval
+  evidence_refs:
+  - e-016
+  details: WP WP03 was sent back from review to planning 4 time(s).
+- id: n-004
+  category: review_loop
+  summary: WP04 required 1 rejection cycle(s) before approval
+  evidence_refs:
+  - e-017
+  details: WP WP04 was sent back from review to planning 1 time(s).
+- id: n-005
+  category: review_loop
+  summary: WP07 required 1 rejection cycle(s) before approval
+  evidence_refs:
+  - e-018
+  details: WP WP07 was sent back from review to planning 1 time(s).
+gaps: []
+proposals: []
+evidence_refs:
+- id: e-001
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/meta.json
+- id: e-002
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/spec.md
+- id: e-003
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/plan.md
+- id: e-004
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/tasks.md
+- id: e-005
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/tasks/WP01-approval-provider-contracts-projections.md
+- id: e-006
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/tasks/WP02-atomic-approval-delivery-persistence.md
+- id: e-007
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/tasks/WP03-nyxid-human-session-http-adapter.md
+- id: e-008
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/tasks/WP04-durable-delivery-recovery-worker.md
+- id: e-009
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/tasks/WP05-prepare-approval-send-enforcement.md
+- id: e-010
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/tasks/WP06-runtime-readiness-security-gates.md
+- id: e-011
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/tasks/WP07-bilingual-docs-live-acceptance.md
+- id: e-012
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/tasks/WP08-emergency-write-guard-baseline.md
+- id: e-013
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+- id: e-014
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ8RH4CYJK6YF3SZGS1N7XYD..01KZ8TNGA6F5ZSP0D5PSAFP9VX
+- id: e-015
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ8XQ673EFTEP21JMGETBET9..01KZ9BZ7X1PGD2JAH44A2YCYWH
+- id: e-016
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ8XWJVMK6EX0SQSXV3RN4AT..01KZ93GR6QB305WV8RSVXTN6WG
+- id: e-017
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ9F7K4KVJAFFY72VP0G0X1W
+- id: e-018
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZA7MSPB5CV2ETB9M4ZH8MXN
+- id: e-019
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ8MSJ421KQT9X050B263M90
+- id: e-020
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ9BZ7X1PGD2JAH44A2YCYWH
+- id: e-021
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ9MZWJ9BY70GD5530WDV1BZ
+- id: e-022
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ9W033686C0C7P5H0EJQEEK..01KZ9YTJNKY3NGKQKTJ5XY99YA
+- id: e-023
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ8MSJ421KQT9X050B263M90..01KZ8TNGA6F5ZSP0D5PSAFP9VX
+- id: e-024
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ8WP4GECJ491SX20J0KQ6VM..01KZ9W0FR62N8B5WW11G5BKYFB
+- id: e-025
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ8XWJVMK6EX0SQSXV3RN4AT..01KZ93GR6QB305WV8RSVXTN6WG
+- id: e-026
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ9F7K4KVJAFFY72VP0G0X1W..01KZ9J1X231HQXWFDB95MFYMRT
+- id: e-027
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ9MZWJ9BY70GD5530WDV1BZ
+- id: e-028
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ9W033686C0C7P5H0EJQEEK..01KZA5DKV3X644WDYNB0GBHBVR
+- id: e-029
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZA7MSPB5CV2ETB9M4ZH8MXN
+- id: e-030
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: 01KZ8P3AGDWS7TBSK7F3HBQ2P3
+- id: e-031
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: implementation_cycles
+- id: e-032
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: implementation_cycles
+- id: e-033
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: implementation_cycles
+- id: e-034
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: implementation_cycles
+- id: e-035
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: implementation_cycles
+- id: e-036
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: implementation_cycles
+- id: e-037
+  kind: event_range
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/status.events.jsonl
+  range: implementation_cycles
+- id: e-038
+  kind: file
+  path: kitty-specs/11-nyxid-mobile-approval-01KZ630N/analysis-report.md
+generator_version: '1.0'
+provenance_history: []
