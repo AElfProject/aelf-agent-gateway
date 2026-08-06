@@ -21,7 +21,7 @@ subtasks:
 - T010
 - T011
 - T012
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/adapters/eforest-adapter.ts
@@ -512,3 +512,4 @@ Reject the WP if the implementation widens provider capability for convenience, 
 - 2026-08-06T06:44:50Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
 - 2026-08-06T06:58:24Z – user – shell_pid=82955 – Review passed: read-only FT quote normalization, fail-closed chain config, exact curated bundle exports, timeout/circuit handling, no Token cap or secret leakage; focused gates pass, with build/type failures attributed to pending WP04 dispatch integration outside WP02
 - 2026-08-06T07:04:10Z – user – shell_pid=82955 – Live provider symbol contract mismatch discovered after approval
+- 2026-08-06T07:05:35Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
