@@ -33,11 +33,15 @@ model: ''
 owned_files:
 - src/domain/token-operation.ts
 - src/domain/domain-intent.ts
+- src/domain/approval-projection.ts
 - src/db/schema.ts
 - src/db/migrate.ts
 - tests/unit/token-operation-policy.test.ts
 - tests/unit/domain-intent.test.ts
+- tests/contract/approval-provider-contract.test.ts
 - tests/integration/repositories.test.ts
+- tests/integration/repository-contract.test.ts
+- tests/integration/postgres-approval-delivery.test.ts
 role: implementer
 tags: []
 shell_pid: "82955"
@@ -85,7 +89,7 @@ Token purchase 的 `maxPayment` 必须来自 quote-first 流程并进入 immutab
 spec-kitty agent action implement WP01 --agent codex
 ```
 
-严格按 RED → GREEN → REFACTOR 推进。只修改 frontmatter 中的七个 `owned_files`，不做 unrelated cleanup，不执行 `git push`。
+严格按 RED → GREEN → REFACTOR 推进。只修改 frontmatter 中的十二个 `owned_files`，不做 unrelated cleanup，不执行 `git push`。Cycle 2 必须先提交可复现的 nested-secret、missing-middle-marker 与 approval-compatibility RED tests，再提交 production fix；这是新的真实 regression cycle，不重写或伪造 cycle 1 历史。
 
 ### Subtask T001: Freeze Token Domain and Persistence Behavior RED-First
 
@@ -220,10 +224,13 @@ spec-kitty agent action implement WP01 --agent codex
 6. 如 data-model relationship 需要数据库 uniqueness，只能使用 narrow partial index 约束同 owner/workflow/stage 的 target 重复；不得用 destructive schema rewrite，也不得让不同 owner 或不同 stage 互相冲突。
 7. 不新增 Token-specific table。Token intents 必须继续写入 `tx_intents`，approval 写入现有 approval surface，dispatch 写入现有 `tx_dispatches`。
 8. 在 tests 中比较 exact operation sets 和 SQL constraint markers，不要只检查 array length 或 `includes("TOKEN")`。
+9. 扩展 approval registry parity，使五种 Token operation 都有 bounded human-review projector 与固定 tool name；repository acceptance 必须通过 same-owner approval event 进入 `APPROVED`，不得直接修改 intent state。
 
 **Files**:
 
 - `src/db/schema.ts`（修改，TypeScript/Drizzle/fresh SQLite/PostgreSQL inventories 与 checks）
+- `src/domain/approval-projection.ts`（修改，五种 Token operation 的 bounded approval projection）
+- `tests/contract/approval-provider-contract.test.ts`（修改，approval/dispatch exact inventory parity）
 - `tests/integration/repositories.test.ts`（修改，fresh schema positive/negative constraint coverage）
 
 **Validation**:
@@ -256,12 +263,16 @@ spec-kitty agent action implement WP01 --agent codex
    - 升级后可以 round-trip 每一种 Token intent，并仍拒绝 invented operation。
 6. migration error 必须 rollback 并保留旧 database；不得 catch-and-ignore、部分记录 ledger 或关闭 foreign-key protection 后提前返回。
 7. 不执行 live provider/node call，不生成 transaction，不读取 env secret；migration 是纯 schema/data compatibility 工作。
+8. current-schema detection 必须验证五个 Token marker 的完整集合；添加缺失任一中间 marker 的 drifted-schema regression，禁止只凭首尾 marker 跳过 rebuild。
+9. 同步所有 exact migration-ledger assertions 到新 migration ID，禁止 count-only 或 loose containment assertions。
 
 **Files**:
 
 - `src/db/migrate.ts`（修改，Mission 12 SQLite/PostgreSQL ordered migration wiring）
 - `src/db/schema.ts`（修改，新的 PostgreSQL convergence statements 与 SQLite rebuild SQL）
 - `tests/integration/repositories.test.ts`（修改，legacy/rerun/rollback convergence tests）
+- `tests/integration/repository-contract.test.ts`（修改，SQLite exact ledger convergence）
+- `tests/integration/postgres-approval-delivery.test.ts`（修改，PostgreSQL exact ledger convergence 与 row preservation）
 
 **Validation**:
 
@@ -290,8 +301,10 @@ spec-kitty agent action implement WP01 --agent codex
    - Purchase metadata 没有 explicit quote/cap evidence时不能构建或持久化。
    - 当前 observed 2 ELF price 只是 research observation，不是 default approval。
    - 本 WP 的 tests 不调用真实 provider、不签名、不广播、不购买 Token。
-7. 运行 focused、integration、PostgreSQL、full、coverage、lint、typecheck、build 与 secret gates；修复只能落在 owned files。
-8. 检查 `git diff --name-only` 仅包含七个 owned files。创建至少一个符合英文 git-cz + Emoji 规范的 WP01 implementation commit；不要 push。
+7. 运行 focused、WP01-owned contract/integration、SQLite migration、runtime secret adversarial、coverage 与 secret gates；这些 WP01-owned gates 必须全部绿色。
+8. 运行 full、typecheck、lint 与 build 作为 dependency diagnostic。仅允许三处由 WP04 明确拥有且尚未实现的 Token worker union consumer 失败，并逐条记录文件/行号；approval registry、ledger、secret、repository 或其他 WP01-owned failure 一律不得豁免。WP04 完成后，WP06 必须把全套 gates 收敛为绿色。
+9. mandatory PostgreSQL gate 必须在 review 前使用本机独立 test database 运行；DSN 只通过 secret environment 提供，不写入日志、文档或仓库。
+10. 检查 `git diff --name-only` 仅包含十二个 owned files。创建至少一个符合英文 git-cz + Emoji 规范的 WP01 implementation commit；不要 push。
 
 **Files**:
 
@@ -326,8 +339,9 @@ spec-kitty agent action implement WP01 --agent codex
 - [ ] 每个 intent 仍只有一个 dispatch identity；WP01 未实现签名、广播、provider write 或隐藏 second effect。
 - [ ] Send contract 保持 `prepareId` only；没有 raw transaction、signed bytes、credential、secret 或 provider payload persistence。
 - [ ] 没有 separately approved Token cap 时不存在 purchase authorization；research price 未成为代码 default。
-- [ ] Focused、integration、PostgreSQL、full、coverage、lint、typecheck、build 与 secret-scan gates 全部绿色。
-- [ ] Diff 仅包含七个 owned files，至少一个 WP01 implementation commit 已创建，且未执行 `git push`。
+- [ ] Focused、所有 WP01-owned contract/integration、SQLite/PostgreSQL migration、coverage 与 secret-scan gates 全部绿色；same-owner approval 通过真实 approval event 证明。
+- [ ] Full/typecheck/lint/build 已运行；WP04 尚未完成时只允许 prompt 明确列出的三处下游 Token worker union consumer 失败，并保留可审计诊断。
+- [ ] Diff 仅包含十二个 owned files，cycle 2 含真实 RED tests commit 与 production fix commit，且未执行 `git push`。
 
 ## Risks
 
@@ -350,7 +364,7 @@ spec-kitty agent action implement WP01 --agent codex
 - 比较 fresh install和upgrade后的 exact operation/check inventories；确认legacy Awaken/DAO/NFT/approval-delivery rows未改变。
 - 检查 cap比较没有 `Number`/floating-point，allowance不高于reviewed cap，且代码中没有 2 ELF default Token authorization。
 - 确认send schema未被修改或扩展，数据库未新增signed transaction/provider payload/secret columns。
-- 确认diff仅含owned files、验证命令全部绿色、至少一个implementation commit存在且没有push。
+- 确认 diff 仅含十二个 owned files；WP01-owned gates 与 mandatory PostgreSQL 全绿；仅保留已记录的 WP04 downstream compiler diagnostics；cycle 2 RED/fix commits 可审计且没有 push。
 
 ## Activity Log
 
