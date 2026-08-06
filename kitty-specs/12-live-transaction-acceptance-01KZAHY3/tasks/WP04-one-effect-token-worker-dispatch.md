@@ -21,7 +21,7 @@ subtasks:
 - T022
 - T023
 - T024
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: provider-worker/
@@ -294,7 +294,7 @@ Demonstrate that concurrent sends, process interruption, journal recovery, and r
 3. Dispatch 100 concurrent calls for the same approved `prepareId` and assert one durable claim, one signer call, one submit call, one txId, and one signed digest.
 4. Assert the remaining concurrent calls return the existing durable outcome or `SEND_IN_PROGRESS`; none may create a second dispatch row or journal record.
 5. Show that a later-stage failure never sends an earlier confirmed prerequisite again: create references confirmed purchase, and issue references confirmed create.
-6. Verify wrong-owner, wrong-prerequisite, unconfirmed-prerequisite, changed cap/quote, changed contract set, and changed immutable payload fail before signing.
+6. At the WP04 worker/signer boundary, verify coherent prerequisite-reference, cap/quote, contract-set, and immutable-payload drift fail before signing, including rebuilt canonical metadata/hash cases rather than outer-hash-only mutations.
 7. Preserve the public send contract in integration helpers: send only `{ prepareId }`; never include operation, provider payload, contract, method, value, signed bytes, or credentials.
 8. Extend `tests/failpoint/dispatch-crash-matrix.test.ts` for a representative Token prerequisite and target intent at every existing dispatch crash window.
 9. Cover `after-claim`, `after-worker-prepare`, `after-signed-persistence`, `after-submit`, and `before-final-db-update` using the established matrix.
@@ -314,6 +314,7 @@ Demonstrate that concurrent sends, process interruption, journal recovery, and r
 - Every crash window recovers the same txId/signed digest and one business effect.
 - Confirmed prerequisites remain durable and are never recreated by a later stage.
 - `UNKNOWN` halts automation and does not trigger re-sign, re-submit with new bytes, or a higher-value substitute.
+- Cross-row prerequisite authorization is intentionally owned by WP03 `TokenLifecycleService`: its production repository matrix must reject wrong owner, wallet, workflow, kind, `workflowStage`, confirmation status, and txId before invoking WP04. WP04 must not duplicate that lookup in the generic dispatch service.
 
 ## Definition of Done
 
@@ -383,3 +384,14 @@ Review the implementation as a security and durability boundary, not only as a m
 - 2026-08-06T06:35:48Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
 - 2026-08-06T06:49:44Z – user – shell_pid=82955 – Moved to planned
 - 2026-08-06T06:57:06Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T07:17:00Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for independent review
+- 2026-08-06T07:18:02Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T07:33:58Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T07:35:46Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T08:05:20Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review: cycle 3 adds real DispatchService/worker/journal-confirmed purchase and create prerequisite continuity, immutable no-replay evidence with workflowStage, and a coherent full fail-before-sign/submit Token tamper matrix; focused/full/coverage/typecheck/lint/build/provider/security/fresh PostgreSQL gates pass.
+- 2026-08-06T08:06:10Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T08:19:55Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T08:22:47Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T08:39:03Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Cycle 4: coherent rebuilt-metadata prerequisite, proxy issuer, and recipient tamper cases now reach the common signer boundary and fail non-retriably before sign/submit; all focused, full, coverage, provider, security, docs, build, and fresh PostgreSQL release gates passed. Cross-row prerequisite resolution remains the explicit WP03 release blocker per architecture correction.
+- 2026-08-06T08:40:00Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T08:56:49Z – user – shell_pid=82955 – Review passed in cycle 4 after closing the stale cycle-3 rejection: architecture commits b77423c/99aa1ad explicitly assign cross-row Token prerequisite authorization to downstream WP03 as a release blocker; d4e6b15 proves coherent rebuilt-metadata prerequisite/proxy-issuer/recipient integrity failures before sign/submit; WP04 one-effect dispatch, journal continuity, crash recovery, exact catalog/contract boundaries, and all focused/full/coverage/static/provider/security/docs/fresh PostgreSQL release gates pass.

@@ -27,6 +27,7 @@
       ],
       "predicted_surfaces": [
         "api",
+        "artifact-rendering",
         "legacy-cleanup",
         "tracker-integration"
       ],
@@ -92,6 +93,7 @@
         "WP05"
       ],
       "write_scope": [
+        "contracts/live-evidence.schema.json",
         "package.json",
         "scripts/live-acceptance.ts",
         "scripts/publish-live-evidence.ts",
@@ -108,7 +110,8 @@
         "workspace"
       ],
       "depends_on_lanes": [
-        "lane-a"
+        "lane-a",
+        "lane-d"
       ],
       "parallel_group": 1
     },
@@ -224,7 +227,7 @@
       "parallel_group": 5
     }
   ],
-  "computed_at": "2026-08-06T05:27:53.989678+00:00",
+  "computed_at": "2026-08-06T06:52:53.058619+00:00",
   "computed_from": "dependency_graph+ownership",
   "planning_artifact_wps": [
     "WP08"

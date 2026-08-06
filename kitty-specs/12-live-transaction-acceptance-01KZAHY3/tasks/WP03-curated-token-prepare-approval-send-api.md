@@ -27,7 +27,7 @@ subtasks:
 - T016
 - T017
 - T018
-agent: codex
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/
@@ -51,6 +51,7 @@ owned_files:
 - tests/integration/runtime-composition.test.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # Work Package Prompt: WP03 – Curated Token Prepare Approval and Send API
@@ -160,7 +161,7 @@ Edit only the nine `owned_files` in the frontmatter. Keep routes and `src/app.ts
 
 **Steps**:
 
-1. Add RED integration cases for create and issue preparation, including happy paths and wrong-owner, wrong-chain, wrong-operation, unconfirmed, failed, unknown, stale, and mismatched prerequisite references.
+1. Add a table-driven RED integration matrix through the production repository resolver for purchase -> create and create -> issue, including happy paths plus wrong owner, wallet, workflow, operation kind, `workflowStage`, confirmation status (unconfirmed/failed/unknown), stale evidence, and persisted txId mismatch.
 2. Implement create preparation by loading a confirmed same-owner `TOKEN_SEED_PURCHASE` result through the WP01 repository contract; derive the owned SEED symbol and confirmed evidence rather than trusting caller claims.
 3. Bind create to the purchased symbol, bounded token name, total supply, decimals, issuer, burnability, typed external info, TokenAdapter/Token contracts, target issue chain `tDVV`, and confirmed purchase reference/result.
 4. If SEED allowance is insufficient, prepare exactly one exact `TOKEN_SEED_APPROVE` prerequisite bound to the confirmed SEED, reviewed TokenAdapter spender, same owner, `AELF`, and target create intent. Do not combine approve and create.
@@ -170,6 +171,7 @@ Edit only the nine `owned_files` in the frontmatter. Keep routes and `src/app.ts
 8. Reject caller-selected proxy issuer when the dependency can derive it; reject mismatch rather than accepting a replacement. Never accept arbitrary method/contract/params metadata.
 9. Treat `UNKNOWN` as terminal for automated continuation. Do not create a replacement prepare to guess the outcome, and do not use a later-stage failure to repeat purchase or create.
 10. Assert concurrent retries with the same idempotency evidence converge, while changed material fields conflict instead of mutating the immutable prepared projection.
+11. Rebuild coherent persisted rows for every negative matrix case so failures prove field-specific production authorization rather than only an outer payload-hash mismatch; each case must fail before WP04 claim/sign/submit with deterministic non-retriable prerequisite-integrity errors and zero dispatch effects.
 
 **Files**:
 
@@ -181,6 +183,7 @@ Edit only the nine `owned_files` in the frontmatter. Keep routes and `src/app.ts
 - `pnpm exec vitest run tests/integration/token-lifecycle-prepare-send.test.ts -t "create prepare|issue prepare|prerequisite"`
 - Every create references one confirmed purchase and, when needed, one confirmed exact SEED allowance.
 - Every issue references one confirmed create; wrong-owner, inferred/unknown, or mutable prerequisite evidence fails closed with zero dispatch.
+- The production resolver proves wrong owner, wallet, workflow, kind, stage, status, and txId mismatches for both purchase -> create and create -> issue, with zero claim/sign/submit calls.
 
 ### Subtask T016: Send by reference through one-effect exactly-once dispatch
 
@@ -190,13 +193,13 @@ Edit only the nine `owned_files` in the frontmatter. Keep routes and `src/app.ts
 
 1. Add RED send cases for purchase, create, and issue covering pending/local approval, approved, denied, expired, wrong owner, wrong operation route, missing prerequisite, duplicate send, concurrent send, in-progress, confirmed, failed, unknown, and crash recovery outcomes.
 2. Implement three narrow service methods that accept identity plus `prepareId` only and verify the expected Token operation before any claim. Never reconstruct a transaction from send input.
-3. Load the immutable owner-scoped intent, persisted approval/provider binding, payload/projection hash, expiry, prerequisite evidence, and current durable dispatch result before invoking WP04.
+3. Load the immutable owner-scoped intent, persisted approval/provider binding, payload/projection hash, expiry, prerequisite evidence, and current durable dispatch result before invoking WP04. Re-run the T015 production prerequisite resolver at send so post-prepare row drift cannot cross the claim/signer boundary.
 4. Require a persisted same-owner human approval of the exact immutable projection and separately approved Token cap for SEED purchase. Explicit local mode is allowed for the controlled run; no route may auto-decide or silently fall back from NyxID.
 5. Call only the WP04 typed one-effect dispatch port. One purchase, create, issue, or allowance intent maps to one reviewed contract method, one signing attempt/journal identity, and one broadcastable byte sequence.
 6. Forbid provider high-level lifecycle helpers, transaction arrays, batch/manifest sends, raw provider dispatcher calls, generic contract methods/args, and implicit allowance effects in a target send.
 7. Preserve atomic claim and signed-journal reuse: duplicate/concurrent sends return the same durable result or `SEND_IN_PROGRESS`; retries after a crash reuse the same signed bytes inside the isolated encrypted journal rather than signing a second transaction.
 8. Reconcile through the existing public-node result path. Provider success without public confirmation is not `CONFIRMED`; `UNKNOWN` halts automated continuation and cannot trigger a replacement intent.
-9. Assert all negative cases produce zero claim/sign/submit/broadcast calls as appropriate, and all repeated positive sends produce exactly one on-chain effect.
+9. Assert all negative cases, including post-prepare owner/wallet/workflow/kind/stage/status/txId prerequisite drift, produce zero claim/sign/submit/broadcast calls, and all repeated positive sends produce exactly one on-chain effect.
 10. Assert sanitized results include only durable public fields such as `prepareId`, status, chain, optional public transaction ID/result, and retry timing; no secret, signed bytes, provider payload, raw response, owner identity, or wallet ID is serialized.
 
 **Files**:
@@ -278,6 +281,7 @@ Edit only the nine `owned_files` in the frontmatter. Keep routes and `src/app.ts
 - [ ] No SEED purchase intent can dispatch before same-owner human approval binds the immutable quote, cap, fee/reserve exposure, allowance, recipient, expiry, and contract set.
 - [ ] Exact ELF and SEED allowances are separate intents/effects bound to reviewed spender and amount; target sends never hide an approval transaction.
 - [ ] Create requires a confirmed same-owner purchase and, when applicable, confirmed SEED allowance; issue requires a confirmed same-owner create and targets `tDVV`.
+- [ ] Production prerequisite resolution rejects wrong owner, wallet, workflow, kind, `workflowStage`, confirmation status, and txId for purchase -> create and create -> issue before WP04 claim/sign/submit.
 - [ ] A later-stage failure never repeats a confirmed purchase, allowance, or create; `UNKNOWN` stops automated continuation.
 - [ ] Every purchase, allowance, create, and issue intent maps to at most one signed transaction and one broadcast effect.
 - [ ] All three send schemas and handlers accept only required `prepareId` with no additional properties or mutable transaction fields.
@@ -323,3 +327,7 @@ spec-kitty agent action implement WP03 --agent codex
 ```
 
 Run it from the repository root in the assigned WP workspace. Produce one implementation commit after all validations pass; do not push.
+
+## Activity Log
+
+- 2026-08-06T08:59:59Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command

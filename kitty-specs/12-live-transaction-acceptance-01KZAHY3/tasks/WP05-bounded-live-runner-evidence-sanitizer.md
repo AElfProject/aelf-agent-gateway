@@ -3,6 +3,7 @@ work_package_id: WP05
 title: Bounded live runner and evidence sanitizer
 dependencies:
 - WP01
+- WP04
 requirement_refs:
 - FR-001
 - FR-002
@@ -31,7 +32,7 @@ subtasks:
 - T028
 - T029
 - T030
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: scripts/
@@ -46,6 +47,7 @@ create_intent:
 execution_mode: code_change
 model: ''
 owned_files:
+- contracts/live-evidence.schema.json
 - src/domain/live-acceptance.ts
 - scripts/live-acceptance.ts
 - scripts/publish-live-evidence.ts
@@ -360,3 +362,4 @@ spec-kitty agent action implement WP05 --agent codex
 - 2026-08-06T06:08:08Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
 - 2026-08-06T07:14:02Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for independent review
 - 2026-08-06T07:15:09Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T09:00:08Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command

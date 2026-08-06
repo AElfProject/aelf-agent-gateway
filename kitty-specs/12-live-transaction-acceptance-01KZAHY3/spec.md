@@ -121,11 +121,11 @@ Use a dedicated test operator and disposable assets to exercise every known supp
 
 ## Assumptions And Dependencies / 假设与依赖
 
-- The current observed eForest production quote for available FT symbols of six or more characters is 2 ELF for the SEED; transaction fees are additional and must be measured before approval.
+- The current observed eForest production quote is 2 ELF for available five-to-ten-letter uppercase FT symbols and 4 ELF for one-to-four-letter symbols; transaction fees are additional and must be measured before approval.
 - The funded EOA may have different balances on AELF and tDVV; public balance discovery does not imply permission to spend on AELF.
 - DAO and NFT live writes depend on real external rights and fixtures that may remain unavailable.
 - Provider endpoints, contracts, and market state may change between quote and prepare; stale inputs must be re-quoted rather than reused.
-- 当前观察到的 eForest production quote 显示，6 字符及以上可用 FT symbol 的 SEED 为 2 ELF；交易手续费另计，批准前必须测量。
+- 当前观察到的 eForest production quote 显示，5–10 位纯大写字母的可用 FT symbol SEED 为 2 ELF，1–4 位为 4 ELF；交易手续费另计，批准前必须测量。
 - 受资助 EOA 在 AELF 与 tDVV 上可能余额不同；公开余额探测不代表已获准在 AELF 支出。
 - DAO 与 NFT live write 依赖真实外部权限和 fixture，可能继续不可用。
 - Provider endpoint、contract 与市场状态可能在 quote 和 prepare 间变化；过期输入必须重新报价，不能复用。
