@@ -1,0 +1,473 @@
+import { describe, expect, it } from "vitest";
+import {
+  LIVE_CASE_CATALOG,
+  approveTokenBudget,
+  assertPublicArtifactText,
+  assertPublicEvidenceBoundary,
+  confirmNormalReservation,
+  createInitialLiveLedger,
+  createUnapprovedTokenBudget,
+  parsePrivateLiveLedger,
+  recordTokenQuoteObservation,
+  reserveNormalBudget,
+  sanitizeLiveEvidence,
+  type PrivateLiveCase,
+  type PrivateLiveLedger
+} from "../../src/domain/live-acceptance.js";
+import {
+  renderEvidenceJson,
+  renderEvidenceMarkdown
+} from "../../scripts/publish-live-evidence.js";
+
+const timestamp = "2030-01-01T00:00:00.000Z";
+const transactionReference = "c".repeat(64);
+
+describe("strict allowlist live evidence sanitizer", () => {
+  it("projects only schema fields in deterministic catalog order", () => {
+    const evidence = sanitizeLiveEvidence(initialLedger());
+
+    expect(Object.keys(evidence)).toEqual(["revision", "generatedAt", "cases"]);
+    expect(evidence.cases.map(({ caseId }) => caseId)).toEqual(
+      LIVE_CASE_CATALOG.map(({ caseId }) => caseId)
+    );
+    expect(evidence.cases.every(({ status }) => status === "NOT_RUN")).toBe(true);
+    for (const row of evidence.cases) {
+      expect(Object.keys(row)).toEqual(["caseId", "executedAt", "chainId", "status", "observation"]);
+      expect(row.observation).toMatch(/Not run.*未执行/iu);
+    }
+  });
+
+  it("publishes a write PASS only from confirmed reconciliation with a canonical public reference", () => {
+    const ledger = replaceCase(initialLedger(), "CORE-01", confirmedCase("CORE-01"));
+    const evidence = sanitizeLiveEvidence(ledger);
+    const row = evidence.cases.find(({ caseId }) => caseId === "CORE-01");
+
+    expect(row).toEqual({
+      caseId: "CORE-01",
+      executedAt: timestamp,
+      chainId: "tDVV",
+      status: "PASS",
+      boundedValue: "0.007 ELF",
+      effectCount: 1,
+      transactionReference,
+      observation: "Confirmed on public chain. / 已在公链确认。 Budget class: NORMAL. / 预算类别：NORMAL。"
+    });
+  });
+
+  it("rejects PASS claims based on prepare, pending, submitted, mock, or missing confirmation", () => {
+    const base = confirmedCase("CORE-01");
+    for (const patch of [
+      { dispatchState: "PREPARED" as const },
+      { dispatchState: "PENDING" as const },
+      { dispatchState: "UNKNOWN" as const },
+      { transactionReference: undefined },
+      { confirmedEffects: undefined },
+      { observationCode: "NOT_EXECUTED" as const }
+    ]) {
+      expect(() =>
+        sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", { ...base, ...patch }))
+      ).toThrow(/PASS|confirmed|transaction/iu);
+    }
+  });
+
+  it("keeps unresolved UNKNOWN truthful and requires a bounded prerequisite for external gaps", () => {
+    const unknown = {
+      ...initialLedger().cases[0]!,
+      status: "NOT_RUN" as const,
+      dispatchState: "UNKNOWN" as const,
+      observationCode: "STOPPED_PENDING_RECONCILIATION" as const,
+      prepareId: "prepare-core-01"
+    };
+    const blocked = {
+      ...initialLedger().cases[1]!,
+      status: "BLOCKED_EXTERNAL" as const,
+      dispatchState: "NOT_STARTED" as const,
+      observationCode: "BLOCKED_BY_PREREQUISITE" as const,
+      prerequisiteCode: "FIXTURE" as const
+    };
+    const evidence = sanitizeLiveEvidence(
+      replaceCase(replaceCase(initialLedger(), "CORE-01", unknown), "CORE-02", blocked)
+    );
+
+    expect(evidence.cases[0]).toMatchObject({
+      status: "NOT_RUN",
+      observation: "Stopped pending reconciliation. / 已停止并等待对账。 Budget class: NORMAL. / 预算类别：NORMAL。"
+    });
+    expect(evidence.cases[1]).toMatchObject({
+      status: "BLOCKED_EXTERNAL",
+      prerequisite: "Required live fixture is unavailable. / 缺少所需 live fixture。"
+    });
+
+    const missingPrerequisite = { ...blocked } as Record<string, unknown>;
+    delete missingPrerequisite.prerequisiteCode;
+    expect(() =>
+      sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-02", missingPrerequisite as unknown as PrivateLiveCase))
+    ).toThrow(/prerequisite/iu);
+  });
+
+  it("rejects duplicate, missing, unknown, malformed, and out-of-bound public source fields", () => {
+    const initial = initialLedger();
+    expect(() => sanitizeLiveEvidence({ ...initial, cases: initial.cases.slice(1) })).toThrow(/every|inventory/iu);
+    expect(() => sanitizeLiveEvidence({ ...initial, cases: [...initial.cases, initial.cases[0]] })).toThrow(/every|unique/iu);
+    expect(() => sanitizeLiveEvidence({ ...initial, unknownSchemaField: true })).toThrow(/unknown/iu);
+    expect(() => sanitizeLiveEvidence({ ...initial, revision: "main" })).toThrow(/revision/iu);
+    expect(() => sanitizeLiveEvidence({ ...initial, updatedAt: "not-utc" })).toThrow(/timestamp|UTC/iu);
+    expect(() => sanitizeLiveEvidence(replaceCase(initial, "CORE-01", {
+      ...confirmedCase("CORE-01"),
+      confirmedEffects: { ...confirmedCase("CORE-01").confirmedEffects!, effectCount: 17 }
+    }))).toThrow(/effect count/iu);
+  });
+
+  it("rejects forbidden key and value classes instead of redacting them", () => {
+    const addressSentinel = "2ZHaPV7WShN5Kk4icR1W3Hu4mWJx8XzYvQp7GaTnDsEeFkLmNo";
+    const valueSentinels = [
+      addressSentinel,
+      "wallet-id-operator-sentinel",
+      "/Users/operator/private-ledger.json",
+      String.raw`C:\Users\operator\private-ledger.json`,
+      "file:///home/operator/private-ledger.json",
+      "Bearer operator-secret-sentinel",
+      "api_key=operator-secret-sentinel",
+      "provider payload sentinel",
+      "raw response sentinel",
+      "signed bytes sentinel"
+    ];
+
+    for (const sentinel of valueSentinels) {
+      const candidate = {
+        ...initialLedger(),
+        runId: /^[A-Za-z0-9._:-]+$/u.test(sentinel) ? sentinel : initialLedger().runId,
+        cases: initialLedger().cases.map((entry, index) => index === 0
+          ? { ...entry, traceId: sentinel }
+          : entry)
+      };
+      expect(() => sanitizeLiveEvidence(candidate), sentinel).toThrow();
+    }
+
+    for (const key of [
+      "address",
+      "wallet_id",
+      "Authorization",
+      "providerPayload",
+      "raw_response",
+      "signedBytes"
+    ]) {
+      expect(() => sanitizeLiveEvidence({ ...initialLedger(), [key]: "sentinel" }), key).toThrow(/unknown/iu);
+    }
+  });
+
+  it("allows only a canonical transaction reference as the public chain identifier", () => {
+    for (const reference of [
+      "https://localhost/tx/" + transactionReference,
+      "https://aelfscan.io/address/operator",
+      "https://aelfscan.io/tx/" + transactionReference + "?token=secret",
+      "operator:password@aelfscan.io/tx/" + transactionReference,
+      "../private-ledger.json"
+    ]) {
+      expect(() => sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", {
+        ...confirmedCase("CORE-01"),
+        transactionReference: reference
+      })), reference).toThrow(/transaction|forbidden|reference/iu);
+    }
+    expect(() => sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", confirmedCase("CORE-01")))).not.toThrow();
+  });
+
+  it("renders byte-stable schema JSON and bilingual Markdown from the same projection", () => {
+    const evidence = sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", confirmedCase("CORE-01")));
+    const firstJson = renderEvidenceJson(evidence);
+    const secondJson = renderEvidenceJson(evidence);
+    const firstMarkdown = renderEvidenceMarkdown(evidence);
+    const secondMarkdown = renderEvidenceMarkdown(evidence);
+
+    expect(firstJson).toBe(secondJson);
+    expect(firstMarkdown).toBe(secondMarkdown);
+    expect(firstJson.endsWith("\n")).toBe(true);
+    expect(firstMarkdown.endsWith("\n")).toBe(true);
+    expect(Object.keys(JSON.parse(firstJson) as object)).toEqual(["revision", "generatedAt", "cases"]);
+    expect(firstMarkdown).toContain("PASS / 通过");
+    expect(firstMarkdown).toContain("BLOCKED_EXTERNAL / 外部阻塞");
+    expect(firstMarkdown).toContain("NOT_RUN / 未执行");
+    expect(firstMarkdown.match(/^\| (?:CORE|AWAKEN|DAO|NFT|TOKEN)-[0-9]{2} \|/gmu)).toHaveLength(
+      LIVE_CASE_CATALOG.length
+    );
+    for (const row of evidence.cases) {
+      expect(firstMarkdown).toContain(`| ${row.caseId} |`);
+      expect(firstMarkdown).toContain(`| ${row.status} |`);
+    }
+  });
+
+  it("validates reservation, confirmation, approved Token, active-domain, and stopped ledger variants", () => {
+    const initial = initialLedger();
+    const reserved = reserveNormalBudget(initial.normalBudget, {
+      reservationId: "reservation-core-01",
+      caseId: "CORE-01",
+      operatorCaseCapRaw: "1000000",
+      valueRaw: "800000",
+      allowanceRaw: "100000",
+      feeRaw: "100000",
+      symbol: "ELF",
+      decimals: 8
+    });
+    expect(parsePrivateLiveLedger({ ...initial, mode: "EXECUTING", activeDomain: "CORE", normalBudget: reserved })).toMatchObject({
+      mode: "EXECUTING",
+      activeDomain: "CORE",
+      normalBudget: { reservations: [{ caseId: "CORE-01" }] }
+    });
+    const confirmed = confirmNormalReservation(reserved, {
+      reservationId: "reservation-core-01",
+      confirmationId: "confirmation-core-01",
+      valueRaw: "700000",
+      allowanceRaw: "50000",
+      feeRaw: "50000",
+      symbol: "ELF",
+      decimals: 8
+    });
+    expect(parsePrivateLiveLedger({
+      ...initial,
+      mode: "STOPPED",
+      stopReason: "OPERATOR_STOP",
+      normalBudget: confirmed
+    })).toMatchObject({ mode: "STOPPED", stopReason: "OPERATOR_STOP" });
+
+    const quote = {
+      runId: initial.runId,
+      quoteDigest: "a".repeat(64),
+      contractSetHash: "b".repeat(64),
+      chainId: "AELF",
+      quoteStatus: "AVAILABLE",
+      quoteSymbol: "ABCDE",
+      quoteObservedAt: timestamp,
+      quoteExpiresAt: "2030-01-01T00:05:00.000Z",
+      priceRaw: "200000000",
+      feeEstimateRaw: "300000",
+      reserveRaw: "700000",
+      prerequisiteCount: 2,
+      symbol: "ELF",
+      decimals: 8
+    } as const;
+    const observed = recordTokenQuoteObservation(createUnapprovedTokenBudget(initial.runId), quote);
+    expect(parsePrivateLiveLedger({ ...initial, tokenBudget: observed }).tokenBudget).toEqual(observed);
+
+    const tokenBudget = approveTokenBudget(observed, {
+      ...quote,
+      approvedCapRaw: "201000000",
+      approvedAt: timestamp
+    });
+    expect(parsePrivateLiveLedger({ ...initial, tokenBudget }).tokenBudget).toEqual(tokenBudget);
+  });
+
+  it("publishes only Token budget class while quote symbol, price, and observation stay private", () => {
+    const initial = initialLedger();
+    const tokenBudget = recordTokenQuoteObservation(createUnapprovedTokenBudget(initial.runId), {
+      runId: initial.runId,
+      quoteDigest: "a".repeat(64),
+      contractSetHash: "b".repeat(64),
+      chainId: "AELF",
+      quoteStatus: "AVAILABLE",
+      quoteSymbol: "ABCD",
+      quoteObservedAt: timestamp,
+      quoteExpiresAt: "2030-01-01T00:05:00.000Z",
+      priceRaw: "400000000",
+      feeEstimateRaw: "300000",
+      reserveRaw: "700000",
+      prerequisiteCount: 2,
+      symbol: "ELF",
+      decimals: 8
+    });
+    const evidence = sanitizeLiveEvidence({ ...initial, tokenBudget });
+    const artifact = `${renderEvidenceJson(evidence)}\n${renderEvidenceMarkdown(evidence)}`;
+
+    expect(evidence.cases.find(({ caseId }) => caseId === "TOKEN-01")?.observation).toContain("Budget class: TOKEN");
+    expect(artifact).not.toContain("ABCD");
+    expect(artifact).not.toContain("400000000");
+    expect(artifact).not.toContain("quoteObservedAt");
+    expect(artifact).not.toContain("providerPayload");
+    expect(artifact).not.toContain("raw response");
+  });
+
+  it("fails closed across malformed private ledger schema and transition variants", () => {
+    const initial = initialLedger();
+    const candidates: unknown[] = [
+      null,
+      { ...initial, schemaVersion: 2 },
+      { ...initial, startedAt: "2030-01-01T00:01:00.000Z", updatedAt: timestamp },
+      { ...initial, mode: "STOPPED" },
+      { ...initial, mode: "COMPLETE", rollbackVerified: false },
+      { ...initial, activeDomain: "MISSING" },
+      { ...initial, degraded: "false" },
+      { ...initial, rollbackVerified: 1 },
+      { ...initial, tokenBudget: { status: "UNAPPROVED", runId: "run-other" } },
+      { ...initial, rollbackSnapshot: { ...initial.rollbackSnapshot, domainWriteFlags: [] } },
+      { ...initial, rollbackSnapshot: {
+        ...initial.rollbackSnapshot,
+        domainWriteFlags: initial.rollbackSnapshot.domainWriteFlags.map((entry) => ({ ...entry, domain: "CORE" }))
+      } },
+      { ...initial, cases: "not-an-array" },
+      { ...initial, cases: initial.cases.map((entry, index) => index === 0 ? { ...entry, chainId: "AELF" } : entry) },
+      { ...initial, cases: initial.cases.map((entry, index) => index === 0 ? { ...entry, status: "FAILED" } : entry) },
+      { ...initial, cases: initial.cases.map((entry, index) => index === 0 ? { ...entry, executedAt: false } : entry) },
+      { ...initial, normalBudget: { ...initial.normalBudget, reservations: "not-an-array" } }
+    ];
+    for (const candidate of candidates) {
+      expect(() => parsePrivateLiveLedger(candidate)).toThrow();
+    }
+
+    const reserved = reserveNormalBudget(initial.normalBudget, {
+      reservationId: "reservation-core-01",
+      caseId: "CORE-01",
+      operatorCaseCapRaw: "1000000",
+      valueRaw: "800000",
+      allowanceRaw: "100000",
+      feeRaw: "100000",
+      symbol: "ELF",
+      decimals: 8
+    });
+    expect(() => parsePrivateLiveLedger({
+      ...initial,
+      normalBudget: { ...reserved, reservations: [...reserved.reservations, reserved.reservations[0]] }
+    })).toThrow(/unique/iu);
+    const confirmed = confirmNormalReservation(reserved, {
+      reservationId: "reservation-core-01",
+      confirmationId: "confirmation-core-01",
+      valueRaw: "700000",
+      allowanceRaw: "50000",
+      feeRaw: "50000",
+      symbol: "ELF",
+      decimals: 8
+    });
+    expect(() => parsePrivateLiveLedger({
+      ...initial,
+      normalBudget: { ...confirmed, reservations: reserved.reservations }
+    })).toThrow(/cannot remain active/iu);
+  });
+
+  it("covers truthful read PASS, failed NOT_RUN, quantity bounds, and rejects inconsistent projections", () => {
+    const tokenRead = {
+      ...initialLedger().cases.find(({ caseId }) => caseId === "TOKEN-01")!,
+      status: "PASS" as const,
+      dispatchState: "CONFIRMED" as const,
+      observationCode: "READ_ONLY_CONFIRMED" as const
+    };
+    expect(sanitizeLiveEvidence(replaceCase(initialLedger(), "TOKEN-01", tokenRead)).cases.find(({ caseId }) => caseId === "TOKEN-01")).toMatchObject({
+      status: "PASS",
+      observation: "Read-only result verified. / 已验证只读结果。 Budget class: TOKEN. / 预算类别：TOKEN。"
+    });
+    expect(() => sanitizeLiveEvidence(replaceCase(initialLedger(), "TOKEN-01", {
+      ...tokenRead,
+      dispatchState: "NOT_STARTED"
+    }))).toThrow(/verified read/iu);
+
+    const failed = {
+      ...initialLedger().cases[0]!,
+      dispatchState: "FAILED" as const,
+      observationCode: "FAILED_ON_CHAIN" as const
+    };
+    expect(sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", failed)).cases[0]?.observation).toMatch(/did not confirm/iu);
+    expect(() => sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", {
+      ...initialLedger().cases[0]!,
+      dispatchState: "CONFIRMED",
+      transactionReference
+    }))).toThrow(/NOT_RUN/iu);
+
+    const nft = {
+      ...confirmedCase("NFT-01"),
+      confirmedEffects: { ...confirmedCase("NFT-01").confirmedEffects!, valueRaw: "1", decimals: 0 }
+    };
+    expect(sanitizeLiveEvidence(replaceCase(initialLedger(), "NFT-01", nft)).cases.find(({ caseId }) => caseId === "NFT-01")?.boundedValue).toBe(
+      "1 ELF; quantity <= 1"
+    );
+    const tokenIssue = {
+      ...confirmedCase("TOKEN-04"),
+      confirmedEffects: {
+        ...confirmedCase("TOKEN-04").confirmedEffects!,
+        valueRaw: "0",
+        publicValueRaw: "100000000000",
+        publicSymbol: "WP05",
+        publicDecimals: 8
+      }
+    };
+    expect(sanitizeLiveEvidence(replaceCase(initialLedger(), "TOKEN-04", tokenIssue)).cases.find(({ caseId }) => caseId === "TOKEN-04")?.boundedValue).toBe(
+      "separate Token cap"
+    );
+    expect(() => sanitizeLiveEvidence(replaceCase(initialLedger(), "CORE-01", {
+      ...confirmedCase("CORE-01"),
+      confirmedEffects: { ...confirmedCase("CORE-01").confirmedEffects!, symbol: "bad-symbol" }
+    }))).toThrow(/unit/iu);
+  });
+
+  it("validates the public schema and rendered text boundary independently", () => {
+    const evidence = sanitizeLiveEvidence(initialLedger());
+    expect(() => assertPublicEvidenceBoundary({ ...evidence, cases: evidence.cases.slice(1) })).toThrow(/inventory/iu);
+    expect(() => assertPublicEvidenceBoundary({
+      ...evidence,
+      cases: evidence.cases.map((entry, index) => index === 0 ? { ...entry, caseId: "bad" } : entry)
+    })).toThrow(/case ID/iu);
+    expect(() => assertPublicEvidenceBoundary({
+      ...evidence,
+      cases: evidence.cases.map((entry, index) => index === 0 ? { ...entry, effectCount: 17 } : entry)
+    })).toThrow(/effect count/iu);
+    expect(() => assertPublicEvidenceBoundary({
+      ...evidence,
+      cases: evidence.cases.map((entry, index) => index === 0 ? { ...entry, observation: "" } : entry)
+    })).toThrow(/content boundary/iu);
+    expect(() => assertPublicEvidenceBoundary({
+      ...evidence,
+      cases: evidence.cases.map((entry, index) => index === 0 ? { ...entry, transactionReference: "not-a-reference" } : entry)
+    })).toThrow(/transaction reference/iu);
+    expect(() => assertPublicArtifactText("Bearer private-sentinel")).toThrow(/forbidden/iu);
+    expect(() => assertPublicArtifactText("public\u0000artifact")).toThrow(/bounded/iu);
+    expect(() => assertPublicArtifactText("x".repeat(1_048_577))).toThrow(/bounded/iu);
+  });
+});
+
+function initialLedger(): PrivateLiveLedger {
+  return createInitialLiveLedger({
+    runId: "run-2030-sanitizer",
+    revision: "abcdef1234567890",
+    timestamp,
+    normalCapRaw: "200000000",
+    rollbackSnapshot: {
+      gatewayWriteMode: "disabled",
+      approvalProvider: "NYXID",
+      domainWriteFlags: [
+        { domain: "CORE", enabled: false },
+        { domain: "AWAKEN", enabled: false },
+        { domain: "DAO", enabled: false },
+        { domain: "NFT", enabled: false },
+        { domain: "TOKEN", enabled: false }
+      ]
+    }
+  });
+}
+
+function confirmedCase(caseId: string): PrivateLiveCase {
+  const original = initialLedger().cases.find((entry) => entry.caseId === caseId)!;
+  return {
+    ...original,
+    status: "PASS",
+    dispatchState: "CONFIRMED",
+    observationCode: "CONFIRMED_ON_CHAIN",
+    prepareId: `prepare-${caseId.toLowerCase()}`,
+    transactionReference,
+    confirmedEffects: {
+      confirmationId: `confirmation-${caseId.toLowerCase()}`,
+      valueRaw: "700000",
+      allowanceRaw: "50000",
+      feeRaw: "50000",
+      effectCount: 1,
+      symbol: "ELF",
+      decimals: 8
+    }
+  };
+}
+
+function replaceCase(
+  ledger: PrivateLiveLedger,
+  caseId: string,
+  replacement: PrivateLiveCase
+): PrivateLiveLedger {
+  return {
+    ...ledger,
+    cases: ledger.cases.map((entry) => entry.caseId === caseId ? replacement : entry)
+  };
+}
