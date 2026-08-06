@@ -187,6 +187,92 @@ describe("live evidence public/private boundary", () => {
     await expect(readFile(jsonPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("cleans staged files when a fresh pair install fails before either target is visible", async () => {
+    const root = await temporaryRoot();
+    const jsonPath = join(root, "fresh-evidence.json");
+    const markdownPath = join(root, "fresh-evidence.md");
+
+    await expect(writeArtifactPair({
+      jsonOutputPath: jsonPath,
+      markdownOutputPath: markdownPath,
+      json: "new-json\n",
+      markdown: "new-markdown\n"
+    }, {
+      beforeRename({ phase }) {
+        if (phase === "INSTALL_JSON") throw new Error("fault: first install");
+      }
+    })).rejects.toMatchObject({ code: "LIVE_EVIDENCE_WRITE_FAILED" });
+
+    await expect(readFile(jsonPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(markdownPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await import("node:fs/promises")).readdir(root)).resolves.not.toContainEqual(
+      expect.stringMatching(/[.](?:tmp|bak)-/u)
+    );
+  });
+
+  it("retains only the markdown backup when its restore fails", async () => {
+    const root = await temporaryRoot();
+    const jsonPath = join(root, "public-evidence.json");
+    const markdownPath = join(root, "public-evidence.md");
+    await writeFile(jsonPath, "old-json\n", "utf8");
+    await writeFile(markdownPath, "old-markdown\n", "utf8");
+    let retainedMarkdownBackup: string | undefined;
+
+    await expect(writeArtifactPair({
+      jsonOutputPath: jsonPath,
+      markdownOutputPath: markdownPath,
+      json: "new-json\n",
+      markdown: "new-markdown\n"
+    }, {
+      beforeRename({ phase, source }) {
+        if (phase === "INSTALL_MARKDOWN") throw new Error("fault: second install");
+        if (phase === "RESTORE_MARKDOWN") {
+          retainedMarkdownBackup = source;
+          throw new Error("fault: restore markdown");
+        }
+      }
+    })).rejects.toMatchObject({ code: "LIVE_EVIDENCE_WRITE_FAILED" });
+
+    expect(await readFile(jsonPath, "utf8")).toBe("old-json\n");
+    expect(retainedMarkdownBackup).toBeDefined();
+    expect(await readFile(retainedMarkdownBackup!, "utf8")).toBe("old-markdown\n");
+    await expect(readFile(markdownPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("maps non-ENOENT output metadata failures to a stable public error", async () => {
+    const root = await temporaryRoot();
+    const blockingFile = join(root, "blocking-file");
+    await writeFile(blockingFile, "not-a-directory", "utf8");
+
+    await expect(writeArtifactPair({
+      jsonOutputPath: join(blockingFile, "evidence.json"),
+      markdownOutputPath: join(root, "evidence.md"),
+      json: "{}\n",
+      markdown: "# evidence\n"
+    })).rejects.toMatchObject({ code: "LIVE_EVIDENCE_OUTPUT_INVALID" });
+  });
+
+  it("surfaces an unexpected backup hook fault without replacing either old artifact", async () => {
+    const root = await temporaryRoot();
+    const jsonPath = join(root, "public-evidence.json");
+    const markdownPath = join(root, "public-evidence.md");
+    await writeFile(jsonPath, "old-json\n", "utf8");
+    await writeFile(markdownPath, "old-markdown\n", "utf8");
+
+    await expect(writeArtifactPair({
+      jsonOutputPath: jsonPath,
+      markdownOutputPath: markdownPath,
+      json: "new-json\n",
+      markdown: "new-markdown\n"
+    }, {
+      beforeRename({ phase }) {
+        if (phase === "BACKUP_JSON") throw new Error("fault: backup json");
+      }
+    })).rejects.toMatchObject({ code: "LIVE_EVIDENCE_WRITE_FAILED" });
+    expect(await readFile(jsonPath, "utf8")).toBe("old-json\n");
+    expect(await readFile(markdownPath, "utf8")).toBe("old-markdown\n");
+  });
+
   it("finds zero address, wallet, path, auth, provider, raw-response, or signed-byte sentinels in both formats and diagnostics", async () => {
     const root = await temporaryRoot();
     const ledgerPath = join(root, "private-ledger.json");

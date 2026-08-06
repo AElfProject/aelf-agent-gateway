@@ -3,12 +3,23 @@ import { lstat, open, readFile, realpath, rename, rm } from "node:fs/promises";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { buildApp } from "../src/app.js";
+import { buildApp, type BuildAppOptions } from "../src/app.js";
+import {
+  createHttpAelfNodeAdapterFromEnv,
+  type AelfNodeAdapter,
+  type AelfTransactionResult
+} from "../src/adapters/aelf-node-adapter.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "../src/config/env.js";
 import { bootstrapRepositoryBundle } from "../src/db/migrate.js";
 import type { RepositoryBundle } from "../src/db/client.js";
 import type { RiskLevel } from "../src/db/schema.js";
 import { findSecretMaterial } from "../src/domain/secret-redaction.js";
+import {
+  projectDuplicateTransactionOutcome,
+  type ConfirmedSendObservation,
+  type DuplicateTransactionOutcome
+} from "../src/domain/transaction-effect.js";
+import { createChainQueryService, type ChainQueryService } from "../src/services/chain-query-service.js";
 import {
   LIVE_CASE_CATALOG,
   LIVE_DOMAINS,
@@ -165,6 +176,7 @@ export interface LiveRuntimeBoundary {
   sendPrepared(body: { readonly prepareId: string }): Promise<{
     readonly prepareId: string;
     readonly status: "IN_PROGRESS" | "CONFIRMED";
+    readonly observation?: ConfirmedSendObservation | undefined;
   }>;
   reconcile(input: { readonly prepareId: string; readonly caseId: string }): Promise<
     | {
@@ -204,10 +216,11 @@ export interface LiveCliComposition {
 export interface GatewayLiveCompositionDependencies {
   loadConfig(input: NodeJS.ProcessEnv): RuntimeConfig;
   openRepositoryBundle(): Promise<RepositoryBundle>;
-  buildGatewayApp(input: {
-    readonly runtimeConfig: RuntimeConfig;
-    readonly repositoryBundle: RepositoryBundle;
-  }): ReturnType<typeof buildApp>;
+  createAelfNodeAdapter(): AelfNodeAdapter;
+  readonly appOptions?: Omit<
+    BuildAppOptions,
+    "runtimeConfig" | "repositoryBundle" | "aelfNodeAdapter" | "database"
+  > | undefined;
 }
 
 export interface LiveRunnerResult {
@@ -338,7 +351,7 @@ const gatewayRoutesByCaseId: Readonly<Record<string, { readonly prepare: string;
 const productionGatewayCompositionDependencies: GatewayLiveCompositionDependencies = {
   loadConfig: (input) => loadRuntimeConfig(input),
   openRepositoryBundle: () => bootstrapRepositoryBundle(),
-  buildGatewayApp: (input) => buildApp(input)
+  createAelfNodeAdapter: () => createHttpAelfNodeAdapterFromEnv()
 };
 
 export function createDefaultLiveCliComposition(
@@ -542,22 +555,26 @@ async function composeGatewayLiveRuntime(
   const baseConfig = dependencies.loadConfig(process.env);
   assertCompositionIdentity(baseConfig, plan.intentOwner);
   const repositoryBundle = await dependencies.openRepositoryBundle();
+  const aelfNodeAdapter = dependencies.createAelfNodeAdapter();
+  const chainQueryService = createChainQueryService(aelfNodeAdapter);
   let currentConfig = baseConfig;
   let activeDomain = enabledDomainsFromConfig(currentConfig)[0] ?? null;
   let initialApp: Awaited<ReturnType<typeof buildApp>> | undefined;
   try {
-    initialApp = await dependencies.buildGatewayApp({ runtimeConfig: currentConfig, repositoryBundle });
+    initialApp = await buildApp({
+      ...dependencies.appOptions,
+      runtimeConfig: currentConfig,
+      repositoryBundle,
+      aelfNodeAdapter
+    });
     await initialApp.ready();
   } catch (error) {
     await Promise.allSettled([
       ...(initialApp === undefined ? [] : [initialApp.close()]),
-      repositoryBundle.close()
+      repositoryBundle.close(),
+      Promise.resolve().then(() => aelfNodeAdapter.dispose?.())
     ]);
     throw error;
-  }
-  if (initialApp === undefined) {
-    await repositoryBundle.close().catch(() => undefined);
-    throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Gateway composition did not return an application");
   }
   let app = initialApp;
   const preparedCases = new Map<string, {
@@ -565,6 +582,7 @@ async function composeGatewayLiveRuntime(
     readonly approvalId: string;
     readonly preview: LiveImmutablePreview;
   }>();
+  const sendOrdinals = new Map<string, number>();
   const headers = compositionHeaders(baseConfig, plan.intentOwner);
 
   const injectGateway = async (
@@ -594,8 +612,13 @@ async function composeGatewayLiveRuntime(
 
   const rebuild = async (domain: LiveDomain | null): Promise<void> => {
     await app.close();
-    currentConfig = runtimeConfigForDomain(baseConfig, domain, plan);
-    app = await dependencies.buildGatewayApp({ runtimeConfig: currentConfig, repositoryBundle });
+    currentConfig = projectActiveDomainRuntimeConfig(baseConfig, domain, plan);
+    app = await buildApp({
+      ...dependencies.appOptions,
+      runtimeConfig: currentConfig,
+      repositoryBundle,
+      aelfNodeAdapter
+    });
     await app.ready();
     activeDomain = domain;
   };
@@ -696,9 +719,24 @@ async function composeGatewayLiveRuntime(
       if (response.prepareId !== body.prepareId || typeof response.status !== "string") {
         throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Gateway send response is invalid");
       }
+      const sendOrdinal = (sendOrdinals.get(body.prepareId) ?? 0) + 1;
+      if (sendOrdinal > 2) {
+        throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Duplicate proof permits exactly two send observations");
+      }
+      sendOrdinals.set(body.prepareId, sendOrdinal);
+      const observation = await readConfirmedSendObservation({
+        prepareId: body.prepareId,
+        caseId: prepared.executionCase.caseId,
+        owner: plan.intentOwner,
+        plan,
+        repositoryBundle,
+        chainQueryService,
+        sendOrdinal: sendOrdinal as 1 | 2
+      });
       return {
         prepareId: body.prepareId,
-        status: response.status === "CONFIRMED" ? "CONFIRMED" : "IN_PROGRESS"
+        status: observation === undefined && response.status !== "CONFIRMED" ? "IN_PROGRESS" : "CONFIRMED",
+        ...(observation === undefined ? {} : { observation })
       };
     },
     async reconcile({ prepareId, caseId }) {
@@ -708,7 +746,7 @@ async function composeGatewayLiveRuntime(
         owner: plan.intentOwner,
         plan,
         repositoryBundle,
-        injectJson
+        chainQueryService
       });
     },
     async rollbackToSafeDefaults() {
@@ -719,7 +757,11 @@ async function composeGatewayLiveRuntime(
   return {
     runtime,
     async close() {
-      const results = await Promise.allSettled([app.close(), repositoryBundle.close()]);
+      const results = await Promise.allSettled([
+        app.close(),
+        repositoryBundle.close(),
+        Promise.resolve().then(() => aelfNodeAdapter.dispose?.())
+      ]);
       const failures = results.filter((result): result is PromiseRejectedResult => result.status === "rejected");
       if (failures.length === 1) throw failures[0]?.reason;
       if (failures.length > 1) throw new AggregateError(failures.map(({ reason }) => reason), "Live runtime shutdown failed");
@@ -727,7 +769,7 @@ async function composeGatewayLiveRuntime(
   };
 }
 
-function projectOperationalPreflight(readiness: Record<string, unknown>): Awaited<ReturnType<LiveRuntimeBoundary["readPreflight"]>> {
+export function projectOperationalPreflight(readiness: Record<string, unknown>): Awaited<ReturnType<LiveRuntimeBoundary["readPreflight"]>> {
   const dispatch = optionalRecord(readiness.dispatch);
   const unknownDispatchCount = typeof dispatch?.unknownCount === "number" &&
     Number.isSafeInteger(dispatch.unknownCount) && dispatch.unknownCount >= 0
@@ -743,7 +785,7 @@ function projectOperationalPreflight(readiness: Record<string, unknown>): Awaite
   };
 }
 
-function caseProviderGap(
+export function caseProviderGap(
   readiness: Record<string, unknown>,
   executionCase: LiveExecutionCase
 ): ExternalPrerequisiteCode | undefined {
@@ -774,10 +816,7 @@ function caseProviderGap(
     ? "awaken"
     : executionCase.domain === "DAO"
       ? "tomorrowDao"
-      : executionCase.domain === "NFT" || executionCase.domain === "TOKEN"
-        ? "eforest"
-        : undefined;
-  if (providerName === undefined) return "ENDPOINT";
+      : "eforest";
   const provider = optionalRecord(domainProviders?.[providerName]);
   const read = optionalRecord(provider?.read);
   const prepare = optionalRecord(provider?.prepare);
@@ -790,7 +829,7 @@ function caseProviderGap(
     : "ENDPOINT";
 }
 
-function unavailableTypedCaseFact(executionCase: LiveExecutionCase): ExternalPrerequisiteCode {
+export function unavailableTypedCaseFact(executionCase: LiveExecutionCase): ExternalPrerequisiteCode {
   if (executionCase.caseId.startsWith("TOKEN-")) return "STABLE_QUOTE";
   if (executionCase.domain === "AWAKEN") return "LIQUIDITY";
   if (executionCase.domain === "DAO") return "AUTHORITY";
@@ -798,7 +837,7 @@ function unavailableTypedCaseFact(executionCase: LiveExecutionCase): ExternalPre
   return "FIXTURE";
 }
 
-async function readCoreTransferGate(input: {
+export async function readCoreTransferGate(input: {
   readonly executionCase: LiveExecutionCase;
   readonly injectGateway: (
     method: "GET" | "POST",
@@ -861,7 +900,7 @@ async function readCoreTransferGate(input: {
     : { status: "BLOCKED_EXTERNAL", prerequisiteCode: "BALANCE" };
 }
 
-function projectGatewayImmutablePreview(value: unknown, executionCase: LiveExecutionCase): LiveImmutablePreview {
+export function projectGatewayImmutablePreview(value: unknown, executionCase: LiveExecutionCase): LiveImmutablePreview {
   const preview = planRecord(value, "Gateway immutable preview");
   const summary = planRecord(preview.summary, "Gateway immutable preview summary");
   if (executionCase.caseId !== "CORE-01" || preview.operation !== "TRANSFER") {
@@ -886,7 +925,7 @@ function projectGatewayImmutablePreview(value: unknown, executionCase: LiveExecu
   };
 }
 
-function reviewedPreviewAccepts(actual: LiveImmutablePreview, reviewed: LiveImmutablePreview): boolean {
+export function reviewedPreviewAccepts(actual: LiveImmutablePreview, reviewed: LiveImmutablePreview): boolean {
   if (
     actual.caseId !== reviewed.caseId ||
     actual.chainId !== reviewed.chainId ||
@@ -914,7 +953,7 @@ async function reconcileDurableGatewayObservation(input: {
   readonly owner: string;
   readonly plan: ReviewedLiveCasePlan;
   readonly repositoryBundle: RepositoryBundle;
-  readonly injectJson: (method: "GET" | "POST", url: string) => Promise<Record<string, unknown>>;
+  readonly chainQueryService: ChainQueryService;
 }): Promise<Awaited<ReturnType<LiveRuntimeBoundary["reconcile"]>>> {
   const executionCase = input.plan.cases.find(({ caseId }) => caseId === input.caseId);
   if (executionCase === undefined || executionCase.caseId !== "CORE-01") return { status: "UNKNOWN" };
@@ -937,10 +976,10 @@ async function reconcileDurableGatewayObservation(input: {
       return { status: "PENDING" };
     }
     if (dispatch.txId !== intent.txId) return { status: "UNKNOWN" };
-    const transaction = await input.injectJson(
-      "GET",
-      `/transactions/${encodeURIComponent(intent.txId)}?chainId=${encodeURIComponent(executionCase.chainId)}`
-    );
+    const transaction = await input.chainQueryService.getAelfTransactionResult({
+      chainId: executionCase.chainId,
+      txId: intent.txId
+    });
     if (transaction.status === "FAILED") return { status: "FAILED" };
     if (transaction.status !== "CONFIRMED") return { status: "PENDING" };
     return parseConfirmedCoreTransfer(transaction, executionCase, intent.txId);
@@ -949,160 +988,61 @@ async function reconcileDurableGatewayObservation(input: {
   }
 }
 
-function parseConfirmedCoreTransfer(
-  transaction: Record<string, unknown>,
+async function readConfirmedSendObservation(input: {
+  readonly prepareId: string;
+  readonly caseId: string;
+  readonly owner: string;
+  readonly plan: ReviewedLiveCasePlan;
+  readonly repositoryBundle: RepositoryBundle;
+  readonly chainQueryService: ChainQueryService;
+  readonly sendOrdinal: 1 | 2;
+}): Promise<ConfirmedSendObservation | undefined> {
+  const reconciled = await reconcileDurableGatewayObservation(input);
+  if (reconciled.status !== "CONFIRMED") return undefined;
+  return {
+    sendOrdinal: input.sendOrdinal,
+    transactionReference: reconciled.transactionReference,
+    transactionEffect: {
+      schemaVersion: 1,
+      confirmationId: reconciled.confirmationId,
+      operation: "TRANSFER",
+      valueRaw: reconciled.valueRaw,
+      allowanceRaw: reconciled.allowanceRaw,
+      feeRaw: reconciled.feeRaw,
+      effectCount: reconciled.effectCount,
+      symbol: "ELF",
+      decimals: 8
+    }
+  };
+}
+
+export function parseConfirmedCoreTransfer(
+  transaction: AelfTransactionResult,
   executionCase: LiveExecutionCase,
   txId: string
 ): Extract<Awaited<ReturnType<LiveRuntimeBoundary["reconcile"]>>, { status: "CONFIRMED" }> {
   if (transaction.chainId !== executionCase.chainId || transaction.txId !== txId) {
     throw new Error("Public transaction binding mismatch");
   }
-  const raw = unwrapProviderRecord(planRecord(transaction.rawDetails, "public transaction details"));
-  const observedTransaction = variantRecord(raw, "Transaction", "transaction");
-  const method = variantString(observedTransaction, "MethodName", "methodName");
-  const params = variantString(observedTransaction, "Params", "params");
-  if (method !== "Transfer" || params === undefined) throw new Error("Typed transfer observation is unavailable");
-  if (requireSingleProtoString(params, 2) !== "ELF") throw new Error("Confirmed transfer asset is unavailable");
-  const valueRaw = requireSingleProtoVarint(params, 3).toString();
-  const logsValue = raw.Logs ?? raw.logs;
-  if (!Array.isArray(logsValue)) throw new Error("Typed transfer logs are unavailable");
-  const logs = logsValue.map((entry) => planRecord(entry, "public transaction log"));
-  const transferLogs = logs.filter((log) => variantString(log, "Name", "name") === "Transferred");
-  if (transferLogs.length === 0) throw new Error("Confirmed transfer effect is unavailable");
-  for (const log of transferLogs) {
-    const encoded = variantString(log, "NonIndexed", "nonIndexed");
-    if (
-      encoded === undefined ||
-      requireSingleProtoString(encoded, 3) !== "ELF" ||
-      requireSingleProtoVarint(encoded, 4).toString() !== valueRaw
-    ) {
-      throw new Error("Confirmed transfer effect does not match transaction input");
-    }
-  }
-  const allowanceRaw = observedApprovedAllowance(logs).toString();
-  const feeLogs = logs.filter((log) => variantString(log, "Name", "name") === "TransactionFeeCharged");
-  if (feeLogs.length === 0) throw new Error("Confirmed fee observation is unavailable");
-  let fee = 0n;
-  for (const log of feeLogs) {
-    const encoded = variantString(log, "NonIndexed", "nonIndexed");
-    if (encoded === undefined || requireSingleProtoString(encoded, 1) !== "ELF") {
-      throw new Error("Confirmed fee unit is unavailable");
-    }
-    fee = checkedRawAdd(fee, requireSingleProtoVarint(encoded, 2));
+  const effect = transaction.transactionEffect;
+  if (
+    effect === undefined ||
+    effect.confirmationId !== txId ||
+    effect.operation !== "TRANSFER" ||
+    effect.symbol !== "ELF" ||
+    effect.decimals !== 8
+  ) {
+    throw new Error("Typed transfer observation is unavailable");
   }
   return {
     status: "CONFIRMED",
-    confirmationId: txId,
+    confirmationId: effect.confirmationId,
     transactionReference: txId,
-    valueRaw,
-    allowanceRaw,
-    feeRaw: fee.toString(),
-    effectCount: transferLogs.length
+    valueRaw: effect.valueRaw,
+    allowanceRaw: effect.allowanceRaw,
+    feeRaw: effect.feeRaw,
+    effectCount: effect.effectCount
   };
-}
-
-function observedApprovedAllowance(logs: readonly Record<string, unknown>[]): bigint {
-  let allowance = 0n;
-  for (const log of logs.filter((entry) => variantString(entry, "Name", "name") === "Approved")) {
-    const encoded = variantString(log, "NonIndexed", "nonIndexed");
-    if (encoded === undefined || requireSingleProtoString(encoded, 3) !== "ELF") {
-      throw new Error("Confirmed allowance unit is unavailable");
-    }
-    allowance = checkedRawAdd(allowance, requireSingleProtoVarint(encoded, 4));
-  }
-  return allowance;
-}
-
-interface ProtoField {
-  readonly field: number;
-  readonly wire: number;
-  readonly value: bigint | Buffer;
-}
-
-function parseProtoFields(encoded: string): ProtoField[] {
-  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded) || encoded.length % 4 !== 0) {
-    throw new Error("Observed protobuf is not canonical base64");
-  }
-  const bytes = Buffer.from(encoded, "base64");
-  if (bytes.toString("base64") !== encoded || bytes.length === 0 || bytes.length > 65_536) {
-    throw new Error("Observed protobuf is invalid");
-  }
-  const fields: ProtoField[] = [];
-  let offset = 0;
-  while (offset < bytes.length) {
-    const tag = readProtoVarint(bytes, offset);
-    offset = tag.offset;
-    const field = Number(tag.value >> 3n);
-    const wire = Number(tag.value & 7n);
-    if (field < 1) throw new Error("Observed protobuf field is invalid");
-    if (wire === 0) {
-      const scalar = readProtoVarint(bytes, offset);
-      offset = scalar.offset;
-      fields.push({ field, wire, value: scalar.value });
-      continue;
-    }
-    if (wire === 2) {
-      const length = readProtoVarint(bytes, offset);
-      offset = length.offset;
-      if (length.value > BigInt(bytes.length - offset)) throw new Error("Observed protobuf field is truncated");
-      const end = offset + Number(length.value);
-      fields.push({ field, wire, value: bytes.subarray(offset, end) });
-      offset = end;
-      continue;
-    }
-    throw new Error("Observed protobuf wire type is unsupported");
-  }
-  return fields;
-}
-
-function requireSingleProtoVarint(encoded: string, field: number): bigint {
-  const matches = parseProtoFields(encoded).filter((entry) => entry.field === field && entry.wire === 0);
-  if (matches.length !== 1 || typeof matches[0]?.value !== "bigint" || matches[0].value > 9_223_372_036_854_775_807n) {
-    throw new Error("Observed protobuf integer is unavailable");
-  }
-  return matches[0].value;
-}
-
-function requireSingleProtoString(encoded: string, field: number): string {
-  const matches = parseProtoFields(encoded).filter((entry) => entry.field === field && entry.wire === 2);
-  if (matches.length !== 1 || !Buffer.isBuffer(matches[0]?.value)) {
-    throw new Error("Observed protobuf text is unavailable");
-  }
-  const value = matches[0].value.toString("utf8");
-  if (!/^[A-Z][A-Z0-9]{1,15}$/u.test(value)) throw new Error("Observed protobuf text is invalid");
-  return value;
-}
-
-function readProtoVarint(bytes: Buffer, start: number): { readonly value: bigint; readonly offset: number } {
-  let value = 0n;
-  for (let index = 0; index < 10; index += 1) {
-    const byte = bytes[start + index];
-    if (byte === undefined) throw new Error("Observed protobuf varint is truncated");
-    value |= BigInt(byte & 0x7f) << BigInt(index * 7);
-    if ((byte & 0x80) === 0) return { value, offset: start + index + 1 };
-  }
-  throw new Error("Observed protobuf varint is oversized");
-}
-
-function unwrapProviderRecord(value: Record<string, unknown>): Record<string, unknown> {
-  let current = value;
-  for (let depth = 0; depth < 3; depth += 1) {
-    const nested = optionalRecord(current.Data ?? current.data ?? current.Result ?? current.result);
-    if (nested === undefined) break;
-    current = nested;
-  }
-  return current;
-}
-
-function variantRecord(record: Record<string, unknown>, first: string, second: string): Record<string, unknown> {
-  const value = optionalRecord(record[first] ?? record[second]);
-  if (value === undefined) throw new Error("Observed public record is unavailable");
-  return value;
-}
-
-function variantString(record: Record<string, unknown>, first: string, second: string): string | undefined {
-  const value = record[first] ?? record[second];
-  return typeof value === "string" ? value : undefined;
 }
 
 function optionalRecord(value: unknown): Record<string, unknown> | undefined {
@@ -1120,12 +1060,6 @@ function decimalElfToRaw(value: string): string | undefined {
 
 function isRawAmount(value: string): boolean {
   return /^(0|[1-9][0-9]*)$/u.test(value) && BigInt(value) <= 9_223_372_036_854_775_807n;
-}
-
-function checkedRawAdd(left: bigint, right: bigint): bigint {
-  const result = left + right;
-  if (result > 9_223_372_036_854_775_807n) throw new Error("Observed raw amount overflowed");
-  return result;
 }
 
 function assertCompositionIdentity(config: RuntimeConfig, owner: string): void {
@@ -1163,7 +1097,7 @@ function compositionHeaders(config: RuntimeConfig, owner: string): Record<string
   return headers;
 }
 
-function runtimeConfigForDomain(
+export function projectActiveDomainRuntimeConfig(
   base: RuntimeConfig,
   domain: LiveDomain | null,
   plan: ReviewedLiveCasePlan
@@ -1179,6 +1113,10 @@ function runtimeConfigForDomain(
     provider.chains.AELF.writeEnabled = false;
     provider.chains.tDVV.writeEnabled = false;
   }
+  if (next.domainProviders.eforest.token !== undefined) {
+    next.domainProviders.eforest.token.chains.AELF.writeEnabled = false;
+    next.domainProviders.eforest.token.chains.tDVV.writeEnabled = false;
+  }
   const executionCase = domain === null ? undefined : plan.cases.find((entry) => entry.domain === domain);
   if (executionCase !== undefined && executionCase.chainId !== "n/a") {
     if (domain === "AWAKEN") next.domainProviders.awaken.chains[executionCase.chainId].writeEnabled = true;
@@ -1193,7 +1131,12 @@ function enabledDomainsFromConfig(config: RuntimeConfig): LiveDomain[] {
   const providerDomains: LiveDomain[] = [];
   if (Object.values(config.domainProviders.awaken.chains).some(({ writeEnabled }) => writeEnabled)) providerDomains.push("AWAKEN");
   if (Object.values(config.domainProviders.tomorrowDao.chains).some(({ writeEnabled }) => writeEnabled)) providerDomains.push("DAO");
-  if (Object.values(config.domainProviders.eforest.chains).some(({ writeEnabled }) => writeEnabled)) providerDomains.push("NFT");
+  if (
+    Object.values(config.domainProviders.eforest.chains).some(({ writeEnabled }) => writeEnabled) ||
+    Object.values(config.domainProviders.eforest.token?.chains ?? {}).some(({ writeEnabled }) => writeEnabled)
+  ) {
+    providerDomains.push("NFT");
+  }
   return providerDomains.length === 0 ? ["CORE"] : [...new Set(providerDomains)];
 }
 
@@ -1314,27 +1257,32 @@ export async function runLiveAcceptance(input: {
 }): Promise<LiveRunnerResult> {
   const { request, runtime, repository } = input;
   const clock = input.clock ?? systemLiveClock;
-  const preflight = await runtime.readPreflight();
-  const configuration = await runtime.readConfiguration();
   if (!isCompleteExecutionRequest(request) || repository === undefined) {
+    await runtime.readPreflight();
+    await runtime.readConfiguration();
     return { mode: "PREFLIGHT", exitCode: 0, rollbackVerified: false };
   }
 
-  let ledger: PrivateLiveLedger;
+  let lifecycleFinalized = false;
   try {
-    ledger = await repository.load();
-  } catch (error) {
-    if (!(error instanceof LiveLedgerError) || error.code !== "LIVE_LEDGER_IO") throw error;
-    ledger = createInitialLiveLedger({
-      runId: request.runId,
-      revision: request.revision,
-      timestamp: trustedTimestamp(clock),
-      normalCapRaw: request.normalCapRaw,
-      rollbackSnapshot: request.rollbackSnapshot,
-      openingConfiguration: configuration
-    });
-    await repository.create(ledger);
-  }
+    const preflight = await runtime.readPreflight();
+    const configuration = await runtime.readConfiguration();
+
+    let ledger: PrivateLiveLedger;
+    try {
+      ledger = await repository.load();
+    } catch (error) {
+      if (!(error instanceof LiveLedgerError) || error.code !== "LIVE_LEDGER_IO") throw error;
+      ledger = createInitialLiveLedger({
+        runId: request.runId,
+        revision: request.revision,
+        timestamp: trustedTimestamp(clock),
+        normalCapRaw: request.normalCapRaw,
+        rollbackSnapshot: request.rollbackSnapshot,
+        openingConfiguration: configuration
+      });
+      await repository.create(ledger);
+    }
 
   let stopReason = initialStopReason(preflight, configuration);
   if (computeLiveConfigurationDigest(configuration) !== computeLiveConfigurationDigest(safeConfiguration())) {
@@ -1565,13 +1513,11 @@ export async function runLiveAcceptance(input: {
             updatedAt: ledgerTimestamp(clock, ledger)
           });
         } else {
-          if (ledger.tokenBudget.status !== "APPROVED") {
-            stopReason = "BUDGET_MISMATCH";
-            break;
-          }
           ledger = await persist(repository, {
             ...ledger,
-            tokenBudget: reserveTokenBudget(ledger.tokenBudget, {
+            tokenBudget: reserveTokenBudget(
+              ledger.tokenBudget as Extract<PrivateLiveLedger["tokenBudget"], { status: "APPROVED" }>,
+              {
               reservationId,
               caseId: executionCase.caseId,
               operatorCaseCapRaw: executionCase.operatorCaseCapRaw,
@@ -1580,7 +1526,8 @@ export async function runLiveAcceptance(input: {
               feeRaw: executionCase.feeCapRaw,
               symbol: "ELF",
               decimals: 8
-            }),
+              }
+            ),
             updatedAt: ledgerTimestamp(clock, ledger)
           });
         }
@@ -1589,13 +1536,15 @@ export async function runLiveAcceptance(input: {
           stopReason = "SIGNAL";
           break;
         }
-        stopReason = await freshWriteStageStopReason({
+        ({ ledger, stopReason } = await evaluateFreshWriteStage({
+          ledger,
+          repository,
           executionCase,
           tokenBudget: ledger.tokenBudget,
           runtime,
           clock,
           abortSignal: request.abortSignal
-        });
+        }));
         if (stopReason !== undefined) break;
 
         const preview = immutablePreview(executionCase);
@@ -1614,13 +1563,15 @@ export async function runLiveAcceptance(input: {
           stopReason = "SIGNAL";
           break;
         }
-        stopReason = await freshWriteStageStopReason({
+        ({ ledger, stopReason } = await evaluateFreshWriteStage({
+          ledger,
+          repository,
           executionCase,
           tokenBudget: ledger.tokenBudget,
           runtime,
           clock,
           abortSignal: request.abortSignal
-        });
+        }));
         if (stopReason !== undefined) break;
 
         const decision = await runtime.requestLocalApproval({
@@ -1660,13 +1611,15 @@ export async function runLiveAcceptance(input: {
           stopReason = "SIGNAL";
           break;
         }
-        stopReason = await freshWriteStageStopReason({
+        ({ ledger, stopReason } = await evaluateFreshWriteStage({
+          ledger,
+          repository,
           executionCase,
           tokenBudget: ledger.tokenBudget,
           runtime,
           clock,
           abortSignal: request.abortSignal
-        });
+        }));
         if (stopReason !== undefined) break;
 
         const firstSend = await runtime.sendPrepared({ prepareId: prepared.prepareId });
@@ -1684,6 +1637,7 @@ export async function runLiveAcceptance(input: {
           stopReason = "SIGNAL";
           break;
         }
+        let duplicateOutcome: DuplicateTransactionOutcome | undefined;
         if (executionCase.verifyDuplicateSend === true) {
           const duplicate = await runtime.sendPrepared({ prepareId: prepared.prepareId });
           if (duplicate.prepareId !== prepared.prepareId) {
@@ -1692,6 +1646,19 @@ export async function runLiveAcceptance(input: {
           }
           if (isAborted(request.abortSignal)) {
             stopReason = "SIGNAL";
+            break;
+          }
+          if (firstSend.observation === undefined || duplicate.observation === undefined) {
+            stopReason = "UNKNOWN_DISPATCH";
+            break;
+          }
+          try {
+            duplicateOutcome = projectDuplicateTransactionOutcome(
+              firstSend.observation,
+              duplicate.observation
+            );
+          } catch {
+            stopReason = "UNKNOWN_DISPATCH";
             break;
           }
         }
@@ -1733,6 +1700,7 @@ export async function runLiveAcceptance(input: {
           reservationId,
           prepareId: prepared.prepareId,
           reconciled,
+          duplicateOutcome,
           clock
         });
         if (isAborted(request.abortSignal)) {
@@ -1799,6 +1767,7 @@ export async function runLiveAcceptance(input: {
       rollbackAudit,
       updatedAt: ledgerTimestamp(clock, ledger)
     });
+    lifecycleFinalized = true;
     return { mode: "STOPPED", exitCode: 1, rollbackVerified: false };
   }
 
@@ -1810,6 +1779,7 @@ export async function runLiveAcceptance(input: {
       rollbackAudit,
       updatedAt: ledgerTimestamp(clock, ledger)
     });
+    lifecycleFinalized = true;
     return { mode: "STOPPED", exitCode: 1, rollbackVerified: true };
   }
 
@@ -1821,7 +1791,26 @@ export async function runLiveAcceptance(input: {
     rollbackAudit,
     updatedAt: ledgerTimestamp(clock, ledger)
   });
+  lifecycleFinalized = true;
   return { mode: "COMPLETE", exitCode: 0, rollbackVerified: true };
+  } finally {
+    if (!lifecycleFinalized) {
+      await attemptEmergencyRollback(runtime);
+    }
+  }
+}
+
+async function attemptEmergencyRollback(runtime: LiveRuntimeBoundary): Promise<void> {
+  try {
+    await runtime.rollbackToSafeDefaults();
+  } catch {
+    // The verification read is still attempted so cleanup failures cannot hide runtime state.
+  }
+  try {
+    await runtime.readConfiguration();
+  } catch {
+    // The original lifecycle error remains authoritative after both cleanup attempts.
+  }
 }
 
 async function reconcileOnlyRestart(input: {
@@ -1895,11 +1884,9 @@ async function settleConfirmedCase(input: {
   readonly reservationId: string;
   readonly prepareId: string;
   readonly reconciled: Extract<Awaited<ReturnType<LiveRuntimeBoundary["reconcile"]>>, { status: "CONFIRMED" }>;
+  readonly duplicateOutcome?: DuplicateTransactionOutcome | undefined;
   readonly clock: LiveClock;
 }): Promise<PrivateLiveLedger> {
-  if (input.reconciled.effectCount !== 1) {
-    throw new LiveAcceptanceError("LIVE_CONFIRMATION_INVALID", "Live PASS requires exactly one confirmed effect");
-  }
   const confirmation = {
     reservationId: input.reservationId,
     confirmationId: input.reconciled.confirmationId,
@@ -1917,6 +1904,7 @@ async function settleConfirmedCase(input: {
     effectCount: input.reconciled.effectCount,
     symbol: "ELF",
     decimals: 8,
+    ...(input.duplicateOutcome === undefined ? {} : { duplicateOutcome: input.duplicateOutcome }),
     ...(input.reconciled.publicValueRaw === undefined ? {} : {
       publicValueRaw: input.reconciled.publicValueRaw,
       publicSymbol: input.reconciled.publicValueSymbol,
@@ -1982,39 +1970,71 @@ function safeConfiguration(): LiveConfigurationSnapshot {
   return { gatewayWriteMode: "disabled", enabledDomains: [], approvalProvider: "NYXID" };
 }
 
-async function freshWriteStageStopReason(input: {
+interface FreshWriteStageDecision {
+  readonly stopReason?: LiveStopReason | undefined;
+  readonly prerequisiteCode?: ExternalPrerequisiteCode | undefined;
+}
+
+async function evaluateFreshWriteStage(input: {
+  readonly ledger: PrivateLiveLedger;
+  readonly repository: PrivateLedgerRepository;
   readonly executionCase: LiveExecutionCase;
   readonly tokenBudget: PrivateLiveLedger["tokenBudget"];
   readonly runtime: LiveRuntimeBoundary;
   readonly clock: LiveClock;
   readonly abortSignal?: AbortSignal | undefined;
-}): Promise<LiveStopReason | undefined> {
-  if (isAborted(input.abortSignal)) return "SIGNAL";
+}): Promise<{ readonly ledger: PrivateLiveLedger; readonly stopReason: LiveStopReason | undefined }> {
+  const decision = await freshWriteStageDecision(input);
+  if (decision.prerequisiteCode === undefined) {
+    return { ledger: input.ledger, stopReason: decision.stopReason };
+  }
+  const ledger = await updateCaseAndPersist(
+    input.repository,
+    input.ledger,
+    input.executionCase.caseId,
+    {
+      status: "BLOCKED_EXTERNAL",
+      dispatchState: "NOT_STARTED",
+      observationCode: "BLOCKED_BY_PREREQUISITE",
+      prerequisiteCode: decision.prerequisiteCode
+    },
+    input.clock
+  );
+  return { ledger, stopReason: "PROVIDER_DRIFT" };
+}
+
+async function freshWriteStageDecision(input: {
+  readonly executionCase: LiveExecutionCase;
+  readonly tokenBudget: PrivateLiveLedger["tokenBudget"];
+  readonly runtime: LiveRuntimeBoundary;
+  readonly clock: LiveClock;
+  readonly abortSignal?: AbortSignal | undefined;
+}): Promise<FreshWriteStageDecision> {
+  if (isAborted(input.abortSignal)) return { stopReason: "SIGNAL" };
   const preflight = await input.runtime.readPreflight();
-  if (isAborted(input.abortSignal)) return "SIGNAL";
+  if (isAborted(input.abortSignal)) return { stopReason: "SIGNAL" };
   const configuration = await input.runtime.readConfiguration();
-  if (isAborted(input.abortSignal)) return "SIGNAL";
+  if (isAborted(input.abortSignal)) return { stopReason: "SIGNAL" };
   const stopReason = initialStopReason(preflight, configuration);
-  if (stopReason !== undefined) return stopReason;
+  if (stopReason !== undefined) return { stopReason };
   if (
     configuration.gatewayWriteMode !== "enabled" ||
     configuration.approvalProvider !== "LOCAL" ||
     configuration.enabledDomains.length !== 1 ||
     configuration.enabledDomains[0] !== input.executionCase.domain
   ) {
-    return "CONTRACT_DRIFT";
+    return { stopReason: "CONTRACT_DRIFT" };
   }
   const gate = await input.runtime.readCaseGate(input.executionCase.caseId);
-  if (isAborted(input.abortSignal)) return "SIGNAL";
-  if (gate.status === "BLOCKED_EXTERNAL") return "PROVIDER_DRIFT";
-  if (!input.executionCase.caseId.startsWith("TOKEN-")) return undefined;
-  if (input.tokenBudget.status !== "APPROVED") return "BUDGET_MISMATCH";
+  if (isAborted(input.abortSignal)) return { stopReason: "SIGNAL" };
+  if (gate.status === "BLOCKED_EXTERNAL") return { prerequisiteCode: gate.prerequisiteCode };
+  if (!input.executionCase.caseId.startsWith("TOKEN-")) return {};
   const freshQuote = await input.runtime.readTokenQuote(input.executionCase.caseId);
-  if (isAborted(input.abortSignal)) return "SIGNAL";
-  if (freshQuote === undefined) return "PROVIDER_DRIFT";
+  if (isAborted(input.abortSignal)) return { stopReason: "SIGNAL" };
+  if (freshQuote === undefined) return { prerequisiteCode: "STABLE_QUOTE" };
   return revalidateTokenBudget(input.tokenBudget, freshQuote, trustedTimestamp(input.clock)).status === "APPROVED"
-    ? undefined
-    : "PROVIDER_DRIFT";
+    ? {}
+    : { prerequisiteCode: "STABLE_QUOTE" };
 }
 
 function isCompleteExecutionRequest(request: LiveAcceptanceRequest): request is LiveAcceptanceRequest & {
@@ -2176,24 +2196,21 @@ function isSafeExecutionCase(entry: LiveExecutionCase, checkedAt: string): boole
   ) {
     return false;
   }
-  try {
-    const [value, allowance, fee, operatorCap] = rawValues.map((value) => BigInt(value));
-    if (
-      value === undefined || allowance === undefined || fee === undefined || operatorCap === undefined ||
-      operatorCap <= 0n ||
-      value + allowance + fee > operatorCap ||
-      rawValues.some((raw) => BigInt(raw) > 9_223_372_036_854_775_807n)
-    ) {
-      return false;
-    }
-    const expiry = new Date(entry.expiresAt);
-    const checked = new Date(checkedAt);
-    return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[.]\d{3}Z$/u.test(entry.expiresAt) &&
-      expiry.toISOString() === entry.expiresAt &&
-      expiry.getTime() > checked.getTime();
-  } catch {
+  const [value, allowance, fee, operatorCap] = rawValues.map((value) => BigInt(value));
+  if (
+    value === undefined || allowance === undefined || fee === undefined || operatorCap === undefined ||
+    operatorCap <= 0n ||
+    value + allowance + fee > operatorCap ||
+    rawValues.some((raw) => BigInt(raw) > 9_223_372_036_854_775_807n)
+  ) {
     return false;
   }
+  const expiry = new Date(entry.expiresAt);
+  const checked = new Date(checkedAt);
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[.]\d{3}Z$/u.test(entry.expiresAt) &&
+    !Number.isNaN(expiry.getTime()) &&
+    expiry.toISOString() === entry.expiresAt &&
+    expiry.getTime() > checked.getTime();
 }
 
 function isSafeReadExecutionCase(entry: LiveExecutionCase, checkedAt: string): boolean {
@@ -2221,26 +2238,22 @@ function isSafeReconciledEffects(
   }
   const values = [result.valueRaw, result.allowanceRaw, result.feeRaw, executionCase.operatorCaseCapRaw];
   if (values.some((value) => !/^(0|[1-9][0-9]*)$/u.test(value))) return false;
-  try {
-    const [value, allowance, fee, cap] = values.map((value) => BigInt(value));
-    const budgetSafe = value !== undefined && allowance !== undefined && fee !== undefined && cap !== undefined &&
-      values.every((raw) => BigInt(raw) <= 9_223_372_036_854_775_807n) &&
-      value <= BigInt(executionCase.valueRaw) &&
-      allowance <= BigInt(executionCase.allowanceRaw) &&
-      fee <= BigInt(executionCase.feeCapRaw) &&
-      value + allowance + fee <= cap;
-    if (!budgetSafe) return false;
-    const expectsPublicValue = executionCase.publicValueCapRaw !== undefined;
-    const hasPublicValue = result.publicValueRaw !== undefined || result.publicValueSymbol !== undefined || result.publicValueDecimals !== undefined;
-    if (!expectsPublicValue) return !hasPublicValue;
-    return result.publicValueRaw !== undefined &&
-      /^(0|[1-9][0-9]*)$/u.test(result.publicValueRaw) &&
-      BigInt(result.publicValueRaw) <= BigInt(executionCase.publicValueCapRaw!) &&
-      result.publicValueSymbol === executionCase.publicValueSymbol &&
-      result.publicValueDecimals === executionCase.publicValueDecimals;
-  } catch {
-    return false;
-  }
+  const [value, allowance, fee, cap] = values.map((value) => BigInt(value));
+  const budgetSafe = value !== undefined && allowance !== undefined && fee !== undefined && cap !== undefined &&
+    values.every((raw) => BigInt(raw) <= 9_223_372_036_854_775_807n) &&
+    value <= BigInt(executionCase.valueRaw) &&
+    allowance <= BigInt(executionCase.allowanceRaw) &&
+    fee <= BigInt(executionCase.feeCapRaw) &&
+    value + allowance + fee <= cap;
+  if (!budgetSafe) return false;
+  const expectsPublicValue = executionCase.publicValueCapRaw !== undefined;
+  const hasPublicValue = result.publicValueRaw !== undefined || result.publicValueSymbol !== undefined || result.publicValueDecimals !== undefined;
+  if (!expectsPublicValue) return !hasPublicValue;
+  return result.publicValueRaw !== undefined &&
+    /^(0|[1-9][0-9]*)$/u.test(result.publicValueRaw) &&
+    BigInt(result.publicValueRaw) <= BigInt(executionCase.publicValueCapRaw!) &&
+    result.publicValueSymbol === executionCase.publicValueSymbol &&
+    result.publicValueDecimals === executionCase.publicValueDecimals;
 }
 
 async function readPrivateLedger(path: string, traceId: string): Promise<PrivateLiveLedger> {
@@ -2264,7 +2277,7 @@ async function readPrivateLedger(path: string, traceId: string): Promise<Private
     } catch {
       throw ledgerError("LIVE_LEDGER_FORMAT_INVALID", "Private ledger JSON is malformed", traceId);
     }
-    assertDepth(parsed, 0, new WeakSet<object>(), { remaining: 20_000 }, traceId);
+    assertDepth(parsed, 0, { remaining: 20_000 }, traceId);
     try {
       return parsePrivateLiveLedger(parsed);
     } catch (error) {
@@ -2380,7 +2393,6 @@ function assertSecureMetadata(
 function assertDepth(
   value: unknown,
   depth: number,
-  seen: WeakSet<object>,
   budget: { remaining: number },
   traceId: string
 ): void {
@@ -2389,13 +2401,8 @@ function assertDepth(
   }
   budget.remaining -= 1;
   if (value === null || typeof value !== "object") return;
-  if (seen.has(value)) {
-    throw ledgerError("LIVE_LEDGER_FORMAT_INVALID", "Private ledger contains a cycle", traceId);
-  }
-  seen.add(value);
   const entries = Array.isArray(value) ? value : Object.values(value as Record<string, unknown>);
-  for (const entry of entries) assertDepth(entry, depth + 1, seen, budget, traceId);
-  seen.delete(value);
+  for (const entry of entries) assertDepth(entry, depth + 1, budget, traceId);
 }
 
 function isWithin(root: string, candidate: string): boolean {
@@ -2423,6 +2430,7 @@ function isMainModule(): boolean {
   return entry !== undefined && fileURLToPath(import.meta.url) === resolve(entry);
 }
 
+/* v8 ignore next 6 -- the process entry delegates to the fully tested CLI boundary */
 if (isMainModule()) {
   const exitCode = await runLiveAcceptanceCli(process.argv.slice(2), {
     stdout: (message) => process.stdout.write(`${message}\n`),

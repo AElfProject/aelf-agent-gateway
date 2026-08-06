@@ -96,6 +96,38 @@ describe("strict allowlist live evidence sanitizer", () => {
     });
   });
 
+  it("accepts only a closed zero-additional duplicate outcome bound to the confirmed transaction", () => {
+    const base = confirmedCase("CORE-01");
+    const duplicateCase: PrivateLiveCase = {
+      ...base,
+      confirmedEffects: {
+        ...base.confirmedEffects!,
+        confirmationId: transactionReference,
+        duplicateOutcome: {
+          outcome: "ZERO_ADDITIONAL_EFFECT",
+          transactionReference,
+          observedSendCount: 2,
+          additionalTransactionCount: 0,
+          additionalEffectCount: 0
+        }
+      }
+    };
+    expect(parsePrivateLiveLedger(settledLedger(duplicateCase)).cases.find(({ caseId }) => caseId === "CORE-01"))
+      .toMatchObject({ confirmedEffects: { duplicateOutcome: { outcome: "ZERO_ADDITIONAL_EFFECT" } } });
+
+    const mismatched = {
+      ...duplicateCase,
+      confirmedEffects: {
+        ...duplicateCase.confirmedEffects!,
+        duplicateOutcome: {
+          ...duplicateCase.confirmedEffects!.duplicateOutcome!,
+          transactionReference: "d".repeat(64)
+        }
+      }
+    };
+    expect(() => parsePrivateLiveLedger(settledLedger(mismatched))).toThrow(/bind.*confirmed transaction/iu);
+  });
+
   it("rejects PASS claims based on prepare, pending, submitted, mock, or missing confirmation", () => {
     const base = confirmedCase("CORE-01");
     for (const patch of [

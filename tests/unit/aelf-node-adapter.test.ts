@@ -5,11 +5,93 @@ import {
   type AelfNodeReadSdk
 } from "../../src/adapters/aelf-node-adapter.js";
 import { ProviderCircuitBreaker } from "../../src/adapters/provider-circuit-breaker.js";
+import { projectDuplicateTransactionOutcome } from "../../src/domain/transaction-effect.js";
 
 const aelfTxId = "a".repeat(64);
 const tdvvTxId = "b".repeat(64);
 
 describe("HttpAelfNodeAdapter strict chain routing", () => {
+  it("projects confirmed transfer value, allowance, fees, and effects through a closed typed boundary", async () => {
+    const transactionId = "f".repeat(64);
+    const sdk: AelfNodeReadSdk = {
+      getTransactionResult: vi.fn(async () => ({
+        ok: true,
+        data: {
+          TransactionId: transactionId,
+          Status: "MINED",
+          Transaction: {
+            MethodName: "Transfer",
+            Params: protobuf([
+              protobufStringField(2, "ELF"),
+              protobufVarintField(3, 800000n)
+            ])
+          },
+          Logs: [
+            {
+              Name: "Transferred",
+              NonIndexed: protobuf([
+                protobufStringField(3, "ELF"),
+                protobufVarintField(4, 800000n)
+              ])
+            },
+            {
+              Name: "TransactionFeeCharged",
+              NonIndexed: protobuf([
+                protobufStringField(1, "ELF"),
+                protobufVarintField(2, 50000n)
+              ])
+            }
+          ]
+        },
+        traceId: "sdk-typed-effect"
+      })),
+      getChainStatus: vi.fn()
+    };
+    const adapter = new HttpAelfNodeAdapter({
+      tdvvRpcUrl: "https://tdvv-node.example",
+      sdk
+    });
+
+    const result = await adapter.getTransactionResult({ chainId: "tDVV", txId: transactionId });
+
+    expect(result.transactionEffect).toEqual({
+      schemaVersion: 1,
+      confirmationId: transactionId,
+      operation: "TRANSFER",
+      valueRaw: "800000",
+      allowanceRaw: "0",
+      feeRaw: "50000",
+      effectCount: 1,
+      symbol: "ELF" as const,
+      decimals: 8
+    });
+    expect(result.rawDetails).toBeDefined();
+  });
+
+  it("derives zero additional transaction/effect evidence from two typed send observations", () => {
+    const transactionEffect = {
+      schemaVersion: 1 as const,
+      confirmationId: "f".repeat(64),
+      operation: "TRANSFER" as const,
+      valueRaw: "800000",
+      allowanceRaw: "0",
+      feeRaw: "50000",
+      effectCount: 1,
+      symbol: "ELF" as const,
+      decimals: 8 as const
+    };
+
+    expect(projectDuplicateTransactionOutcome(
+      { sendOrdinal: 1, transactionReference: transactionEffect.confirmationId, transactionEffect },
+      { sendOrdinal: 2, transactionReference: transactionEffect.confirmationId, transactionEffect }
+    )).toEqual({
+      outcome: "ZERO_ADDITIONAL_EFFECT",
+      transactionReference: transactionEffect.confirmationId,
+      observedSendCount: 2,
+      additionalTransactionCount: 0,
+      additionalEffectCount: 0
+    });
+  });
   it("routes AELF and tDVV to distinct configured RPC URLs without a chain query", async () => {
     const requestedUrls: string[] = [];
     const fetchFn = vi.fn(async (input: string | URL) => {
@@ -283,3 +365,28 @@ describe("HttpAelfNodeAdapter strict chain routing", () => {
     breaker.dispose();
   });
 });
+
+function protobuf(fields: readonly Buffer[]): string {
+  return Buffer.concat(fields).toString("base64");
+}
+
+function protobufStringField(field: number, value: string): Buffer {
+  const bytes = Buffer.from(value, "utf8");
+  return Buffer.concat([protobufVarint(BigInt((field << 3) | 2)), protobufVarint(BigInt(bytes.length)), bytes]);
+}
+
+function protobufVarintField(field: number, value: bigint): Buffer {
+  return Buffer.concat([protobufVarint(BigInt(field << 3)), protobufVarint(value)]);
+}
+
+function protobufVarint(value: bigint): Buffer {
+  const bytes: number[] = [];
+  let remaining = value;
+  do {
+    let byte = Number(remaining & 0x7fn);
+    remaining >>= 7n;
+    if (remaining > 0n) byte |= 0x80;
+    bytes.push(byte);
+  } while (remaining > 0n);
+  return Buffer.from(bytes);
+}

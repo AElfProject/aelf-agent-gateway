@@ -5,6 +5,8 @@ import {
   HttpAelfNodeAdapter,
   type AelfNodeAdapter
 } from "../../src/adapters/aelf-node-adapter.js";
+import { transactionEffectSchema } from "../../src/schemas/transaction.js";
+import { createChainQueryService } from "../../src/services/chain-query-service.js";
 
 const authHeaders = {
   authorization: "Bearer test-gateway-token",
@@ -227,5 +229,61 @@ describe("HTTP integration boundary: aelf transaction result read path", () => {
         retriable: true
       }
     });
+  });
+
+  it("preserves only the closed typed effect through the query service and schema boundary", async () => {
+    const adapter: AelfNodeAdapter = {
+      async getTransactionResult(input) {
+        return {
+          chainId: input.chainId,
+          txId: input.txId,
+          status: "CONFIRMED",
+          transactionEffect: {
+            schemaVersion: 1,
+            confirmationId: input.txId,
+            operation: "TRANSFER",
+            valueRaw: "800000",
+            allowanceRaw: "0",
+            feeRaw: "50000",
+            effectCount: 1,
+            symbol: "ELF",
+            decimals: 8
+          },
+          rawDetails: { providerPayload: "diagnostic-only" }
+        };
+      }
+    };
+
+    const result = await createChainQueryService(adapter).getAelfTransactionResult({
+      chainId: "tDVV",
+      txId: confirmedTxId
+    });
+
+    expect(result.transactionEffect).toEqual({
+      schemaVersion: 1,
+      confirmationId: confirmedTxId,
+      operation: "TRANSFER",
+      valueRaw: "800000",
+      allowanceRaw: "0",
+      feeRaw: "50000",
+      effectCount: 1,
+      symbol: "ELF",
+      decimals: 8
+    });
+    expect(transactionEffectSchema.additionalProperties).toBe(false);
+    expect(transactionEffectSchema.properties.schemaVersion.type).toBe("integer");
+    expect(transactionEffectSchema.properties.effectCount.type).toBe("integer");
+    expect(transactionEffectSchema.properties.decimals.type).toBe("integer");
+    expect(Object.keys(transactionEffectSchema.properties)).toEqual([
+      "schemaVersion",
+      "confirmationId",
+      "operation",
+      "valueRaw",
+      "allowanceRaw",
+      "feeRaw",
+      "effectCount",
+      "symbol",
+      "decimals"
+    ]);
   });
 });

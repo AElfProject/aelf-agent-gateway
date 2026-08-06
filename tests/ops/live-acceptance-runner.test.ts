@@ -17,13 +17,21 @@ import {
   type RollbackSnapshot
 } from "../../src/domain/live-acceptance.js";
 import {
-  createDefaultLiveCliComposition,
   createPrivateLedgerRepository,
+  caseProviderGap,
   installLiveSignalHandlers,
+  LiveLedgerError,
+  loadReviewedCasePlan,
   parseLiveAcceptanceArgs,
+  parseConfirmedCoreTransfer,
   parseReviewedCasePlan,
+  projectGatewayImmutablePreview,
+  projectOperationalPreflight,
+  readCoreTransferGate,
+  reviewedPreviewAccepts,
   runLiveAcceptance,
   runLiveAcceptanceCli,
+  unavailableTypedCaseFact,
   type LiveAcceptanceRequest,
   type LiveCliComposition,
   type LiveExecutionCase,
@@ -172,6 +180,33 @@ describe("owner-only private live ledger", () => {
 
     await writeFile(path, "x".repeat(1_048_577), { mode: 0o600 });
     await expect(repository(path).load()).rejects.toMatchObject({ code: "LIVE_LEDGER_FORMAT_INVALID" });
+
+    let nested: unknown = "leaf";
+    for (let depth = 0; depth < 80; depth += 1) nested = { nested };
+    await writeFile(path, JSON.stringify(nested), { mode: 0o600 });
+    await expect(repository(path).load()).rejects.toMatchObject({ code: "LIVE_LEDGER_FORMAT_INVALID" });
+  });
+
+  it("fails closed for existing targets, missing ledgers, and unavailable parent paths", async () => {
+    const root = await temporaryRoot();
+    const existing = join(root, "existing-ledger.json");
+    await writeFile(existing, JSON.stringify(liveLedger()), { mode: 0o600 });
+
+    await expect(repository(existing).create(liveLedger())).rejects.toMatchObject({
+      code: "LIVE_LEDGER_TYPE_INVALID"
+    });
+    await expect(repository(join(root, "missing-ledger.json")).load()).rejects.toMatchObject({
+      code: "LIVE_LEDGER_IO"
+    });
+    await expect(repository(join(root, "missing-parent", "ledger.json")).create(liveLedger())).rejects.toMatchObject({
+      code: "LIVE_LEDGER_PATH_INVALID"
+    });
+
+    const linkedRepository = join(root, "linked-repository");
+    await symlink(process.cwd(), linkedRepository);
+    await expect(repository(join(linkedRepository, ".wp05-canonical-ledger.json")).create(liveLedger())).rejects.toMatchObject({
+      code: "LIVE_LEDGER_PATH_INVALID"
+    });
   });
 
   it("never treats an operator path as a cleanup target", async () => {
@@ -189,6 +224,144 @@ describe("owner-only private live ledger", () => {
 });
 
 describe("read-only-first one-domain live runner", () => {
+  it("projects closed readiness, provider gaps, and typed unavailable facts", async () => {
+    const ready = {
+      dispatch: { unknownCount: 0 },
+      storage: { status: "ready" },
+      audit: { status: "ready" },
+      identity: { status: "ready" },
+      nodes: {
+        status: "ready",
+        chains: {
+          AELF: { configured: true, status: "ready" },
+          tDVV: { configured: true, status: "ready" }
+        }
+      },
+      catalog: { status: "ready", forbiddenOperationIdsPresent: 0 },
+      eoa: { configured: true, providerMode: "real", status: "ready" },
+      worker: { configured: true, healthy: true, status: "ready" },
+      domainProviders: {
+        awaken: readyProvider(),
+        tomorrowDao: readyProvider(),
+        eforest: readyProvider()
+      }
+    };
+    expect(projectOperationalPreflight(ready)).toEqual({
+      readiness: "READY",
+      unknownDispatchCount: 0,
+      secretFindings: 0
+    });
+    expect(projectOperationalPreflight({
+      ...ready,
+      dispatch: { unknownCount: -1 },
+      storage: [],
+      privateValue: "Bearer private-readiness-sentinel"
+    })).toMatchObject({ readiness: "DEGRADED", unknownDispatchCount: 1, secretFindings: 1 });
+
+    expect(caseProviderGap(ready, coreTransferCase())).toBeUndefined();
+    for (const executionCase of [
+      { ...coreTransferCase(), caseId: "AWAKEN-01", domain: "AWAKEN" as const },
+      daoProposalCase(),
+      { ...coreTransferCase(), caseId: "NFT-01", domain: "NFT" as const },
+      tokenReadCase()
+    ]) {
+      expect(caseProviderGap(ready, executionCase)).toBeUndefined();
+    }
+    expect(caseProviderGap({ ...ready, nodes: { status: "degraded", chains: {} } }, coreTransferCase())).toBe("ENDPOINT");
+    expect(caseProviderGap({ ...ready, catalog: { status: "degraded", forbiddenOperationIdsPresent: 1 } }, coreTransferCase())).toBe("FIXTURE");
+    expect(caseProviderGap({ ...ready, worker: { configured: true, healthy: false, status: "degraded" } }, coreTransferCase())).toBe("ENDPOINT");
+    expect(caseProviderGap({ ...ready, domainProviders: { ...ready.domainProviders, awaken: {} } }, {
+      ...coreTransferCase(), caseId: "AWAKEN-01", domain: "AWAKEN"
+    })).toBe("ENDPOINT");
+
+    expect(unavailableTypedCaseFact(tokenCreateCase())).toBe("STABLE_QUOTE");
+    expect(unavailableTypedCaseFact({ ...coreTransferCase(), domain: "AWAKEN" })).toBe("LIQUIDITY");
+    expect(unavailableTypedCaseFact(daoProposalCase())).toBe("AUTHORITY");
+    expect(unavailableTypedCaseFact({ ...coreTransferCase(), domain: "NFT" })).toBe("FIXTURE");
+    expect(unavailableTypedCaseFact(coreTransferCase())).toBe("FIXTURE");
+  });
+
+  it("classifies every CORE balance boundary without raw-response evidence", async () => {
+    const executionCase: LiveExecutionCase = {
+      ...coreTransferCase(),
+      preparePath: "/transfers/prepare",
+      sendPath: "/transfers/send",
+      prepareBody: {
+        fromWalletId: "private-disposable-wallet",
+        to: "private-disposable-recipient",
+        symbol: "ELF",
+        amount: "0.008",
+        chainId: "tDVV",
+        idempotencyKey: "run-2030-wp05-core-gate"
+      }
+    };
+    const response = (statusCode: number, body: Record<string, unknown>) =>
+      readCoreTransferGate({ executionCase, injectGateway: async () => ({ statusCode, body }) });
+
+    await expect(response(404, {})).resolves.toEqual({ status: "BLOCKED_EXTERNAL", prerequisiteCode: "AUTHORITY" });
+    await expect(response(403, {})).resolves.toEqual({ status: "BLOCKED_EXTERNAL", prerequisiteCode: "AUTHORITY" });
+    await expect(response(409, {})).resolves.toEqual({ status: "BLOCKED_EXTERNAL", prerequisiteCode: "BALANCE" });
+    await expect(response(503, {})).resolves.toEqual({ status: "BLOCKED_EXTERNAL", prerequisiteCode: "ENDPOINT" });
+    await expect(response(200, { chainId: "AELF", symbol: "ELF", decimals: 8, rawAmount: "1000000" }))
+      .resolves.toEqual({ status: "BLOCKED_EXTERNAL", prerequisiteCode: "ASSET" });
+    await expect(response(200, { chainId: "tDVV", symbol: "ELF", decimals: 8, rawAmount: "1" }))
+      .resolves.toEqual({ status: "BLOCKED_EXTERNAL", prerequisiteCode: "BALANCE" });
+    await expect(response(200, { chainId: "tDVV", symbol: "ELF", decimals: 8, rawAmount: "1000000" }))
+      .resolves.toEqual({ status: "READY" });
+    await expect(readCoreTransferGate({
+      executionCase: { ...executionCase, prepareBody: { ...executionCase.prepareBody, amount: "invalid" } },
+      injectGateway: async () => ({ statusCode: 200, body: {} })
+    })).resolves.toEqual({ status: "BLOCKED_EXTERNAL", prerequisiteCode: "FIXTURE" });
+  });
+
+  it("projects immutable Gateway previews and confirmed typed effects fail closed", () => {
+    const executionCase = coreTransferCase();
+    const gatewayPreview = {
+      operation: "TRANSFER",
+      chainId: "tDVV",
+      summary: {
+        symbol: "ELF",
+        rawAmount: executionCase.valueRaw,
+        estimatedFee: { symbol: "ELF", rawAmount: executionCase.feeCapRaw, decimals: 8 }
+      },
+      expiresAt: executionCase.expiresAt,
+      riskLevel: executionCase.risk,
+      payloadHash: executionCase.payloadHash
+    };
+    const preview = projectGatewayImmutablePreview(gatewayPreview, executionCase);
+    expect(reviewedPreviewAccepts(preview, executionCase)).toBe(true);
+    expect(reviewedPreviewAccepts({ ...preview, feeCapRaw: "100001" }, executionCase)).toBe(false);
+    expect(() => projectGatewayImmutablePreview({ ...gatewayPreview, operation: "WRITE" }, executionCase)).toThrow(/typed live projection/iu);
+    expect(() => projectGatewayImmutablePreview({
+      ...gatewayPreview,
+      summary: { ...gatewayPreview.summary, estimatedFee: { symbol: "USDT", rawAmount: "1", decimals: 6 } }
+    }, executionCase)).toThrow(/asset unit/iu);
+
+    const transaction = {
+      chainId: "tDVV",
+      txId: "c".repeat(64),
+      transactionEffect: {
+        schemaVersion: 1,
+        confirmationId: "c".repeat(64),
+        operation: "TRANSFER",
+        valueRaw: "800000",
+        allowanceRaw: "0",
+        feeRaw: "50000",
+        effectCount: 1,
+        symbol: "ELF",
+        decimals: 8
+      }
+    };
+    expect(parseConfirmedCoreTransfer(transaction as never, executionCase, transaction.txId)).toMatchObject({
+      status: "CONFIRMED",
+      valueRaw: "800000",
+      feeRaw: "50000"
+    });
+    expect(() => parseConfirmedCoreTransfer({ ...transaction, chainId: "AELF" } as never, executionCase, transaction.txId))
+      .toThrow(/binding mismatch/iu);
+    expect(() => parseConfirmedCoreTransfer({ ...transaction, transactionEffect: undefined } as never, executionCase, transaction.txId))
+      .toThrow(/typed transfer observation/iu);
+  });
   it("wires safe operator commands and documents the read-only default", async () => {
     const packageJson = JSON.parse(await readFile(join(process.cwd(), "package.json"), "utf8")) as {
       scripts?: Record<string, string>;
@@ -245,183 +418,6 @@ describe("read-only-first one-domain live runner", () => {
     expect(stderr.join("\n")).toMatch(/LIVE_LEDGER_FORMAT_INVALID/iu);
   });
 
-  it("black-box exercises the production composeRuntime adapter through actual preview and durable public observation", async () => {
-    const root = await temporaryRoot();
-    const ledgerPath = join(root, "cli-private-ledger.json");
-    const casePlanPath = join(root, "reviewed-case-plan.json");
-    await writeFile(casePlanPath, JSON.stringify(reviewedPlan()), { mode: 0o600 });
-    const gateway = productionGatewayHarness();
-    const composition = createDefaultLiveCliComposition(gateway.dependencies);
-    const probe = await composition.composeRuntime(reviewedPlan());
-    await expect(probe.runtime.readPreflight()).resolves.toEqual({
-      readiness: "READY",
-      unknownDispatchCount: 0,
-      secretFindings: 0
-    });
-    await expect(probe.runtime.readConfiguration()).resolves.toEqual({
-      gatewayWriteMode: "disabled",
-      enabledDomains: [],
-      approvalProvider: "NYXID"
-    });
-    await probe.close();
-    const stdout: string[] = [];
-    const stderr: string[] = [];
-
-    const exitCode = await runLiveAcceptanceCli([
-      "--execute",
-      "--ledger", ledgerPath,
-      "--case-plan", casePlanPath,
-      "--ack-local-owner",
-      "--ack-no-mobile"
-    ], {
-      stdout: (message) => stdout.push(message),
-      stderr: (message) => stderr.push(message)
-    }, composition);
-
-    expect(exitCode, `${stderr.join("\n")}\n${gateway.calls.join("\n")}`).toBe(0);
-    expect(stderr).toEqual([]);
-    expect(gateway.calls).toEqual(expect.arrayContaining([
-      "POST /transfers/prepare",
-      "POST /transfers/send",
-      `GET /transactions/${gateway.txId}?chainId=tDVV`
-    ]));
-    expect(gateway.calls.filter((entry) => entry === "POST /transfers/prepare")).toHaveLength(1);
-    expect(gateway.calls.filter((entry) => entry === "POST /transfers/send")).toHaveLength(1);
-    expect((await repository(ledgerPath).load()).cases.find(({ caseId }) => caseId === "CORE-01")).toMatchObject({
-      status: "PASS",
-      dispatchState: "CONFIRMED",
-      confirmedEffects: {
-        valueRaw: "800000",
-        allowanceRaw: "0",
-        feeRaw: "50000",
-        effectCount: 1
-      }
-    });
-    expect(stdout.join("\n")).toMatch(/mode=COMPLETE.*rollbackVerified=true/iu);
-  });
-
-  it("reconciles a persisted ledger with a fresh production composition and zero prepare/send", async () => {
-    const root = await temporaryRoot();
-    const ledgerPath = join(root, "fresh-production-restart.json");
-    const initial = liveLedger();
-    const pending = {
-      ...initial,
-      mode: "EXECUTING" as const,
-      normalBudget: reserveNormalBudget(initial.normalBudget, {
-        reservationId: "reservation-core-01",
-        caseId: "CORE-01",
-        operatorCaseCapRaw: "1000000",
-        valueRaw: "800000",
-        allowanceRaw: "0",
-        feeRaw: "100000",
-        symbol: "ELF",
-        decimals: 8
-      }),
-      cases: initial.cases.map((entry) => entry.caseId === "CORE-01" ? {
-        ...entry,
-        dispatchState: "PENDING" as const,
-        observationCode: "NOT_EXECUTED" as const,
-        prepareId: "prepare-core-01"
-      } : entry)
-    };
-    const durableLedger = repository(ledgerPath);
-    await durableLedger.create(pending);
-    const gateway = productionGatewayHarness();
-    const composition = createDefaultLiveCliComposition(gateway.dependencies);
-    const session = await composition.composeRuntime(reviewedPlan());
-
-    try {
-      const result = await runLiveAcceptance({
-        request: executionRequest([coreTransferCase()]),
-        runtime: session.runtime,
-        repository: durableLedger,
-        clock: fixedClock()
-      });
-      expect(result.mode).toBe("STOPPED");
-    } finally {
-      await session.close();
-    }
-
-    expect(gateway.calls.filter((entry) => entry === "POST /transfers/prepare")).toHaveLength(0);
-    expect(gateway.calls.filter((entry) => entry === "POST /transfers/send")).toHaveLength(0);
-    expect(gateway.calls).toContain(`GET /transactions/${gateway.txId}?chainId=tDVV`);
-    expect((await durableLedger.load()).cases.find(({ caseId }) => caseId === "CORE-01")).toMatchObject({
-      status: "PASS",
-      dispatchState: "CONFIRMED",
-      confirmedEffects: { valueRaw: "800000", allowanceRaw: "0", feeRaw: "50000", effectCount: 1 }
-    });
-  });
-
-  it("fails closed when typed public actuals are unavailable or show duplicate effects", async () => {
-    for (const gateway of [
-      productionGatewayHarness({ omitConfirmedFacts: true }),
-      productionGatewayHarness({ transferEffectCount: 2 }),
-      productionGatewayHarness({ allowanceEffectRaw: "1" })
-    ]) {
-      const root = await temporaryRoot();
-      const ledgerPath = join(root, `unsettled-${gateway.calls.length}.json`);
-      const composition = createDefaultLiveCliComposition(gateway.dependencies);
-      const session = await composition.composeRuntime(reviewedPlan());
-      const durableLedger = repository(ledgerPath);
-
-      try {
-        const result = await runLiveAcceptance({
-          request: executionRequest([coreTransferCase()]),
-          runtime: session.runtime,
-          repository: durableLedger,
-          clock: fixedClock()
-        });
-        expect(result.mode).toBe("STOPPED");
-      } finally {
-        await session.close();
-      }
-
-      const saved = await durableLedger.load();
-      expect(saved.cases.find(({ caseId }) => caseId === "CORE-01")?.status).not.toBe("PASS");
-      expect(saved.normalBudget.confirmations).toHaveLength(0);
-    }
-  });
-
-  it("derives one active domain and same-case preflight blocks from typed Gateway facts", async () => {
-    const gateway = productionGatewayHarness();
-    const session = await createDefaultLiveCliComposition(gateway.dependencies).composeRuntime({
-      ...reviewedPlan(),
-      cases: [{
-        ...daoProposalCase(),
-        preparePath: "/dao/proposals/prepare",
-        sendPath: "/dao/proposals/send",
-        prepareBody: {}
-      }]
-    });
-    try {
-      await session.runtime.setDomain("DAO", true);
-      await expect(session.runtime.readConfiguration()).resolves.toMatchObject({
-        gatewayWriteMode: "enabled",
-        enabledDomains: ["DAO"],
-        approvalProvider: "LOCAL"
-      });
-    } finally {
-      await session.close();
-    }
-
-    for (const [options, prerequisiteCode] of [
-      [{ nodeReady: false }, "ENDPOINT"],
-      [{ balanceRaw: "1" }, "BALANCE"]
-    ] as const) {
-      const blockedGateway = productionGatewayHarness(options);
-      const blockedSession = await createDefaultLiveCliComposition(blockedGateway.dependencies)
-        .composeRuntime(reviewedPlan());
-      try {
-        await expect(blockedSession.runtime.readCaseGate("CORE-01")).resolves.toEqual({
-          status: "BLOCKED_EXTERNAL",
-          prerequisiteCode
-        });
-      } finally {
-        await blockedSession.close();
-      }
-    }
-  });
-
   it("keeps every missing CLI acknowledgement read-only without composing runtime or creating a ledger", async () => {
     const root = await temporaryRoot();
     const ledgerPath = join(root, "must-not-exist.json");
@@ -473,6 +469,57 @@ describe("read-only-first one-domain live runner", () => {
     });
   });
 
+  it("rejects every malformed reviewed-plan scalar and bounded file variant", async () => {
+    const plan = reviewedPlan();
+    const writeCase = plan.cases[0]!;
+    const invalidPlans: unknown[] = [
+      null,
+      { ...plan, schemaVersion: 2 },
+      { ...plan, cases: [] },
+      { ...plan, cases: [writeCase, writeCase] },
+      { ...plan, revision: "not-hex" },
+      { ...plan, normalCapRaw: "0" },
+      { ...plan, runId: "" },
+      { ...plan, runId: "x" },
+      { ...plan, cases: [{ ...writeCase, caseId: "UNKNOWN-01" }] },
+      { ...plan, cases: [{ ...writeCase, chainId: "AELF" }] },
+      { ...plan, cases: [{ ...writeCase, valueRaw: "01" }] },
+      { ...plan, cases: [{ ...writeCase, publicValueCapRaw: "1", publicValueSymbol: "ELF", publicValueDecimals: 1.5 }] },
+      { ...plan, cases: [{ ...writeCase, risk: "UNKNOWN" }] },
+      { ...plan, cases: [{ ...writeCase, prepareBody: { oversized: "x".repeat(65_537) } }] },
+      { ...plan, cases: [{ ...reviewedTokenReadCase(), chainId: "tDVV" }] }
+    ];
+    for (const invalid of invalidPlans) {
+      expect(() => parseReviewedCasePlan(invalid)).toThrow(LiveLedgerError);
+    }
+    expect(parseReviewedCasePlan({
+      ...plan,
+      cases: [{
+        ...writeCase,
+        publicValueCapRaw: "1",
+        publicValueSymbol: "ELF",
+        publicValueDecimals: 8
+      }]
+    }).cases[0]).toMatchObject({ publicValueCapRaw: "1", publicValueDecimals: 8 });
+
+    const root = await temporaryRoot();
+    const validPath = join(root, "valid-plan.json");
+    const invalidPath = join(root, "invalid-plan.json");
+    const largePath = join(root, "large-plan.json");
+    const linkedPath = join(root, "linked-plan.json");
+    await writeFile(validPath, JSON.stringify(plan), { mode: 0o600 });
+    await writeFile(invalidPath, "{invalid", { mode: 0o600 });
+    await writeFile(largePath, "x".repeat(1_048_577), { mode: 0o600 });
+    await symlink(validPath, linkedPath);
+
+    await expect(loadReviewedCasePlan(validPath)).resolves.toEqual(plan);
+    await expect(loadReviewedCasePlan("relative-plan.json")).rejects.toMatchObject({ code: "LIVE_LEDGER_PATH_INVALID" });
+    for (const path of [join(root, "missing.json"), root, linkedPath, largePath]) {
+      await expect(loadReviewedCasePlan(path)).rejects.toMatchObject({ code: "LIVE_LEDGER_TYPE_INVALID" });
+    }
+    await expect(loadReviewedCasePlan(invalidPath)).rejects.toMatchObject({ code: "LIVE_LEDGER_FORMAT_INVALID" });
+  });
+
   it("turns SIGINT/SIGTERM into a bounded abort signal and removes listeners", () => {
     const emitter = new EventEmitter();
     const controller = new AbortController();
@@ -483,8 +530,77 @@ describe("read-only-first one-domain live runner", () => {
     emitter.emit("SIGTERM");
     expect(controller.signal.aborted).toBe(true);
     cleanup();
+    cleanup();
     expect(emitter.listenerCount("SIGINT")).toBe(0);
     expect(emitter.listenerCount("SIGTERM")).toBe(0);
+  });
+
+  it("runs the complete CLI lifecycle and always closes the composed session", async () => {
+    const root = await temporaryRoot();
+    const ledgerPath = join(root, "cli-ledger.json");
+    const planPath = join(root, "plan.json");
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    let closed = 0;
+    const composition: LiveCliComposition = {
+      repositoryRoot: process.cwd(),
+      clock: fixedClock(),
+      async loadCasePlan() {
+        return reviewedPlan();
+      },
+      async composeRuntime() {
+        return {
+          runtime: fakeRuntime(),
+          async close() {
+            closed += 1;
+          }
+        };
+      }
+    };
+
+    expect(await runLiveAcceptanceCli([
+      "--execute", "--ledger", ledgerPath, "--case-plan", planPath,
+      "--ack-local-owner", "--ack-no-mobile"
+    ], {
+      stdout: (message) => stdout.push(message),
+      stderr: (message) => stderr.push(message)
+    }, composition)).toBe(0);
+    expect(closed).toBe(1);
+    expect(stdout.join("\n")).toContain("mode=COMPLETE");
+    expect(stderr).toEqual([]);
+
+    composition.composeRuntime = async () => ({
+      runtime: fakeRuntime(),
+      async close() {
+        throw new Error("close fault");
+      }
+    });
+    expect(await runLiveAcceptanceCli([
+      "--execute", "--ledger", join(root, "close-fault-ledger.json"), "--case-plan", planPath,
+      "--ack-local-owner", "--ack-no-mobile"
+    ], { stdout: () => undefined, stderr: (message) => stderr.push(message) }, composition)).toBe(1);
+  });
+
+  it("keeps a complete path-only CLI request read-only without composition", async () => {
+    let composed = 0;
+    const composition: LiveCliComposition = {
+      repositoryRoot: process.cwd(),
+      clock: fixedClock(),
+      async loadCasePlan() {
+        composed += 1;
+        return reviewedPlan();
+      },
+      async composeRuntime() {
+        composed += 1;
+        return { runtime: fakeRuntime(), close: async () => undefined };
+      }
+    };
+    expect(await runLiveAcceptanceCli([
+      "--ledger", "/tmp/read-only-ledger.json",
+      "--case-plan", "/tmp/read-only-plan.json",
+      "--ack-local-owner", "--ack-no-mobile"
+    ], { stdout: () => undefined, stderr: () => undefined }, composition)).toBe(0);
+    expect(composed).toBe(0);
   });
 
   it("parses no arguments and every incomplete execution request as read-only preflight", async () => {
@@ -936,6 +1052,610 @@ describe("read-only-first one-domain live runner", () => {
     expect(runtime.calls).toContain("rollbackToSafeDefaults");
   });
 
+  it.each([
+    "ENDPOINT",
+    "ASSET",
+    "AUTHORITY",
+    "BALANCE",
+    "FIXTURE",
+    "LIQUIDITY",
+    "STABLE_QUOTE"
+  ] as const)("persists READY to %s drift on the original case before any prepare/send", async (prerequisiteCode) => {
+    const runtime = fakeRuntime();
+    let gateRead = 0;
+    runtime.readCaseGate = async () => {
+      runtime.calls.push("readCaseGate");
+      gateRead += 1;
+      return gateRead === 1
+        ? { status: "READY" as const }
+        : { status: "BLOCKED_EXTERNAL" as const, prerequisiteCode };
+    };
+    const ledger = memoryLedger(liveLedger());
+
+    const result = await runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime,
+      repository: ledger,
+      clock: fixedClock()
+    });
+
+    expect(result.mode).toBe("STOPPED");
+    expect(runtime.calls).not.toContain("prepare");
+    expect(runtime.calls.some((entry) => entry.startsWith("sendPrepared:"))).toBe(false);
+    expect((await ledger.load()).cases.find(({ caseId }) => caseId === "CORE-01")).toMatchObject({
+      caseId: "CORE-01",
+      status: "BLOCKED_EXTERNAL",
+      dispatchState: "NOT_STARTED",
+      observationCode: "BLOCKED_BY_PREREQUISITE",
+      prerequisiteCode
+    });
+  });
+
+  it.each(["initial-executing", "restart-settlement", "active-domain", "final-audit"] as const)(
+    "attempts rollback when %s persistence fails",
+    async (fault) => {
+      const base = liveLedger();
+      const pending = fault === "restart-settlement"
+        ? {
+            ...base,
+            mode: "EXECUTING" as const,
+            normalBudget: reserveNormalBudget(base.normalBudget, {
+              reservationId: "reservation-core-01",
+              caseId: "CORE-01",
+              operatorCaseCapRaw: "1000000",
+              valueRaw: "800000",
+              allowanceRaw: "0",
+              feeRaw: "100000",
+              symbol: "ELF",
+              decimals: 8
+            }),
+            cases: base.cases.map((entry) => entry.caseId === "CORE-01" ? {
+              ...entry,
+              dispatchState: "PENDING" as const,
+              observationCode: "NOT_EXECUTED" as const,
+              prepareId: "prepare-core-01"
+            } : entry)
+          }
+        : base;
+      const delegate = memoryLedger(pending);
+      let injected = false;
+      const failingRepository: PrivateLedgerRepository = {
+        create: (ledger) => delegate.create(ledger),
+        load: () => delegate.load(),
+        async save(ledger) {
+          const shouldFail = !injected && (
+            (fault === "initial-executing" && ledger.mode === "EXECUTING" && ledger.activeDomain === null) ||
+            (fault === "restart-settlement" && ledger.cases.some((entry) => entry.status === "PASS")) ||
+            (fault === "active-domain" && ledger.activeDomain === "CORE") ||
+            (fault === "final-audit" && ledger.rollbackAudit !== null)
+          );
+          if (shouldFail) {
+            injected = true;
+            throw new Error(`fault: ${fault}`);
+          }
+          await delegate.save(ledger);
+        }
+      };
+      const runtime = fakeRuntime();
+
+      await runLiveAcceptance({
+        request: executionRequest([coreTransferCase()]),
+        runtime,
+        repository: failingRepository,
+        clock: fixedClock()
+      }).catch(() => undefined);
+
+      expect(injected).toBe(true);
+      expect(runtime.calls, fault).toContain("rollbackToSafeDefaults");
+      expect(runtime.calls.at(-1), fault).toBe("readConfiguration");
+    }
+  );
+
+  it.each([
+    "prepare-id",
+    "preview-drift",
+    "approval-denied",
+    "first-send-binding",
+    "duplicate-send-binding",
+    "duplicate-observation-missing",
+    "duplicate-observation-drift",
+    "reconcile-failed",
+    "reconcile-pending",
+    "reconcile-unknown",
+    "effect-budget"
+  ] as const)("fails closed for %s provider evidence drift", async (variation) => {
+    const runtime = fakeRuntime();
+    const originalPrepare = runtime.prepare.bind(runtime);
+    const originalSend = runtime.sendPrepared.bind(runtime);
+    const originalReconcile = runtime.reconcile.bind(runtime);
+    let sends = 0;
+
+    if (variation === "prepare-id" || variation === "preview-drift") {
+      runtime.prepare = async (input) => {
+        const prepared = await originalPrepare(input);
+        return variation === "prepare-id"
+          ? { ...prepared, prepareId: "x" }
+          : { ...prepared, preview: { ...prepared.preview, valueRaw: "1" } };
+      };
+    }
+    if (variation === "approval-denied") {
+      runtime.requestLocalApproval = async () => ({
+        approved: false,
+        decisionOwner: "operator-owner",
+        provider: "LOCAL"
+      });
+    }
+    if (variation.includes("send") || variation.includes("observation")) {
+      runtime.sendPrepared = async (body) => {
+        sends += 1;
+        const response = await originalSend(body);
+        if (variation === "first-send-binding" && sends === 1) return { ...response, prepareId: "wrong-prepare-id" };
+        if (variation === "duplicate-send-binding" && sends === 2) return { ...response, prepareId: "wrong-prepare-id" };
+        if (variation === "duplicate-observation-missing") return { prepareId: response.prepareId, status: response.status };
+        if (variation === "duplicate-observation-drift" && sends === 2 && response.observation !== undefined) {
+          return {
+            ...response,
+            observation: { ...response.observation, transactionReference: "d".repeat(64) }
+          };
+        }
+        return response;
+      };
+    }
+    if (variation.startsWith("reconcile-")) {
+      const status = variation.slice("reconcile-".length).toUpperCase() as "FAILED" | "PENDING" | "UNKNOWN";
+      runtime.reconcile = async () => ({ status });
+    }
+    if (variation === "effect-budget") {
+      runtime.reconcile = async (input) => {
+        const reconciled = await originalReconcile(input);
+        return reconciled.status === "CONFIRMED"
+          ? { ...reconciled, feeRaw: "100001" }
+          : reconciled;
+      };
+    }
+
+    const duplicate = variation.includes("duplicate") || variation.includes("observation");
+    const result = await runLiveAcceptance({
+      request: executionRequest([{ ...coreTransferCase(), verifyDuplicateSend: duplicate }]),
+      runtime,
+      repository: memoryLedger(liveLedger()),
+      clock: fixedClock()
+    });
+
+    expect(result).toMatchObject({ mode: "STOPPED", exitCode: 1, rollbackVerified: true });
+    expect(runtime.calls).toContain("rollbackToSafeDefaults");
+  });
+
+  it.each([
+    "before-loop",
+    "preflight",
+    "configuration",
+    "gate",
+    "domain",
+    "approval",
+    "first-send",
+    "duplicate-send",
+    "reconcile",
+    "settlement",
+    "token-quote"
+  ] as const)("persists and rolls back when aborted at the %s boundary", async (boundary) => {
+    const controller = new AbortController();
+    const runtime = fakeRuntime();
+    const repository = memoryLedger(liveLedger());
+    const originalPreflight = runtime.readPreflight.bind(runtime);
+    const originalConfiguration = runtime.readConfiguration.bind(runtime);
+    const originalGate = runtime.readCaseGate.bind(runtime);
+    const originalSetDomain = runtime.setDomain.bind(runtime);
+    const originalApproval = runtime.requestLocalApproval.bind(runtime);
+    const originalSend = runtime.sendPrepared.bind(runtime);
+    const originalReconcile = runtime.reconcile.bind(runtime);
+    const originalQuote = runtime.readTokenQuote.bind(runtime);
+    let preflights = 0;
+    let configurations = 0;
+    let sends = 0;
+
+    if (boundary === "before-loop") controller.abort();
+    runtime.readPreflight = async () => {
+      const value = await originalPreflight();
+      preflights += 1;
+      if (boundary === "preflight" && preflights === 2) controller.abort();
+      return value;
+    };
+    runtime.readConfiguration = async () => {
+      const value = await originalConfiguration();
+      configurations += 1;
+      if (boundary === "configuration" && configurations === 2) controller.abort();
+      return value;
+    };
+    runtime.readCaseGate = async (caseId) => {
+      const value = await originalGate(caseId);
+      if (boundary === "gate") controller.abort();
+      return value;
+    };
+    runtime.setDomain = async (domain, enabled) => {
+      await originalSetDomain(domain, enabled);
+      if (boundary === "domain" && enabled) controller.abort();
+    };
+    runtime.requestLocalApproval = async (input) => {
+      const value = await originalApproval(input);
+      if (boundary === "approval") controller.abort();
+      return value;
+    };
+    runtime.sendPrepared = async (body) => {
+      const value = await originalSend(body);
+      sends += 1;
+      if (boundary === "first-send" && sends === 1) controller.abort();
+      if (boundary === "duplicate-send" && sends === 2) controller.abort();
+      return value;
+    };
+    runtime.reconcile = async (input) => {
+      const value = await originalReconcile(input);
+      if (boundary === "reconcile") controller.abort();
+      return value;
+    };
+    runtime.readTokenQuote = async (caseId) => {
+      const value = await originalQuote(caseId);
+      if (boundary === "token-quote") controller.abort();
+      return value;
+    };
+    const savingRepository: PrivateLedgerRepository = {
+      create: (ledger) => repository.create(ledger),
+      load: () => repository.load(),
+      async save(ledger) {
+        await repository.save(ledger);
+        if (boundary === "settlement" && ledger.normalBudget.confirmations.length === 1) controller.abort();
+      }
+    };
+    const executionCase = boundary === "token-quote"
+      ? tokenReadCase()
+      : { ...coreTransferCase(), verifyDuplicateSend: boundary === "duplicate-send" };
+
+    const result = await runLiveAcceptance({
+      request: { ...executionRequest([executionCase]), abortSignal: controller.signal },
+      runtime,
+      repository: savingRepository,
+      clock: fixedClock()
+    });
+
+    expect(result.mode).toBe("STOPPED");
+    expect(runtime.calls).toContain("rollbackToSafeDefaults");
+  });
+
+  it("records rollback verification failure and preserves the original fault when cleanup also fails", async () => {
+    const failedRollback = fakeRuntime({ rollbackVerificationFails: true });
+    const failedResult = await runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime: failedRollback,
+      repository: memoryLedger(liveLedger()),
+      clock: fixedClock()
+    });
+    expect(failedResult).toEqual({ mode: "STOPPED", exitCode: 1, rollbackVerified: false });
+
+    const cleanupFault = fakeRuntime();
+    const readConfiguration = cleanupFault.readConfiguration.bind(cleanupFault);
+    let configurationReads = 0;
+    cleanupFault.rollbackToSafeDefaults = async () => {
+      cleanupFault.calls.push("rollbackToSafeDefaults");
+      throw new Error("rollback cleanup fault");
+    };
+    cleanupFault.readConfiguration = async () => {
+      configurationReads += 1;
+      if (configurationReads === 1) return readConfiguration();
+      cleanupFault.calls.push("readConfiguration");
+      throw new Error("verification cleanup fault");
+    };
+    const failingRepository = memoryLedger(liveLedger());
+    failingRepository.save = async () => {
+      throw new Error("authoritative persistence fault");
+    };
+
+    await expect(runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime: cleanupFault,
+      repository: failingRepository,
+      clock: fixedClock()
+    })).rejects.toThrow(/authoritative persistence fault/iu);
+    expect(cleanupFault.calls).toEqual(expect.arrayContaining(["rollbackToSafeDefaults", "readConfiguration"]));
+  });
+
+  it.each([
+    { label: "unknown descriptor", entry: { ...coreTransferCase(), caseId: "UNKNOWN-01" } },
+    { label: "domain drift", entry: { ...coreTransferCase(), domain: "DAO" as const } },
+    { label: "chain drift", entry: { ...coreTransferCase(), chainId: "AELF" as const } },
+    { label: "contract syntax", entry: { ...coreTransferCase(), contract: "x" } },
+    { label: "method syntax", entry: { ...coreTransferCase(), method: "-bad" } },
+    { label: "risk", entry: { ...coreTransferCase(), risk: "INVALID" as never } },
+    { label: "payload hash", entry: { ...coreTransferCase(), payloadHash: "not-a-hash" } },
+    { label: "raw unit", entry: { ...coreTransferCase(), valueRaw: "01" } },
+    { label: "zero cap", entry: { ...coreTransferCase(), operatorCaseCapRaw: "0" } },
+    { label: "over cap", entry: { ...coreTransferCase(), valueRaw: "1000001" } },
+    { label: "overflow", entry: { ...coreTransferCase(), valueRaw: "9223372036854775808", operatorCaseCapRaw: "9223372036854775808" } },
+    { label: "expired", entry: { ...coreTransferCase(), expiresAt: timestamp } },
+    { label: "partial public value", entry: { ...coreTransferCase(), publicValueCapRaw: "1" } },
+    { label: "missing token public value", entry: (() => {
+      const entry = { ...tokenIssueCase() };
+      delete entry.publicValueCapRaw;
+      delete entry.publicValueSymbol;
+      delete entry.publicValueDecimals;
+      return entry;
+    })() },
+    { label: "unsafe read write fields", entry: { ...tokenReadCase(), preparePath: "/forbidden" } }
+  ])("rejects $label before any live prepare", async ({ entry }) => {
+    const runtime = fakeRuntime();
+    const result = await runLiveAcceptance({
+      request: executionRequest([entry]),
+      runtime,
+      repository: memoryLedger(liveLedger()),
+      clock: fixedClock()
+    });
+    expect(result.mode).toBe("STOPPED");
+    expect(runtime.calls).not.toContain("prepare");
+  });
+
+  it.each(["preflight-abort", "configuration-abort", "degraded", "configuration-drift", "gate-abort"] as const)(
+    "revalidates the fresh write stage for %s",
+    async (fault) => {
+      const controller = new AbortController();
+      const runtime = fakeRuntime();
+      const originalPreflight = runtime.readPreflight.bind(runtime);
+      const originalConfiguration = runtime.readConfiguration.bind(runtime);
+      const originalGate = runtime.readCaseGate.bind(runtime);
+      let preflights = 0;
+      let configurations = 0;
+      let gates = 0;
+      runtime.readPreflight = async () => {
+        const value = await originalPreflight();
+        preflights += 1;
+        if (fault === "preflight-abort" && preflights === 3) controller.abort();
+        return fault === "degraded" && preflights === 3 ? { ...value, readiness: "DEGRADED" } : value;
+      };
+      runtime.readConfiguration = async () => {
+        const value = await originalConfiguration();
+        configurations += 1;
+        if (fault === "configuration-abort" && configurations === 5) controller.abort();
+        return fault === "configuration-drift" && configurations === 5
+          ? { ...value, approvalProvider: "NYXID" }
+          : value;
+      };
+      runtime.readCaseGate = async (caseId) => {
+        const value = await originalGate(caseId);
+        gates += 1;
+        if (fault === "gate-abort" && gates === 2) controller.abort();
+        return value;
+      };
+
+      const result = await runLiveAcceptance({
+        request: { ...executionRequest([coreTransferCase()]), abortSignal: controller.signal },
+        runtime,
+        repository: memoryLedger(liveLedger()),
+        clock: fixedClock()
+      });
+      expect(result.mode).toBe("STOPPED");
+      expect(runtime.calls).not.toContain("prepare");
+    }
+  );
+
+  it.each(["FAILED", "PENDING", "UNKNOWN", "CONFIRMED_UNSAFE"] as const)(
+    "restarts with %s reconciliation and performs zero writes",
+    async (status) => {
+      const initial = liveLedger();
+      const pending = {
+        ...initial,
+        mode: "EXECUTING" as const,
+        normalBudget: reserveNormalBudget(initial.normalBudget, {
+          reservationId: "reservation-core-01",
+          caseId: "CORE-01",
+          operatorCaseCapRaw: "1000000",
+          valueRaw: "800000",
+          allowanceRaw: "0",
+          feeRaw: "100000",
+          symbol: "ELF",
+          decimals: 8
+        }),
+        cases: initial.cases.map((entry) => entry.caseId === "CORE-01" ? {
+          ...entry,
+          dispatchState: "PENDING" as const,
+          observationCode: "NOT_EXECUTED" as const,
+          prepareId: "prepare-core-01"
+        } : entry)
+      };
+      const runtime = fakeRuntime();
+      if (status !== "CONFIRMED_UNSAFE") {
+        runtime.reconcile = async () => ({ status });
+      } else {
+        runtime.reconcile = async () => ({
+          status: "CONFIRMED",
+          confirmationId: "unsafe confirmation",
+          transactionReference: "not-public",
+          valueRaw: "800000",
+          allowanceRaw: "0",
+          feeRaw: "50000",
+          effectCount: 2
+        });
+      }
+      const repository = memoryLedger(pending);
+
+      const result = await runLiveAcceptance({
+        request: executionRequest([coreTransferCase()]),
+        runtime,
+        repository,
+        clock: fixedClock()
+      });
+      expect(result.mode).toBe("STOPPED");
+      expect(runtime.calls).not.toContain("prepare");
+      expect(runtime.calls.some((entry) => entry.startsWith("sendPrepared:"))).toBe(false);
+      expect((await repository.load()).cases.find(({ caseId }) => caseId === "CORE-01")?.dispatchState)
+        .toBe(status === "FAILED" ? "FAILED" : status === "PENDING" ? "PENDING" : "UNKNOWN");
+    }
+  );
+
+  it("rejects an invalid trusted clock and preserves rollback attempts", async () => {
+    const runtime = fakeRuntime();
+    await expect(runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime,
+      repository: memoryLedger(liveLedger()),
+      clock: { now: () => new Date(Number.NaN), sleep: async () => undefined }
+    })).rejects.toThrow(/invalid timestamp/iu);
+    expect(runtime.calls).toContain("rollbackToSafeDefaults");
+  });
+
+  it("creates the initial ledger only after a typed missing-file result", async () => {
+    const delegate = memoryLedger(liveLedger());
+    let missing = true;
+    let created = 0;
+    const repository: PrivateLedgerRepository = {
+      async load() {
+        if (missing) throw new LiveLedgerError("LIVE_LEDGER_IO", "missing", "typed-missing");
+        return delegate.load();
+      },
+      async create(ledger) {
+        missing = false;
+        created += 1;
+        await delegate.create(ledger);
+      },
+      save: (ledger) => delegate.save(ledger)
+    };
+
+    const result = await runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime: fakeRuntime(),
+      repository,
+      clock: fixedClock()
+    });
+    expect(result.mode).toBe("COMPLETE");
+    expect(created).toBe(1);
+  });
+
+  it.each([
+    { runId: "different-run" },
+    { revision: "fedcba9876543210" },
+    { normalBudget: { ...liveLedger().normalBudget, capRaw: "1" } },
+    { mode: "STOPPED" as const, stopReason: "OPERATOR_STOP" as const },
+    { degraded: true }
+  ])("stops for persisted binding drift %#", async (patch) => {
+    const runtime = fakeRuntime();
+    const result = await runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime,
+      repository: memoryLedger({ ...liveLedger(), ...patch }),
+      clock: fixedClock()
+    });
+    expect(result.mode).toBe("STOPPED");
+    expect(runtime.calls).not.toContain("prepare");
+  });
+
+  it.each([null, "future", "expired"] as const)("blocks a read with a %s typed quote", async (quoteState) => {
+    const quote = tokenQuote();
+    const runtime = fakeRuntime({
+      tokenQuoteOverride: quoteState === null
+        ? null
+        : quoteState === "future"
+          ? { ...quote, quoteObservedAt: "2030-01-01T00:01:00.000Z" }
+          : { ...quote, quoteExpiresAt: timestamp }
+    });
+    const repository = memoryLedger(liveLedger());
+    const result = await runLiveAcceptance({
+      request: executionRequest([tokenReadCase()]),
+      runtime,
+      repository,
+      clock: fixedClock()
+    });
+    expect(result.mode).toBe("COMPLETE");
+    expect((await repository.load()).cases.find(({ caseId }) => caseId === "TOKEN-01")).toMatchObject({
+      status: "BLOCKED_EXTERNAL",
+      prerequisiteCode: "STABLE_QUOTE"
+    });
+  });
+
+  it("keeps an approved Token case blocked when the fresh typed quote disappears", async () => {
+    const initial = liveLedger();
+    const observed = recordTokenQuoteObservation(createUnapprovedTokenBudget(initial.runId), tokenQuote());
+    const approved = approveTokenBudget(observed, {
+      ...tokenQuote(),
+      approvedCapRaw: "202000000",
+      approvedAt: timestamp
+    });
+    const runtime = fakeRuntime({ tokenQuoteOverride: null });
+    const repository = memoryLedger({ ...initial, tokenBudget: approved });
+
+    const result = await runLiveAcceptance({
+      request: executionRequest([tokenCreateCase()]),
+      runtime,
+      repository,
+      clock: fixedClock()
+    });
+    expect(result.mode).toBe("COMPLETE");
+    expect(runtime.calls).not.toContain("prepare");
+    expect((await repository.load()).cases.find(({ caseId }) => caseId === "TOKEN-03")).toMatchObject({
+      status: "BLOCKED_EXTERNAL",
+      prerequisiteCode: "TOKEN_APPROVAL"
+    });
+  });
+
+  it.each(["current-preflight", "switch-precheck", "switch-postcheck", "after-prepare", "after-approval"] as const)(
+    "stops on %s revalidation drift",
+    async (fault) => {
+      const runtime = fakeRuntime();
+      const originalPreflight = runtime.readPreflight.bind(runtime);
+      const originalConfiguration = runtime.readConfiguration.bind(runtime);
+      const originalGate = runtime.readCaseGate.bind(runtime);
+      let preflights = 0;
+      let configurations = 0;
+      let gates = 0;
+      runtime.readPreflight = async () => {
+        const value = await originalPreflight();
+        preflights += 1;
+        return fault === "current-preflight" && preflights === 2
+          ? { ...value, readiness: "DEGRADED" }
+          : value;
+      };
+      runtime.readConfiguration = async () => {
+        const value = await originalConfiguration();
+        configurations += 1;
+        if (fault === "switch-precheck" && configurations === 3) {
+          return { gatewayWriteMode: "enabled", enabledDomains: ["DAO"], approvalProvider: "LOCAL" };
+        }
+        if (fault === "switch-postcheck" && configurations === 4) {
+          return { gatewayWriteMode: "enabled", enabledDomains: ["DAO"], approvalProvider: "LOCAL" };
+        }
+        return value;
+      };
+      runtime.readCaseGate = async (caseId) => {
+        const value = await originalGate(caseId);
+        gates += 1;
+        const blockingGate = fault === "after-prepare" ? 3 : fault === "after-approval" ? 4 : -1;
+        return gates === blockingGate
+          ? { status: "BLOCKED_EXTERNAL", prerequisiteCode: "LIQUIDITY" }
+          : value;
+      };
+
+      const result = await runLiveAcceptance({
+        request: executionRequest([coreTransferCase()]),
+        runtime,
+        repository: memoryLedger(liveLedger()),
+        clock: fixedClock()
+      });
+      expect(result.mode).toBe("STOPPED");
+      expect(runtime.calls).toContain("rollbackToSafeDefaults");
+    }
+  );
+
+  it("records a rollback exception as an unverified rollback", async () => {
+    const runtime = fakeRuntime();
+    runtime.rollbackToSafeDefaults = async () => {
+      runtime.calls.push("rollbackToSafeDefaults");
+      throw new Error("rollback provider fault");
+    };
+    const result = await runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime,
+      repository: memoryLedger(liveLedger()),
+      clock: fixedClock()
+    });
+    expect(result).toEqual({ mode: "STOPPED", exitCode: 1, rollbackVerified: false });
+  });
+
   it("attempts rollback and verification even when STOPPED persistence throws", async () => {
     const delegate = memoryLedger(liveLedger());
     const failingRepository: PrivateLedgerRepository = {
@@ -1246,6 +1966,15 @@ function safeSnapshot(): RollbackSnapshot {
   };
 }
 
+function readyProvider() {
+  return {
+    enabled: true,
+    read: { configured: true, status: "ready" },
+    prepare: { configured: true, status: "ready" },
+    send: { configured: true, status: "ready" }
+  };
+}
+
 function memoryLedger(initial: PrivateLiveLedger): PrivateLedgerRepository & { snapshots: PrivateLiveLedger[] } {
   let current = structuredClone(initial);
   const snapshots: PrivateLiveLedger[] = [];
@@ -1280,6 +2009,7 @@ function fakeRuntime(variation: {
 } = {}): LiveRuntimeBoundary & { calls: string[]; receivedSendBodies: Array<{ prepareId: string }> } {
   const calls: string[] = [];
   const receivedSendBodies: Array<{ prepareId: string }> = [];
+  const sendCounts = new Map<string, number>();
   let enabledDomains = [...(variation.config?.enabledDomains ?? [])];
   let writeMode: "disabled" | "enabled" = enabledDomains.length > 0 ? "enabled" : "disabled";
   let approvalProvider: "LOCAL" | "NYXID" = enabledDomains.length > 0 ? "LOCAL" : "NYXID";
@@ -1333,7 +2063,29 @@ function fakeRuntime(variation: {
       calls.push(`sendPrepared:${body.prepareId}`);
       receivedSendBodies.push(body);
       variation.onSend?.();
-      return { prepareId: body.prepareId, status: "IN_PROGRESS" as const };
+      const sendOrdinal = (sendCounts.get(body.prepareId) ?? 0) + 1;
+      sendCounts.set(body.prepareId, sendOrdinal);
+      return {
+        prepareId: body.prepareId,
+        status: "IN_PROGRESS" as const,
+        ...(body.prepareId !== "prepare-core-01" ? {} : {
+          observation: {
+            sendOrdinal: sendOrdinal as 1 | 2,
+            transactionReference: "c".repeat(64),
+            transactionEffect: {
+              schemaVersion: 1 as const,
+              confirmationId: "c".repeat(64),
+              operation: "TRANSFER" as const,
+              valueRaw: "700000",
+              allowanceRaw: "0",
+              feeRaw: "50000",
+              effectCount: 1,
+              symbol: "ELF" as const,
+              decimals: 8 as const
+            }
+          }
+        })
+      };
     },
     async reconcile({ prepareId }) {
       calls.push(`reconcile:${prepareId}`);
@@ -1376,234 +2128,4 @@ async function temporaryRoot(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "aelf-live-acceptance-"));
   temporaryRoots.push(root);
   return root;
-}
-
-function productionGatewayHarness(options: {
-  readonly nodeReady?: boolean;
-  readonly balanceRaw?: string;
-  readonly omitConfirmedFacts?: boolean;
-  readonly transferEffectCount?: number;
-  readonly allowanceEffectRaw?: string;
-} = {}) {
-  const txId = "c".repeat(64);
-  const calls: string[] = [];
-  const runtimeConfig = {
-    gateway: { gatewayBearerToken: "gateway-test-bearer" },
-    identity: { mode: "trusted_headers", adminSubjectIds: new Set(["operator-owner"]) },
-    approval: { provider: "NYXID", requirePush: true, pollIntervalMs: 250 },
-    writeMode: "disabled",
-    domainProviders: {
-      awaken: liveProviderConfig(true),
-      tomorrowDao: liveProviderConfig(true),
-      eforest: liveProviderConfig(true)
-    }
-  };
-  const durableBundle = {
-    txIntentRepository: {
-      async getByOwner(owner: string, prepareId: string) {
-        if (owner !== "operator-owner" || prepareId !== "prepare-core-01") return undefined;
-        return {
-          id: prepareId,
-          ownerNyxUserId: owner,
-          operation: "TRANSFER",
-          chainId: "tDVV",
-          status: "CONFIRMED",
-          txId
-        };
-      }
-    },
-    txDispatchRepository: {
-      async getByOwner(owner: string, prepareId: string) {
-        if (owner !== "operator-owner" || prepareId !== "prepare-core-01") return undefined;
-        return { prepareId, ownerNyxUserId: owner, chainId: "tDVV", state: "SUBMITTED", txId };
-      }
-    },
-    async close() {
-      calls.push("close:durable");
-    }
-  };
-  const dependencies = {
-    loadConfig: () => runtimeConfig as never,
-    openRepositoryBundle: async () => durableBundle as never,
-    async buildGatewayApp(input: { readonly runtimeConfig: unknown }) {
-      const config = input.runtimeConfig as typeof runtimeConfig;
-      return {
-        async ready() {
-          calls.push(`ready:${config.writeMode}`);
-        },
-        async close() {
-          calls.push(`close:${config.writeMode}`);
-        },
-        async inject(request: {
-          readonly method: string;
-          readonly url: string;
-          readonly payload?: Readonly<Record<string, unknown>>;
-        }) {
-          calls.push(`${request.method} ${request.url}`);
-          if (request.method === "GET" && request.url === "/admin/operator-readiness") {
-            return gatewayResponse(200, liveReadiness(options.nodeReady !== false));
-          }
-          if (request.method === "GET" && request.url.startsWith("/balances?")) {
-            return gatewayResponse(200, {
-              chainId: "tDVV",
-              address: "ELF_private_tDVV",
-              symbol: "ELF",
-              amount: "1",
-              rawAmount: options.balanceRaw ?? "100000000",
-              decimals: 8
-            });
-          }
-          if (request.method === "POST" && request.url === "/transfers/prepare") {
-            return gatewayResponse(200, {
-              prepareId: "prepare-core-01",
-              approvalId: "approval-core-01",
-              preview: {
-                operation: "TRANSFER",
-                chainId: "tDVV",
-                summary: {
-                  symbol: "ELF",
-                  rawAmount: "800000",
-                  estimatedFee: { symbol: "ELF", rawAmount: "50000", decimals: 8 }
-                },
-                payloadHash: "a".repeat(64),
-                riskLevel: "HIGH",
-                expiresAt: "2030-01-01T00:05:00.000Z"
-              }
-            });
-          }
-          if (request.method === "GET" && request.url === "/approvals/approval-core-01") {
-            return gatewayResponse(200, { status: "APPROVED", provider: "LOCAL" });
-          }
-          if (request.method === "POST" && request.url === "/transfers/send") {
-            return gatewayResponse(200, {
-              prepareId: "prepare-core-01",
-              status: "CONFIRMED",
-              chainId: "tDVV",
-              txId
-            });
-          }
-          if (request.method === "GET" && request.url === `/transactions/${txId}?chainId=tDVV`) {
-            return gatewayResponse(200, {
-              ok: true,
-              traceId: "trace-public-transaction",
-              chainId: "tDVV",
-              txId,
-              status: "CONFIRMED",
-              rawDetails: options.omitConfirmedFacts === true
-                ? {}
-                : confirmedTransferRawDetails(
-                    options.transferEffectCount ?? 1,
-                    options.allowanceEffectRaw
-                  )
-            });
-          }
-          return gatewayResponse(404, { error: { code: "NOT_FOUND" } });
-        }
-      } as never;
-    }
-  };
-  return { calls, dependencies, txId };
-}
-
-function liveProviderConfig(enabled: boolean) {
-  return {
-    enabled,
-    chains: {
-      AELF: { writeEnabled: false },
-      tDVV: { writeEnabled: false }
-    }
-  };
-}
-
-function liveReadiness(nodeReady: boolean): Record<string, unknown> {
-  const phase = { configured: true, status: "ready" };
-  return {
-    status: nodeReady ? "ready" : "degraded",
-    storage: { status: "ready" },
-    audit: { status: "ready" },
-    identity: { status: "ready" },
-    nodes: {
-      status: nodeReady ? "ready" : "degraded",
-      chains: {
-        AELF: { configured: true, status: "ready" },
-        tDVV: { configured: true, status: nodeReady ? "ready" : "degraded" }
-      }
-    },
-    catalog: { status: "ready", forbiddenOperationIdsPresent: 0 },
-    worker: { configured: true, healthy: true, status: "ready" },
-    eoa: { configured: true, providerMode: "real", status: "ready" },
-    dispatch: { unknownCount: 0, status: "ready" },
-    domainProviders: {
-      awaken: { enabled: true, read: phase, prepare: phase, send: phase },
-      tomorrowDao: { enabled: true, read: phase, prepare: phase, send: phase },
-      eforest: { enabled: true, read: phase, prepare: phase, send: phase }
-    }
-  };
-}
-
-function confirmedTransferRawDetails(effectCount: number, allowanceEffectRaw?: string): Record<string, unknown> {
-  return {
-    Transaction: {
-      MethodName: "Transfer",
-      Params: protobuf([
-        protobufStringField(2, "ELF"),
-        protobufVarintField(3, 800000n)
-      ])
-    },
-    Logs: [
-      ...Array.from({ length: effectCount }, () => ({
-        Name: "Transferred",
-        Indexed: [],
-        NonIndexed: protobuf([
-          protobufStringField(3, "ELF"),
-          protobufVarintField(4, 800000n)
-        ])
-      })),
-      ...(allowanceEffectRaw === undefined ? [] : [{
-        Name: "Approved",
-        Indexed: [],
-        NonIndexed: protobuf([
-          protobufStringField(3, "ELF"),
-          protobufVarintField(4, BigInt(allowanceEffectRaw))
-        ])
-      }]),
-      {
-        Name: "TransactionFeeCharged",
-        Indexed: [],
-        NonIndexed: protobuf([
-          protobufStringField(1, "ELF"),
-          protobufVarintField(2, 50000n)
-        ])
-      }
-    ]
-  };
-}
-
-function protobuf(fields: readonly Buffer[]): string {
-  return Buffer.concat(fields).toString("base64");
-}
-
-function protobufStringField(field: number, value: string): Buffer {
-  const bytes = Buffer.from(value, "utf8");
-  return Buffer.concat([protobufVarint(BigInt((field << 3) | 2)), protobufVarint(BigInt(bytes.length)), bytes]);
-}
-
-function protobufVarintField(field: number, value: bigint): Buffer {
-  return Buffer.concat([protobufVarint(BigInt(field << 3)), protobufVarint(value)]);
-}
-
-function protobufVarint(value: bigint): Buffer {
-  const bytes: number[] = [];
-  let remaining = value;
-  do {
-    let byte = Number(remaining & 0x7fn);
-    remaining >>= 7n;
-    if (remaining > 0n) byte |= 0x80;
-    bytes.push(byte);
-  } while (remaining > 0n);
-  return Buffer.from(bytes);
-}
-
-function gatewayResponse(statusCode: number, body: Record<string, unknown>) {
-  return { statusCode, json: () => JSON.parse(JSON.stringify(body)) as Record<string, unknown> };
 }

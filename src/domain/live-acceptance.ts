@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import type { DuplicateTransactionOutcome } from "./transaction-effect.js";
+
 export const PUBLIC_EVIDENCE_STATUSES = ["PASS", "BLOCKED_EXTERNAL", "NOT_RUN"] as const;
 export type PublicEvidenceStatus = (typeof PUBLIC_EVIDENCE_STATUSES)[number];
 
@@ -837,6 +840,7 @@ export interface ConfirmedCaseEffects extends ExactUnit {
   readonly allowanceRaw: string;
   readonly feeRaw: string;
   readonly effectCount: number;
+  readonly duplicateOutcome?: DuplicateTransactionOutcome | undefined;
   readonly publicValueRaw?: string | undefined;
   readonly publicSymbol?: string | undefined;
   readonly publicDecimals?: number | undefined;
@@ -1409,6 +1413,13 @@ function assertCaseBudgetCoherence(
     ) {
       ledgerFormatError("Write PASS effects do not match the settled budget confirmation");
     }
+    if (
+      effects.duplicateOutcome !== undefined &&
+      (effects.duplicateOutcome.transactionReference !== entry.transactionReference ||
+        effects.duplicateOutcome.transactionReference !== effects.confirmationId)
+    ) {
+      ledgerFormatError("Duplicate outcome must bind to the confirmed transaction");
+    }
   }
 }
 
@@ -1416,7 +1427,7 @@ function parseConfirmedEffects(value: unknown): ConfirmedCaseEffects {
   const record = requireRecord(value, "confirmed effects");
   assertExactKeys(record, [
     "confirmationId", "valueRaw", "allowanceRaw", "feeRaw", "effectCount", "symbol", "decimals"
-  ], ["publicValueRaw", "publicSymbol", "publicDecimals"]);
+  ], ["publicValueRaw", "publicSymbol", "publicDecimals", "duplicateOutcome"]);
   const hasPublicValue = record.publicValueRaw !== undefined || record.publicSymbol !== undefined || record.publicDecimals !== undefined;
   if (hasPublicValue && (record.publicValueRaw === undefined || record.publicSymbol === undefined || record.publicDecimals === undefined)) {
     ledgerFormatError("Confirmed public value requires raw amount, symbol, and decimals");
@@ -1429,6 +1440,9 @@ function parseConfirmedEffects(value: unknown): ConfirmedCaseEffects {
     effectCount: requireInteger(record.effectCount, "effect count"),
     symbol: requireString(record.symbol, "effect symbol"),
     decimals: requireInteger(record.decimals, "effect decimals"),
+    ...(record.duplicateOutcome === undefined
+      ? {}
+      : { duplicateOutcome: parseDuplicateTransactionOutcome(record.duplicateOutcome) }),
     ...(hasPublicValue ? {
       publicValueRaw: requireString(record.publicValueRaw, "public confirmed value"),
       publicSymbol: requireString(record.publicSymbol, "public confirmed symbol"),
@@ -1441,6 +1455,34 @@ function parseConfirmedEffects(value: unknown): ConfirmedCaseEffects {
   if (effects.publicValueRaw !== undefined) parseRaw(effects.publicValueRaw, "public confirmed value", true);
   if (effects.effectCount < 0 || effects.effectCount > 16) ledgerFormatError("Effect count is out of bounds");
   return effects;
+}
+
+function parseDuplicateTransactionOutcome(value: unknown): DuplicateTransactionOutcome {
+  const record = requireRecord(value, "duplicate transaction outcome");
+  assertExactKeys(record, [
+    "outcome",
+    "transactionReference",
+    "observedSendCount",
+    "additionalTransactionCount",
+    "additionalEffectCount"
+  ]);
+  if (
+    record.outcome !== "ZERO_ADDITIONAL_EFFECT" ||
+    record.observedSendCount !== 2 ||
+    record.additionalTransactionCount !== 0 ||
+    record.additionalEffectCount !== 0
+  ) {
+    ledgerFormatError("Duplicate transaction outcome is invalid");
+  }
+  const transactionReference = requireString(record.transactionReference, "duplicate transaction reference");
+  assertCanonicalPublicTransactionReference(transactionReference);
+  return {
+    outcome: "ZERO_ADDITIONAL_EFFECT",
+    transactionReference,
+    observedSendCount: 2,
+    additionalTransactionCount: 0,
+    additionalEffectCount: 0
+  };
 }
 
 function assertRevision(value: string): void {
@@ -1806,4 +1848,3 @@ function inspectPublicContent(
   }
   seen.delete(value);
 }
-import { createHash } from "node:crypto";

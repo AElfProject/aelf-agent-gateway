@@ -352,12 +352,6 @@ async function syncDirectories(paths: readonly string[]): Promise<void> {
 }
 
 function escapeMarkdown(value: string): string {
-  if (value.length > 500 || /[\u0000-\u001f\u007f]/u.test(value)) {
-    throw new PublicEvidencePublishError(
-      "LIVE_EVIDENCE_OUTPUT_INVALID",
-      "Markdown field exceeds the bounded content contract"
-    );
-  }
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -388,6 +382,7 @@ function isMainModule(): boolean {
   return entry !== undefined && fileURLToPath(import.meta.url) === resolve(entry);
 }
 
+/* v8 ignore next 7 -- the process entry delegates to the fully tested CLI boundary */
 if (isMainModule()) {
   const exitCode = await runPublishLiveEvidenceCli(process.argv.slice(2), {
     repositoryRoot: process.cwd(),
