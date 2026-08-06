@@ -13,9 +13,13 @@
       "write_scope": [
         "src/db/migrate.ts",
         "src/db/schema.ts",
+        "src/domain/approval-projection.ts",
         "src/domain/domain-intent.ts",
         "src/domain/token-operation.ts",
+        "tests/contract/approval-provider-contract.test.ts",
+        "tests/integration/postgres-approval-delivery.test.ts",
         "tests/integration/repositories.test.ts",
+        "tests/integration/repository-contract.test.ts",
         "tests/unit/domain-intent.test.ts",
         "tests/unit/token-operation-policy.test.ts"
       ],
@@ -217,7 +221,7 @@
       "parallel_group": 5
     }
   ],
-  "computed_at": "2026-08-06T04:08:01.837914+00:00",
+  "computed_at": "2026-08-06T05:00:28.177373+00:00",
   "computed_from": "dependency_graph+ownership",
   "planning_artifact_wps": [
     "WP08"

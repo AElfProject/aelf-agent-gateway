@@ -5,11 +5,15 @@ work_packages:
     owned_files:
       - "src/domain/token-operation.ts"
       - "src/domain/domain-intent.ts"
+      - "src/domain/approval-projection.ts"
       - "src/db/schema.ts"
       - "src/db/migrate.ts"
       - "tests/unit/token-operation-policy.test.ts"
       - "tests/unit/domain-intent.test.ts"
+      - "tests/contract/approval-provider-contract.test.ts"
       - "tests/integration/repositories.test.ts"
+      - "tests/integration/repository-contract.test.ts"
+      - "tests/integration/postgres-approval-delivery.test.ts"
     requirement_refs:
       - FR-004
       - FR-006
