@@ -40,7 +40,7 @@ subtasks:
 - T048
 agent: "codex"
 history: []
-agent_profile: human-in-charge
+agent_profile: reviewer-renata
 authoritative_surface: docs/
 create_intent:
 - docs/live-transaction-evidence.md
@@ -52,9 +52,9 @@ owned_files:
 - docs/live-transaction-evidence.md
 - docs/live-transaction-evidence.json
 - docs/live-transaction-acceptance-report.md
-role: human-in-charge
+role: reviewer
 tags: []
-shell_pid: "82955"
+shell_pid: "36223"
 ---
 
 # Work Package Prompt: WP08 – Controlled Live Execution and Public Evidence
@@ -385,3 +385,6 @@ Review this WP as high-risk human-controlled evidence, not as an ordinary docume
 ## Activity Log
 
 - 2026-08-06T19:58:14Z – codex – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T20:50:21Z – codex – Completed read-only live acceptance: 22/22 release gates passed, 14/14 cases received terminal status, public schema/projection/privacy checks passed, zero writes and zero spend, safe-close verified
+- 2026-08-06T20:51:10Z – codex – shell_pid=82955 – Moved to for_review
+- 2026-08-07T04:05:41Z – codex – shell_pid=36223 – Started review via action command
