@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { scanSecretLeaks } from "../../scripts/secret-scan.js";
 
-const transactionId = "70b663f5f650adf103098e27761d49449202448e237065ecc8bc885b112fe6a1";
+const transactionId = "7".repeat(64);
 const unrelatedHex = "a".repeat(64);
 const temporaryRoots: string[] = [];
 
