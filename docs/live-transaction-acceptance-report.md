@@ -70,11 +70,14 @@ current write approval.
 | Token tDVV writes / Token tDVV 写入 | disabled |
 | Approval provider / 审批 provider | `NYXID` |
 
-At most zero write families were enabled because preflight never reached a safe GO
-decision. No prepare, approval, signing, send, or broadcast call was made.
+Zero write families were enabled because preflight never reached a safe GO decision.
+No prepare, approval, signing, dispatch, or broadcast operation executed. During
+safe-close verification, one synthetic send-route probe was rejected by the write-mode
+guard with `WRITES_DISABLED` before intent, dispatch, signing, or broadcast handling.
 
-由于 preflight 未达到安全 GO 条件，启用的 write family 数量始终为零；没有发生 prepare、approval、
-signing、send 或 broadcast 调用。
+由于 preflight 未达到安全 GO 条件，启用的 write family 数量始终为零；没有执行 prepare、approval、
+signing、dispatch 或 broadcast。Safe-close 验证期间，一个 synthetic send-route probe 在进入
+intent、dispatch、signing 或 broadcast 处理前即被 write-mode guard 以 `WRITES_DISABLED` 拒绝。
 
 ## 5. Automated Release Gate / 自动发布门禁
 
