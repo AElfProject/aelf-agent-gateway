@@ -38,7 +38,7 @@ subtasks:
 - T046
 - T047
 - T048
-agent: "codex"
+agent: "codex:gpt-5.6-sol:human-in-charge:human-in-charge"
 history: []
 agent_profile: reviewer-renata
 authoritative_surface: docs/
@@ -388,3 +388,5 @@ Review this WP as high-risk human-controlled evidence, not as an ordinary docume
 - 2026-08-06T20:50:21Z – codex – Completed read-only live acceptance: 22/22 release gates passed, 14/14 cases received terminal status, public schema/projection/privacy checks passed, zero writes and zero spend, safe-close verified
 - 2026-08-06T20:51:10Z – codex – shell_pid=82955 – Moved to for_review
 - 2026-08-07T04:05:41Z – codex – shell_pid=36223 – Started review via action command
+- 2026-08-07T04:24:34Z – user – shell_pid=36223 – Moved to planned
+- 2026-08-07T04:27:38Z – codex:gpt-5.6-sol:human-in-charge:human-in-charge – shell_pid=36223 – Started implementation via action command
