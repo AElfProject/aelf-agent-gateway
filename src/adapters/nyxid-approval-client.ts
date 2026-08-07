@@ -8,6 +8,15 @@ import {
 export type NyxFetch = (input: string | URL, init?: RequestInit) => Promise<Response>;
 export const nyxApprovalStatuses = ["pending", "approved", "rejected", "expired"] as const;
 export type NyxApprovalStatus = (typeof nyxApprovalStatuses)[number];
+export const nyxApprovalDecisionChannels = ["mobile", "web", "telegram", "unknown"] as const;
+export type NyxApprovalDecisionChannel = (typeof nyxApprovalDecisionChannels)[number];
+
+export interface NyxApprovalDecisionSnapshot {
+  readonly status: NyxApprovalStatus;
+  readonly expiresAt: string;
+  readonly decidedAt: string | null;
+  readonly decisionChannel: NyxApprovalDecisionChannel;
+}
 
 export interface NyxApprovalCreateInput {
   readonly toolName: string;
@@ -55,10 +64,7 @@ export interface NyxApprovalClient {
     page: number;
     perPage: number;
   }>>;
-  getApprovalStatus(accessToken: string, requestId: string): Promise<Readonly<{
-    status: NyxApprovalStatus;
-    expiresAt: string;
-  }>>;
+  getApprovalStatus(accessToken: string, requestId: string): Promise<NyxApprovalDecisionSnapshot>;
 }
 
 export interface HttpNyxApprovalClientOptions {
@@ -198,7 +204,7 @@ export class HttpNyxApprovalClient implements NyxApprovalClient {
   async getApprovalStatus(
     accessToken: string,
     requestId: string
-  ): Promise<Readonly<{ status: NyxApprovalStatus; expiresAt: string }>> {
+  ): Promise<NyxApprovalDecisionSnapshot> {
     const id = boundedText(requestId, 1, 256);
     const payload = requireRecord(
       await this.authenticatedJson(
@@ -211,9 +217,12 @@ export class HttpNyxApprovalClient implements NyxApprovalClient {
     if (boundedText(payload.id, 1, 256) !== id) {
       throw protocolError();
     }
+    const status = approvalStatus(payload.status);
+    const evidence = decisionEvidence(payload, status);
     return {
-      status: approvalStatus(payload.status),
-      expiresAt: validTimestamp(payload.expires_at)
+      status,
+      expiresAt: validTimestamp(payload.expires_at),
+      ...evidence
     };
   }
 
@@ -370,8 +379,40 @@ function approvalStatus(value: unknown): NyxApprovalStatus {
 
 function validTimestamp(value: unknown): string {
   const timestamp = boundedText(value, 20, 64);
-  if (!Number.isFinite(Date.parse(timestamp))) throw protocolError();
-  return timestamp;
+  const parsed = Date.parse(timestamp);
+  if (!Number.isFinite(parsed)) throw protocolError();
+  return new Date(parsed).toISOString();
+}
+
+function decisionEvidence(
+  payload: Record<string, unknown>,
+  status: NyxApprovalStatus
+): Pick<NyxApprovalDecisionSnapshot, "decidedAt" | "decisionChannel"> {
+  const terminal = status === "approved" || status === "rejected";
+  const decidedAt = payload.decided_at === null || payload.decided_at === undefined
+    ? null
+    : validTimestamp(payload.decided_at);
+  if (terminal && decidedAt === null) {
+    throw protocolError();
+  }
+  return {
+    decidedAt,
+    decisionChannel: readDecisionChannel(payload.decision_channel, terminal)
+  };
+}
+
+function readDecisionChannel(value: unknown, required: boolean): NyxApprovalDecisionChannel {
+  if (value === null || value === undefined) {
+    if (required) throw protocolError();
+    return "unknown";
+  }
+  if (
+    typeof value !== "string" ||
+    !nyxApprovalDecisionChannels.includes(value as NyxApprovalDecisionChannel)
+  ) {
+    throw protocolError();
+  }
+  return value as NyxApprovalDecisionChannel;
 }
 
 function canonicalProjectionHash(value: unknown): string {

@@ -47,7 +47,9 @@ function fakeClient(overrides: Partial<NyxApprovalClient> = {}): NyxApprovalClie
     })),
     getApprovalStatus: vi.fn(async () => ({
       status: "pending" as const,
-      expiresAt: "2031-01-01T00:00:00.000Z"
+      expiresAt: "2031-01-01T00:00:00.000Z",
+      decidedAt: null,
+      decisionChannel: "unknown" as const
     })),
     ...overrides
   };
@@ -1532,7 +1534,12 @@ describe("Nyx approval human session", () => {
       }),
       getApprovalStatus: vi.fn(async (_token, requestId) => {
         calls.push(`status:${requestId}`);
-        return { status: "approved" as const, expiresAt: "2031-01-01T00:00:00.000Z" };
+        return {
+          status: "approved" as const,
+          expiresAt: "2031-01-01T00:00:00.000Z",
+          decidedAt: "2030-12-31T23:59:30.000Z",
+          decisionChannel: "web" as const
+        };
       })
     });
     const session = createNyxApprovalSession({ profileDir, clientFactory: () => client, now: () => nowMs });

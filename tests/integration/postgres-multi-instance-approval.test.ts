@@ -240,8 +240,8 @@ function durableWorker(
     config: {
       enabled: false,
       intervalMs: 5_000,
-      batchSize: 10,
-      concurrency: 2,
+      batchSize: 1,
+      concurrency: 1,
       leaseDurationMs: 10_000
     }
   });
@@ -271,6 +271,7 @@ function aggregateInput(suffix: string) {
   const walletId = `postgres-wallet-${suffix}`;
   const intentId = `postgres-intent-${suffix}`;
   const approvalId = `postgres-approval-${suffix}`;
+  const createdAt = "2029-12-31T23:59:59.000Z";
   const payloadHash = "1".repeat(64);
   const context = {
     ownerNyxUserId,
@@ -306,8 +307,8 @@ function aggregateInput(suffix: string) {
       walletType: "EOA" as const,
       baseAddress: `BASE-${suffix}`,
       storageRef: `storage-${suffix}`,
-      createdAt: "2030-01-01T00:00:00.000Z",
-      updatedAt: "2030-01-01T00:00:00.000Z"
+      createdAt,
+      updatedAt: createdAt
     },
     intent: {
       id: intentId,
@@ -321,8 +322,8 @@ function aggregateInput(suffix: string) {
       status: "PENDING_APPROVAL" as const,
       riskLevel: "HIGH" as const,
       expiresAt: "2030-01-01T00:01:00.000Z",
-      createdAt: "2030-01-01T00:00:00.000Z",
-      updatedAt: "2030-01-01T00:00:00.000Z"
+      createdAt,
+      updatedAt: createdAt
     },
     approval: {
       id: approvalId,
@@ -332,7 +333,7 @@ function aggregateInput(suffix: string) {
       channel: "NYXID" as const,
       status: "PENDING" as const,
       expiresAt: "2030-01-01T00:01:00.000Z",
-      createdAt: "2030-01-01T00:00:00.000Z"
+      createdAt
     },
     delivery: {
       id: `postgres-delivery-${suffix}`,
@@ -351,8 +352,8 @@ function aggregateInput(suffix: string) {
       toolName: projection.toolName,
       toolCallId: projection.toolCallId,
       localExpiresAt: "2030-01-01T00:01:00.000Z",
-      createdAt: "2030-01-01T00:00:00.000Z",
-      updatedAt: "2030-01-01T00:00:00.000Z"
+      createdAt,
+      updatedAt: createdAt
     }
   };
 }

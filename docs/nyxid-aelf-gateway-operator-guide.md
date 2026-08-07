@@ -965,10 +965,15 @@ Mission 11 默认让启动后新建的 approval 使用 NyxID Tool Approval + Mob
 | `NYXID_APPROVAL_RECOVERY_PAGE_LIMIT` | `5` | Inclusive `1..20` |
 | `NYXID_APPROVAL_CIRCUIT_FAILURE_THRESHOLD` | `5` | Inclusive `1..50` |
 | `NYXID_APPROVAL_CIRCUIT_OPEN_MS` | `30000` | Inclusive `1000..300000` |
+| `NYXID_APPROVAL_EXPIRY_GRACE_MS` | `120000` | Inclusive `0..300000`; bounded status-propagation grace, never an authorization extension |
 
 Only the profile directory selector and optional provider base URL belong in approval-runtime environment configuration. `NYXID_APPROVAL_ACCESS_TOKEN`, `NYXID_APPROVAL_REFRESH_TOKEN`, `NYXID_APPROVAL_DEVICE_TOKEN`, `NYXID_APPROVAL_AUTHORIZATION`, profile content, profile JSON, and token-file content aliases are forbidden and fail startup. Use a placeholder absolute path such as `/srv/aelf-gateway/nyxid-approval-profile` in examples; never commit an operator's actual profile/home path.
 
 Approval runtime 环境配置只允许 profile directory selector 与可选 provider base URL。`NYXID_APPROVAL_ACCESS_TOKEN`、`NYXID_APPROVAL_REFRESH_TOKEN`、`NYXID_APPROVAL_DEVICE_TOKEN`、`NYXID_APPROVAL_AUTHORIZATION`、profile content、profile JSON 与 token-file content alias 都被禁止并会导致启动失败。示例使用 `/srv/aelf-gateway/nyxid-approval-profile` 这类绝对占位路径；不得提交 operator 的真实 profile/home path。
+
+Nyx may briefly expose `expired` before an already-recorded decision becomes readable. During `NYXID_APPROVAL_EXPIRY_GRACE_MS`, the Gateway keeps the approval unsendable and continues polling. A delayed terminal decision is accepted only when its provider `decided_at` is strictly before the effective local/external expiry. The grace deadline is capped by local expiry; `0` restores immediate expiry.
+
+Nyx 可能短暂返回 `expired`，随后才让已经记录的决定可读。在 `NYXID_APPROVAL_EXPIRY_GRACE_MS` 内，Gateway 保持审批不可发送并继续轮询；只有 provider `decided_at` 严格早于 local/external effective expiry 的迟到终态才可接受。grace deadline 受 local expiry 硬限制；设置为 `0` 恢复即时 expiry。
 
 The read-only doctor has a separate, optional runtime-readiness source contract:
 

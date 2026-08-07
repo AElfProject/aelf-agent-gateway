@@ -7,7 +7,8 @@ const limits = [
   ["NYXID_APPROVAL_POLL_BATCH_SIZE", 1, 100],
   ["NYXID_APPROVAL_RECOVERY_PAGE_LIMIT", 1, 20],
   ["NYXID_APPROVAL_CIRCUIT_FAILURE_THRESHOLD", 1, 50],
-  ["NYXID_APPROVAL_CIRCUIT_OPEN_MS", 1_000, 300_000]
+  ["NYXID_APPROVAL_CIRCUIT_OPEN_MS", 1_000, 300_000],
+  ["NYXID_APPROVAL_EXPIRY_GRACE_MS", 0, 300_000]
 ] as const;
 
 describe("loadApprovalProviderConfig", () => {
@@ -21,7 +22,8 @@ describe("loadApprovalProviderConfig", () => {
       pollBatchSize: 50,
       recoveryPageLimit: 5,
       circuitFailureThreshold: 5,
-      circuitOpenMs: 30_000
+      circuitOpenMs: 30_000,
+      expiryGraceMs: 120_000
     });
   });
 

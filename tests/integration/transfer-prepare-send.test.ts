@@ -692,7 +692,13 @@ describe("HTTP integration boundary: transfer prepare approval send", () => {
         })
         .mockImplementationOnce(async () => {
           events.push("refresh");
-          return { status: "approved" as const, expiresAt: delivered.externalExpiresAt ?? first.expiresAt };
+          const expiresAt = delivered.externalExpiresAt ?? first.expiresAt;
+          return {
+            status: "approved" as const,
+            expiresAt,
+            decidedAt: new Date(Date.parse(expiresAt) - 1_000).toISOString(),
+            decisionChannel: "web" as const
+          };
         })
     } as unknown as NyxApprovalSession;
     const decisionRefresher = new ApprovalDeliveryService({

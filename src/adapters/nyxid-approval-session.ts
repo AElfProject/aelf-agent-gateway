@@ -15,6 +15,7 @@ import {
   NyxApprovalUnauthorizedError,
   type NyxApprovalClient,
   type NyxApprovalCreateInput,
+  type NyxApprovalDecisionSnapshot,
   type NyxApprovalListInput,
   type NyxApprovalRequestSnapshot,
   type NyxApprovalStatus
@@ -76,10 +77,7 @@ export interface NyxApprovalSession {
     page: number;
     perPage: number;
   }>>;
-  getApprovalStatus(expectedOwner: string, requestId: string): Promise<Readonly<{
-    status: NyxApprovalStatus;
-    expiresAt: string;
-  }>>;
+  getApprovalStatus(expectedOwner: string, requestId: string): Promise<NyxApprovalDecisionSnapshot>;
 }
 
 interface ProfileSnapshot {
@@ -241,7 +239,7 @@ class FileBackedNyxApprovalSession implements NyxApprovalSession {
   async getApprovalStatus(
     expectedOwner: string,
     requestId: string
-  ): Promise<Readonly<{ status: NyxApprovalStatus; expiresAt: string }>> {
+  ): Promise<NyxApprovalDecisionSnapshot> {
     return await this.authorized(expectedOwner, async (client, accessToken) =>
       await client.getApprovalStatus(accessToken, requestId)
     );

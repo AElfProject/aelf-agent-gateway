@@ -57,7 +57,8 @@ describe("production runtime composition", () => {
       pollBatchSize: 50,
       recoveryPageLimit: 5,
       circuitFailureThreshold: 5,
-      circuitOpenMs: 30_000
+      circuitOpenMs: 30_000,
+      expiryGraceMs: 120_000
     });
 
     for (const [setting, value] of [
@@ -68,6 +69,7 @@ describe("production runtime composition", () => {
       ["NYXID_APPROVAL_RECOVERY_PAGE_LIMIT", "21"],
       ["NYXID_APPROVAL_CIRCUIT_FAILURE_THRESHOLD", "51"],
       ["NYXID_APPROVAL_CIRCUIT_OPEN_MS", "999"],
+      ["NYXID_APPROVAL_EXPIRY_GRACE_MS", "300001"],
       ["NYXID_APPROVAL_REQUIRE_PUSH", "yes"],
       ["NYXID_APPROVAL_ACCESS_TOKEN", "forbidden"],
       ["NYXID_APPROVAL_PROFILE_CONTENT", "forbidden"]
@@ -459,7 +461,9 @@ describe("production runtime composition", () => {
 
     vi.mocked(session.getApprovalStatus).mockResolvedValue({
       status: "approved",
-      expiresAt: "2030-01-01T00:03:00.000Z"
+      expiresAt: "2030-01-01T00:03:00.000Z",
+      decidedAt: "2030-01-01T00:00:00.000Z",
+      decisionChannel: "web"
     });
     await expect(service.refreshDecisionForSend({
       ...pending,
@@ -491,7 +495,12 @@ describe("production runtime composition", () => {
     const completed = approvalRefreshFixture(() => nowMs);
     vi.mocked(completed.session.getApprovalStatus).mockImplementation(async () => {
       nowMs = Date.parse("2030-01-01T00:00:02.000Z");
-      return { status: "approved", expiresAt: "2030-01-01T00:02:00.000Z" };
+      return {
+        status: "approved",
+        expiresAt: "2030-01-01T00:02:00.000Z",
+        decidedAt: "2030-01-01T00:00:00.000Z",
+        decisionChannel: "web"
+      };
     });
     await expect(completed.service.refreshDecisionForSend({
       ...approvalDeliveryFixture(),

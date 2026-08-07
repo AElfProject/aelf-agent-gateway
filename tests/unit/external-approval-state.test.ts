@@ -121,23 +121,67 @@ describe("external approval orchestration policy", () => {
   it.each([
     ["pending", "PENDING"],
     ["approved", "APPROVED"],
-    ["rejected", "REJECTED"],
-    ["expired", "EXPIRED"]
+    ["rejected", "REJECTED"]
   ] as const)("maps Nyx %s without a local fallback", (status, expected) => {
     expect(resolveNyxTerminalDecision({
       status,
       now: "2030-01-01T00:00:00.000Z",
       localExpiresAt: "2030-01-01T00:01:00.000Z",
-      externalExpiresAt: "2030-01-01T00:02:00.000Z"
+      externalExpiresAt: "2030-01-01T00:02:00.000Z",
+      decidedAt: status === "pending" ? null : "2029-12-31T23:59:59.000Z",
+      expiryGraceMs: 120_000
     })).toBe(expected);
   });
 
-  it("expires an apparently approved request at the effective expiry boundary", () => {
+  it("keeps expired evidence provisional inside the bounded grace window", () => {
+    expect(resolveNyxTerminalDecision({
+      status: "expired",
+      now: "2030-01-01T00:02:30.000Z",
+      localExpiresAt: "2030-01-01T00:05:00.000Z",
+      externalExpiresAt: "2030-01-01T00:02:00.000Z",
+      decidedAt: null,
+      expiryGraceMs: 120_000
+    })).toBe("PENDING");
+  });
+
+  it("accepts a delayed approved status only when the decision preceded expiry", () => {
     expect(resolveNyxTerminalDecision({
       status: "approved",
-      now: "2030-01-01T00:01:00.000Z",
-      localExpiresAt: "2030-01-01T00:01:00.000Z",
-      externalExpiresAt: "2030-01-01T00:02:00.000Z"
+      now: "2030-01-01T00:02:30.000Z",
+      localExpiresAt: "2030-01-01T00:05:00.000Z",
+      externalExpiresAt: "2030-01-01T00:02:00.000Z",
+      decidedAt: "2030-01-01T00:01:59.000Z",
+      expiryGraceMs: 120_000
+    })).toBe("APPROVED");
+    expect(resolveNyxTerminalDecision({
+      status: "approved",
+      now: "2030-01-01T00:02:30.000Z",
+      localExpiresAt: "2030-01-01T00:05:00.000Z",
+      externalExpiresAt: "2030-01-01T00:02:00.000Z",
+      decidedAt: "2030-01-01T00:02:01.000Z",
+      expiryGraceMs: 120_000
+    })).toBe("EXPIRED");
+  });
+
+  it("keeps the effective expiry boundary exclusive for delayed decisions", () => {
+    expect(resolveNyxTerminalDecision({
+      status: "approved",
+      now: "2030-01-01T00:02:30.000Z",
+      localExpiresAt: "2030-01-01T00:05:00.000Z",
+      externalExpiresAt: "2030-01-01T00:02:00.000Z",
+      decidedAt: "2030-01-01T00:02:00.000Z",
+      expiryGraceMs: 120_000
+    })).toBe("EXPIRED");
+  });
+
+  it("expires once the bounded grace window closes", () => {
+    expect(resolveNyxTerminalDecision({
+      status: "approved",
+      now: "2030-01-01T00:04:00.000Z",
+      localExpiresAt: "2030-01-01T00:05:00.000Z",
+      externalExpiresAt: "2030-01-01T00:02:00.000Z",
+      decidedAt: "2030-01-01T00:01:59.000Z",
+      expiryGraceMs: 120_000
     })).toBe("EXPIRED");
   });
 

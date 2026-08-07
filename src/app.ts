@@ -1444,7 +1444,8 @@ function createConfiguredApprovalRuntime(
       providerTimeoutMs: input.config.timeoutMs,
       circuitFailureThreshold: input.config.circuitFailureThreshold,
       circuitOpenDurationMs: input.config.circuitOpenMs,
-      sendRefreshLeaseMs: input.config.timeoutMs + 1_000
+      sendRefreshLeaseMs: input.config.timeoutMs + 1_000,
+      expiryGraceMs: input.config.expiryGraceMs ?? 120_000
     }
   });
   const deliveryService = observeApprovalDeliveryService(coreDeliveryService, input);

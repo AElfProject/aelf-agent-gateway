@@ -1,4 +1,8 @@
-import type { NyxApprovalRequestSnapshot, NyxApprovalStatus } from "../adapters/nyxid-approval-client.js";
+import type {
+  NyxApprovalDecisionSnapshot,
+  NyxApprovalRequestSnapshot,
+  NyxApprovalStatus
+} from "../adapters/nyxid-approval-client.js";
 import type { NyxApprovalSession } from "../adapters/nyxid-approval-session.js";
 import { ProviderCircuitBreaker } from "../adapters/provider-circuit-breaker.js";
 import type { ExternalApprovalDeliveryRepository } from "../db/repositories/external-approval-delivery-repository.js";
@@ -89,6 +93,7 @@ export interface ApprovalDeliveryServiceConfig {
   readonly circuitFailureThreshold?: number;
   readonly circuitOpenDurationMs?: number;
   readonly sendRefreshLeaseMs?: number;
+  readonly expiryGraceMs?: number;
 }
 
 export interface ApprovalDeliveryServiceOptions {
@@ -151,12 +156,13 @@ export class ApprovalDeliveryService {
       status: "pending",
       now,
       localExpiresAt: delivery.localExpiresAt,
-      externalExpiresAt: delivery.externalExpiresAt
+      externalExpiresAt: delivery.externalExpiresAt,
+      expiryGraceMs: this.expiryGraceMs()
     }) === "EXPIRED") {
       return await this.applyTerminalDecision(delivery, "EXPIRED", now);
     }
 
-    let status: Readonly<{ status: NyxApprovalStatus; expiresAt: string }>;
+    let status: NyxApprovalDecisionSnapshot;
     try {
       status = await this.executeProvider("nyxid-approval-status", async () =>
         await this.options.session.getApprovalStatus(delivery.ownerNyxUserId, delivery.nyxRequestId ?? "")
@@ -180,16 +186,24 @@ export class ApprovalDeliveryService {
     if (status.expiresAt !== delivery.externalExpiresAt) {
       return await this.scheduleDecisionRetry(delivery, completedAt, "NYX_STATUS_MISMATCH");
     }
+    if (!hasValidTerminalEvidence(status)) {
+      return await this.scheduleDecisionRetry(delivery, completedAt, "NYX_STATUS_MALFORMED");
+    }
     const decision = resolveNyxTerminalDecision({
       status: status.status,
       now: completedAt,
       localExpiresAt: delivery.localExpiresAt,
-      externalExpiresAt: delivery.externalExpiresAt
+      externalExpiresAt: delivery.externalExpiresAt,
+      decidedAt: status.decidedAt,
+      expiryGraceMs: this.expiryGraceMs()
     });
     if (decision === "PENDING") {
-      return await this.scheduleDecisionRetry(delivery, completedAt, "NYX_DECISION_PENDING");
+      const errorCode = status.status === "expired" || this.isInsideExpiryGrace(delivery, completedAt)
+        ? "NYX_EXPIRY_GRACE"
+        : "NYX_DECISION_PENDING";
+      return await this.scheduleDecisionRetry(delivery, completedAt, errorCode);
     }
-    return await this.applyTerminalDecision(delivery, decision, completedAt);
+    return await this.applyTerminalDecision(delivery, decision, completedAt, status);
   }
 
   async refreshDecisionForSend(delivery: ExternalApprovalDelivery): Promise<ApprovalCoordinatorOutcome> {
@@ -228,7 +242,7 @@ export class ApprovalDeliveryService {
     if (this.isEffectivelyExpired(delivery, now)) {
       return { outcome: "EXPIRED" };
     }
-    let status: Readonly<{ status: NyxApprovalStatus; expiresAt: string }>;
+    let status: NyxApprovalDecisionSnapshot;
     try {
       status = await this.executeProvider("nyxid-approval-status", async () =>
         await this.options.session.getApprovalStatus(delivery.ownerNyxUserId, delivery.nyxRequestId ?? "")
@@ -247,11 +261,16 @@ export class ApprovalDeliveryService {
     if (!recoveryStatuses.includes(status.status) || status.expiresAt !== delivery.externalExpiresAt) {
       return { outcome: "FAILED_TERMINAL", errorCode: "NYX_STATUS_MISMATCH" };
     }
+    if (!hasValidTerminalEvidence(status)) {
+      return { outcome: "FAILED_TERMINAL", errorCode: "NYX_STATUS_MALFORMED" };
+    }
     const decision = resolveNyxTerminalDecision({
       status: status.status,
       now: completedAt,
       localExpiresAt: delivery.localExpiresAt,
-      externalExpiresAt: delivery.externalExpiresAt
+      externalExpiresAt: delivery.externalExpiresAt,
+      decidedAt: status.decidedAt,
+      expiryGraceMs: this.expiryGraceMs()
     });
     if (decision === "EXPIRED") {
       return { outcome: "EXPIRED" };
@@ -265,7 +284,8 @@ export class ApprovalDeliveryService {
   private async applyTerminalDecision(
     delivery: ExternalApprovalDelivery,
     decision: "APPROVED" | "REJECTED" | "EXPIRED",
-    now: string
+    now: string,
+    status?: NyxApprovalDecisionSnapshot
   ): Promise<ApprovalCoordinatorOutcome> {
     if (delivery.nyxRequestId === null) {
       return { outcome: "SKIPPED" };
@@ -275,9 +295,9 @@ export class ApprovalDeliveryService {
       ownerNyxUserId: delivery.ownerNyxUserId,
       deliveryId: delivery.id,
       decision,
-      decidedAt: now,
+      decidedAt: decision === "EXPIRED" ? now : requireTerminalDecidedAt(status),
       checkedAt: now,
-      decisionChannel: "unknown",
+      decisionChannel: decision === "EXPIRED" ? "unknown" : requireTerminalDecisionChannel(status),
       leaseOwner: this.options.leaseOwner,
       leaseVersion: delivery.leaseVersion,
       nyxRequestId: delivery.nyxRequestId,
@@ -494,8 +514,25 @@ export class ApprovalDeliveryService {
       status: "pending",
       now,
       localExpiresAt: delivery.localExpiresAt,
-      externalExpiresAt: delivery.externalExpiresAt
+      externalExpiresAt: delivery.externalExpiresAt,
+      expiryGraceMs: this.expiryGraceMs()
     }) === "EXPIRED";
+  }
+
+  private isInsideExpiryGrace(delivery: ExternalApprovalDelivery, now: string): boolean {
+    if (delivery.externalExpiresAt === null) {
+      return false;
+    }
+    const nowMs = requireTimestamp(now);
+    const localExpiry = requireTimestamp(delivery.localExpiresAt);
+    const externalExpiry = requireTimestamp(delivery.externalExpiresAt);
+    return externalExpiry <= localExpiry &&
+      nowMs >= externalExpiry &&
+      nowMs < Math.min(localExpiry, externalExpiry + this.expiryGraceMs());
+  }
+
+  private expiryGraceMs(): number {
+    return this.options.config.expiryGraceMs ?? 0;
   }
 
   private async executeProvider<T>(circuitKey: string, operation: () => Promise<T>): Promise<T> {
@@ -534,9 +571,46 @@ function assertServiceOptions(options: ApprovalDeliveryServiceOptions): void {
       options.config.sendRefreshLeaseMs < 1
     )) ||
     (options.config.sendRefreshLeaseMs ?? 10_000) <= (options.config.providerTimeoutMs ?? 5_000)
+    || (options.config.expiryGraceMs !== undefined && (
+      !Number.isSafeInteger(options.config.expiryGraceMs) ||
+      options.config.expiryGraceMs < 0 ||
+      options.config.expiryGraceMs > 300_000
+    ))
   ) {
     throw new Error("Approval delivery service configuration is invalid");
   }
+}
+
+function hasValidTerminalEvidence(status: NyxApprovalDecisionSnapshot): boolean {
+  if (status.status !== "approved" && status.status !== "rejected") {
+    return true;
+  }
+  return status.decidedAt !== null &&
+    !Number.isNaN(Date.parse(status.decidedAt)) &&
+    ["mobile", "web", "telegram", "unknown"].includes(status.decisionChannel);
+}
+
+function requireTerminalDecidedAt(status: NyxApprovalDecisionSnapshot | undefined): string {
+  if (
+    status === undefined ||
+    status.decidedAt === null ||
+    Number.isNaN(Date.parse(status.decidedAt))
+  ) {
+    throw new Error("Nyx terminal decision timestamp is required");
+  }
+  return status.decidedAt;
+}
+
+function requireTerminalDecisionChannel(
+  status: NyxApprovalDecisionSnapshot | undefined
+): "mobile" | "web" | "telegram" | "unknown" {
+  if (
+    status === undefined ||
+    !["mobile", "web", "telegram", "unknown"].includes(status.decisionChannel)
+  ) {
+    throw new Error("Nyx terminal decision channel is required");
+  }
+  return status.decisionChannel;
 }
 
 function isRecoveryMatch(

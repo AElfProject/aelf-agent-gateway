@@ -181,7 +181,12 @@ describe("Awaken prepare/send HTTP boundary", () => {
     const session = {
       getApprovalStatus: vi.fn(async () => {
         events.push("refresh");
-        return { status: "approved" as const, expiresAt: body.expiresAt };
+        return {
+          status: "approved" as const,
+          expiresAt: body.expiresAt,
+          decidedAt: new Date(Date.parse(body.expiresAt) - 1_000).toISOString(),
+          decisionChannel: "web" as const
+        };
       })
     } as unknown as NyxApprovalSession;
     const decisionRefresher = new ApprovalDeliveryService({

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { DataType, newDb } from "pg-mem";
 import { describe, expect, it } from "vitest";
+import type { NyxApprovalSession } from "../../src/adapters/nyxid-approval-session.js";
 import {
   closeDatabaseClient,
   createDatabaseClient,
@@ -26,6 +27,7 @@ import {
   type PostgresQueryClient,
   type PostgresQueryResult
 } from "../../src/db/postgres-client.js";
+import { ApprovalDeliveryService } from "../../src/services/approval-delivery-service.js";
 
 const requirePostgres = process.env.GATEWAY_REQUIRE_POSTGRES_TESTS === "true";
 const testRealPostgres = requirePostgres ? it : it.skip;
@@ -155,6 +157,133 @@ describe("Postgres external approval delivery parity", () => {
     } finally {
       const cleanupClient = resources.clients[0];
       if (cleanupClient) await cleanupPostgresRows(cleanupClient, `${ownerPrefix}%`);
+      await closePostgresTestResources(resources);
+    }
+  });
+
+  testRealPostgres("accepts an in-window Nyx approval after an expired-status grace race", async () => {
+    const resources = await openPostgresTestResources(1);
+    const client = resources.clients[0];
+    const bundle = resources.bundles[0];
+    if (!client || !bundle) throw new Error("Postgres expiry-grace resources were not created");
+    const suffix = `expiry_grace_${crypto.randomUUID().replaceAll("-", "")}`;
+    const externalExpiresAt = "2030-01-01T00:02:00.000Z";
+    let nowMs = Date.parse("2030-01-01T00:02:30.000Z");
+    let providerCallCount = 0;
+    const session = {
+      createApproval: async () => { throw new Error("Unexpected approval creation"); },
+      listApprovalRequests: async () => [],
+      getApprovalStatus: async () => {
+        providerCallCount += 1;
+        if (providerCallCount === 1) {
+          return {
+            status: "expired" as const,
+            expiresAt: externalExpiresAt,
+            decidedAt: null,
+            decisionChannel: "unknown" as const
+          };
+        }
+        if (providerCallCount === 2) {
+          return {
+            status: "approved" as const,
+            expiresAt: externalExpiresAt,
+            decidedAt: "2030-01-01T00:01:59.000Z",
+            decisionChannel: "web" as const
+          };
+        }
+        throw new Error("Unexpected approval status poll");
+      }
+    } as unknown as NyxApprovalSession;
+    const service = new ApprovalDeliveryService({
+      repository: bundle.externalApprovalDeliveryRepository,
+      unitOfWork: bundle.unitOfWork,
+      session,
+      leaseOwner: "postgres-expiry-grace-worker",
+      now: () => nowMs,
+      jitter: () => 0,
+      config: {
+        baseRetryDelayMs: 1_000,
+        maxRetryDelayMs: 8_000,
+        recoveryPages: 2,
+        recoveryPageSize: 10,
+        expiryGraceMs: 120_000
+      }
+    });
+    const readState = async () => await client.query<{
+      deliveryDecision: string;
+      deliveryChannel: string;
+      deliveryDecidedAt: string | null;
+      lastErrorCode: string | null;
+      approvalStatus: string;
+      intentStatus: string;
+      dispatchCount: number;
+    }>(
+      `SELECT delivery.external_decision AS "deliveryDecision",
+              delivery.external_decision_channel AS "deliveryChannel",
+              delivery.external_decided_at AS "deliveryDecidedAt",
+              delivery.last_error_code AS "lastErrorCode",
+              approval.status AS "approvalStatus",
+              intent.status AS "intentStatus",
+              (SELECT COUNT(*)::integer FROM tx_dispatches dispatch
+                WHERE dispatch.prepare_id = intent.id) AS "dispatchCount"
+         FROM external_approval_deliveries delivery
+         JOIN approval_events approval ON approval.id = delivery.approval_id
+         JOIN tx_intents intent ON intent.id = delivery.tx_intent_id
+        WHERE delivery.id = $1`,
+      [`postgres-delivery-${suffix}`]
+    );
+
+    try {
+      const staged = await stagePostgresDecision(bundle, suffix, externalExpiresAt, {
+        localExpiresAt: "2030-01-01T00:05:00.000Z"
+      });
+      const firstClaim = await bundle.externalApprovalDeliveryRepository.claimDecision({
+        ownerNyxUserId: staged.input.intent.ownerNyxUserId,
+        deliveryId: staged.delivery.id,
+        leaseOwner: "postgres-expiry-grace-worker",
+        leaseExpiresAt: "2030-01-01T00:02:45.000Z",
+        now: "2030-01-01T00:02:30.000Z"
+      });
+      if (firstClaim.outcome !== "CLAIMED") throw new Error("Postgres grace poll claim did not win");
+      await expect(service.processClaimedDecision(firstClaim.delivery)).resolves.toEqual({
+        outcome: "RETRY_SCHEDULED",
+        errorCode: "NYX_EXPIRY_GRACE"
+      });
+      expect((await readState()).rows).toEqual([{
+        deliveryDecision: "PENDING",
+        deliveryChannel: "unknown",
+        deliveryDecidedAt: null,
+        lastErrorCode: "NYX_EXPIRY_GRACE",
+        approvalStatus: "PENDING",
+        intentStatus: "PENDING_APPROVAL",
+        dispatchCount: 0
+      }]);
+
+      nowMs = Date.parse("2030-01-01T00:02:40.000Z");
+      const secondClaim = await bundle.externalApprovalDeliveryRepository.claimDecision({
+        ownerNyxUserId: staged.input.intent.ownerNyxUserId,
+        deliveryId: staged.delivery.id,
+        leaseOwner: "postgres-expiry-grace-worker",
+        leaseExpiresAt: "2030-01-01T00:02:55.000Z",
+        now: "2030-01-01T00:02:40.000Z"
+      });
+      if (secondClaim.outcome !== "CLAIMED") throw new Error("Postgres delayed approval claim did not win");
+      await expect(service.processClaimedDecision(secondClaim.delivery)).resolves.toEqual({
+        outcome: "APPROVED"
+      });
+      expect((await readState()).rows).toEqual([{
+        deliveryDecision: "APPROVED",
+        deliveryChannel: "web",
+        deliveryDecidedAt: "2030-01-01T00:01:59.000Z",
+        lastErrorCode: null,
+        approvalStatus: "APPROVED",
+        intentStatus: "APPROVED",
+        dispatchCount: 0
+      }]);
+      expect(providerCallCount).toBe(2);
+    } finally {
+      service.dispose();
+      await cleanupPostgresRows(client, `postgres-owner-${suffix}`);
       await closePostgresTestResources(resources);
     }
   });

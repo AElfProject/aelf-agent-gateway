@@ -123,6 +123,8 @@ Nyx-bound write 的顺序固定为：
 3. Agent 只能把最初的 `{prepareId}` 发送到原 `*/send`。Gateway 在 dispatch claim 前刷新决定，随后仍由本地 signer 签名并由 Gateway 广播。
 4. 对同一 `prepareId` 重试不会产生第二次签名/广播；在途请求可返回 `202 SEND_IN_PROGRESS`。
 
+Nyx 状态传播可能在 external expiry 附近短暂返回 `expired` 后再收敛到用户已做出的决定。Gateway 通过 `NYXID_APPROVAL_EXPIRY_GRACE_MS`（默认 `120000`，范围 `0..300000`）延迟提交外部 expiry：grace 期间保持不可发送并继续轮询；只有带合法 `decided_at` 且决定时间严格早于 local/external effective expiry 的 `approved` 或 `rejected` 才会被接受。grace 不延长授权，也不能越过 local expiry；设为 `0` 可恢复即时 expiry 行为。
+
 `GET /approvals/{approvalId}` 保留原 required fields，并可选返回 `provider`、`deliveryStatus`、`externalExpiresAt` 与不含 credential/query/fragment 的安全 `approvalUrl`。`approvalUrl` 只有在安全 Web Console URL 已配置并通过校验时才出现；未配置时必须省略，不能由 client 猜测或拼接。`deliveryStatus` 只可能是 `QUEUED`、`CLAIMED`、`RETRY_WAIT`、`DELIVERED`、`AMBIGUOUS` 或 `FAILED_TERMINAL`；不会返回 external request ID、owner/session ID、token metadata、raw projection arguments 或 provider payload。
 
 Live candidate 验收曾发现 production composition 遗漏上述 external-delivery projection；approved remediation 已通过 black-box `buildApp` regression 与独立 deletion test 修复。该 closure 是 automated evidence，不代表 remediation revision 已完成 live GET；当前也没有配置 Nyx Web Console URL 的 live 证据。

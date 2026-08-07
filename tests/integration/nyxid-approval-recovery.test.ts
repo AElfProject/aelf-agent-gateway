@@ -199,7 +199,10 @@ describe("NyxID uncertain approval recovery", () => {
           return { id: "nyx-persisted", status: "pending", expiresAt: "2030-01-01T00:02:00.000Z" };
         },
         getApprovalStatus: async () => ({
-          status: "pending", expiresAt: "2030-01-01T00:02:00.000Z"
+          status: "pending",
+          expiresAt: "2030-01-01T00:02:00.000Z",
+          decidedAt: null,
+          decisionChannel: "unknown"
         })
       });
       const first = durableWorker(bundle, session, "persist-worker-a", () => nowMs, async (point) => {
@@ -230,7 +233,10 @@ describe("NyxID uncertain approval recovery", () => {
         await persistNyxCorrelation(bundle, delivery, "nyx-terminal");
         const session = durableSession({
           getApprovalStatus: async () => ({
-            status: "approved", expiresAt: "2030-01-01T00:02:00.000Z"
+            status: "approved",
+            expiresAt: "2030-01-01T00:02:00.000Z",
+            decidedAt: "2030-01-01T00:00:01.000Z",
+            decisionChannel: "web"
           })
         });
         const first = durableWorker(bundle, session, "terminal-worker-a", () => nowMs, async (point) => {
@@ -264,7 +270,12 @@ describe("NyxID uncertain approval recovery", () => {
       const session = durableSession({
         getApprovalStatus: async () => {
           statusCalls += 1;
-          return { status: "approved", expiresAt: "2030-01-01T00:02:00.000Z" };
+          return {
+            status: "approved",
+            expiresAt: "2030-01-01T00:02:00.000Z",
+            decidedAt: "2030-01-01T00:00:01.000Z",
+            decisionChannel: "web"
+          };
         }
       });
       const first = durableWorker(bundle, session, "commit-worker-a", () => nowMs, async (point) => {

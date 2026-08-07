@@ -81,8 +81,7 @@ describe("NyxID approval delivery service", () => {
 
   it.each([
     ["approved", "APPROVED"],
-    ["rejected", "REJECTED"],
-    ["expired", "EXPIRED"]
+    ["rejected", "REJECTED"]
   ] as const)("maps verified %s status through the atomic UoW", async (status, decision) => {
     const delivery = deliveryFixture({
       status: "DELIVERED",
@@ -96,7 +95,9 @@ describe("NyxID approval delivery service", () => {
     const { service, session, unitOfWork } = serviceFixture();
     vi.mocked(session.getApprovalStatus).mockResolvedValue({
       status,
-      expiresAt: "2030-01-01T00:02:00.000Z"
+      expiresAt: "2030-01-01T00:02:00.000Z",
+      decidedAt: "2029-12-31T23:59:59.000Z",
+      decisionChannel: "web"
     });
 
     await expect(service.processClaimedDecision(delivery)).resolves.toEqual({ outcome: decision });
@@ -104,9 +105,9 @@ describe("NyxID approval delivery service", () => {
       ownerNyxUserId: delivery.ownerNyxUserId,
       deliveryId: delivery.id,
       decision,
-      decidedAt: "2030-01-01T00:00:00.000Z",
+      decidedAt: "2029-12-31T23:59:59.000Z",
       checkedAt: "2030-01-01T00:00:00.000Z",
-      decisionChannel: "unknown",
+      decisionChannel: "web",
       leaseOwner: "worker-a",
       leaseVersion: 2,
       nyxRequestId: "nyx-request-1",
@@ -115,6 +116,53 @@ describe("NyxID approval delivery service", () => {
       toolName: delivery.toolName,
       toolCallId: delivery.toolCallId
     });
+  });
+
+  it("retries a transient expired status and accepts the delayed in-window approval", async () => {
+    let nowMs = Date.parse("2030-01-01T00:02:30.000Z");
+    const delivery = deliveryFixture({
+      status: "DELIVERED",
+      nyxRequestId: "nyx-delayed-approval",
+      localExpiresAt: "2030-01-01T00:05:00.000Z",
+      externalExpiresAt: "2030-01-01T00:02:00.000Z",
+      leaseOwner: "worker-a",
+      leaseExpiresAt: "2030-01-01T00:03:00.000Z",
+      leaseVersion: 2,
+      attemptCount: 2
+    });
+    const fixture = serviceFixture({ now: () => nowMs });
+    vi.mocked(fixture.session.getApprovalStatus)
+      .mockResolvedValueOnce({
+        status: "expired",
+        expiresAt: "2030-01-01T00:02:00.000Z",
+        decidedAt: null,
+        decisionChannel: "unknown"
+      })
+      .mockResolvedValueOnce({
+        status: "approved",
+        expiresAt: "2030-01-01T00:02:00.000Z",
+        decidedAt: "2030-01-01T00:01:59.000Z",
+        decisionChannel: "web"
+      });
+
+    await expect(fixture.service.processClaimedDecision(delivery)).resolves.toEqual({
+      outcome: "RETRY_SCHEDULED",
+      errorCode: "NYX_EXPIRY_GRACE"
+    });
+    expect(fixture.unitOfWork.applyExternalDecision).not.toHaveBeenCalled();
+
+    nowMs = Date.parse("2030-01-01T00:02:40.000Z");
+    await expect(fixture.service.processClaimedDecision(delivery)).resolves.toEqual({
+      outcome: "APPROVED"
+    });
+    expect(fixture.unitOfWork.applyExternalDecision).toHaveBeenCalledWith(
+      expect.objectContaining({
+        decision: "APPROVED",
+        decidedAt: "2030-01-01T00:01:59.000Z",
+        checkedAt: "2030-01-01T00:02:40.000Z",
+        decisionChannel: "web"
+      })
+    );
   });
 
   it("forces a send-time decision claim despite background backoff before reading Nyx status", async () => {
@@ -135,7 +183,9 @@ describe("NyxID approval delivery service", () => {
     vi.mocked(repository.claimDecisionForSend).mockResolvedValue({ outcome: "CLAIMED", delivery: claimed });
     vi.mocked(session.getApprovalStatus).mockResolvedValue({
       status: "approved",
-      expiresAt: "2030-01-01T00:02:00.000Z"
+      expiresAt: "2030-01-01T00:02:00.000Z",
+      decidedAt: "2029-12-31T23:59:59.000Z",
+      decisionChannel: "web"
     });
 
     await expect(service.refreshDecisionForSend(delivery)).resolves.toEqual({ outcome: "APPROVED" });
@@ -164,7 +214,9 @@ describe("NyxID approval delivery service", () => {
     const { service, repository, session, unitOfWork } = serviceFixture();
     vi.mocked(session.getApprovalStatus).mockResolvedValue({
       status: "approved",
-      expiresAt: "2030-01-01T00:02:00.000Z"
+      expiresAt: "2030-01-01T00:02:00.000Z",
+      decidedAt: "2029-12-31T23:59:59.000Z",
+      decisionChannel: "unknown"
     });
 
     await expect(service.refreshDecisionForSend(delivery)).resolves.toEqual({ outcome: "APPROVED" });
@@ -184,7 +236,9 @@ describe("NyxID approval delivery service", () => {
     const { service, session, unitOfWork } = serviceFixture();
     vi.mocked(session.getApprovalStatus).mockResolvedValue({
       status: "rejected",
-      expiresAt: "2030-01-01T00:02:00.000Z"
+      expiresAt: "2030-01-01T00:02:00.000Z",
+      decidedAt: "2029-12-31T23:59:59.000Z",
+      decisionChannel: "web"
     });
 
     await expect(service.refreshDecisionForSend(delivery)).resolves.toEqual({
@@ -194,16 +248,13 @@ describe("NyxID approval delivery service", () => {
     expect(unitOfWork.applyExternalDecision).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["local", "2030-01-01T00:00:01.000Z", "2030-01-01T00:02:00.000Z"],
-    ["external", "2030-01-01T00:02:00.000Z", "2030-01-01T00:00:01.000Z"]
-  ] as const)("uses provider completion time when a send refresh crosses %s expiry", async (_boundary, localExpiresAt, externalExpiresAt) => {
+  it("keeps the local expiry as a hard send boundary", async () => {
     let nowMs = Date.parse("2030-01-01T00:00:00.000Z");
     const delivery = deliveryFixture({
       status: "DELIVERED",
-      nyxRequestId: `nyx-cross-${_boundary}`,
-      localExpiresAt,
-      externalExpiresAt
+      nyxRequestId: "nyx-cross-local",
+      localExpiresAt: "2030-01-01T00:00:01.000Z",
+      externalExpiresAt: "2030-01-01T00:02:00.000Z"
     });
     const claimed = deliveryFixture({
       ...delivery,
@@ -215,7 +266,12 @@ describe("NyxID approval delivery service", () => {
     vi.mocked(fixture.repository.claimDecisionForSend).mockResolvedValue({ outcome: "CLAIMED", delivery: claimed });
     vi.mocked(fixture.session.getApprovalStatus).mockImplementation(async () => {
       nowMs = Date.parse("2030-01-01T00:00:01.500Z");
-      return { status: "approved", expiresAt: externalExpiresAt };
+      return {
+        status: "approved",
+        expiresAt: "2030-01-01T00:02:00.000Z",
+        decidedAt: "2030-01-01T00:00:00.500Z",
+        decisionChannel: "web"
+      };
     });
 
     await expect(fixture.service.refreshDecisionForSend(delivery)).resolves.toEqual({ outcome: "EXPIRED" });
@@ -223,6 +279,43 @@ describe("NyxID approval delivery service", () => {
       decision: "EXPIRED",
       decidedAt: "2030-01-01T00:00:01.500Z",
       checkedAt: "2030-01-01T00:00:01.500Z"
+    }));
+  });
+
+  it("accepts an in-window decision that propagates after the shorter external expiry", async () => {
+    let nowMs = Date.parse("2030-01-01T00:00:00.000Z");
+    const delivery = deliveryFixture({
+      status: "DELIVERED",
+      nyxRequestId: "nyx-cross-external",
+      localExpiresAt: "2030-01-01T00:02:00.000Z",
+      externalExpiresAt: "2030-01-01T00:00:01.000Z"
+    });
+    const claimed = deliveryFixture({
+      ...delivery,
+      leaseOwner: "worker-a",
+      leaseExpiresAt: "2030-01-01T00:00:10.000Z",
+      leaseVersion: 4
+    });
+    const fixture = serviceFixture({ now: () => nowMs });
+    vi.mocked(fixture.repository.claimDecisionForSend).mockResolvedValue({ outcome: "CLAIMED", delivery: claimed });
+    vi.mocked(fixture.session.getApprovalStatus).mockImplementation(async () => {
+      nowMs = Date.parse("2030-01-01T00:00:01.500Z");
+      return {
+        status: "approved",
+        expiresAt: "2030-01-01T00:00:01.000Z",
+        decidedAt: "2030-01-01T00:00:00.500Z",
+        decisionChannel: "web"
+      };
+    });
+
+    await expect(fixture.service.refreshDecisionForSend(delivery)).resolves.toEqual({
+      outcome: "APPROVED"
+    });
+    expect(fixture.unitOfWork.applyExternalDecision).toHaveBeenCalledWith(expect.objectContaining({
+      decision: "APPROVED",
+      decidedAt: "2030-01-01T00:00:00.500Z",
+      checkedAt: "2030-01-01T00:00:01.500Z",
+      decisionChannel: "web"
     }));
   });
 
@@ -254,7 +347,9 @@ describe("NyxID approval delivery service", () => {
     const pending = serviceFixture();
     vi.mocked(pending.session.getApprovalStatus).mockResolvedValue({
       status: "pending",
-      expiresAt: "2030-01-01T00:02:00.000Z"
+      expiresAt: "2030-01-01T00:02:00.000Z",
+      decidedAt: null,
+      decisionChannel: "unknown"
     });
     await expect(pending.service.processClaimedDecision(delivery)).resolves.toEqual({
       outcome: "RETRY_SCHEDULED",
@@ -314,7 +409,12 @@ describe("NyxID approval delivery service", () => {
     vi.mocked(fixture.session.getApprovalStatus)
       .mockRejectedValueOnce(new ApprovalProviderError("APPROVAL_OWNER_MISMATCH"))
       .mockRejectedValueOnce(new Error("transient transport failure"))
-      .mockResolvedValue({ status: "pending", expiresAt: "2030-01-01T00:02:00.000Z" });
+      .mockResolvedValue({
+        status: "pending",
+        expiresAt: "2030-01-01T00:02:00.000Z",
+        decidedAt: null,
+        decisionChannel: "unknown"
+      });
 
     await fixture.service.processClaimedDecision(delivery);
     expect(circuitBreaker.getState("nyxid-approval-status")).toBe("CLOSED");
@@ -684,7 +784,8 @@ function serviceFixture(overrides: Partial<ConstructorParameters<typeof Approval
       baseRetryDelayMs: 1_000,
       maxRetryDelayMs: 8_000,
       recoveryPages: 2,
-      recoveryPageSize: 10
+      recoveryPageSize: 10,
+      expiryGraceMs: 120_000
     },
     ...overrides
   });

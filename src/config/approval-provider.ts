@@ -12,6 +12,7 @@ export interface ApprovalProviderConfig {
   readonly recoveryPageLimit: number;
   readonly circuitFailureThreshold: number;
   readonly circuitOpenMs: number;
+  readonly expiryGraceMs?: number;
 }
 
 const defaultProfileLeaf = ".nyxid/profiles/aelf-gateway-approval";
@@ -21,7 +22,8 @@ const numericSettings = {
   pollBatchSize: { env: "NYXID_APPROVAL_POLL_BATCH_SIZE", fallback: 50, min: 1, max: 100 },
   recoveryPageLimit: { env: "NYXID_APPROVAL_RECOVERY_PAGE_LIMIT", fallback: 5, min: 1, max: 20 },
   circuitFailureThreshold: { env: "NYXID_APPROVAL_CIRCUIT_FAILURE_THRESHOLD", fallback: 5, min: 1, max: 50 },
-  circuitOpenMs: { env: "NYXID_APPROVAL_CIRCUIT_OPEN_MS", fallback: 30_000, min: 1_000, max: 300_000 }
+  circuitOpenMs: { env: "NYXID_APPROVAL_CIRCUIT_OPEN_MS", fallback: 30_000, min: 1_000, max: 300_000 },
+  expiryGraceMs: { env: "NYXID_APPROVAL_EXPIRY_GRACE_MS", fallback: 120_000, min: 0, max: 300_000 }
 } as const;
 
 const forbiddenSecretAliases = [
@@ -44,7 +46,8 @@ export function loadApprovalProviderConfig(
     pollBatchSize: readBoundedInteger(env, numericSettings.pollBatchSize),
     recoveryPageLimit: readBoundedInteger(env, numericSettings.recoveryPageLimit),
     circuitFailureThreshold: readBoundedInteger(env, numericSettings.circuitFailureThreshold),
-    circuitOpenMs: readBoundedInteger(env, numericSettings.circuitOpenMs)
+    circuitOpenMs: readBoundedInteger(env, numericSettings.circuitOpenMs),
+    expiryGraceMs: readBoundedInteger(env, numericSettings.expiryGraceMs)
   };
   const baseUrl = readBaseUrl(env.NYXID_APPROVAL_BASE_URL);
   return baseUrl === undefined ? config : { ...config, baseUrl };

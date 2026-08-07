@@ -236,7 +236,12 @@ describe("HTTP integration boundary: contract write prepare approval send", () =
     const session = {
       getApprovalStatus: vi.fn(async () => {
         events.push("refresh");
-        return { status: "approved" as const, expiresAt: "2030-01-01T00:05:00.000Z" };
+        return {
+          status: "approved" as const,
+          expiresAt: "2030-01-01T00:05:00.000Z",
+          decidedAt: "2030-01-01T00:04:59.000Z",
+          decisionChannel: "web" as const
+        };
       })
     } as unknown as NyxApprovalSession;
     const decisionRefresher = new ApprovalDeliveryService({

@@ -281,11 +281,14 @@ describe("HttpNyxApprovalClient pinned contract", () => {
   it.each(["pending", "approved", "rejected", "expired"] as const)(
     "accepts the pinned %s status from the human request-detail route",
     async (status) => {
+      const terminal = status === "approved" || status === "rejected";
       const { fetchFn, requests } = capturingFetch(() =>
         Response.json({
           id: "request%2Fopaque",
           status,
-          expires_at: "2031-01-01T00:00:00.000Z",
+          expires_at: "2031-01-01T00:00:00.000+00:00",
+          decided_at: terminal ? "2030-12-31T23:59:30.000+00:00" : null,
+          decision_channel: terminal ? "web" : null,
           tool_arguments: "must-not-cross-the-client",
           requester_label: "private-owner-label"
         })
@@ -294,12 +297,29 @@ describe("HttpNyxApprovalClient pinned contract", () => {
 
       await expect(client.getApprovalStatus(accessToken(), "request%2Fopaque")).resolves.toEqual({
         status,
-        expiresAt: "2031-01-01T00:00:00.000Z"
+        expiresAt: "2031-01-01T00:00:00.000Z",
+        decidedAt: terminal ? "2030-12-31T23:59:30.000Z" : null,
+        decisionChannel: terminal ? "web" : "unknown"
       });
       expect(requests[0]?.url).toBe(`${baseUrl}/api/v1/approvals/requests/request%252Fopaque`);
       expect(requests[0]?.url).not.toMatch(/[/]status$/u);
     }
   );
+
+  it.each([
+    { id: "request-1", status: "approved", expires_at: "2031-01-01T00:00:00.000Z" },
+    { id: "request-1", status: "approved", expires_at: "2031-01-01T00:00:00.000Z", decided_at: "not-a-date", decision_channel: "web" },
+    { id: "request-1", status: "approved", expires_at: "2031-01-01T00:00:00.000Z", decided_at: "2030-12-31T23:59:30.000Z", decision_channel: "push" }
+  ])("fails closed when terminal decision evidence is incomplete", async (payload) => {
+    const client = new HttpNyxApprovalClient({
+      baseUrl,
+      fetchFn: vi.fn(async () => Response.json(payload))
+    });
+
+    await expect(client.getApprovalStatus(accessToken(), "request-1")).rejects.toMatchObject({
+      code: "APPROVAL_PROVIDER_PROTOCOL_ERROR"
+    });
+  });
 
   it.each([
     [401, "APPROVAL_SESSION_REQUIRED", false],
