@@ -1,0 +1,198 @@
+{
+  "mission_slug": "12-live-transaction-acceptance-01KZAHY3",
+  "mission_number": "12",
+  "mission_type": "software-dev",
+  "overall_verdict": "pass",
+  "criteria": [
+    {
+      "criterion_id": "FR-001",
+      "description": "The controlled acceptance inventory covers every core, Awaken, DAO, NFT, and fungible-token lifecycle case with exactly one truthful terminal evidence status.",
+      "proof_type": "automated_test",
+      "evidence": "docs/live-transaction-evidence.json and docs/live-transaction-evidence.md contain the exact 14-case catalog; tests/unit/live-evidence-sanitizer.test.ts and tests/security/live-evidence-boundary.test.ts enforce completeness and status truthfulness.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "Two cases are PASS and twelve are BLOCKED_EXTERNAL with bounded prerequisites; no case is omitted or silently substituted."
+    },
+    {
+      "criterion_id": "FR-002",
+      "description": "Normal tDVV actions enforce the 2 ELF aggregate maximum-loss budget and the smaller per-case cap including confirmed fees.",
+      "proof_type": "automated_test",
+      "evidence": "src/domain/live-acceptance.ts, tests/unit/live-acceptance-budget.test.ts, tests/ops/live-acceptance-runner.test.ts, and docs/live-transaction-acceptance-report.md section 3.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "Confirmed normal exposure is 0.004175 ELF, composed of 0.001 ELF value and 0.003175 ELF fee, below the 0.01 ELF case cap and 2 ELF aggregate cap."
+    },
+    {
+      "criterion_id": "FR-003",
+      "description": "The Token lifecycle uses an independent quote-first cap and cannot purchase a SEED before complete explicit budget authorization.",
+      "proof_type": "automated_test",
+      "evidence": "src/adapters/token-budget-authorization-adapter.ts, src/services/token-lifecycle-service.ts, tests/unit/token-budget-authorization-adapter.test.ts, tests/integration/token-lifecycle-prepare-send.test.ts, and the TOKEN-01/TOKEN-02 evidence rows.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "The 2 ELF production SEED quote was verified read-only; MainChain funding, contracts, fee estimate, and reserve remain unavailable, so Token spend stayed zero."
+    },
+    {
+      "criterion_id": "FR-004",
+      "description": "Every write path preserves immutable preparation, same-owner approval, prepareId-only send, exactly-once dispatch, and result reconciliation boundaries.",
+      "proof_type": "automated_test",
+      "evidence": "src/services/token-lifecycle-service.ts, src/services/dispatch-service.ts, scripts/live-acceptance.ts, tests/integration/token-lifecycle-prepare-send.test.ts, tests/integration/token-dispatch-exactly-once.test.ts, and tests/failpoint/dispatch-crash-matrix.test.ts.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "CORE-01 used the Gateway prepare, internal LOCAL decision, prepare-reference send, signer, and broadcast path. The public node confirmed MINED; the separate Gateway public-node parser defect is disclosed in the live report."
+    },
+    {
+      "criterion_id": "FR-005",
+      "description": "Mobile approval delivery remains unused for this acceptance run without removing or weakening the approval boundary.",
+      "proof_type": "code_review",
+      "evidence": "docs/live-transaction-acceptance-report.md sections 2, 4, and 10 record one internal LOCAL audit decision, no Mobile request, and restored NyxID closeout; approval boundary tests remain in the approved implementation lane.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "The operator delegated local decisions for bounded cases; this changed interaction, not approval enforcement."
+    },
+    {
+      "criterion_id": "FR-006",
+      "description": "The Gateway exposes only curated bounded Token quote, SEED purchase, create, synchronization prerequisite, and initial issue actions with typed inputs.",
+      "proof_type": "automated_test",
+      "evidence": "contracts/token-lifecycle.openapi.yaml, src/routes/token-lifecycle.ts, src/schemas/token-lifecycle.ts, src/domain/token-operation.ts, tests/contract/token-lifecycle-openapi.test.ts, and tests/contract/nyxid-catalog.test.ts.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "Generic provider-native dispatch, raw transaction, mutable send, and signer surfaces remain absent from the exact 72-operation catalog."
+    },
+    {
+      "criterion_id": "FR-007",
+      "description": "AELF MainChain writes are restricted to explicit Token prerequisite and creation stages while ordinary live writes target tDVV.",
+      "proof_type": "automated_test",
+      "evidence": "src/config/domain-providers.ts, src/services/token-lifecycle-service.ts, tests/unit/domain-provider-config.test.ts, tests/integration/token-lifecycle-prepare-send.test.ts, and docs/live-transaction-evidence.json chainId fields.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "The only confirmed write is on tDVV. No AELF MainChain transaction was prepared or sent."
+    },
+    {
+      "criterion_id": "FR-008",
+      "description": "Allowance prerequisites are exact or capped, bind the reviewed spender, and remain separate durable effects.",
+      "proof_type": "automated_test",
+      "evidence": "src/domain/token-operation.ts, provider-worker/providers/domain-contract-planner.ts, tests/unit/token-operation-policy.test.ts, tests/provider-contract/token-worker-dispatch.test.ts, and tests/integration/token-lifecycle-prepare-send.test.ts.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "No allowance was needed or executed in the live window; the curated implementation rejects unlimited, mutable, or bundled allowance behavior."
+    },
+    {
+      "criterion_id": "FR-009",
+      "description": "Duplicate send returns the same durable outcome or an in-progress result and creates no duplicate on-chain business effect.",
+      "proof_type": "automated_test",
+      "evidence": "tests/integration/token-dispatch-exactly-once.test.ts, tests/integration/domain-dispatch-exactly-once.test.ts, tests/failpoint/dispatch-crash-matrix.test.ts, and docs/live-transaction-acceptance-report.md sections 3 and 4.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "The CORE-01 duplicate send returned the same public transaction reference; observed duplicate on-chain effects equal zero."
+    },
+    {
+      "criterion_id": "FR-010",
+      "description": "Unavailable endpoints, assets, authority, balances, fixtures, or stable quotes fail closed as BLOCKED_EXTERNAL without substituting an unrelated action.",
+      "proof_type": "automated_test",
+      "evidence": "scripts/live-acceptance.ts, tests/ops/live-acceptance-runner.test.ts, tests/ops/live-acceptance-production-composition.test.ts, docs/live-transaction-evidence.json, and docs/live-transaction-acceptance-report.md section 8.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "Twelve unavailable live cases stopped before prepare with their exact blocker; no account, contract, fixture, asset, or amount substitution occurred."
+    },
+    {
+      "criterion_id": "FR-011",
+      "description": "Every live-write PASS links to a confirmed public transaction while public evidence omits sensitive and machine-specific material.",
+      "proof_type": "automated_test",
+      "evidence": "docs/live-transaction-evidence.json, docs/live-transaction-evidence.md, docs/live-transaction-acceptance-report.md, tests/security/live-evidence-boundary.test.ts, tests/security/public-transaction-reference-secret-scan.test.ts, and pnpm secret:scan.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "CORE-01 links the canonical public txId confirmed MINED at block 332246938. TOKEN-01 is explicitly read-only and therefore has no transaction reference."
+    },
+    {
+      "criterion_id": "FR-012",
+      "description": "Bilingual README surfaces link the live evidence and define PASS, BLOCKED_EXTERNAL, and NOT_RUN precisely.",
+      "proof_type": "automated_test",
+      "evidence": "README.md, README_EN.md, docs/live-transaction-evidence.md, tests/contract/readme-api-sync.test.ts, and pnpm docs:api:check.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "The public documentation separates confirmed live results from blocked prerequisites and automated-only capability evidence."
+    },
+    {
+      "criterion_id": "FR-013",
+      "description": "The operator can stop new writes, reconcile in-flight work, and restore write-disabled NyxID configuration without deleting evidence.",
+      "proof_type": "automated_test",
+      "evidence": "scripts/live-acceptance.ts, tests/ops/live-acceptance-runner.test.ts, tests/ops/live-acceptance-production-composition.test.ts, and docs/live-transaction-acceptance-report.md section 10.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "Closeout verified global writes disabled, all domain flags false, NyxID restored, and zero in-flight or unknown dispatches while retaining the owner-only ledger."
+    },
+    {
+      "criterion_id": "FR-014",
+      "description": "Confirmed effects drive actual-spend accounting and are checked against per-case and aggregate budgets before another write may begin.",
+      "proof_type": "automated_test",
+      "evidence": "src/domain/transaction-effect.ts, src/domain/live-acceptance.ts, tests/unit/live-acceptance-budget.test.ts, tests/integration/transaction-result.test.ts, tests/ops/live-acceptance-runner.test.ts, and docs/live-transaction-acceptance-report.md section 3.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol",
+      "verified_at": "2026-08-07T11:39:20Z",
+      "notes": "The ledger recorded 417500 atomic units of confirmed normal exposure and zero reservations before the window closed."
+    }
+  ],
+  "negative_invariants": [
+    {
+      "invariant_id": "NFR-001",
+      "description": "No tested prepared action produces a duplicate on-chain business effect.",
+      "verification_method": "custom_command",
+      "verification_command": "MISSION_TEST_DIR=.worktrees/12-live-transaction-acceptance-01KZAHY3-lane-g; if [ ! -f \"$MISSION_TEST_DIR/tests/integration/token-dispatch-exactly-once.test.ts\" ]; then MISSION_TEST_DIR=.; fi; pnpm --dir \"$MISSION_TEST_DIR\" exec vitest run tests/integration/token-dispatch-exactly-once.test.ts tests/integration/domain-dispatch-exactly-once.test.ts",
+      "result": "confirmed_absent",
+      "evidence": "The approved-lane exactly-once suites passed 2 files and 24 tests; the controlled CORE-01 duplicate send returned the same durable transaction outcome with zero duplicate business effects."
+    },
+    {
+      "invariant_id": "NFR-002",
+      "description": "No secret, credential, key material, signed transaction, local path, or private identity enters tracked public evidence.",
+      "verification_method": "custom_command",
+      "verification_command": "pnpm secret:scan",
+      "result": "confirmed_absent",
+      "evidence": "The tracked-tree secret scanner completed with zero forbidden fields or secret-looking values."
+    },
+    {
+      "invariant_id": "NFR-003",
+      "description": "No listed case lacks status, execution time, revision, or bounded observation, and no live-write PASS lacks a transaction reference.",
+      "verification_method": "custom_command",
+      "verification_command": "node -e 'const fs=require(\"fs\");const d=JSON.parse(fs.readFileSync(\"docs/live-transaction-evidence.json\",\"utf8\"));if(d.cases.length!==14||!d.revision||d.cases.some(c=>!c.caseId||!c.executedAt||!c.chainId||!c.status||!c.observation||(c.status===\"PASS\"&&c.effectCount>0&&!c.transactionReference)))process.exit(1)'",
+      "result": "confirmed_absent",
+      "evidence": "The machine-readable projection has one revision and exactly 14 complete rows; the only live-write PASS includes its confirmed public transaction reference."
+    },
+    {
+      "invariant_id": "NFR-004",
+      "description": "No live write can begin with degraded readiness, multiple enabled write families, or an unknown prior transaction.",
+      "verification_method": "custom_command",
+      "verification_command": "MISSION_TEST_DIR=.worktrees/12-live-transaction-acceptance-01KZAHY3-lane-g; if [ ! -f \"$MISSION_TEST_DIR/tests/ops/live-acceptance-production-composition.test.ts\" ]; then MISSION_TEST_DIR=.; fi; pnpm --dir \"$MISSION_TEST_DIR\" exec vitest run tests/ops/live-acceptance-runner.test.ts tests/ops/live-acceptance-production-composition.test.ts tests/integration/write-mode-completeness.test.ts",
+      "result": "confirmed_absent",
+      "evidence": "The approved-lane live runner, production composition, and write-mode completeness suites passed 3 files and 123 tests."
+    },
+    {
+      "invariant_id": "NFR-005",
+      "description": "No evidence revision is accepted without the required release gates and sensitive-module thresholds.",
+      "verification_method": "custom_command",
+      "verification_command": "node -e 'const fs=require(\"fs\"),cp=require(\"child_process\");const r=fs.readFileSync(\"docs/live-transaction-acceptance-report.md\",\"utf8\");const revision=JSON.parse(fs.readFileSync(\"docs/live-transaction-evidence.json\",\"utf8\")).revision;if(!r.includes(\"All 22 required gates completed successfully\")||!r.includes(\"1,826 tests\")||!r.includes(revision))process.exit(1);cp.execFileSync(\"git\",[\"cat-file\",\"-e\",revision+\"^{commit}\"]);'",
+      "result": "confirmed_absent",
+      "evidence": "The public report records all 22 required gates passing on the exact evidence revision, and the referenced commit is present in the repository."
+    },
+    {
+      "invariant_id": "NFR-006",
+      "description": "No public evidence requires access to the operator machine or private Gateway database to understand the outcome.",
+      "verification_method": "custom_command",
+      "verification_command": "MISSION_TEST_DIR=.worktrees/12-live-transaction-acceptance-01KZAHY3-lane-g; if [ ! -f \"$MISSION_TEST_DIR/tests/security/live-evidence-boundary.test.ts\" ]; then MISSION_TEST_DIR=.; fi; pnpm --dir \"$MISSION_TEST_DIR\" exec vitest run tests/unit/live-evidence-sanitizer.test.ts tests/security/live-evidence-boundary.test.ts && pnpm secret:scan",
+      "result": "confirmed_absent",
+      "evidence": "The approved-lane sanitizer and public-boundary suites passed 2 files and 29 tests, followed by a tracked-tree secret scan with zero findings."
+    }
+  ]
+}
