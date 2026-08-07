@@ -961,11 +961,24 @@ async function calculateTransactionFee(
     method: "POST",
     params: { RawTransaction: rawTransaction }
   }));
-  if (value.Success !== true || !isRecord(value.TransactionFee)) {
+  if (
+    value.Success !== true ||
+    !isRecord(value.TransactionFee) ||
+    (value.ResourceFee !== undefined && !isRecord(value.ResourceFee))
+  ) {
     throw new WorkerRpcError("PROVIDER_ERROR", false);
   }
   const fee: Record<string, number> = {};
-  for (const [symbol, amount] of Object.entries(value.TransactionFee)) {
+  mergeFeeRecord(fee, value.TransactionFee);
+  if (isRecord(value.ResourceFee)) {
+    mergeFeeRecord(fee, value.ResourceFee);
+  }
+  return { fee };
+}
+
+function mergeFeeRecord(target: Record<string, number>, source: Record<string, unknown>): void {
+  for (const [rawSymbol, amount] of Object.entries(source)) {
+    const symbol = requirePublicText(rawSymbol, "fee symbol");
     const normalized = typeof amount === "string" ? Number(amount) : amount;
     if (
       typeof normalized !== "number" ||
@@ -974,9 +987,12 @@ async function calculateTransactionFee(
     ) {
       throw new WorkerRpcError("PROVIDER_ERROR", false);
     }
-    fee[requirePublicText(symbol, "fee symbol")] = normalized;
+    const aggregate = (target[symbol] ?? 0) + normalized;
+    if (!Number.isSafeInteger(aggregate)) {
+      throw new WorkerRpcError("PROVIDER_ERROR", false);
+    }
+    target[symbol] = aggregate;
   }
-  return { fee };
 }
 
 function parseNodeResponse(text: string): unknown {
@@ -1072,7 +1088,10 @@ function requireChainId(value: unknown): WorkerChainId {
 }
 
 function readFeeAmount(record: Record<string, unknown>, symbol: string): unknown {
-  return isRecord(record.fee) ? record.fee[symbol] ?? record.fee.ELF : undefined;
+  if (!isRecord(record.fee)) {
+    return undefined;
+  }
+  return record.fee[symbol] ?? record.fee.ELF ?? (Object.keys(record.fee).length === 0 ? 0 : undefined);
 }
 
 function formatAmount(rawAmount: string, decimals: number): string {

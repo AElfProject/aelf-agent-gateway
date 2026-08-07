@@ -320,6 +320,14 @@ describe("pinned Portkey EOA worker provider", () => {
       rawAmount: "100",
       decimals: 2
     });
+
+    sdk.feeOutput = { symbol: "ELF", fee: {}, decimals: 8 };
+    await expect(provider.estimateTransferFee({ symbol: "ELF" })).resolves.toEqual({
+      symbol: "ELF",
+      amount: "0",
+      rawAmount: "0",
+      decimals: 8
+    });
   });
 
   it("normalizes supported provider aliases and default metadata", async () => {
@@ -552,11 +560,27 @@ describe("pinned Portkey EOA worker provider", () => {
         data: [{ collection: "Forest", tokenId: "42", amountRaw: "1" }]
       });
 
+      node.feeResponse = {
+        Success: true,
+        TransactionFee: { ELF: 1_000_000 },
+        ResourceFee: { ELF: 250_000, READ: 10 }
+      };
       await expect(runtimeSdk.estimateTransferFee({
         ...transferPayload(),
         fromAddress: `ELF_${walletAddress}_AELF`,
         toAddress: `ELF_${walletAddress}_AELF`
-      })).resolves.toEqual({ fee: { ELF: 1_000_000 } });
+      })).resolves.toEqual({ fee: { ELF: 1_250_000, READ: 10 } });
+
+      node.feeResponse = {
+        Success: true,
+        TransactionFee: {},
+        ResourceFee: {}
+      };
+      await expect(runtimeSdk.estimateTransferFee({
+        ...transferPayload(),
+        fromAddress: `ELF_${walletAddress}_AELF`,
+        toAddress: `ELF_${walletAddress}_AELF`
+      })).resolves.toEqual({ fee: {} });
 
       const contractRequest: PrepareDispatchRequest = {
         dispatchRef: "dispatch_contract_write_sdk",
@@ -1059,6 +1083,7 @@ interface ControlledAElfRuntime {
 interface ControlledAelfNode {
   url: string;
   chainInfo: unknown[];
+  feeResponse: unknown;
   sendError: unknown;
   descriptorAddresses: string[];
   close(): Promise<void>;
@@ -1115,8 +1140,13 @@ async function startControlledAelfNode(
   descriptor: string,
   calculateTxId: (rawTransaction: string) => string
 ): Promise<ControlledAelfNode> {
-  const state: { chainInfo: unknown[]; sendError: unknown } = {
+  const state: { chainInfo: unknown[]; feeResponse: unknown; sendError: unknown } = {
     chainInfo: [],
+    feeResponse: {
+      Success: true,
+      TransactionFee: { ELF: 1_000_000 },
+      ResourceFee: {}
+    },
     sendError: undefined
   };
   const descriptorAddresses: string[] = [];
@@ -1171,10 +1201,7 @@ async function startControlledAelfNode(
       return;
     }
     if (url.pathname === "/api/blockChain/calculateTransactionFee") {
-      writeJson(response, 200, {
-        Success: true,
-        TransactionFee: { ELF: 1_000_000 }
-      });
+      writeJson(response, 200, state.feeResponse);
       return;
     }
     if (url.pathname === "/api/blockChain/sendTransaction") {
@@ -1200,6 +1227,12 @@ async function startControlledAelfNode(
     },
     set chainInfo(value: unknown[]) {
       state.chainInfo = value;
+    },
+    get feeResponse() {
+      return state.feeResponse;
+    },
+    set feeResponse(value: unknown) {
+      state.feeResponse = value;
     },
     get sendError() {
       return state.sendError;
