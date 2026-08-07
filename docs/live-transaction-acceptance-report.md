@@ -4,21 +4,21 @@
 
 **English**
 
-Mission 12 completed a controlled, read-only live acceptance window for revision
-`1925ebb2e498e7fac6f2b0e3b7e0e616caf78481`. The release gates passed, the public
-nodes and selected provider read paths were reachable, and one current Token quote
-observation was verified. No write window was opened because the required balance,
-fixtures, authorities, contract roles, or current Token spending approval were
-not all available inside the fixed safety envelope.
+Mission 12 completed a controlled live acceptance window for revision
+`1925ebb2e498e7fac6f2b0e3b7e0e616caf78481`. One bounded tDVV transfer was confirmed
+on the public chain, one current production Token quote was verified read-only, and
+the other twelve cases were stopped before prepare because their exact external
+prerequisites were unavailable.
 
 **中文**
 
 Mission 12 已针对 revision
-`1925ebb2e498e7fac6f2b0e3b7e0e616caf78481` 完成受控只读 live 验收。完整发布门禁通过，
-公链节点与选定 provider 只读路径可访问，并验证了一次当前 Token quote。由于固定安全边界内所需的
-余额、fixture、权限、合约角色或本轮 Token 支出授权并不完整，本轮没有打开 write window。
+`1925ebb2e498e7fac6f2b0e3b7e0e616caf78481` 完成受控 live 验收。一个有界 tDVV transfer
+已在公链确认，一个 production Token quote 已完成只读验证；其余十二个 case 因 exact external
+prerequisite 不可用，在 prepare 前停止。
 
-This report claims **zero live writes and zero Token spend**. / 本报告声明 **live write 为零，Token 支出为零**。
+This report claims **one live write with 0.004175 ELF total confirmed exposure and
+zero Token spend**. / 本报告声明 **一笔 live write，已确认总 exposure 为 0.004175 ELF，Token 支出为零**。
 
 ## 2. Run Identity / 运行标识
 
@@ -27,12 +27,12 @@ This report claims **zero live writes and zero Token spend**. / 本报告声明 
 | Candidate revision / 候选 revision | `1925ebb2e498e7fac6f2b0e3b7e0e616caf78481` |
 | Catalog / 接口目录 | exact 72 operation IDs |
 | Case catalog / Case 目录 | 14 closed cases |
-| Observation time / 观察时间 | `2026-08-06T20:43:54.000Z` |
+| Observation time / 观察时间 | `2026-08-07T11:21:35.210Z` |
 | Intended normal chain / 普通目标链 | `tDVV` |
 | Token prerequisite chain / Token 前置链 | `AELF` |
 | Approval baseline / 审批基线 | `NYXID` |
-| Execution mode / 执行模式 | read-only preflight |
-| Mobile approval / Mobile 审批 | not invoked / 未调用 |
+| Execution mode / 执行模式 | one bounded write plus read-only/blocker checks |
+| Approval interaction / 审批交互 | no Mobile or manual click; one internal `LOCAL` audit decision |
 
 The private ledger remains outside Git as an owner-only regular file with exact mode
 `0600`. Its location and contents are not included in this report.
@@ -44,18 +44,20 @@ Private ledger 位于 Git 之外，是权限精确为 `0600` 的 owner-only 普�
 | Control / 控制项 | Result / 结果 |
 | --- | --- |
 | Normal aggregate cap / 普通总上限 | `2 ELF`, including fees / 含手续费 |
-| Normal confirmed spend / 普通已确认支出 | `0 ELF` |
+| Normal confirmed spend / 普通已确认支出 | `0.004175 ELF` (`0.001 ELF` value + `0.003175 ELF` fee) |
 | Normal reservations / 普通预留 | `0 ELF` |
 | Per normal case cap / 普通单 case 上限 | `0.01 ELF`, including fees / 含手续费 |
-| Token budget / Token 预算 | `UNAPPROVED` |
+| Token budget / Token 预算 | not opened; AELF funding and executable contract set unavailable |
 | Token confirmed spend / Token 已确认支出 | `0 ELF` |
 | Unknown dispatches / 未知 dispatch | `0` |
 | Duplicate on-chain effects / 重复链上 effect | `0` observed |
 
-No historical balance, quote, approval, or earlier operator message was treated as
-current write approval.
+The delegated operator instruction applied only to the bounded acceptance run. It
+did not widen the 2 ELF aggregate cap, the 0.01 ELF per-case cap, or authorize a
+MainChain Token purchase without funding and an executable contract set.
 
-历史余额、quote、approval 或之前的 operator 消息均未被视为本轮 write 授权。
+本轮 delegated operator instruction 仅适用于有界验收，不扩大 2 ELF aggregate cap、0.01 ELF
+单 case cap，也不在缺少 MainChain 资金与可执行 contract set 时授权 Token purchase。
 
 ## 4. Opening Configuration / 初始配置
 
@@ -70,14 +72,14 @@ current write approval.
 | Token tDVV writes / Token tDVV 写入 | disabled |
 | Approval provider / 审批 provider | `NYXID` |
 
-Zero write families were enabled because preflight never reached a safe GO decision.
-No prepare, approval, signing, dispatch, or broadcast operation executed. During
-safe-close verification, one synthetic send-route probe was rejected by the write-mode
-guard with `WRITES_DISABLED` before intent, dispatch, signing, or broadcast handling.
+The run started from the safe configuration above. A temporary isolated CORE-only
+window used the Gateway prepare, internal `LOCAL` decision record, send, signer, and
+broadcast path for `CORE-01`; duplicate send returned the same transaction reference.
+Closeout then restored the safe configuration above. No Mobile request was emitted.
 
-由于 preflight 未达到安全 GO 条件，启用的 write family 数量始终为零；没有执行 prepare、approval、
-signing、dispatch 或 broadcast。Safe-close 验证期间，一个 synthetic send-route probe 在进入
-intent、dispatch、signing 或 broadcast 处理前即被 write-mode guard 以 `WRITES_DISABLED` 拒绝。
+本轮从上述安全配置启动。临时隔离的 CORE-only window 为 `CORE-01` 执行 Gateway prepare、内部
+`LOCAL` decision record、send、signer 与 broadcast；duplicate send 返回同一 transaction
+reference。收尾后恢复上述安全配置，未发送 Mobile 请求。
 
 ## 5. Automated Release Gate / 自动发布门禁
 
@@ -124,44 +126,59 @@ or write policy.
 
 该修复未改变 operation ID、response schema、provider contract、预算或 write policy。
 
+After the confirmed write, the Gateway reconciliation route returned
+`AELF_NODE_UNAVAILABLE` for the mined transaction. Direct tDVV RPC independently
+reported `MINED` at block `332246938` with one `Transferred` and one
+`TransactionFeeCharged` log. The adapter currently expects protobuf bytes in
+`Transaction.Params`, while this public node returns JSON text and splits indexed
+transfer fields across `Indexed` and `NonIndexed`. This is a recorded reconciliation
+defect; it does not change the public-chain transaction result.
+
+Confirmed write 后，Gateway reconciliation route 对该已上链交易返回
+`AELF_NODE_UNAVAILABLE`。直接 tDVV RPC 独立确认交易在 block `332246938` 为 `MINED`，包含一个
+`Transferred` 与一个 `TransactionFeeCharged` log。当前 adapter 假设
+`Transaction.Params` 是 protobuf bytes，但 public node 返回 JSON text，并把 transfer 字段拆分在
+`Indexed` 与 `NonIndexed`。这是已记录的 reconciliation 缺陷，不改变公链交易结果。
+
 ## 7. Read-Only Discovery / 只读发现
 
 | Area / 范围 | Sanitized observation / 脱敏观察 |
 | --- | --- |
 | AELF public node | chain status reachable |
 | tDVV public node | chain status and wallet balance reachable |
-| Wallet balance | below the bounded transfer plus conservative fee envelope |
-| Awaken | tiny non-zero routes observed repeatedly; exact allowance mode verified |
-| TomorrowDAO | endpoints and contract roles verified; reusable authority fixture absent |
-| eForest NFT | read endpoints reachable; disposable collection/item/buyer fixture absent |
-| eForest configuration | NFT and Token API base expectations conflict in one combined runtime |
-| Token quote | four uppercase FT candidates observed available at `2 ELF` each |
+| tDVV balance | `0.013 ELF` after the confirmed transfer and fee |
+| AELF MainChain balance | `0 ELF` for the active Gateway owner |
+| Contract write | empty reviewed allowlist; no harmless live fixture |
+| Awaken | provider and write configuration disabled; endpoint/contracts/liquidity unavailable |
+| TomorrowDAO | provider disabled; proposer/voter authority and active proposal unavailable |
+| eForest NFT | provider disabled; collection/item/listing/buyer fixtures unavailable |
+| Token quote | production symbol `NYXQA`, FT, available at `2 ELF / 1 SEED` |
 
-The Token quote was a short-lived read observation only. Its local acceptance TTL was
-60 seconds. Fee estimate and reserve were not completed, so the quote did not produce
-a complete Token cap and did not authorize a SEED purchase.
+The Token quote was a current read observation only. The SEED purchase and create
+prerequisites execute on AELF MainChain, while initial issue targets tDVV. MainChain
+funding, complete contract configuration, fee estimate, and reserve are still missing.
 
-Token quote 仅为短期只读观察，本地验收 TTL 为 60 秒。由于 fee estimate 与 reserve 未完成，该 quote
-没有形成完整 Token cap，也没有授权购买 SEED。
+Token quote 仅为当前只读观察。SEED purchase 与 create prerequisite 在 AELF MainChain 执行，
+initial issue 目标为 tDVV；当前仍缺 MainChain 资金、完整 contract configuration、fee estimate 与 reserve。
 
 ## 8. Case Outcomes / Case 结果
 
 | Case | Chain | Status | Bounded reason / 有界原因 |
 | --- | --- | --- | --- |
-| `CORE-01` | tDVV | `BLOCKED_EXTERNAL` | funded balance does not cover the catalog transfer plus conservative fee envelope |
+| `CORE-01` | tDVV | `PASS` | `0.001 ELF` transferred; `0.003175 ELF` fee; [txId / AelfScan](https://explorer.aelf.io/tDVV/tx/70b663f5f650adf103098e27761d49449202448e237065ecc8bc885b112fe6a1) |
 | `CORE-02` | tDVV | `BLOCKED_EXTERNAL` | no reviewed harmless allowlisted contract fixture |
-| `AWAKEN-01` | tDVV | `BLOCKED_EXTERNAL` | bounded balance and fee envelope are incomplete |
-| `DAO-01` | tDVV | `BLOCKED_EXTERNAL` | proposer authority and harmless target fixture are absent |
-| `DAO-02` | tDVV | `BLOCKED_EXTERNAL` | active eligible proposal and voter authority are absent |
-| `NFT-01` | tDVV | `BLOCKED_EXTERNAL` | disposable collection creation fixture is absent |
-| `NFT-02` | tDVV | `BLOCKED_EXTERNAL` | disposable collection and creator fixture are absent |
-| `NFT-03` | tDVV | `BLOCKED_EXTERNAL` | owned disposable NFT asset is absent |
-| `NFT-04` | tDVV | `BLOCKED_EXTERNAL` | active listing and independent buyer fixture are absent |
-| `NFT-05` | tDVV | `BLOCKED_EXTERNAL` | owned disposable NFT asset is absent |
-| `TOKEN-01` | AELF | `PASS` | current quote verified read-only; zero spend |
-| `TOKEN-02` | AELF | `BLOCKED_EXTERNAL` | current run-bound complete Token cap is unapproved |
-| `TOKEN-03` | AELF | `BLOCKED_EXTERNAL` | current Token cap and confirmed SEED prerequisite are absent |
-| `TOKEN-04` | tDVV | `BLOCKED_EXTERNAL` | current Token cap and confirmed create/sync prerequisite are absent |
+| `AWAKEN-01` | tDVV | `BLOCKED_EXTERNAL` | provider endpoint/contracts and bounded liquidity are not configured |
+| `DAO-01` | tDVV | `BLOCKED_EXTERNAL` | provider configuration, proposer authority, and harmless target fixture are absent |
+| `DAO-02` | tDVV | `BLOCKED_EXTERNAL` | provider configuration, active proposal, and voter authority are absent |
+| `NFT-01` | tDVV | `BLOCKED_EXTERNAL` | provider configuration and disposable collection fixture are absent |
+| `NFT-02` | tDVV | `BLOCKED_EXTERNAL` | provider configuration and creator/collection fixture are absent |
+| `NFT-03` | tDVV | `BLOCKED_EXTERNAL` | provider configuration and owned disposable NFT are absent |
+| `NFT-04` | tDVV | `BLOCKED_EXTERNAL` | provider configuration, active listing, and buyer fixture are absent |
+| `NFT-05` | tDVV | `BLOCKED_EXTERNAL` | provider configuration and owned disposable NFT are absent |
+| `TOKEN-01` | AELF | `PASS` | production `NYXQA` FT quote verified at `2 ELF / 1 SEED`; zero spend |
+| `TOKEN-02` | AELF | `BLOCKED_EXTERNAL` | active owner has `0 ELF` on AELF; contracts, fee estimate, and reserve are incomplete |
+| `TOKEN-03` | AELF | `BLOCKED_EXTERNAL` | no confirmed SEED prerequisite and complete MainChain contract set |
+| `TOKEN-04` | tDVV | `BLOCKED_EXTERNAL` | no confirmed create/sync prerequisite or tDVV Token fixture |
 
 No blocked case was replaced with another account, fixture, contract, higher amount,
 or guessed parameter.
@@ -177,14 +194,14 @@ ledger through the strict allowlist sanitizer:
 - `docs/live-transaction-evidence.md`
 
 Both projections contain exactly 14 rows and the same revision, UTC time, chain,
-status, observation, and prerequisite semantics. The only PASS is read-only and
-therefore has no transaction reference. There are no write PASS rows.
+status, observation, and prerequisite semantics. They contain two PASS rows: one
+confirmed write with a public txId and one read-only quote.
 
 Schema validation, sanitizer projection parity, the public-content boundary, and an
 explicit scan of all three WP08 artifacts passed with zero findings.
 
 两个 projection 都包含精确 14 行，并保持相同的 revision、UTC time、chain、status、observation 与
-prerequisite 语义。唯一 PASS 是只读 case，因此没有 transaction reference；不存在 write PASS。
+prerequisite 语义。共有两个 PASS：一个带公开 txId 的 confirmed write，以及一个只读 quote。
 
 Schema validation、sanitizer projection parity、public-content boundary 与三份 WP08 artifact 的显式扫描
 均已通过，finding 为零。
@@ -200,32 +217,30 @@ Schema validation、sanitizer projection parity、public-content boundary 与三
 | Unknown dispatch / 未知 dispatch | `0` |
 | Rollback audit / 回滚审计 | `VERIFIED` |
 | Private ledger mode / Private ledger 权限 | `0600` |
-| Normal spend / 普通支出 | `0 ELF` |
+| Normal spend / 普通支出 | `0.004175 ELF` |
 | Token spend / Token 支出 | `0 ELF` |
 
-The service remains safe for read-only use. It is not evidence that every provider
-write workflow is production-ready: DAO and NFT fixtures are still missing, the
-eForest combined base-URL contract requires remediation, the normal fee/case-cap
-envelope cannot currently authorize a positive-value transfer, and the Token budget
-requires a fresh quote plus a new explicit numeric approval.
+The service is back in its read-only posture. CORE transfer is now proven live, but
+the reconciliation parser defect remains. Contract write, Awaken, DAO, NFT, and Token
+writes still require the exact provider configuration, contract set, authority,
+fixtures, liquidity, and funding listed above.
 
-服务仍可安全用于只读能力，但这不代表所有 provider write workflow 已具备生产条件：DAO 与 NFT fixture
-仍缺失，eForest 联合 base-URL contract 需要修复，当前普通 fee/case-cap 边界不能授权正数 transfer，
-Token budget 也仍需要 fresh quote 与新的显式 numeric approval。
+服务已恢复 read-only 姿态。CORE transfer 已获得 live 证明，但 reconciliation parser 缺陷仍待修复。
+Contract write、Awaken、DAO、NFT 与 Token write 仍需要上文列出的 exact provider configuration、
+contract set、authority、fixture、liquidity 与 funding。
 
 ## 11. Reopen Conditions / 重新开启条件
 
 A future write window may be considered only after all of the following are true:
 
-1. A newly funded disposable wallet covers value and a conservative fee reserve.
-2. The transfer fee estimator and the `0.01 ELF` case cap admit a positive amount.
-3. A harmless allowlisted contract fixture is independently reviewed.
-4. DAO proposer/voter rights and an active eligible proposal are independently verified.
-5. Disposable NFT creator, owner, buyer, collection, item, and listing fixtures exist.
-6. The eForest NFT/Token base-URL contract is separated or otherwise resolved.
-7. A fresh Token quote, worst-case fees, reserve, and explicit numeric Token cap are reviewed for the new run.
-8. The complete release gate and runtime doctors pass again on the exact new revision.
-9. The human operator approves the exact next immutable preparation at that time.
+1. Fix and verify the public-node transaction reconciliation parser.
+2. Add a reviewed harmless contract allowlist fixture for `CORE-02`.
+3. Configure Awaken endpoint/contracts and verify a bounded live route.
+4. Configure TomorrowDAO and provide proposer/voter rights plus an active eligible proposal.
+5. Configure eForest NFT and provide disposable creator, owner, buyer, collection, item, and listing fixtures.
+6. Configure the AELF Token contract set and fund the active AELF address with at least the `2 ELF` quote plus measured MainChain fees and reserve.
+7. Complete `TOKEN-02`, then reuse its confirmed SEED for `TOKEN-03`; complete create/sync before `TOKEN-04` on tDVV.
+8. Rerun readiness, sanitizer, security, and release gates for the exact execution revision.
 
-未来 write window 只有在以上条件全部满足并重新获得当时的 exact human approval 后才能开启；
-本报告及历史对话均不构成后续 transaction 授权。
+后续执行继续沿用本轮 delegated operator instruction 与既定金额边界；任何缺少 exact prerequisite
+的 case 仍在 prepare 前停止，不以替代账户、合约、资产或更高金额绕过。

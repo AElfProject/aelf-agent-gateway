@@ -2,7 +2,7 @@
 
 Revision / 修订：`1925ebb2e498e7fac6f2b0e3b7e0e616caf78481`
 
-Generated at / 生成时间：`2026-08-06T20:43:54.000Z`
+Generated at / 生成时间：`2026-08-07T11:21:35.210Z`
 
 ## Status Contract / 状态契约
 
@@ -12,17 +12,17 @@ Generated at / 生成时间：`2026-08-06T20:43:54.000Z`
 
 | Case | Revision | UTC | Chain | Bounded value / quantity | Status | Transaction reference | Observation / 观察 | Prerequisite / 前置条件 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| CORE-01 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required bounded balance is unavailable. / 缺少所需有界余额。 |
-| CORE-02 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required live fixture is unavailable. / 缺少所需 live fixture。 |
-| AWAKEN-01 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required bounded balance is unavailable. / 缺少所需有界余额。 |
-| DAO-01 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required live authority is unavailable. / 缺少所需 live authority。 |
-| DAO-02 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required live authority is unavailable. / 缺少所需 live authority。 |
-| NFT-01 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required live fixture is unavailable. / 缺少所需 live fixture。 |
-| NFT-02 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required live fixture is unavailable. / 缺少所需 live fixture。 |
-| NFT-03 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required disposable asset is unavailable. / 缺少所需可丢弃资产。 |
-| NFT-04 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required live fixture is unavailable. / 缺少所需 live fixture。 |
-| NFT-05 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required disposable asset is unavailable. / 缺少所需可丢弃资产。 |
-| TOKEN-01 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | AELF | — | PASS | — | Read-only result verified. / 已验证只读结果。 Budget class: TOKEN. / 预算类别：TOKEN。 | — |
-| TOKEN-02 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | AELF | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。 | Current run-bound Token cap is unapproved. / 当前 run 绑定的 Token cap 未获批准。 |
-| TOKEN-03 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | AELF | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。 | Current run-bound Token cap is unapproved. / 当前 run 绑定的 Token cap 未获批准。 |
-| TOKEN-04 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-06T20:43:54.000Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。 | Current run-bound Token cap is unapproved. / 当前 run 绑定的 Token cap 未获批准。 |
+| CORE-01 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:00:01.255Z | tDVV | 0.001 ELF | PASS | 70b663f5f650adf103098e27761d49449202448e237065ecc8bc885b112fe6a1 | Confirmed on public chain. / 已在公链确认。 Budget class: NORMAL. / 预算类别：NORMAL。 | — |
+| CORE-02 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required live fixture is unavailable. / 缺少所需 live fixture。 |
+| AWAKEN-01 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required public endpoint is unavailable. / 所需公共 endpoint 不可用。 |
+| DAO-01 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required public endpoint is unavailable. / 所需公共 endpoint 不可用。 |
+| DAO-02 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required public endpoint is unavailable. / 所需公共 endpoint 不可用。 |
+| NFT-01 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required public endpoint is unavailable. / 所需公共 endpoint 不可用。 |
+| NFT-02 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required public endpoint is unavailable. / 所需公共 endpoint 不可用。 |
+| NFT-03 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required public endpoint is unavailable. / 所需公共 endpoint 不可用。 |
+| NFT-04 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required public endpoint is unavailable. / 所需公共 endpoint 不可用。 |
+| NFT-05 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。 | Required public endpoint is unavailable. / 所需公共 endpoint 不可用。 |
+| TOKEN-01 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | AELF | — | PASS | — | Read-only result verified. / 已验证只读结果。 Budget class: TOKEN. / 预算类别：TOKEN。 | — |
+| TOKEN-02 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | AELF | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。 | Required bounded balance is unavailable. / 缺少所需有界余额。 |
+| TOKEN-03 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | AELF | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。 | Required disposable asset is unavailable. / 缺少所需可丢弃资产。 |
+| TOKEN-04 | 1925ebb2e498e7fac6f2b0e3b7e0e616caf78481 | 2026-08-07T11:21:35.210Z | tDVV | — | BLOCKED_EXTERNAL | — | Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。 | Required live fixture is unavailable. / 缺少所需 live fixture。 |
