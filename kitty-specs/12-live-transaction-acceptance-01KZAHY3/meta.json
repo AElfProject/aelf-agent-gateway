@@ -1,6 +1,8 @@
 {
+  "accept_commit": "663c604b27495c5ec15bf5fbe76cd642bd82f41c",
   "acceptance_history": [
     {
+      "accept_commit": "663c604b27495c5ec15bf5fbe76cd642bd82f41c",
       "acceptance_mode": "local",
       "accepted_at": "2026-08-07T11:43:40.678632+00:00",
       "accepted_by": "codex:gpt-5.6-sol",
