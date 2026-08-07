@@ -148,6 +148,12 @@ const allowedMissionArtifactFragments: ReadonlyArray<{ pattern: RegExp; reason: 
   }
 ];
 
+const publicTransactionReferenceFiles = new Set([
+  "docs/live-transaction-evidence.json",
+  "docs/live-transaction-evidence.md",
+  "docs/live-transaction-acceptance-report.md"
+]);
+
 export async function scanSecretLeaks(options: SecretScanOptions = {}): Promise<SecretScanFinding[]> {
   const rootDir = resolve(options.rootDir ?? process.cwd());
   const files = options.includePaths === undefined
@@ -287,7 +293,11 @@ function scanText(
       }
       const candidateLine = removeSyntheticTestPlaceholderFragments(
         file,
-        removeAllowedMissionArtifactFragments(file, line, reason),
+        removeAllowedPublicTransactionReferenceFragments(
+          file,
+          removeAllowedMissionArtifactFragments(file, line, reason),
+          reason
+        ),
         reason
       );
       if (isAllowlistedPlaceholder(file, candidateLine, reason)) {
@@ -354,6 +364,33 @@ function removeAllowedMissionArtifactFragments(file: string, line: string, reaso
     (candidate, allowed) =>
       allowed.reason === reason ? candidate.replace(allowed.pattern, "") : candidate,
     line
+  );
+}
+
+function removeAllowedPublicTransactionReferenceFragments(
+  file: string,
+  line: string,
+  reason: string
+): string {
+  if (reason !== "raw 32-byte hex secret candidate" || !publicTransactionReferenceFiles.has(file)) {
+    return line;
+  }
+  if (file.endsWith(".json")) {
+    return line.replace(
+      /("transactionReference"\s*:\s*")[a-f0-9]{64}(")/iu,
+      "$1[PUBLIC_TX_REF]$2"
+    );
+  }
+  if (file.endsWith("live-transaction-evidence.md")) {
+    const cells = line.split("|");
+    if (/^\s*[a-f0-9]{64}\s*$/iu.test(cells[7] ?? "")) {
+      cells[7] = " [PUBLIC_TX_REF] ";
+    }
+    return cells.join("|");
+  }
+  return line.replace(
+    /https:\/\/explorer[.]aelf[.]io\/(?:AELF|tDVV)\/tx\/[a-f0-9]{64}/iu,
+    "https://explorer.aelf.io/[CHAIN]/tx/[PUBLIC_TX_REF]"
   );
 }
 
