@@ -1,4 +1,16 @@
 {
+  "acceptance_history": [
+    {
+      "acceptance_mode": "pr",
+      "accepted_at": "2026-08-10T21:37:02.907793+00:00",
+      "accepted_by": "codex:gpt-5.6-sol:orchestrator",
+      "accepted_from_commit": "e4da3d4656f335038a6311dad57a4cfa486a6c64"
+    }
+  ],
+  "acceptance_mode": "pr",
+  "accepted_at": "2026-08-10T21:37:02.907793+00:00",
+  "accepted_by": "codex:gpt-5.6-sol:orchestrator",
+  "accepted_from_commit": "e4da3d4656f335038a6311dad57a4cfa486a6c64",
   "coordination_branch": "kitty/mission-15-production-live-case-readiness-01KZNBGF",
   "created_at": "2026-08-10T08:09:31.336568+00:00",
   "flattened": false,
