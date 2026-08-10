@@ -20,8 +20,8 @@ import {
 } from "./domain-provider-types.js";
 
 export interface EforestReadSdk {
-  getCollection(apiBaseUrl: string, input: { chainId: ChainId; symbol: string }): Promise<unknown>;
-  getItem(apiBaseUrl: string, input: { chainId: ChainId; symbol: string }): Promise<unknown>;
+  getCollection(apiBaseUrl: string, input: EforestCollectionReadInput): Promise<unknown>;
+  getItem(apiBaseUrl: string, input: EforestItemReadInput): Promise<unknown>;
   getMarketDetail(apiBaseUrl: string, input: { chainId: ChainId; symbol: string }): Promise<unknown>;
   getPriceQuote(
     apiBaseUrl: string,
@@ -36,6 +36,20 @@ export interface EforestReadSdk {
     input: { chainId: ChainId; buyer: string; paymentSymbol: string }
   ): Promise<unknown>;
   getTokenSeedQuote?(apiBaseUrl: string, symbol: string, tokenType: "FT"): Promise<unknown>;
+}
+
+export interface EforestCollectionReadInput {
+  chainId: ChainId;
+  symbol: string;
+  collectionId?: string;
+  owner?: string;
+}
+
+export interface EforestItemReadInput {
+  chainId: ChainId;
+  symbol: string;
+  itemId?: string;
+  owner?: string;
 }
 
 export type EforestTokenSeedStatus = "AVAILABLE" | "AUCTION" | "REGISTERED" | "UNKNOWN";
@@ -158,16 +172,19 @@ export class EforestAdapter {
     this.executor = new DomainProviderExecutor("eforest", options);
   }
 
-  async getCollection(input: { chainId: ChainId; symbol: string }): Promise<EforestCollection> {
+  async getCollection(input: EforestCollectionReadInput): Promise<EforestCollection> {
     const record = await this.call("collection", input.chainId, () =>
       this.options.sdk.getCollection(this.options.apiBaseUrl, input)
     );
     const symbol = matchingSymbol(record, input.symbol);
+    const owner = providerAddress("eforest", record.owner, "owner", input.chainId);
+    assertRequestedIdentity(record, "collectionId", input.collectionId);
+    assertRequestedOwner(owner, input.owner);
     const result: EforestCollection = {
       chainId: input.chainId,
       symbol,
       name: requiredProviderText("eforest", record.name, "name", 256),
-      owner: providerAddress("eforest", record.owner, "owner", input.chainId),
+      owner,
       issuer: providerAddress("eforest", record.issuer, "issuer", input.chainId),
       totalSupply: requiredDecimal(record.totalSupply, "totalSupply"),
       itemCount: requiredInteger(record.itemCount, "itemCount")
@@ -178,17 +195,20 @@ export class EforestAdapter {
     return result;
   }
 
-  async getItem(input: { chainId: ChainId; symbol: string }): Promise<EforestItem> {
+  async getItem(input: EforestItemReadInput): Promise<EforestItem> {
     const record = await this.call("item", input.chainId, () =>
       this.options.sdk.getItem(this.options.apiBaseUrl, input)
     );
     const symbol = matchingSymbol(record, input.symbol);
+    const owner = providerAddress("eforest", record.owner, "owner", input.chainId);
+    assertRequestedIdentity(record, "itemId", input.itemId);
+    assertRequestedOwner(owner, input.owner);
     const result: EforestItem = {
       chainId: input.chainId,
       symbol,
       collectionSymbol: requiredProviderText("eforest", record.collectionSymbol, "collectionSymbol", 64),
       name: requiredProviderText("eforest", record.name, "name", 256),
-      owner: providerAddress("eforest", record.owner, "owner", input.chainId),
+      owner,
       issuer: providerAddress("eforest", record.issuer, "issuer", input.chainId),
       supply: requiredDecimal(record.supply, "supply"),
       burnable: requiredBoolean(record.burnable, "burnable")
@@ -464,6 +484,26 @@ function matchingSymbol(record: Record<string, unknown>, expected: string): stri
     throw malformed("eforest", "Provider symbol does not match the request");
   }
   return symbol;
+}
+
+function assertRequestedIdentity(
+  record: Record<string, unknown>,
+  field: "collectionId" | "itemId",
+  expected: string | undefined
+): void {
+  if (expected === undefined) {
+    return;
+  }
+  const identity = requiredProviderText("eforest", record[field], field, 128);
+  if (identity !== expected) {
+    throw malformed("eforest", `Provider ${field} does not match the request`);
+  }
+}
+
+function assertRequestedOwner(owner: string, expected: string | undefined): void {
+  if (expected !== undefined && owner !== expected) {
+    throw malformed("eforest", "Provider owner does not match the request");
+  }
 }
 
 function requiredDecimal(value: unknown, field: string): string {
