@@ -32,13 +32,13 @@
 
 **Included Subtasks**:
 
-- [ ] T001 Add red adapter regressions for alias ambiguity and identity mismatch (WP01)
-- [ ] T002 Add red public-route regressions for safe failure and redaction (WP01)
-- [ ] T003 Implement the AELF transaction-result ambiguity assertion (WP01)
-- [ ] T004 Preserve single-alias compatibility and exact effect semantics (WP01)
-- [ ] T005 Run runtime quality gates (WP01)
-- [ ] T006 Prepare exact Mission 13 closure evidence for the orchestrator (WP01)
-- [ ] T007 Commit and hand off the runtime/evidence result for review (WP01)
+- [x] T001 Add red adapter regressions for alias ambiguity and identity mismatch (WP01)
+- [x] T002 Add red public-route regressions for safe failure and redaction (WP01)
+- [x] T003 Implement the AELF transaction-result ambiguity assertion (WP01)
+- [x] T004 Preserve single-alias compatibility and exact effect semantics (WP01)
+- [x] T005 Run runtime quality gates (WP01)
+- [x] T006 Prepare exact Mission 13 closure evidence for the orchestrator (WP01)
+- [x] T007 Commit and hand off the runtime/evidence result for review (WP01)
 
 **Implementation Sketch**:
 
