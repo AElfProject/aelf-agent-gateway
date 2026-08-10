@@ -1,6 +1,8 @@
 {
+  "accept_commit": "782fd45c3d19b88f4bd6e159ea4b6f13c2a3685f",
   "acceptance_history": [
     {
+      "accept_commit": "782fd45c3d19b88f4bd6e159ea4b6f13c2a3685f",
       "acceptance_mode": "pr",
       "accepted_at": "2026-08-10T21:37:02.907793+00:00",
       "accepted_by": "codex:gpt-5.6-sol:orchestrator",
