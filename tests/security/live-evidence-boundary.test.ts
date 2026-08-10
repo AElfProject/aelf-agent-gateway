@@ -23,6 +23,7 @@ const roots: string[] = [];
 
 interface PublicEvidenceProjection {
   readonly revision: string;
+  readonly generatedAt: string;
   readonly cases: readonly PublicEvidenceProjectionRow[];
 }
 
@@ -132,6 +133,7 @@ describe("live evidence public/private boundary", () => {
     const markdown = await readFile(markdownPath, "utf8");
     const markdownRows = parseMarkdownEvidenceRows(markdown);
 
+    expect(parseMarkdownGeneratedAt(markdown)).toBe(publicEvidence.generatedAt);
     expect(markdownRows).toHaveLength(14);
     expect(publicEvidence.cases.map(({ caseId }) => caseId)).toEqual(
       LIVE_CASE_CATALOG.map(({ caseId }) => caseId)
@@ -675,6 +677,16 @@ function parseMarkdownEvidenceRows(markdown: string): readonly (readonly string[
     .split("\n")
     .filter((line) => /^\| (?:CORE|AWAKEN|DAO|NFT|TOKEN)-\d{2} \|/u.test(line))
     .map(parseMarkdownTableRow);
+}
+
+function parseMarkdownGeneratedAt(markdown: string): string {
+  const metadata = markdown
+    .split("\n")
+    .filter((line) => line.startsWith("Generated at / 生成时间"));
+  expect(metadata).toHaveLength(1);
+  const match = /^Generated at \/ 生成时间：`([^`]+)`$/u.exec(metadata[0]!);
+  expect(match).not.toBeNull();
+  return match![1]!;
 }
 
 function parseMarkdownTableRow(row: string): readonly string[] {
