@@ -18,7 +18,7 @@ subtasks:
 - T003
 - T004
 - T005
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/domain/
@@ -213,3 +213,5 @@ Reject the WP if malformed JSON can fall back to protobuf, duplicate fields are 
 
 - 2026-08-10T03:11:53Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
 - 2026-08-10T03:29:29Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Ready for review: dual-format params decoding, strict event-fragment merging, and fail-closed CORE-01 regressions; dirty preflight contains pre-existing planning artifacts only
+- 2026-08-10T03:31:28Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T03:42:21Z – user – shell_pid=36223 – Moved to planned
