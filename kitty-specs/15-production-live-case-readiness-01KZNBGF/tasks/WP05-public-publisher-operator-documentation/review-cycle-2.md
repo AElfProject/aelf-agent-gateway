@@ -7,6 +7,10 @@ reviewed_at: '2026-08-10T16:22:06Z'
 reviewer_agent: unknown
 verdict: rejected
 wp_id: WP05
+review_artifact_override_at: "2026-08-10T16:49:33Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP05"
+review_artifact_override_reason: "Arbiter override: cycle-2 generatedAt parity blocker is closed by fdd790b. Exact unique metadata and JSON equality are enforced; missing, duplicate, format-drift, and value-mismatch mutations fail; cycle-1 regression mutations and all required release gates pass."
 ---
 
 # WP05 Review Cycle 2
