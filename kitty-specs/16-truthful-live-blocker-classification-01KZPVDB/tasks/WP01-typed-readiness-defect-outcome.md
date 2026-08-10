@@ -20,9 +20,9 @@ subtasks:
 - T003
 - T004
 - T005
-agent: codex
+agent: "codex"
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: src/domain/live-case-readiness.ts
 create_intent: []
 execution_mode: code_change
@@ -31,8 +31,9 @@ owned_files:
 - src/domain/live-case-readiness.ts
 - src/services/live-case-readiness-service.ts
 - tests/unit/live-case-readiness-service.test.ts
-role: implementer
+role: reviewer
 tags: []
+shell_pid: "36223"
 ---
 
 # WP01: Typed readiness defect outcome
@@ -210,3 +211,7 @@ git diff --check
 ## Reviewer Guidance
 
 Reject if any reader rejection still becomes an external prerequisite, if `DEFECT` can carry prerequisite text, if raw error content reaches the result, if a typed `endpointReady=false` fact is no longer blocked externally, or if the RED test depended on importing only a newly added symbol. Independently restore the old catch return and verify the behavioral test fails.
+
+## Activity Log
+
+- 2026-08-10T22:34:55Z – codex – shell_pid=36223 – Assigned agent via action command
