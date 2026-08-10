@@ -13,6 +13,7 @@
   "accepted_at": "2026-08-10T21:37:02.907793+00:00",
   "accepted_by": "codex:gpt-5.6-sol:orchestrator",
   "accepted_from_commit": "e4da3d4656f335038a6311dad57a4cfa486a6c64",
+  "baseline_merge_commit": "5d5c5c4238ab127999f739db9b7f7dd970312f7f",
   "coordination_branch": "kitty/mission-15-production-live-case-readiness-01KZNBGF",
   "created_at": "2026-08-10T08:09:31.336568+00:00",
   "flattened": false,
