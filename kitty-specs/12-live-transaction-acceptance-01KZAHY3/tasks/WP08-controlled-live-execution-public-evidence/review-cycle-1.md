@@ -1,6 +1,6 @@
 ---
 affected_files:
-- docs/live-transaction-acceptance-report.md
+  - path: docs/live-transaction-acceptance-report.md
 cycle_number: 1
 mission_slug: 12-live-transaction-acceptance-01KZAHY3
 reproduction_command: "git diff -- docs/live-transaction-acceptance-report.md"
