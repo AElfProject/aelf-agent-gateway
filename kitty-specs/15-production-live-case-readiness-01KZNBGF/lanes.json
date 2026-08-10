@@ -1,0 +1,142 @@
+{
+  "version": 1,
+  "mission_slug": "15-production-live-case-readiness-01KZNBGF",
+  "mission_id": "01KZNBGFY7R5PX3EN6Z3SVB984",
+  "mission_branch": "kitty/mission-15-production-live-case-readiness-01KZNBGF",
+  "target_branch": "codex/14-aelf-reconciliation-review-closure",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "scripts/build-provider-skills.mjs",
+        "scripts/provider-sdk-smoke.mjs",
+        "tests/provider-contract/built-runtime-provider-smoke.test.ts",
+        "tests/provider-contract/domain-provider-bundles.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup",
+        "workspace"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "src/adapters/eforest-adapter.ts",
+        "src/adapters/eforest-runtime-sdk.ts",
+        "src/adapters/tomorrowdao-adapter.ts",
+        "tests/integration/domain-read-routes.test.ts",
+        "tests/provider-contract/domain-read-providers.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "src/domain/live-acceptance.ts",
+        "src/domain/live-case-readiness.ts",
+        "src/services/live-case-readiness-service.ts",
+        "tests/unit/live-acceptance-budget.test.ts",
+        "tests/unit/live-case-readiness-service.test.ts",
+        "tests/unit/live-evidence-sanitizer.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-a",
+        "lane-b"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "scripts/live-acceptance.ts",
+        "src/app.ts",
+        "tests/integration/runtime-composition.test.ts",
+        "tests/ops/live-acceptance-production-composition.test.ts",
+        "tests/ops/live-acceptance-runner.test.ts",
+        "tests/security/production-readiness-boundary.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [
+        "lane-c"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "README.md",
+        "docs/completion-audit.md",
+        "docs/live-transaction-acceptance.md",
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/security-review.md",
+        "scripts/publish-live-evidence.ts",
+        "tests/contract/completion-audit.test.ts",
+        "tests/contract/readme-api-sync.test.ts",
+        "tests/security/live-evidence-boundary.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "legacy-cleanup",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-d"
+      ],
+      "parallel_group": 3
+    },
+    {
+      "lane_id": "lane-planning",
+      "wp_ids": [
+        "WP06"
+      ],
+      "write_scope": [
+        "docs/live-transaction-acceptance-report.md",
+        "docs/live-transaction-evidence.json",
+        "docs/live-transaction-evidence.md"
+      ],
+      "predicted_surfaces": [
+        "planning"
+      ],
+      "depends_on_lanes": [
+        "lane-e"
+      ],
+      "parallel_group": 4
+    }
+  ],
+  "computed_at": "2026-08-10T09:02:13.827238+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": [
+    "WP06"
+  ]
+}
