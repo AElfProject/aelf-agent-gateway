@@ -1,19 +1,19 @@
 {
-  "event_count": 55,
-  "last_event_id": "01KZP8J22GEJ307NRWVMAVKKR5",
-  "materialized_at": "2026-08-10T16:37:11.377037+00:00",
+  "event_count": 56,
+  "last_event_id": "01KZP98PSFGDA9Y9G9YYBZXYWB",
+  "materialized_at": "2026-08-10T16:49:33.487649+00:00",
   "mission_number": "15",
   "mission_slug": "15-production-live-case-readiness-01KZNBGF",
   "mission_type": "software-dev",
   "summary": {
-    "approved": 4,
+    "approved": 5,
     "blocked": 0,
     "canceled": 0,
     "claimed": 0,
     "done": 0,
     "for_review": 0,
     "in_progress": 0,
-    "in_review": 1,
+    "in_review": 0,
     "planned": 1
   },
   "work_packages": {
@@ -46,11 +46,11 @@
       "last_transition_at": "2026-08-10T14:30:12.683349+00:00"
     },
     "WP05": {
-      "actor": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "actor": "user",
       "force_count": 2,
-      "lane": "in_review",
-      "last_event_id": "01KZP8J22GEJ307NRWVMAVKKR5",
-      "last_transition_at": "2026-08-10T16:37:11.377037+00:00"
+      "lane": "approved",
+      "last_event_id": "01KZP98PSFGDA9Y9G9YYBZXYWB",
+      "last_transition_at": "2026-08-10T16:49:33.487649+00:00"
     },
     "WP06": {
       "actor": "finalize-tasks",
