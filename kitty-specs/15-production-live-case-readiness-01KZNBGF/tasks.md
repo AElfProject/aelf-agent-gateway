@@ -226,10 +226,10 @@
 
 **Included Subtasks**:
 
-- [ ] T023 Add RED publisher/privacy cases for specific prerequisites and TOKEN-01 (WP05)
-- [ ] T024 Update public publisher and long-lived operator documentation (WP05)
-- [ ] T025 Synchronize completion/security/readme contract evidence (WP05)
-- [ ] T026 Run docs, contract, security, dependency, and secret gates (WP05)
+- [x] T023 Add RED publisher/privacy cases for specific prerequisites and TOKEN-01 (WP05)
+- [x] T024 Update public publisher and long-lived operator documentation (WP05)
+- [x] T025 Synchronize completion/security/readme contract evidence (WP05)
+- [x] T026 Run docs, contract, security, dependency, and secret gates (WP05)
 
 **Implementation Sketch**:
 
