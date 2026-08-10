@@ -25,7 +25,7 @@ subtasks:
 - T040
 - T041
 - T042
-agent: codex
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: curator-carla
 authoritative_surface: docs/
@@ -35,6 +35,8 @@ create_intent:
 execution_mode: code_change
 model: ''
 owned_files:
+- README.md
+- README_EN.md
 - README.zh-CN.md
 - docs/live-transaction-acceptance.md
 - docs/nyxid-aelf-gateway-operator-guide.md
@@ -42,14 +44,17 @@ owned_files:
 - docs/workflow-approval-catalog.md
 - docs/workflow-interaction-guide.md
 - docs/output/README.md
+- scripts/generate-api-docs.ts
+- tests/contract/readme-api-sync.test.ts
 - tests/contract/completion-audit.test.ts
 role: curator
 tags: []
+shell_pid: "82955"
 ---
 
 # WP07: Public Documentation and Acceptance Catalog
 
-Sequential ownership note: the existing README pair, API documentation generator, and README sync contract are temporarily owned by WP06 until its mandatory exact-72 release gate is approved. They transfer back to WP07 before implementation; do not edit them while WP06 is active.
+Sequential ownership note: WP06's mandatory exact-72 release gate is approved. The existing README pair, compatibility README, API documentation generator, and README sync contract now belong to WP07 for the complete bilingual public-documentation revision.
 
 ## ⚡ Do This First: Load Agent Profile
 
@@ -358,3 +363,13 @@ Review this package as a safety and truthfulness contract, not a prose polish ch
 10. Check `git diff --name-only` against frontmatter ownership. Reject out-of-map edits, especially to dependency source, WP08 evidence artifacts, mission files, or `README_EN.md`.
 11. Resolve the legacy `README_EN.md` authority question explicitly before approval if it still presents stale catalog claims; do not silently broaden WP07 ownership.
 12. Rerun the focused tests and generation check independently, then inspect the generated README sections and navigation links by hand.
+
+## Activity Log
+
+- 2026-08-06T18:50:25Z – codex:gpt-5.6-sol:curator-carla:curator – shell_pid=82955 – Assigned agent via action command
+- 2026-08-06T19:17:01Z – codex:gpt-5.6-sol:curator-carla:curator – shell_pid=82955 – Ready for review: exact-72 bilingual catalog, runbook, operator/checklist/workflow docs, and completion contracts complete. Focused/docs/catalog/security/typecheck/contract/completion/dependency gates pass; full release reached nyxid-approval-doctor and is externally gated by NYX_LOGIN_REQUIRED and RUNTIME_READINESS_UNAVAILABLE.
+- 2026-08-06T19:18:21Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T19:28:52Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T19:34:57Z – codex:gpt-5.6-sol:curator-carla:curator – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T19:43:04Z – codex:gpt-5.6-sol:curator-carla:curator – shell_pid=82955 – Cycle 2 closes all four review findings: exact-72 active preflight, WP05 sanitizer/public-boundary deletion-sensitive audit, explicit local-link allowlist, and exact-once ordered API markers. Focused, contract, security, docs, catalog, secret scan, typecheck, diff check passed; no live write and no push.
+- 2026-08-06T19:45:07Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
