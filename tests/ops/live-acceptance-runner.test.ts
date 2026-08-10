@@ -1878,6 +1878,7 @@ function tokenReadCase(): LiveExecutionCase {
     domain: "TOKEN",
     contract: "AElf.ContractNames.TokenHolder",
     method: "GetSeedQuote",
+    readInput: { symbol: "NYXQA" },
     valueRaw: "0",
     allowanceRaw: "0",
     feeCapRaw: "0",

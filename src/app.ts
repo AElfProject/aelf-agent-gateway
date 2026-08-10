@@ -212,6 +212,7 @@ import {
 } from "./adapters/nyxid-approval-client.js";
 import { ApprovalDeliveryService } from "./services/approval-delivery-service.js";
 import type { ApprovalCoordinatorOutcome } from "./services/approval-coordinator.js";
+import type { LiveCaseReadinessService } from "./services/live-case-readiness-service.js";
 
 export interface GatewayExtensionSeams {
   portkeyCaAdapter: PortkeyCaAdapter;
@@ -219,6 +220,7 @@ export interface GatewayExtensionSeams {
   contractWriteAdapter: ContractWriteAdapter;
   providerWorkerClient: ProviderWorkerRpc | undefined;
   publicDtoCodec: ProductionClosurePublicMapper;
+  liveCaseReadinessService?: Pick<LiveCaseReadinessService, "evaluate">;
   dispatchReconcilerWorker?: DispatchReconcilerWorker;
   approvalDeliveryWorker?: ApprovalDeliveryWorker;
 }
@@ -298,6 +300,7 @@ export interface BuildAppOptions {
   approvalNow?: () => number;
   approvalProjectorOperations?: readonly string[];
   approvalTraceIdFactory?: () => string;
+  liveCaseReadinessService?: Pick<LiveCaseReadinessService, "evaluate">;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -425,7 +428,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     contractViewAdapter,
     contractWriteAdapter: new ContractWriteAdapter(policy, options.contractWriteProvider),
     providerWorkerClient,
-    publicDtoCodec: new ProductionClosurePublicCodec()
+    publicDtoCodec: new ProductionClosurePublicCodec(),
+    ...(options.liveCaseReadinessService === undefined
+      ? {}
+      : { liveCaseReadinessService: options.liveCaseReadinessService })
   };
   const walletService = new WalletService(walletRepository, eoaAdapter, extensionSeams.portkeyCaAdapter);
   const walletProvisionService = new WalletProvisionService(
