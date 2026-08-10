@@ -11,5 +11,7 @@
   "purpose_tldr": "Make every no-Mobile live case truthfully executable or specifically blocked through current typed provider evidence.",
   "slug": "15-production-live-case-readiness-01KZNBGF",
   "target_branch": "codex/14-aelf-reconciliation-review-closure",
-  "topology": "coord"
+  "topology": "coord",
+  "vcs": "git",
+  "vcs_locked_at": "2026-08-10T09:09:39.985251+00:00"
 }
