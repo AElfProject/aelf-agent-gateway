@@ -153,6 +153,7 @@ const publicTransactionReferenceFiles = new Set([
   "docs/live-transaction-evidence.md",
   "docs/live-transaction-acceptance-report.md"
 ]);
+const liveEvidenceMarkdownTransactionReferenceCellIndex = 8;
 
 export async function scanSecretLeaks(options: SecretScanOptions = {}): Promise<SecretScanFinding[]> {
   const rootDir = resolve(options.rootDir ?? process.cwd());
@@ -383,8 +384,9 @@ function removeAllowedPublicTransactionReferenceFragments(
   }
   if (file.endsWith("live-transaction-evidence.md")) {
     const cells = line.split("|");
-    if (/^\s*[a-f0-9]{64}\s*$/iu.test(cells[7] ?? "")) {
-      cells[7] = " [PUBLIC_TX_REF] ";
+    const transactionReference = cells[liveEvidenceMarkdownTransactionReferenceCellIndex] ?? "";
+    if (/^\s*[a-f0-9]{64}\s*$/iu.test(transactionReference)) {
+      cells[liveEvidenceMarkdownTransactionReferenceCellIndex] = " [PUBLIC_TX_REF] ";
     }
     return cells.join("|");
   }

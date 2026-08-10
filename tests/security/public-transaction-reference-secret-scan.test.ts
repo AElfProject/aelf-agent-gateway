@@ -22,7 +22,7 @@ describe("public transaction reference secret scan", () => {
     );
     await writeFile(
       join(root, "docs/live-transaction-evidence.md"),
-      `| CORE-01 | revision | UTC | tDVV | 0.001 ELF | PASS | ${transactionId} | confirmed | - |\n`,
+      `| CORE-01 | revision | UTC | tDVV | 0.001 ELF | PASS | 1 | ${transactionId} | confirmed | - | - |\n`,
       "utf8"
     );
     await writeFile(
@@ -53,13 +53,14 @@ describe("public transaction reference secret scan", () => {
     ]);
   });
 
-  it("still rejects a 64-hex value outside the Markdown transaction-reference column", async () => {
+  it.each([
+    ["Effect count", `| CORE-02 | revision | UTC | tDVV | - | BLOCKED_EXTERNAL | ${transactionId} | - | unavailable | fixture | prerequisite |`],
+    ["Verified read", `| CORE-02 | revision | UTC | tDVV | - | BLOCKED_EXTERNAL | 0 | - | ${transactionId} | fixture | prerequisite |`],
+    ["Observation", `| CORE-02 | revision | UTC | tDVV | - | BLOCKED_EXTERNAL | 0 | - | unavailable | ${transactionId} | prerequisite |`],
+    ["Prerequisite", `| CORE-02 | revision | UTC | tDVV | - | BLOCKED_EXTERNAL | 0 | - | unavailable | fixture | ${transactionId} |`]
+  ])("still rejects a 64-hex value in the Markdown %s column", async (_column, row) => {
     const root = await createRoot();
-    await writeFile(
-      join(root, "docs/live-transaction-evidence.md"),
-      `| CORE-02 | revision | UTC | tDVV | - | BLOCKED_EXTERNAL | - | ${unrelatedHex} | fixture |\n`,
-      "utf8"
-    );
+    await writeFile(join(root, "docs/live-transaction-evidence.md"), `${row}\n`, "utf8");
 
     const findings = await scanSecretLeaks({ rootDir: root, includePaths: ["docs"] });
 
