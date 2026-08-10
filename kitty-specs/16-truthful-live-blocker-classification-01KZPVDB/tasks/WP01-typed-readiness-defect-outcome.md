@@ -20,7 +20,7 @@ subtasks:
 - T003
 - T004
 - T005
-agent: "codex"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/domain/live-case-readiness.ts
@@ -220,3 +220,5 @@ Reject if any reader rejection still becomes an external prerequisite, if `DEFEC
 - 2026-08-10T22:48:23Z – user – shell_pid=36223 – Moved to planned
 - 2026-08-10T22:48:47Z – codex – shell_pid=36223 – Started implementation via action command
 - 2026-08-10T23:04:18Z – codex – shell_pid=36223 – Cycle-2 ready: f9615e3 fails closed on production readiness DEFECT before reservation/domain-enable/prepare/approval/sign/send/broadcast. RED reproduced COMPLETE/0; GREEN 199/199 focused and 2089 full; mutation and all declared gates passed.
+- 2026-08-10T23:06:52Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T23:19:32Z – user – shell_pid=36223 – Moved to planned
