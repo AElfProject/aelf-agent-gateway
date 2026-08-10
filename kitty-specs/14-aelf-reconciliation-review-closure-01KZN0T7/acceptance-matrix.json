@@ -100,7 +100,7 @@
       "invariant_id": "NFR-001",
       "description": "No enumerated alias ambiguity or query-identity mismatch returns a confirmed or partial effect.",
       "verification_method": "custom_command",
-      "verification_command": "pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a exec vitest run tests/unit/aelf-node-adapter.test.ts tests/integration/public-transaction-effect-route.test.ts tests/integration/transaction-result.test.ts --reporter=dot >/dev/null && echo alias-boundary-focused-pass",
+      "verification_command": "pnpm exec vitest run tests/unit/aelf-node-adapter.test.ts tests/integration/public-transaction-effect-route.test.ts tests/integration/transaction-result.test.ts --reporter=dot >/dev/null && echo alias-boundary-focused-pass",
       "result": "confirmed_absent",
       "evidence": "Command exited 0: alias-boundary-focused-pass"
     },
@@ -108,7 +108,7 @@
       "invariant_id": "NFR-002",
       "description": "No valid CORE-01 run changes the exact confirmed projection.",
       "verification_method": "custom_command",
-      "verification_command": "pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a exec vitest run tests/unit/aelf-node-adapter.test.ts tests/integration/public-transaction-effect-route.test.ts --reporter=dot >/dev/null && echo core-projection-pass",
+      "verification_command": "pnpm exec vitest run tests/unit/aelf-node-adapter.test.ts tests/integration/public-transaction-effect-route.test.ts --reporter=dot >/dev/null && echo core-projection-pass",
       "result": "confirmed_absent",
       "evidence": "Command exited 0: core-projection-pass"
     },
@@ -116,7 +116,7 @@
       "invariant_id": "NFR-003",
       "description": "No required runtime, static, contract, architecture, security, documentation, dependency, or secret gate regresses.",
       "verification_method": "custom_command",
-      "verification_command": "pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a test -- --maxWorkers=1 --no-file-parallelism >/dev/null && pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a typecheck >/dev/null && pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a build >/dev/null && pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a test:contract >/dev/null && pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a exec vitest run tests/architectural --reporter=dot >/dev/null && pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a test:security >/dev/null && pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a docs:api:check >/dev/null && pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a audit:dependencies >/dev/null && pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a secret:scan >/dev/null && echo all-runtime-gates-pass",
+      "verification_command": "pnpm test -- --maxWorkers=1 --no-file-parallelism >/dev/null && pnpm typecheck >/dev/null && pnpm build >/dev/null && pnpm test:contract >/dev/null && pnpm exec vitest run tests/architectural --reporter=dot >/dev/null && pnpm test:security >/dev/null && pnpm docs:api:check >/dev/null && pnpm audit:dependencies >/dev/null && pnpm secret:scan >/dev/null && echo all-runtime-gates-pass",
       "result": "confirmed_absent",
       "evidence": "Command exited 0: all-runtime-gates-pass"
     },
@@ -124,7 +124,7 @@
       "invariant_id": "NFR-004",
       "description": "Alias validation does not add unbounded or quadratic processing.",
       "verification_method": "custom_command",
-      "verification_command": "git merge-base --is-ancestor 349a96e HEAD && git merge-base --is-ancestor 0686d99 kitty/mission-14-aelf-reconciliation-review-closure-01KZN0T7-lane-a && echo linear-boundary-review-pass",
+      "verification_command": "git merge-base --is-ancestor e8d5cbe HEAD && pnpm exec vitest run tests/unit/aelf-node-adapter.test.ts --testNamePattern 'mirrors the closed AELF transaction-result alias registry byte for byte' --reporter=dot >/dev/null && rg -n 'for \\(const alias of aliases\\)' src/domain/transaction-effect.ts >/dev/null && echo linear-boundary-review-pass",
       "result": "confirmed_absent",
       "evidence": "Command exited 0: linear-boundary-review-pass"
     },
@@ -132,7 +132,7 @@
       "invariant_id": "NFR-005",
       "description": "No tracked code, fixture, report, or mission artifact contains secret material, wallet identity, signed transactions, or personal absolute paths.",
       "verification_method": "custom_command",
-      "verification_command": "pnpm --dir .worktrees/14-aelf-reconciliation-review-closure-01KZN0T7-lane-a secret:scan >/dev/null && echo tracked-secret-scan-pass",
+      "verification_command": "pnpm secret:scan >/dev/null && echo tracked-secret-scan-pass",
       "result": "confirmed_absent",
       "evidence": "Command exited 0: tracked-secret-scan-pass"
     },
@@ -140,7 +140,7 @@
       "invariant_id": "NFR-006",
       "description": "No Mission 14 verification performs a network write, chain transaction, wallet action, or Mobile approval request.",
       "verification_method": "custom_command",
-      "verification_command": "git merge-base --is-ancestor 349a96e HEAD && ! rg -n 'network write occurred|chain transaction sent|Mobile approval requested|wallet action executed' kitty-specs/14-aelf-reconciliation-review-closure-01KZN0T7/tasks/WP01-transaction-result-alias-trust-boundary.md >/dev/null && echo offline-review-pass",
+      "verification_command": "git merge-base --is-ancestor e8d5cbe HEAD && ! rg -n 'network write occurred|chain transaction sent|Mobile approval requested|wallet action executed' kitty-specs/14-aelf-reconciliation-review-closure-01KZN0T7/tasks/WP01-transaction-result-alias-trust-boundary.md >/dev/null && echo offline-review-pass",
       "result": "confirmed_absent",
       "evidence": "Command exited 0: offline-review-pass"
     },
