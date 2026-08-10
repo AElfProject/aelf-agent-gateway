@@ -1,0 +1,15 @@
+{
+  "coordination_branch": "kitty/mission-15-production-live-case-readiness-01KZNBGF",
+  "created_at": "2026-08-10T08:09:31.336568+00:00",
+  "flattened": false,
+  "friendly_name": "15. Production Live Case Readiness",
+  "mission_id": "01KZNBGFY7R5PX3EN6Z3SVB984",
+  "mission_number": null,
+  "mission_slug": "15-production-live-case-readiness-01KZNBGF",
+  "mission_type": "software-dev",
+  "purpose_context": "The operator needs the fourteen-case live acceptance catalog to distinguish working public dependencies from Gateway composition defects and genuine wallet or asset prerequisites. This mission restores executable typed read paths, composes safe non-Mobile gates, preserves tDVV and bounded-spend constraints, and keeps MainChain Token writes outside scope until separately funded and authorized.",
+  "purpose_tldr": "Make every no-Mobile live case truthfully executable or specifically blocked through current typed provider evidence.",
+  "slug": "15-production-live-case-readiness-01KZNBGF",
+  "target_branch": "codex/14-aelf-reconciliation-review-closure",
+  "topology": "coord"
+}
