@@ -20,9 +20,9 @@ subtasks:
 - T003
 - T004
 - T005
-agent: "codex"
+agent: "reviewer-renata"
 history: []
-agent_profile: reviewer-renata
+agent_profile: node-norris
 authoritative_surface: src/domain/live-case-readiness.ts
 create_intent: []
 execution_mode: code_change
@@ -31,7 +31,7 @@ owned_files:
 - src/domain/live-case-readiness.ts
 - src/services/live-case-readiness-service.ts
 - tests/unit/live-case-readiness-service.test.ts
-role: reviewer
+role: implementer
 tags: []
 shell_pid: "36223"
 ---
@@ -215,3 +215,5 @@ Reject if any reader rejection still becomes an external prerequisite, if `DEFEC
 ## Activity Log
 
 - 2026-08-10T22:34:55Z – codex – shell_pid=36223 – Assigned agent via action command
+- 2026-08-10T22:45:25Z – codex – shell_pid=36223 – Ready for independent review: implementation 5c5077a plus lane-metadata cleanup 72fe281. RED: all 14 stable service reader failures returned false BLOCKED_EXTERNAL/ENDPOINT. GREEN: focused 65/65, typecheck, build, architecture 2/2, security 91/91 plus secret health 2/2, dependency audit policy-compliant, secret scan and diff check pass. Mutation: restoring the old catch made all 14 regression rows fail and was reverted. No Python diff, so ruff diff-scoped check was not applicable. One documented out-of-map edit propagates the DEFECT union through scripts/live-acceptance.ts; WP02 still owns runner semantics.
+- 2026-08-10T22:46:03Z – reviewer-renata – shell_pid=36223 – Started review via action command
