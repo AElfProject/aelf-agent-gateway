@@ -13,6 +13,7 @@
   "accepted_at": "2026-08-07T11:43:40.678632+00:00",
   "accepted_by": "codex:gpt-5.6-sol",
   "accepted_from_commit": "e7e712b2aa0b8b69c383dd956a2315c111627ae3",
+  "baseline_merge_commit": "bbb076aa838dcf5b38124d7a966e44881bf37f75",
   "coordination_branch": "kitty/mission-12-live-transaction-acceptance-01KZAHY3",
   "created_at": "2026-08-06T03:30:10.365280+00:00",
   "flattened": false,
