@@ -331,6 +331,28 @@ Compatibility audit label: `Mobile push approval`. It is implemented in Mission 
 
 Any uncertainty disables writes while preserving read-only health/docs/catalog access. Operators preserve database, audit, Trace, delivery leases, dispatch claims, and encrypted journal evidence; they never guess a correlation, create a replacement intent, or locally approve a Nyx-bound row. Rollback preserves expand-only data and the dedicated profile. A previous binary may start only in explicit local plus read-only/disabled-write mode and must never run concurrently after Nyx-bound rows exist.
 
+## Mission 15 Production Live-Case Security Review
+
+### Provider trust boundary
+
+Provider code defect is not an external prerequisite. Executable-bundle, URL composition, response-shape, or adapter normalization defects fail the implementation gate and are fixed before a typed current-world prerequisite can be recorded. Provider responses are normalized through closed facts and public DTOs; provider raw payload is never published, logged as evidence, or copied into operator documentation.
+
+Only curated production provider reads are used for readiness. Secret-shaped or unknown provider fields fail closed. No credential, Authorization/JWT value, private key, mnemonic, signer input, unsigned or signed transaction, raw node response, wallet repository field, private ledger/database value, or local/private absolute path crosses the public evidence boundary.
+
+### Decision, signer, and chain isolation
+
+The acknowledged CLI is a same-owner LOCAL decision source: `--execute --ack-local-owner --ack-no-mobile` still creates a durable same-owner `LOCAL` approval record for the immutable prepared projection. The enforced sequence is `prepare -> authenticated same-owner LOCAL approval -> send(prepareId) -> reconciliation`. No Mobile delivery or extra local UI action participates, and the local signer remains isolated behind the approved dispatch.
+
+Ordinary writes are tDVV-only, use at most `0.01 ELF` per case including fees, and share the `2 ELF` normal aggregate cap. TOKEN-02 and TOKEN-03 MainChain purchase/create are excluded from Mission 15. MainChain funding, quote availability, or runtime capability never widens the mission scope.
+
+The runtime permits one enabled domain at a time. A second domain, degraded readiness, cap drift, contract/provider drift, unexpected allowance, `UNKNOWN`, or a sanitizer finding stops new writes. Dispatch ownership and idempotency ensure duplicate send does not create a second effect; unresolved outcomes are reconciled or quarantined rather than replaced.
+
+### Public evidence minimization
+
+TOKEN-01 verifiedRead is zero-effect evidence and exposes only allowlisted quote symbol/status/price fields. A write `PASS` requires exactly one confirmed effect and a confirmed txId or AelfScan reference. Public test wallet addresses are allowed only when an existing schema and verification purpose require one; the current evidence schema omits them by minimization. Automated, provider-contract, readiness, build, doctor, or preflight results cannot establish live `PASS`.
+
+Final closure requires the final write-disabled state: `GATEWAY_WRITE_MODE=disabled`, all domain write flags=false, `GATEWAY_APPROVAL_PROVIDER=nyxid`, no unresolved dispatch outside quarantine, and security/publication gates passing.
+
 ## Operational Security Gates
 
 Required verification matrix:

@@ -197,7 +197,7 @@ listAelfGatewayMetrics
 getAelfOperatorReadiness
 ```
 
-The list above is the legacy v0.2 38-operation baseline. The current Mission 12 contract is the exact generated 72-operation list in `README.md` and `README.zh-CN.md`; `README_EN.md` is a compatibility entry only. Validate the current contract with `pnpm verify:catalog` and `pnpm docs:api:check`. Historical 65-operation evidence remains bound to its recorded revision. Registration must fail on a missing, duplicate, unexpected, or forbidden operationId.
+The list above is the legacy v0.2 38-operation baseline. The current Mission 15 contract retains the exact generated 72-operation list in `README.md` and `README.zh-CN.md`; `README_EN.md` is a compatibility entry only. Validate the current contract with `pnpm verify:catalog` and `pnpm docs:api:check`. Historical 65-operation evidence remains bound to its recorded revision. Registration must fail on a missing, duplicate, unexpected, or forbidden operationId.
 
 Forbidden operations must remain absent: wallet backup/import/delete through the agent, private key export, mnemonic display, raw arbitrary transfer, raw contract call/send, raw portfolio/write portfolio, raw Portkey CA forward call, raw CA recover/guardian mutation operation IDs, unbounded audit export, unlimited approve, bridge operations, provider-native generic swap/DAO/NFT/Token dispatch, `runAelfTxPoller`, `configureAelfPolicy`, and `configureAelfStorage`. Only the curated Gateway operation IDs in the generated exact 72-operation catalog are permitted.
 
@@ -1087,11 +1087,11 @@ Every incident preserves DB, audit, Trace, and encrypted dispatch evidence. Neve
 5. 一旦存在 Nyx-bound row，禁止 old binary 并发运行；它无法安全拥有或重解释 Mission 11 delivery state。
 6. Mainnet write 与多 host 共享一个 human profile 不在本 mission 范围内。Rollback drill 或缺失 tDVV fixture 绝不授权用 mainnet 替代。
 
-## 15. Mission 12 Controlled Local-Approval Window / Mission 12 受控本地审批窗口
+## 15. Historical Mission 12 Controlled Window / 历史 Mission 12 受控窗口
 
-Mission 12 uses the [canonical live-transaction acceptance runbook](live-transaction-acceptance.md). This section integrates that runbook with existing operations; it does not authorize a live write or duplicate the case catalog.
+This section preserves the Mission 12 operating baseline for its recorded revision. Section 16 and the current [live-transaction acceptance runbook](live-transaction-acceptance.md) supersede it for Mission 15; historical text does not authorize a current live write.
 
-Mission 12 使用[权威真实交易验收 runbook](live-transaction-acceptance.md)。本节把该 runbook 接入现有运维流程，不授权 live write，也不复制 case catalog。
+本节保留 Mission 12 对应 revision 的 operating baseline。Mission 15 以第 16 节和当前 [live-transaction acceptance runbook](live-transaction-acceptance.md) 为准；历史文字不授权当前 live write。
 
 The current public contract is the exact 72-operation catalog generated in [English](../README.md#openapi--mcp-operations) and [简体中文](../README.zh-CN.md#openapi--mcp-operations). Historical 38- and 65-operation records remain evidence for their recorded revisions; they are not Mission 12 live proof.
 
@@ -1177,3 +1177,61 @@ Every incident stops new writes and preserves durable evidence. Confirmed effect
 The final state must be write-disabled NyxID approval, not merely a stopped process. Planned WP08 destinations are `docs/output/live-transaction-acceptance.json` and `docs/output/live-transaction-acceptance.md`; their absence before WP08 is not permission to fabricate evidence.
 
 最终状态必须是 write-disabled NyxID approval，不能只是 process 已停止。WP08 计划目标为 `docs/output/live-transaction-acceptance.json` 与 `docs/output/live-transaction-acceptance.md`；WP08 前文件不存在不构成伪造 evidence 的许可。
+
+## 16. Mission 15 Production Live-Case Procedure / Mission 15 生产 Case 流程
+
+Mission 15 supersedes the execution scope in section 15 while preserving its safety controls. Provider code defect is not an external prerequisite. Fix provider composition, URL, response normalization, or executable-bundle failures before classifying a remaining typed gate as `BLOCKED_EXTERNAL`.
+
+Mission 15 更新第 15 节的执行范围，同时保留其安全控制。Provider composition、URL、response normalization 或 executable-bundle defect 必须先修复；只有剩余的 typed current-world gate 才能标记为 `BLOCKED_EXTERNAL`。
+
+### 16.1 Reviewed read-only default / 已审查的默认只读流程
+
+Use placeholders resolved only in the private operator shell; never paste their values into documentation or evidence:
+
+```bash
+pnpm live:acceptance -- \
+  --ledger <PRIVATE_LEDGER_ABSOLUTE_PATH> \
+  --case-plan <REVIEWED_CASE_PLAN_ABSOLUTE_PATH>
+```
+
+Without `--execute`, the runner performs typed preflight only and makes zero prepare, approval, send, signer, or broadcast calls. A `READY` gate is not live `PASS`. The canonical 14-case gate matrix and exact next actions are maintained in the [acceptance runbook](live-transaction-acceptance.md).
+
+未提供 `--execute` 时，runner 仅执行 typed preflight，不调用 prepare、approval、send、signer 或 broadcast。`READY` 不是 live `PASS`。权威 14-case gate matrix 与 exact next action 见 [acceptance runbook](live-transaction-acceptance.md)。
+
+### 16.2 Acknowledged no-Mobile LOCAL execution / 已确认的无 Mobile 本地执行
+
+Ordinary writes are tDVV-only. Every ordinary case is capped at `0.01 ELF` including fee and the normal aggregate is capped at `2 ELF` including fees. TOKEN-02 and TOKEN-03 MainChain purchase/create are excluded from Mission 15.
+
+The only reviewed execution form adds all three explicit acknowledgements:
+
+```bash
+pnpm live:acceptance -- \
+  --execute --ack-local-owner --ack-no-mobile \
+  --ledger <PRIVATE_LEDGER_ABSOLUTE_PATH> \
+  --case-plan <REVIEWED_CASE_PLAN_ABSOLUTE_PATH>
+```
+
+`--execute --ack-local-owner --ack-no-mobile` is a decision source, not an approval bypass. It must create a durable same-owner `LOCAL` approval record for the immutable projection. Every write preserves `prepare -> authenticated same-owner LOCAL approval -> send(prepareId) -> reconciliation`. No Mobile delivery or additional local UI click is required.
+
+这些 acknowledgement 是 decision source，不是 approval bypass。每个 immutable projection 仍须创建 durable same-owner `LOCAL` approval record，并保持完整 prepare、approval、`prepareId`-only send 与 reconciliation 链路；不需要 Mobile delivery 或额外 local UI 点击。
+
+### 16.3 Evidence and privacy / 证据与隐私
+
+TOKEN-01 verifiedRead is zero-effect evidence. It may expose only allowlisted symbol/status/price fields with `effectCount=0`, no transaction reference, and no approval/budget implication. A write `PASS` requires exactly one confirmed effect and a confirmed txId or AelfScan reference. Automated, provider-contract, readiness, build, doctor, or preflight results never establish live `PASS`.
+
+Public test wallet addresses are allowed when an existing schema and verification purpose require one, but minimization remains the default. Never publish private key or mnemonic material, credentials, JWT/auth values, unsigned or signed transaction data, provider raw payload, raw node response, wallet repository IDs, private ledger/database state, or a local/private absolute path.
+
+只有现有 schema 与验证目的要求时才公开 test wallet address，默认仍采用最小化。Private key、credential、JWT/auth、signed transaction、provider raw payload、wallet repository ID 与 private path 始终禁止公开。
+
+### 16.4 Safe-close verification / 安全收尾验证
+
+After every success, block, stop, signal, or failure:
+
+1. Stop new prepares, disable the active domain, and reconcile or quarantine every in-flight dispatch.
+2. Verify `GATEWAY_WRITE_MODE=disabled` and all domain write flags are `false`.
+3. Restore and verify `GATEWAY_APPROVAL_PROVIDER=nyxid`; restart only in read-only posture.
+4. Run `pnpm doctor:domain-providers`, `pnpm doctor:nyxid-approval`, `pnpm verify:catalog`, `pnpm test:contract`, and `pnpm test:security`.
+5. Confirm the final write-disabled state from observed runtime configuration, not merely from a stopped process.
+6. Publish only through `pnpm live:evidence:publish -- --ledger <PRIVATE_LEDGER_ABSOLUTE_PATH> --json-output docs/output/live-transaction-acceptance.json --markdown-output docs/output/live-transaction-acceptance.md`, then manually compare both allowlisted projections before release.
+
+任何退出路径都必须验证 final write-disabled state、全部 domain flag=false 与 NyxID default restored。Unresolved `UNKNOWN` 保持 quarantine；不得猜测成功、替换 intent 或重复已确认 effect。

@@ -8,7 +8,7 @@ aelf Agent Gateway is a local or private-network query and execution gateway for
 
 Private keys, mnemonics, wallet passwords, raw keystores, unsigned or signed transaction bytes, credentials, provider payloads, and signer internals never enter public documentation or agent-facing output.
 
-> Current contract: Mission 12 exposes an exact allowlist of 72 curated operations. The original 38-operation v0.2 subset remains compatible, and the 65-operation Mission 10/11 snapshots remain historical evidence. Catalog presence and automated tests prove availability and contract shape; they do not establish a live-chain `PASS`, external authority, funding, liquidity, or approval to spend.
+> Current contract: Mission 15 keeps the exact allowlist of 72 curated operations and adds closed production live-case readiness. The original 38-operation v0.2 subset remains compatible, and the 65-operation Mission 10/11 snapshots remain historical evidence. Catalog presence, provider smoke, typed readiness, and automated tests prove availability and contract shape; they do not establish a live-chain `PASS`, external authority, funding, liquidity, or approval to spend.
 
 ## Architecture
 
@@ -39,25 +39,28 @@ The Gateway is not a wallet application and does not expose generic provider-nat
 | Durable dispatch | Implemented | Exactly-once claim, encrypted journal, and `UNKNOWN` quarantine |
 | NyxID approval | Durable default | Final/default provider is `GATEWAY_APPROVAL_PROVIDER=nyxid` |
 
-## Controlled Live-Acceptance Contract
+## Mission 15 production live-case readiness
 
-Mission 12 documents a narrow controlled exception window, not normal production behavior and not authorization to execute transactions. The canonical procedure is the [Live Transaction Acceptance Runbook](docs/live-transaction-acceptance.md).
+Mission 15 defines a narrow controlled exception window, not normal production behavior and not blanket authorization to execute transactions. The canonical procedure is the [Live Transaction Acceptance Runbook](docs/live-transaction-acceptance.md); the [Operator Guide](docs/nyxid-aelf-gateway-operator-guide.md) owns reviewed commands, safe-close verification, and incident handling.
 
-- Normal actions share an aggregate cap of `2 ELF` including fees and must also remain within each smaller per-case cap.
+- Ordinary write execution is tDVV-only. Normal actions share an aggregate cap of `2 ELF` including fees, and each case remains at or below `0.01 ELF` including fees.
+- `TOKEN-02` and `TOKEN-03` MainChain purchase/create are excluded from Mission 15. A MainChain balance, quote, or existing runtime route does not widen this scope.
+- TOKEN-01 verifiedRead is zero-effect evidence: it publishes only allowlisted quote status/symbol/price fields with `effectCount=0`, no transaction reference, and no approval or budget implication.
 - Token accounting is independent and begins `UNAPPROVED`. A quote, fee estimate, reserve, balance, or old approval does not authorize Token spend. SEED purchase requires a current quote and a newly explicit approved Token cap that includes worst-case prerequisites and fees.
-- Exactly one domain write family may be enabled at a time. Every write requires same-owner local human approval of an immutable projection, followed by `prepareId`-only send and public reconciliation.
+- Exactly one domain write family may be enabled at a time. `--execute --ack-local-owner --ack-no-mobile` is an explicit operator decision source, but it still creates a durable same-owner `LOCAL` approval record before `prepareId`-only send and public reconciliation.
 - Mobile delivery is not used in this acceptance run. This does not remove, bypass, or weaken the human approval boundary.
 - The private run ledger is an owner-only regular file outside the repository with exact mode `0600`. Public output is a strict allowlist projection.
-- Public outcomes are closed to `PASS`, `BLOCKED_EXTERNAL`, and `NOT_RUN`. A write is `PASS` only with confirmed public effects and a confirmed public transaction reference. Automated, dry-run, mocked, schema, provider-contract, configured-flag, or OpenAPI evidence cannot establish live `PASS`.
+- Public outcomes are closed to `PASS`, `BLOCKED_EXTERNAL`, and `NOT_RUN`. A write is `PASS` only with exactly one confirmed public effect and a confirmed txId or AelfScan reference. Automated, dry-run, mocked, schema, provider-contract, configured-flag, or OpenAPI evidence cannot establish live `PASS`.
 - External endpoint, funding, liquidity, asset, authority, listing, proposal, quote, or fixture gaps remain `BLOCKED_EXTERNAL`; they never authorize a substitute account, chain, action, or larger value.
+- A provider code defect is an implementation/readiness failure, not an external prerequisite. Provider responses are normalized to typed facts and raw provider payload is never published.
 - `UNKNOWN`, degraded readiness, cap or budget drift, quote/contract drift, unexpected allowance, provider drift, or sanitizer findings close the write window immediately.
 - Closeout restores `GATEWAY_WRITE_MODE=disabled`, all domain write flags to `false`, and `GATEWAY_APPROVAL_PROVIDER=nyxid`, then reruns read-only doctors and preserves durable evidence.
 
-WP08 publication destinations are reserved at [JSON evidence](docs/output/live-transaction-acceptance.json) and [bilingual Markdown evidence](docs/output/live-transaction-acceptance.md). Until WP08 creates confirmed public evidence, these links describe destinations rather than live results; no automated result is rewritten as `PASS`.
+Publication destinations are reserved at [JSON evidence](docs/output/live-transaction-acceptance.json) and [bilingual Markdown evidence](docs/output/live-transaction-acceptance.md). Until the controlled run publishes confirmed public evidence, these links describe destinations rather than live results; no automated result is rewritten as `PASS`.
 
 ## Approval and Token Lifecycle
 
-The shipped Token lifecycle uses staged per-intent approvals. The read-only quote needs no approval. Purchase prerequisites, purchase, create prerequisites, create, synchronization when required, and issue are independently durable prepared effects; each effect receives its own same-owner approval and send reference. Mission 12 does not ship a composite one-approval Manifest.
+The shipped Token lifecycle supports staged per-intent approvals. The read-only quote needs no approval. Mission 15 exercises TOKEN-01 read evidence and eligible tDVV TOKEN-04 behavior only; MainChain TOKEN-02/TOKEN-03 remain excluded. The Gateway does not ship a composite one-approval Manifest.
 
 Confirmed purchase is not repeated if create fails. Confirmed create is not repeated if synchronization or issue fails. Exact or lower allowance is recorded as a separate effect, and an allowance revoke is a separately authorized operator action.
 

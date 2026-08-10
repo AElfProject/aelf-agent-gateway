@@ -282,6 +282,76 @@ describe("Mission 12 public documentation completion audit", () => {
   });
 });
 
+describe("Mission 15 production live-case documentation contract", () => {
+  it("locks the exact typed gate matrix and next action for all fourteen cases", async () => {
+    const runbook = await readFile(resolve("docs/live-transaction-acceptance.md"), "utf8");
+    const caseRows = runbook.split("\n").filter((line) => /^\| (?:CORE|AWAKEN|DAO|NFT|TOKEN)-\d{2} \|/u.test(line));
+    const expectedGates = new Map<string, string>([
+      ["CORE-01", "`READY`"],
+      ["CORE-02", "`READY`"],
+      ["AWAKEN-01", "`READY`"],
+      ["DAO-01", "`HARMLESS_CONTRACT`"],
+      ["DAO-02", "`ENDPOINT`"],
+      ["NFT-01", "`DISPOSABLE_SYMBOL`"],
+      ["NFT-02", "`READY`"],
+      ["NFT-03", "`READY`"],
+      ["NFT-04", "`STABLE_QUOTE`"],
+      ["NFT-05", "`READY`"],
+      ["TOKEN-01", "`READY`"],
+      ["TOKEN-02", "`MAINCHAIN_FUNDING`"],
+      ["TOKEN-03", "`TOKEN_CREATE_SYNC`"],
+      ["TOKEN-04", "`READY`"]
+    ]);
+
+    expect(caseRows).toHaveLength(14);
+    expect(caseRows.map((row) => row.split(" | ")[0]?.slice(2))).toEqual(
+      LIVE_CASE_CATALOG.map(({ caseId }) => caseId)
+    );
+    for (const [caseId, gate] of expectedGates) {
+      expect(caseRows.find((row) => row.startsWith(`| ${caseId} |`)), caseId).toContain(gate);
+    }
+  });
+
+  it("is deletion-sensitive to production evidence, approval, scope, and privacy rules", async () => {
+    const [runbook, operatorGuide, securityReview, completionAudit] = await Promise.all([
+      "docs/live-transaction-acceptance.md",
+      "docs/nyxid-aelf-gateway-operator-guide.md",
+      "docs/security-review.md",
+      "docs/completion-audit.md"
+    ].map((path) => readFile(resolve(path), "utf8")));
+    const durableContract = [runbook, operatorGuide, securityReview, completionAudit].join("\n");
+
+    for (const literal of [
+      "Provider code defect is not an external prerequisite.",
+      "Ordinary writes are tDVV-only.",
+      "TOKEN-02 and TOKEN-03 MainChain purchase/create are excluded from Mission 15.",
+      "--execute --ack-local-owner --ack-no-mobile",
+      "durable same-owner `LOCAL` approval record",
+      "prepare -> authenticated same-owner LOCAL approval -> send(prepareId) -> reconciliation",
+      "TOKEN-01 verifiedRead is zero-effect evidence",
+      "write `PASS` requires exactly one confirmed effect",
+      "Public test wallet addresses are allowed",
+      "provider raw payload",
+      "signed transaction",
+      "final write-disabled state"
+    ]) {
+      expect(durableContract, literal).toContain(literal);
+    }
+
+    expect(completionAudit).toContain("executable bundle smoke, not import-only checks");
+    expect(completionAudit).toContain("14 explicit typed gates with zero fallback");
+    expect(runbook).toContain("TOKEN-01 verifiedRead is zero-effect evidence");
+    expect(runbook).toContain("TOKEN-02 and TOKEN-03 MainChain purchase/create are excluded from Mission 15.");
+    expect(operatorGuide).toContain("durable same-owner `LOCAL` approval record");
+    expect(operatorGuide).toContain("prepare -> authenticated same-owner LOCAL approval -> send(prepareId) -> reconciliation");
+    expect(operatorGuide).toContain("final write-disabled state");
+    expect(securityReview).toContain("one enabled domain at a time");
+    expect(securityReview).toContain("duplicate send does not create a second effect");
+    expect(securityReview).toContain("provider raw payload is never published");
+    expect(durableContract).not.toMatch(/\/(?:Users|home)\//u);
+  });
+});
+
 const auditTimestamp = "2030-01-01T00:00:00.000Z";
 const auditTransactionReference = "c".repeat(64);
 const publishedMarkdownPaths = [

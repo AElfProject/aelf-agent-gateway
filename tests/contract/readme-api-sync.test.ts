@@ -124,3 +124,17 @@ describe("FR-020 live evidence contract", () => {
     expect(evidence).not.toMatch(/(?:TOKEN|PASSWORD|MNEMONIC|PRIVATE_KEY)\s*=\s*(?![<$])["']?[^\s"']+/iu);
   });
 });
+
+describe("Mission 15 README production readiness summary", () => {
+  it("links the durable runbook without overstating live execution", async () => {
+    const readme = await readFile("README.md", "utf8");
+
+    expect(readme).toContain("Mission 15 production live-case readiness");
+    expect(readme).toContain("Ordinary write execution is tDVV-only");
+    expect(readme).toContain("`TOKEN-02` and `TOKEN-03` MainChain purchase/create are excluded");
+    expect(readme).toContain("TOKEN-01 verifiedRead is zero-effect evidence");
+    expect(readme).toContain("docs/live-transaction-acceptance.md");
+    expect(readme).toContain("docs/nyxid-aelf-gateway-operator-guide.md");
+    expect(readme).not.toMatch(/Mission 15[^\n]*(?:all cases passed|live writes passed)/iu);
+  });
+});

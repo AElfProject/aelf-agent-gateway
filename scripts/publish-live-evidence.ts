@@ -8,7 +8,8 @@ import {
   assertPublicArtifactText,
   assertPublicEvidenceBoundary,
   sanitizeLiveEvidence,
-  type PublicLiveEvidence
+  type PublicLiveEvidence,
+  type PublicVerifiedTokenRead
 } from "../src/domain/live-acceptance.js";
 import {
   LiveLedgerError,
@@ -120,8 +121,8 @@ export function renderEvidenceMarkdown(evidence: PublicLiveEvidence): string {
     "- BLOCKED_EXTERNAL / 外部阻塞：a required endpoint, asset, authority, balance, fixture, liquidity, stable quote, or current Token approval is unavailable. / 缺少必要的外部前置条件。",
     "- NOT_RUN / 未执行：no live-chain success is claimed. Automated, dry-run, mock, and provider submission results are not PASS. / 不声称 live-chain 成功；自动化、dry-run、mock 与 provider submitted 均不属于 PASS。",
     "",
-    "| Case | Revision | UTC | Chain | Bounded value / quantity | Status | Transaction reference | Observation / 观察 | Prerequisite / 前置条件 |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Case | Revision | UTC | Chain | Bounded value / quantity | Status | Effect count | Transaction reference | Verified read | Observation / 观察 | Prerequisite / 前置条件 |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...evidence.cases.map((entry) => [
       entry.caseId,
       evidence.revision,
@@ -129,7 +130,9 @@ export function renderEvidenceMarkdown(evidence: PublicLiveEvidence): string {
       entry.chainId,
       entry.boundedValue ?? "—",
       entry.status,
+      entry.effectCount?.toString() ?? "—",
       entry.transactionReference ?? "—",
+      renderVerifiedRead(entry.verifiedRead),
       entry.observation,
       entry.prerequisite ?? "—"
     ].map(escapeMarkdown).join(" | ")).map((row) => `| ${row} |`),
@@ -138,6 +141,12 @@ export function renderEvidenceMarkdown(evidence: PublicLiveEvidence): string {
   const rendered = lines.join("\n");
   assertPublicArtifactText(rendered);
   return rendered;
+}
+
+function renderVerifiedRead(read: PublicVerifiedTokenRead | undefined): string {
+  return read === undefined
+    ? "—"
+    : `${read.kind}: ${read.symbol} ${read.status} at ${read.priceAmount} ${read.priceSymbol}`;
 }
 
 export async function publishLiveEvidence(

@@ -2,7 +2,15 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createInitialLiveLedger, type PrivateLiveLedger } from "../../src/domain/live-acceptance.js";
+import {
+  LIVE_CASE_CATALOG,
+  confirmNormalReservation,
+  createInitialLiveLedger,
+  livePrerequisiteNextAction,
+  recordTokenQuoteObservation,
+  reserveNormalBudget,
+  type PrivateLiveLedger
+} from "../../src/domain/live-acceptance.js";
 import { createPrivateLedgerRepository } from "../../scripts/live-acceptance.js";
 import {
   parsePublishLiveEvidenceArgs,
@@ -86,6 +94,90 @@ describe("live evidence public/private boundary", () => {
     })).toBe(0);
     expect(stdout.join("\n")).toMatch(/published.*cases=14/iu);
     expect(stderr).toEqual([]);
+  });
+
+  it("publishes the complete ordered readiness matrix with JSON and Markdown semantic parity", async () => {
+    const root = await temporaryRoot();
+    const ledgerPath = join(root, "private-ledger.json");
+    const jsonPath = join(root, "public-evidence.json");
+    const markdownPath = join(root, "public-evidence.md");
+    await createPrivateLedgerRepository({ ledgerPath, repositoryRoot: process.cwd() }).create(curatedLedger());
+
+    await publishLiveEvidence({
+      ledgerPath,
+      repositoryRoot: process.cwd(),
+      jsonOutputPath: jsonPath,
+      markdownOutputPath: markdownPath
+    });
+
+    const publicEvidence = JSON.parse(await readFile(jsonPath, "utf8")) as {
+      readonly cases: readonly Record<string, unknown>[];
+    };
+    const markdown = await readFile(markdownPath, "utf8");
+    const markdownRows = markdown
+      .split("\n")
+      .filter((line) => /^\| (?:CORE|AWAKEN|DAO|NFT|TOKEN)-\d{2} \|/u.test(line));
+
+    expect(publicEvidence.cases.map(({ caseId }) => caseId)).toEqual(
+      LIVE_CASE_CATALOG.map(({ caseId }) => caseId)
+    );
+    expect(markdownRows.map((row) => row.split(" | ")[0]?.slice(2))).toEqual(
+      LIVE_CASE_CATALOG.map(({ caseId }) => caseId)
+    );
+    expect(markdown).toContain("| Effect count | Transaction reference | Verified read |");
+
+    const tokenRead = publicEvidence.cases.find(({ caseId }) => caseId === "TOKEN-01");
+    expect(tokenRead).toEqual(expect.objectContaining({
+      status: "PASS",
+      effectCount: 0,
+      verifiedRead: {
+        kind: "TOKEN_SEED_QUOTE",
+        symbol: "TSEED",
+        status: "AVAILABLE",
+        priceSymbol: "ELF",
+        priceAmount: "2"
+      }
+    }));
+    expect(tokenRead).not.toHaveProperty("transactionReference");
+    expect(tokenRead).not.toHaveProperty("boundedValue");
+    expect(markdownRows.find((row) => row.startsWith("| TOKEN-01 |"))).toContain(
+      "| 0 | — | TOKEN_SEED_QUOTE: TSEED AVAILABLE at 2 ELF |"
+    );
+
+    const confirmedWrite = publicEvidence.cases.find(({ caseId }) => caseId === "CORE-01");
+    expect(confirmedWrite).toEqual(expect.objectContaining({
+      status: "PASS",
+      boundedValue: "0.007 ELF",
+      effectCount: 1,
+      transactionReference: `https://testnet.aelfscan.io/tx/${"c".repeat(64)}`
+    }));
+    expect(markdownRows.find((row) => row.startsWith("| CORE-01 |"))).toContain(
+      `| 0.007 ELF | PASS | 1 | https://testnet.aelfscan.io/tx/${"c".repeat(64)} | — |`
+    );
+
+    for (const [caseId, prerequisiteCode] of [
+      ["DAO-01", "PROPOSER_AUTHORITY"],
+      ["NFT-04", "ACTIVE_LISTING"],
+      ["TOKEN-02", "MAINCHAIN_FUNDING"]
+    ] as const) {
+      const row = publicEvidence.cases.find((entry) => entry.caseId === caseId);
+      expect(row).toEqual(expect.objectContaining({
+        status: "BLOCKED_EXTERNAL",
+        prerequisite: livePrerequisiteNextAction(prerequisiteCode)
+      }));
+      expect(markdownRows.find((entry) => entry.startsWith(`| ${caseId} |`))).toContain(
+        livePrerequisiteNextAction(prerequisiteCode)
+      );
+      expect(row?.prerequisite).not.toMatch(/https?:|(?:wallet|owner|provider)[_-]?id|[1-9A-HJ-NP-Za-km-z]{45,60}/iu);
+      expect((row?.prerequisite as string).length).toBeLessThanOrEqual(500);
+    }
+
+    for (const row of publicEvidence.cases.filter(({ status }) => status === "NOT_RUN")) {
+      expect(row).not.toHaveProperty("effectCount");
+      expect(row).not.toHaveProperty("transactionReference");
+      expect(row).not.toHaveProperty("verifiedRead");
+      expect(row).not.toHaveProperty("prerequisite");
+    }
   });
 
   it("rejects overlapping and non-regular public targets before replacement", async () => {
@@ -305,6 +397,42 @@ describe("live evidence public/private boundary", () => {
     await expect(readFile(markdownPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
   });
 
+  it("rejects closed-schema private material without leaking it through artifacts or diagnostics", async () => {
+    const privateFields = [
+      ["privateKey", `0x${"1".repeat(64)}`],
+      ["authorization", "Bearer header.payload.signature"],
+      ["signedTransaction", `0x${"ab".repeat(128)}`],
+      ["providerRawResponse", "provider-payload-private-sentinel"],
+      ["internalApprovalId", "approval-private-sentinel"],
+      ["walletRepository", "wallet-id-private-sentinel"],
+      ["privateLedgerPath", "/Users/example/private-ledger.json"],
+      ["unknownField", "unknown-private-sentinel"]
+    ] as const;
+
+    for (const [field, sentinel] of privateFields) {
+      const root = await temporaryRoot();
+      const ledgerPath = join(root, "private-ledger.json");
+      const jsonPath = join(root, "public-evidence.json");
+      const markdownPath = join(root, "public-evidence.md");
+      await writeFile(ledgerPath, JSON.stringify({ ...curatedLedger(), [field]: sentinel }), { mode: 0o600 });
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+
+      expect(await runPublishLiveEvidenceCli([
+        "--ledger", ledgerPath,
+        "--json-output", jsonPath,
+        "--markdown-output", markdownPath
+      ], {
+        repositoryRoot: process.cwd(),
+        stdout: (message) => stdout.push(message),
+        stderr: (message) => stderr.push(message)
+      }), field).toBe(1);
+      expect([...stdout, ...stderr].join("\n"), field).not.toContain(sentinel);
+      await expect(readFile(jsonPath, "utf8"), field).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(readFile(markdownPath, "utf8"), field).rejects.toMatchObject({ code: "ENOENT" });
+    }
+  });
+
   it("does not mutate private case status or write configuration while publishing", async () => {
     const root = await temporaryRoot();
     const ledgerPath = join(root, "private-ledger.json");
@@ -343,6 +471,102 @@ function privateLedger(): PrivateLiveLedger {
       ]
     }
   });
+}
+
+function curatedLedger(): PrivateLiveLedger {
+  const initial = privateLedger();
+  const reserved = reserveNormalBudget(initial.normalBudget, {
+    reservationId: "reservation-core-01",
+    caseId: "CORE-01",
+    operatorCaseCapRaw: "1000000",
+    valueRaw: "700000",
+    allowanceRaw: "100000",
+    feeRaw: "100000",
+    symbol: "ELF",
+    decimals: 8
+  });
+  const normalBudget = confirmNormalReservation(reserved, {
+    reservationId: "reservation-core-01",
+    confirmationId: "confirmation-core-01",
+    valueRaw: "700000",
+    allowanceRaw: "50000",
+    feeRaw: "50000",
+    symbol: "ELF",
+    decimals: 8
+  });
+  const quoteDigest = "a".repeat(64);
+  const initialTokenBudget = initial.tokenBudget;
+  if (initialTokenBudget.status !== "UNAPPROVED") throw new Error("Test ledger must start unapproved");
+  const tokenBudget = recordTokenQuoteObservation(initialTokenBudget, {
+    runId: initial.runId,
+    quoteDigest,
+    contractSetHash: "b".repeat(64),
+    chainId: "AELF",
+    quoteStatus: "AVAILABLE",
+    quoteSymbol: "TSEED",
+    quoteObservedAt: "2030-01-01T00:00:00.000Z",
+    quoteExpiresAt: "2030-01-01T00:01:00.000Z",
+    priceRaw: "200000000",
+    feeEstimateRaw: "1000000",
+    reserveRaw: "0",
+    prerequisiteCount: 0,
+    symbol: "ELF",
+    decimals: 8
+  });
+
+  return {
+    ...initial,
+    normalBudget,
+    tokenBudget,
+    cases: initial.cases.map((entry) => {
+      if (entry.caseId === "CORE-01") {
+        return {
+          ...entry,
+          status: "PASS",
+          dispatchState: "CONFIRMED",
+          observationCode: "CONFIRMED_ON_CHAIN",
+          prepareId: "prepare-core-01",
+          transactionReference: `https://testnet.aelfscan.io/tx/${"c".repeat(64)}`,
+          confirmedEffects: {
+            confirmationId: "confirmation-core-01",
+            valueRaw: "700000",
+            allowanceRaw: "50000",
+            feeRaw: "50000",
+            effectCount: 1,
+            symbol: "ELF",
+            decimals: 8
+          }
+        };
+      }
+      if (entry.caseId === "TOKEN-01") {
+        return {
+          ...entry,
+          status: "PASS",
+          dispatchState: "CONFIRMED",
+          observationCode: "READ_ONLY_CONFIRMED",
+          verifiedRead: {
+            verificationId: "verification-token-01",
+            observedAt: "2030-01-01T00:00:00.000Z",
+            observationDigest: quoteDigest
+          }
+        };
+      }
+      const prerequisiteCode = entry.caseId === "DAO-01"
+        ? "PROPOSER_AUTHORITY"
+        : entry.caseId === "NFT-04"
+          ? "ACTIVE_LISTING"
+          : entry.caseId === "TOKEN-02"
+            ? "MAINCHAIN_FUNDING"
+            : undefined;
+      return prerequisiteCode === undefined ? entry : {
+        ...entry,
+        status: "BLOCKED_EXTERNAL",
+        dispatchState: "NOT_STARTED",
+        observationCode: "BLOCKED_BY_PREREQUISITE",
+        prerequisiteCode
+      };
+    })
+  };
 }
 
 async function temporaryRoot(): Promise<string> {
