@@ -183,6 +183,17 @@ review artifacts still say `verdict=rejected`. Later override metadata and appro
 exist, so runtime state is not blocked, but consumers that inspect only review files can report a
 false rejection. The retrospective already records the repeated force/arbiter path as process debt.
 
+### RISK-3: Cross-mission retrospective summary does not discover the record
+
+**Type**: GOVERNANCE-INDEX
+**Severity**: LOW
+
+The runtime-authored `retrospective.yaml` parses successfully as `has_findings`, with 1 helped
+item, 17 not-helpful items, 2 gaps, and 0 proposals. However, both the default and explicit
+`--project` forms of `spec-kitty retrospect summary` report zero missions. Dry-run synthesize
+does find the mission and completes with zero planned applications. This is a summary-index
+discovery defect, not a missing retrospective record.
+
 ## Silent Failure Candidates
 
 | Location | Condition | Silent result | Spec impact |
@@ -230,6 +241,7 @@ classification until internal defects remain distinguishable from external prere
 ## Retrospective Reminder
 
 The runtime-authored `retrospective.yaml` exists and records five rework-heavy WPs, repeated force
-transitions, and two arbiter overrides. After this review, run `spec-kitty retrospect summary` and
-`spec-kitty agent retrospect synthesize --mission 15-production-live-case-readiness-01KZNBGF`
-in dry-run mode. Do not apply doctrine proposals automatically.
+transitions, and two arbiter overrides. `spec-kitty agent retrospect synthesize --mission
+15-production-live-case-readiness-01KZNBGF` completed in dry-run mode with zero planned
+applications. `spec-kitty retrospect summary` was also run, but returned zero indexed missions as
+recorded in RISK-3. No doctrine proposal was applied.
