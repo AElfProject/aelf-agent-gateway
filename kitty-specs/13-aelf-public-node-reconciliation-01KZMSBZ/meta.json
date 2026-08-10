@@ -7,6 +7,7 @@
   "mission_number": null,
   "mission_slug": "13-aelf-public-node-reconciliation-01KZMSBZ",
   "mission_type": "software-dev",
+  "pr_bound": true,
   "purpose_context": "Operators need the Gateway transaction result route to parse the production-shaped tDVV response already observed for CORE-01, project the confirmed transfer and fee effect accurately, preserve legacy protobuf compatibility, and fail closed on malformed or conflicting evidence without creating any new chain transaction.",
   "purpose_tldr": "Make confirmed aelf transactions reconcile through the Gateway against real public-node response shapes.",
   "slug": "13-aelf-public-node-reconciliation-01KZMSBZ",
