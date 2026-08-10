@@ -4,7 +4,7 @@ artifact_type: spec-kitty.analysis-report
 command: /spec-kitty.analyze
 mission_slug: 13-aelf-public-node-reconciliation-01KZMSBZ
 mission_id: 01KZMSBZJFCJ42B35PWJJ999CN
-generated_at: '2026-08-10T03:10:59.343309+00:00'
+generated_at: '2026-08-10T03:48:27.034557+00:00'
 analyzer_agent: unknown
 input_artifacts:
   spec.md:
@@ -15,16 +15,16 @@ input_artifacts:
     sha256: ad2aea85ade75b7089bb1edbcd96a98031da6d1c9dc6db41809b6d0bb7e830bd
   tasks.md:
     path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/13-aelf-public-node-reconciliation-01KZMSBZ/tasks.md
-    sha256: 0be4f10f1d429fcce0fc686cc9511646d765c65c2dabb8df406884ce65574783
+    sha256: 4bd8669b9e25a37c396db1dce17c35cb9044be39cd056d0a21636f9a6f348f3f
   charter:
     path: /Users/richardhuang/workspace/aelf-agent-gateway/.kittify/charter/charter.md
     sha256: 76111e5a6c266778ac96ae56b7a21408edaf9e00352f52242463c8b5ec7010e3
 verdict: ready
 issue_counts:
+  critical: 0
+  low: 0
   high: 0
   medium: 0
-  low: 0
-  critical: 0
   info: 0
 findings: []
 ---
