@@ -1,3 +1,14 @@
+---
+affected_files: []
+cycle_number: 2
+mission_slug: 16-truthful-live-blocker-classification-01KZPVDB
+reproduction_command:
+reviewed_at: '2026-08-10T23:19:31Z'
+reviewer_agent: unknown
+verdict: rejected
+wp_id: WP01
+---
+
 # WP01 Review Cycle 2
 
 ## Verdict

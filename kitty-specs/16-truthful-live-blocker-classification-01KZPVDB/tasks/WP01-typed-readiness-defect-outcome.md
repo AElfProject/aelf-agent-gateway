@@ -20,7 +20,7 @@ subtasks:
 - T003
 - T004
 - T005
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/domain/live-case-readiness.ts
@@ -224,3 +224,4 @@ Reject if any reader rejection still becomes an external prerequisite, if `DEFEC
 - 2026-08-10T23:19:32Z – user – shell_pid=36223 – Moved to planned
 - 2026-08-10T23:23:56Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Started implementation via action command
 - 2026-08-10T23:40:51Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Cycle-3 ready: acea0f2 moves readiness revalidation before reservation/domain enable and adds exact closed-contract mirrors. RED reproduced reservation/domain side effects; GREEN 201/201 focused and 2091 full; dual mutations and all gates passed.
+- 2026-08-10T23:41:43Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
