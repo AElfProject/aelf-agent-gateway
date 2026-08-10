@@ -10,6 +10,10 @@ reviewed_at: '2026-08-10T13:10:53Z'
 reviewer_agent: reviewer-renata
 verdict: rejected
 wp_id: WP04
+review_artifact_override_at: "2026-08-10T14:30:12Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP04"
+review_artifact_override_reason: "Cycle-2 arbiter override of historical review-cycle-1 rejection: fix 6148795 closes both blockers. Durable reservation is persisted before setDomain(true); reservation persistence failure enables zero domains; activation/configuration/fresh revalidation failures release the original reservation and safe-close. Default exact-fourteen composition now traverses authenticated buildApp Gateway routes for CORE balances/contract view, Awaken pair/quote, DAO list/detail/context, NFT collection/item/market/quote, TOKEN-01 quote and TOKEN-04 contract view; TOKEN-02/03 remain pre-prepare blocked. Independent deletion of Awaken quote reader changed READY to CASE_IDENTITY and failed the black-box exact-fourteen test; ack enforcement and both rollback boundaries also failed their behavior tests when deleted, all restored green. Focused 175/175; full 2051 passed/19 skipped; contract 62/62; architecture 2/2; security 84/84 plus secret integration 2/2; typecheck, lint, build, docs API, dependency audit, secret scan, diff ownership passed. LOCAL POST+GET same-owner immutable binding, prepareId-only send, post-prepare revalidation, duplicate one sign/broadcast/effect, Mobile zero verified. No live endpoint, chain write, real approval, push, or merge."
 ---
 
 # WP04 Review Cycle 1
