@@ -18,7 +18,7 @@ subtasks:
 - T008
 - T009
 - T010
-agent: codex
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/routes/
@@ -31,6 +31,7 @@ owned_files:
 - tests/integration/public-transaction-effect-route.test.ts
 role: implementer
 tags: []
+shell_pid: "36223"
 ---
 
 ## ⚡ Do This First: Load Agent Profile
@@ -199,3 +200,8 @@ pnpm secret:scan
 ## Reviewer Guidance
 
 Reject the WP if the test mocks a prebuilt `transactionEffect`, the handler reshapes or guesses effect data, invalid evidence exposes a partial effect, public error/status/routing behavior changes, Mission 12 history is rewritten, or any verification triggers wallet/Mobile/chain activity. Confirm the WP completion evidence references real local commits and tests and that the production-shaped black-box test fails when route propagation is removed.
+
+## Activity Log
+
+- 2026-08-10T04:14:14Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
+- 2026-08-10T04:21:47Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Ready for review: bb44c6f with WP01 2f40e3b/ab6d46e; focused 68/68, full 1886 passed/19 skipped, contract 61/61, security 84/84, docs/dependency/secret green; release validation stopped before stages because GATEWAY_POSTGRES_TEST_DSN is missing; zero chain, wallet, Mobile, or network writes
