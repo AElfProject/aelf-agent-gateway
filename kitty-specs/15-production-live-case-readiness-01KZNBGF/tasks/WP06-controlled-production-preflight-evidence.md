@@ -34,7 +34,7 @@ subtasks:
 - T030
 - T031
 - T032
-agent: "codex:gpt-5.6-sol:human-in-charge:human-in-charge"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: human-in-charge
 authoritative_surface: docs/
@@ -314,3 +314,5 @@ Reject if the revision changed mid-run, any case is missing, CORE-01 is repeated
 - 2026-08-10T20:30:25Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
 - 2026-08-10T20:43:04Z – user – shell_pid=36223 – Moved to planned
 - 2026-08-10T20:46:17Z – codex:gpt-5.6-sol:human-in-charge:human-in-charge – shell_pid=36223 – Started implementation via action command
+- 2026-08-10T21:14:54Z – codex:gpt-5.6-sol:human-in-charge:human-in-charge – shell_pid=36223 – Cycle-2 docs-only regeneration: reused the unchanged owner-only controlled state; did not rerun T028 or perform any live read, write, approval, signing, broadcast, Mobile request, or --execute action. Publisher b9dffa6 re-projected 10 case-specific blocked prerequisites while preserving candidate 626117e5b510a18be3691b4cb2b70235566332ac, the original observation window, statuses, effects, transaction reference, and TOKEN-01 read. Integration overlay was b9dffa6 + sibling scanner hotfix af53546 + docs commit 5950e42; focused/full/static/contract/architectural/security/docs/dependency/secret/diff/parity/private-path gates passed. Native lane full retained 3 known scanner false positives because af53546 is a sibling commit and was not added to the docs commit. CORE-01 remains existing confirmed/non-repeatable at 0.001 ELF value and 0.004175 ELF total exposure with txId 70b663f5f650adf103098e27761d49449202448e237065ecc8bc885b112fe6a1; TOKEN-01 remains NYXQA AVAILABLE at 2 ELF, read-only effect 0; new exposure and Token spend remain 0; write mode disabled and all domain flags false; no push or merge.
+- 2026-08-10T21:16:29Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
