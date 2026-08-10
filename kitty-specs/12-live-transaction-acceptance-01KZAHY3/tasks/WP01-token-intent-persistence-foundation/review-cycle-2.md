@@ -1,6 +1,6 @@
 ---
 affected_files:
-- tests/integration/repositories.test.ts
+  - path: tests/integration/repositories.test.ts
 cycle_number: 2
 mission_slug: 12-live-transaction-acceptance-01KZAHY3
 reproduction_command: pnpm exec vitest run tests/integration/repositories.test.ts

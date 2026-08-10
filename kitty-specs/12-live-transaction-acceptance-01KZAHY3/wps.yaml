@@ -12,7 +12,6 @@ work_packages:
       - "tests/unit/domain-intent.test.ts"
       - "tests/unit/approval-projection.test.ts"
       - "tests/unit/schema.test.ts"
-      - "tests/contract/approval-provider-contract.test.ts"
       - "tests/integration/repositories.test.ts"
       - "tests/integration/repository-contract.test.ts"
       - "tests/integration/postgres-approval-delivery.test.ts"
@@ -41,7 +40,6 @@ work_packages:
     dependencies:
       - WP01
     owned_files:
-      - "src/adapters/eforest-adapter.ts"
       - "src/adapters/eforest-runtime-sdk.ts"
       - "src/config/domain-providers.ts"
       - "src/config/provider-endpoints.ts"
@@ -79,12 +77,18 @@ work_packages:
       - "src/schemas/token-lifecycle.ts"
       - "src/routes/token-lifecycle.ts"
       - "src/services/token-lifecycle-service.ts"
+      - "src/adapters/domain-chain-read-adapter.ts"
+      - "src/adapters/token-budget-authorization-adapter.ts"
+      - "src/config/env.ts"
+      - "src/config/token-budget-authorization.ts"
       - "src/domain/nyxid-catalog-contract.ts"
-      - "src/app.ts"
+      - "tests/contract/approval-provider-contract.test.ts"
       - "tests/contract/token-lifecycle-openapi.test.ts"
       - "tests/contract/nyxid-catalog.test.ts"
       - "tests/integration/token-lifecycle-prepare-send.test.ts"
-      - "tests/integration/runtime-composition.test.ts"
+      - "tests/integration/token-dispatch-exactly-once.test.ts"
+      - "tests/provider-contract/token-chain-prerequisite-provider.test.ts"
+      - "tests/unit/token-budget-authorization-adapter.test.ts"
     requirement_refs:
       - FR-004
       - FR-005
@@ -146,16 +150,29 @@ work_packages:
     title: "Bounded live runner and evidence sanitizer"
     dependencies:
       - WP01
+      - WP03
       - WP04
     owned_files:
       - "contracts/live-evidence.schema.json"
       - "src/domain/live-acceptance.ts"
+      - "src/domain/transaction-effect.ts"
+      - "src/adapters/aelf-node-adapter.ts"
+      - "src/schemas/transaction.ts"
+      - "src/services/chain-query-service.ts"
+      - "src/config/write-mode.ts"
+      - "src/plugins/write-mode.ts"
       - "scripts/live-acceptance.ts"
       - "scripts/publish-live-evidence.ts"
       - "package.json"
+      - "vitest.config.ts"
+      - "tests/unit/aelf-node-adapter.test.ts"
       - "tests/unit/live-acceptance-budget.test.ts"
       - "tests/unit/live-evidence-sanitizer.test.ts"
+      - "tests/integration/transaction-result.test.ts"
+      - "tests/integration/runtime-composition.test.ts"
+      - "tests/integration/write-mode-completeness.test.ts"
       - "tests/ops/live-acceptance-runner.test.ts"
+      - "tests/ops/live-acceptance-production-composition.test.ts"
       - "tests/security/live-evidence-boundary.test.ts"
     requirement_refs:
       - FR-001
@@ -196,14 +213,18 @@ work_packages:
     owned_files:
       - "src/services/operator-readiness-service.ts"
       - "scripts/domain-provider-doctor.ts"
+      - "scripts/nyxid-approval-doctor.ts"
       - "scripts/release-gate.ts"
       - "scripts/verify-nyxid-catalog.ts"
       - "tests/contract/operator-readiness-openapi.test.ts"
       - "tests/integration/operator-readiness.test.ts"
-      - "tests/integration/write-mode-completeness.test.ts"
       - "tests/ops/domain-provider-doctor.test.ts"
+      - "tests/ops/nyxid-approval-doctor.test.ts"
       - "tests/ops/release-gate.test.ts"
       - "tests/security/production-readiness-boundary.test.ts"
+      - "src/adapters/eforest-adapter.ts"
+      - "src/app.ts"
+      - "src/schemas/admin.ts"
     requirement_refs:
       - FR-001
       - FR-003
@@ -232,6 +253,7 @@ work_packages:
       - WP06
     owned_files:
       - "README.md"
+      - "README_EN.md"
       - "README.zh-CN.md"
       - "docs/live-transaction-acceptance.md"
       - "docs/nyxid-aelf-gateway-operator-guide.md"

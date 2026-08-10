@@ -193,8 +193,8 @@ docs/
 
 - **Purpose**: make read-only preflight the default and enforce per-case, normal aggregate, and separately approved Token budgets.
 - **Relevant requirements**: FR-002, FR-003, FR-007, FR-013, FR-014; NFR-004; C-001 through C-005
-- **Affected surfaces**: `scripts/live-acceptance.ts`, local ledger schema, operator docs, runner tests
-- **Sequencing/depends-on**: IC-01
+- **Affected surfaces**: `scripts/live-acceptance.ts`, closed typed transaction-effect projection, production `buildApp`/write-mode composition, local ledger schema, operator docs, runner and fresh-process tests
+- **Sequencing/depends-on**: IC-01, IC-02, IC-03
 - **Risks**: fee uncertainty; interrupted run; unsafe default; local file permissions
 
 ### IC-05 — Sanitized Public Evidence
