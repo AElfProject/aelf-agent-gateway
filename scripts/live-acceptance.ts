@@ -46,6 +46,7 @@ import {
   reserveTokenBudget,
   revalidateTokenBudget,
   type ExternalPrerequisiteCode,
+  type LiveBudgetClass,
   type LiveChainId,
   type LiveDomain,
   type LiveConfigurationSnapshot,
@@ -638,6 +639,65 @@ function createProductionLiveCaseReadinessService(input: {
     caseCapRaw: reviewed.operatorCaseCapRaw,
     operatorRemainingRaw: input.plan.normalCapRaw
   });
+  const readWallet = async (
+    reviewed: LiveExecutionCase,
+    recipientReady = true,
+    allowanceView?: Readonly<{
+      contractAddress: string;
+      spender: string;
+      symbol: string;
+    }>
+  ): Promise<{
+    readonly wallet: WalletExposureFacts;
+    readonly address: string;
+    readonly endpointReady: boolean;
+  }> => {
+    const body = optionalRecord(reviewed.prepareBody);
+    const walletId = firstText(body, "fromWalletId", "walletId");
+    if (walletId === undefined) {
+      return { wallet: { ...unavailableWallet(reviewed), recipientReady }, address: "", endpointReady: true };
+    }
+    const query = new URLSearchParams({ walletId, symbol: "ELF", chainId: reviewed.chainId });
+    const response = await input.injectGateway("GET", `/balances?${query.toString()}`);
+    const ownerWalletReady = routeSucceeded(response) &&
+      response.body.chainId === reviewed.chainId && response.body.symbol === "ELF" &&
+      response.body.decimals === 8 && typeof response.body.rawAmount === "string" &&
+      isRawAmount(response.body.rawAmount);
+    let allowanceRaw = "0";
+    let allowanceEndpointReady = true;
+    if (reviewed.allowanceRaw !== "0" && ownerWalletReady && allowanceView !== undefined) {
+      const allowanceResponse = await input.injectGateway("POST", "/contracts/view", {
+        chainId: reviewed.chainId,
+        contractAddress: allowanceView.contractAddress,
+        methodName: "GetAllowance",
+        params: {
+          owner: response.body.address,
+          spender: allowanceView.spender,
+          symbol: allowanceView.symbol
+        }
+      });
+      const result = optionalRecord(allowanceResponse.body.result);
+      allowanceRaw = rawRouteAmount(result?.allowance ?? allowanceResponse.body.result) ?? "0";
+      allowanceEndpointReady = routeEndpointReady(allowanceResponse);
+    }
+    return {
+      wallet: {
+        ownerWalletReady,
+        ownerAuthority: ownerWalletReady,
+        recipientReady,
+        valueRaw: reviewed.valueRaw,
+        allowanceExposureRaw: reviewed.allowanceRaw,
+        feeRaw: reviewed.feeCapRaw,
+        balanceRaw: ownerWalletReady ? response.body.rawAmount as string : "0",
+        allowanceRaw,
+        requiredAllowanceRaw: reviewed.allowanceRaw,
+        caseCapRaw: reviewed.operatorCaseCapRaw,
+        operatorRemainingRaw: input.plan.normalCapRaw
+      },
+      address: ownerWalletReady && typeof response.body.address === "string" ? response.body.address : "",
+      endpointReady: response.statusCode < 500 && allowanceEndpointReady
+    };
+  };
   const readers: LiveCaseReadinessReaders = {
     core: {
       async readTransfer(context) {
@@ -699,38 +759,93 @@ function createProductionLiveCaseReadinessService(input: {
       },
       async readHarmlessContract(context) {
         const reviewed = executionCase(context.caseId);
+        const body = optionalRecord(reviewed.prepareBody);
+        const contractAddress = firstText(body, "contractAddress") ?? reviewed.contract;
+        const methodName = firstText(body, "methodName") ?? reviewed.method;
+        const params = optionalRecord(body?.params) ?? {};
+        const [wallet, response] = await Promise.all([
+          readWallet(reviewed),
+          input.injectGateway("POST", "/contracts/view", {
+            chainId: reviewed.chainId,
+            contractAddress,
+            methodName,
+            params
+          })
+        ]);
+        const viewMatches = routeSucceeded(response) &&
+          response.body.chainId === reviewed.chainId &&
+          response.body.contractAddress === contractAddress &&
+          response.body.methodName === methodName;
         return {
           classification: "CORE_CONTRACT",
-          binding: binding(context.caseId, context.evaluatedAt),
-          wallet: unavailableWallet(reviewed),
-          harmlessContractReady: false,
-          reviewedMethodReady: false,
-          callerAuthority: false
+          binding: binding(context.caseId, context.evaluatedAt, {
+            endpointReady: wallet.endpointReady && routeEndpointReady(response)
+          }),
+          wallet: wallet.wallet,
+          harmlessContractReady: viewMatches,
+          reviewedMethodReady: viewMatches,
+          callerAuthority: wallet.wallet.ownerAuthority
         };
       }
     },
     awaken: {
       async readSwap(context) {
         const reviewed = executionCase(context.caseId);
+        const body = optionalRecord(reviewed.prepareBody);
+        const symbolIn = firstText(body, "symbolIn") ?? "";
+        const symbolOut = firstText(body, "symbolOut") ?? "";
+        const amountIn = firstText(body, "amountIn") ?? "";
+        const pairQuery = new URLSearchParams({
+          chainId: reviewed.chainId,
+          token0: symbolIn,
+          token1: symbolOut
+        });
+        const quoteQuery = new URLSearchParams({
+          chainId: reviewed.chainId,
+          symbolIn,
+          symbolOut,
+          amountIn
+        });
+        const contracts = input.readConfig().domainProviders.awaken.chains.tDVV.contracts;
+        const [wallet, pairResponse, quoteResponse] = await Promise.all([
+          readWallet(reviewed, true, contracts === undefined ? undefined : {
+            contractAddress: contracts.token,
+            spender: contracts.swapHook,
+            symbol: symbolIn
+          }),
+          input.injectGateway("GET", `/defi/awaken/pairs?${pairQuery.toString()}`),
+          input.injectGateway("GET", `/defi/awaken/quotes?${quoteQuery.toString()}`)
+        ]);
+        const pair = routeRecord(pairResponse, "pair");
+        const quote = routeRecord(quoteResponse, "quote");
+        const pairToken0 = optionalRecord(pair?.token0);
+        const pairToken1 = optionalRecord(pair?.token1);
+        const token0Decimals = boundedDecimals(pairToken0?.decimals) ?? 8;
+        const token1Decimals = boundedDecimals(pairToken1?.decimals) ?? 8;
         return {
           classification: "AWAKEN_SWAP",
-          binding: binding(context.caseId, context.evaluatedAt, { endpointReady: false }),
-          wallet: unavailableWallet(reviewed),
+          binding: binding(context.caseId, context.evaluatedAt, {
+            endpointReady: wallet.endpointReady &&
+              routeEndpointReady(pairResponse) && routeEndpointReady(quoteResponse)
+          }),
+          wallet: wallet.wallet,
           pair: {
             chainId: "tDVV",
             symbolIn: "ELF",
             symbolOut: "USDT",
-            pairIdentityMatches: false,
-            routerContractsMatch: false,
-            liquidityRaw: "0"
+            pairIdentityMatches: pair?.chainId === "tDVV" && pairToken0?.symbol === "ELF" &&
+              pairToken1?.symbol === "USDT" && symbolIn === "ELF" && symbolOut === "USDT",
+            routerContractsMatch: routeSucceeded(pairResponse) && contracts !== undefined,
+            liquidityRaw: decimalRouteRaw(pair?.valueLocked0 ?? pair?.tvl, token0Decimals) ?? "0"
           },
           quote: {
             chainId: "tDVV",
             symbolIn: "ELF",
             symbolOut: "USDT",
-            amountInRaw: reviewed.valueRaw,
-            amountOutRaw: "0",
-            routeIdentityMatches: false,
+            amountInRaw: decimalRouteRaw(quote?.amountIn, token0Decimals) ?? "0",
+            amountOutRaw: decimalRouteRaw(quote?.amountOut, token1Decimals) ?? "0",
+            routeIdentityMatches: quote?.chainId === "tDVV" && quote.symbolIn === "ELF" &&
+              quote.symbolOut === "USDT" && decimalElfToRaw(amountIn) === reviewed.valueRaw,
             quotedAt: context.evaluatedAt,
             expiresAt: reviewed.expiresAt
           }
@@ -740,117 +855,235 @@ function createProductionLiveCaseReadinessService(input: {
     dao: {
       async readProposalCreate(context) {
         const reviewed = executionCase(context.caseId);
+        const body = optionalRecord(reviewed.prepareBody);
+        const proposalBasicInfo = optionalRecord(body?.proposalBasicInfo);
+        const transaction = optionalRecord(body?.transaction);
+        const wallet = await readWallet(reviewed);
+        const query = new URLSearchParams({ chainId: reviewed.chainId, limit: String(context.pageSize), offset: "0" });
+        const response = await input.injectGateway("GET", `/dao/network/proposals?${query.toString()}`);
+        const proposals = routeRecord(response, "proposals");
+        const target = firstText(transaction, "toAddress") ?? firstText(body, "recipient");
+        const targetAllowed = target !== undefined &&
+          input.readConfig().domainProviders.tomorrowDao.proposalTargetAllowlist.includes(target);
+        const fixtureReady = routeSucceeded(response) && proposals?.chainId === reviewed.chainId &&
+          Array.isArray(proposals.items) && firstText(proposalBasicInfo, "daoId") !== undefined &&
+          firstText(proposalBasicInfo, "schemeAddress") !== undefined;
         return {
           classification: "DAO_PROPOSAL_CREATE",
-          binding: binding(context.caseId, context.evaluatedAt),
-          wallet: unavailableWallet(reviewed),
-          proposerAuthority: false,
-          harmlessTargetReady: false,
-          proposalFixtureReady: false
+          binding: binding(context.caseId, context.evaluatedAt, {
+            endpointReady: wallet.endpointReady && routeEndpointReady(response)
+          }),
+          wallet: wallet.wallet,
+          proposerAuthority: wallet.wallet.ownerAuthority,
+          harmlessTargetReady: targetAllowed,
+          proposalFixtureReady: fixtureReady
         };
       },
       async readVote(context) {
         const reviewed = executionCase(context.caseId);
+        const body = optionalRecord(reviewed.prepareBody);
+        const proposalId = firstText(body, "proposalId") ?? "missing";
+        const daoId = firstText(body, "daoId") ?? "missing";
+        const walletId = firstText(body, "walletId", "fromWalletId") ?? "missing";
+        const wallet = await readWallet(reviewed);
+        const detailQuery = new URLSearchParams({ chainId: reviewed.chainId });
+        const contextQuery = new URLSearchParams({ chainId: reviewed.chainId, walletId, daoId });
+        const [detailResponse, proposalContextResponse] = await Promise.all([
+          input.injectGateway(
+            "GET",
+            `/dao/network/proposals/${encodeURIComponent(proposalId)}?${detailQuery.toString()}`
+          ),
+          input.injectGateway(
+            "GET",
+            `/dao/proposals/${encodeURIComponent(proposalId)}/context?${contextQuery.toString()}`
+          )
+        ]);
+        const proposal = routeRecord(detailResponse, "proposal");
+        const proposalContext = routeRecord(proposalContextResponse, "context");
+        const active = typeof proposal?.status === "string" && ["ACTIVE", "PENDING", "OPEN"]
+          .includes(proposal.status.toUpperCase());
+        const target = firstText(proposal, "targetAddress");
+        const methodName = firstText(proposal, "methodName");
+        const targetAndMethodMatch = target !== undefined && methodName !== undefined &&
+          input.readConfig().domainProviders.tomorrowDao.proposalTargetAllowlist.includes(target);
+        const allowanceRaw = rawRouteAmount(proposalContext?.allowance) ?? "0";
         return {
           classification: "DAO_VOTE",
-          binding: binding(context.caseId, context.evaluatedAt, { endpointReady: false }),
-          wallet: unavailableWallet(reviewed),
+          binding: binding(context.caseId, context.evaluatedAt, {
+            endpointReady: wallet.endpointReady && routeEndpointReady(detailResponse) &&
+              routeEndpointReady(proposalContextResponse)
+          }),
+          wallet: { ...wallet.wallet, allowanceRaw },
           proposal: {
             chainId: "tDVV",
-            proposalIdMatches: false,
-            active: false,
-            targetAndMethodMatch: false,
-            expiresAt: reviewed.expiresAt
+            proposalIdMatches: proposal?.proposalId === proposalId,
+            active,
+            targetAndMethodMatch,
+            expiresAt: firstText(proposal, "expiresAt") ?? reviewed.expiresAt
           },
-          voterAuthority: false,
-          votingPowerRaw: "0"
+          voterAuthority: proposalContext?.canVote === true && proposalContext.address === wallet.address,
+          votingPowerRaw: rawRouteAmount(proposalContext?.votingPower) ?? "0"
         };
       }
     },
     nft: {
       async readCollectionCreate(context) {
         const reviewed = executionCase(context.caseId);
+        const body = optionalRecord(reviewed.prepareBody);
+        const collectionSymbol = firstText(body, "symbol") ?? "INVALID-0";
+        const publicSymbol = collectionSymbol.endsWith("-0") ? collectionSymbol.slice(0, -2) : collectionSymbol;
+        const wallet = await readWallet(reviewed);
+        const query = new URLSearchParams({ chainId: reviewed.chainId });
+        const response = await input.injectGateway(
+          "GET",
+          `/nfts/collections/${encodeURIComponent(collectionSymbol)}?${query.toString()}`
+        );
         return {
           classification: "NFT_COLLECTION_CREATE",
-          binding: binding(context.caseId, context.evaluatedAt),
-          wallet: unavailableWallet(reviewed),
-          symbol: "INVALID",
-          disposableSymbol: false,
-          creatorAuthority: false,
+          binding: binding(context.caseId, context.evaluatedAt, {
+            endpointReady: wallet.endpointReady && routeEndpointReady(response)
+          }),
+          wallet: wallet.wallet,
+          symbol: publicSymbol,
+          disposableSymbol: response.statusCode === 404,
+          creatorAuthority: wallet.wallet.ownerAuthority,
           seedAvailable: false,
-          quantity: 0
+          quantity: 1
         };
       },
       async readItemCreate(context) {
         const reviewed = executionCase(context.caseId);
+        const body = optionalRecord(reviewed.prepareBody);
+        const parentSymbol = firstText(body, "parentSymbol") ?? "INVALID-0";
+        const wallet = await readWallet(reviewed);
+        const response = await input.injectGateway(
+          "GET",
+          `/nfts/collections/${encodeURIComponent(parentSymbol)}?${new URLSearchParams({ chainId: reviewed.chainId }).toString()}`
+        );
+        const collection = routeRecord(response, "collection");
+        const ownedCollection = collection?.owner === wallet.address;
         return {
           classification: "NFT_ITEM_CREATE",
-          binding: binding(context.caseId, context.evaluatedAt),
-          wallet: unavailableWallet(reviewed),
-          collectionScopeReady: false,
-          collectionMatchCount: 0,
-          ownedCollection: false,
-          creatorAuthority: false,
-          metadataDigestMatches: false,
-          recipientReady: false,
-          quantity: 0
+          binding: binding(context.caseId, context.evaluatedAt, {
+            endpointReady: wallet.endpointReady && routeEndpointReady(response)
+          }),
+          wallet: wallet.wallet,
+          collectionScopeReady: collection?.chainId === reviewed.chainId && collection.symbol === parentSymbol,
+          collectionMatchCount: routeSucceeded(response) ? 1 : 0,
+          ownedCollection,
+          creatorAuthority: ownedCollection && wallet.wallet.ownerAuthority,
+          metadataDigestMatches: optionalRecord(body?.metadata) !== undefined,
+          recipientReady: wallet.wallet.ownerWalletReady,
+          quantity: firstText(body, "totalSupply") === "1" ? 1 : 0
         };
       },
       async readListing(context) {
         const reviewed = executionCase(context.caseId);
+        const body = optionalRecord(reviewed.prepareBody);
+        const symbol = firstText(body, "symbol") ?? "INVALID-1";
+        const wallet = await readWallet(reviewed);
+        const response = await input.injectGateway(
+          "GET",
+          `/nfts/items/${encodeURIComponent(symbol)}?${new URLSearchParams({ chainId: reviewed.chainId }).toString()}`
+        );
+        const item = routeRecord(response, "item");
+        const ownedItem = item?.owner === wallet.address;
+        const listingDuration = boundedPositiveInteger(body?.listingDurationSeconds) ?? 0;
         return {
           classification: "NFT_LISTING",
-          binding: binding(context.caseId, context.evaluatedAt),
-          wallet: unavailableWallet(reviewed),
-          itemScopeReady: false,
-          itemMatchCount: 0,
-          ownedItem: false,
-          marketplaceReady: false,
-          listingTermsBounded: false,
-          listingExpiresAt: reviewed.expiresAt,
-          quantity: 0
+          binding: binding(context.caseId, context.evaluatedAt, {
+            endpointReady: wallet.endpointReady && routeEndpointReady(response)
+          }),
+          wallet: wallet.wallet,
+          itemScopeReady: item?.chainId === reviewed.chainId && item.symbol === symbol,
+          itemMatchCount: routeSucceeded(response) ? 1 : 0,
+          ownedItem,
+          marketplaceReady: input.readConfig().domainProviders.eforest.chains.tDVV.contracts?.market !== undefined,
+          listingTermsBounded: firstText(body, "quantity") === "1" &&
+            firstText(body, "paymentSymbol") === "ELF" && firstText(body, "paymentAmount") !== undefined,
+          listingExpiresAt: listingDuration > 0
+            ? new Date(Date.parse(context.evaluatedAt) + listingDuration * 1_000).toISOString()
+            : reviewed.expiresAt,
+          quantity: firstText(body, "quantity") === "1" ? 1 : 0
         };
       },
       async readPurchase(context) {
         const reviewed = executionCase(context.caseId);
+        const body = optionalRecord(reviewed.prepareBody);
+        const symbol = firstText(body, "symbol") ?? "INVALID-1";
+        const listingId = firstText(body, "listingId") ?? "missing";
+        const quantityText = firstText(body, "quantity") ?? "0";
+        const paymentSymbol = firstText(body, "paymentSymbol") ?? "ELF";
+        const wallet = await readWallet(reviewed);
+        const marketQuery = new URLSearchParams({ chainId: reviewed.chainId });
+        const quoteQuery = new URLSearchParams({
+          chainId: reviewed.chainId,
+          quantity: quantityText,
+          paymentSymbol
+        });
+        const [marketResponse, quoteResponse] = await Promise.all([
+          input.injectGateway("GET", `/nfts/items/${encodeURIComponent(symbol)}/market?${marketQuery.toString()}`),
+          input.injectGateway("GET", `/nfts/items/${encodeURIComponent(symbol)}/quote?${quoteQuery.toString()}`)
+        ]);
+        const market = routeRecord(marketResponse, "market");
+        const quote = routeRecord(quoteResponse, "quote");
+        const marketActive = typeof market?.status === "string" && ["ACTIVE", "OPEN", "LISTED"]
+          .includes(market.status.toUpperCase());
+        const sellerMatches = typeof market?.seller === "string" && quote?.seller === market.seller;
+        const quoteValueRaw = paymentSymbol === "ELF" ? decimalRouteRaw(quote?.totalPrice, 8) : undefined;
         return {
           classification: "NFT_PURCHASE",
-          binding: binding(context.caseId, context.evaluatedAt),
-          wallet: unavailableWallet(reviewed),
-          listingScopeReady: false,
-          listingMatchCount: 0,
+          binding: binding(context.caseId, context.evaluatedAt, {
+            endpointReady: wallet.endpointReady && routeEndpointReady(marketResponse) &&
+              routeEndpointReady(quoteResponse)
+          }),
+          wallet: wallet.wallet,
+          listingScopeReady: market?.chainId === reviewed.chainId && market.symbol === symbol,
+          listingMatchCount: routeSucceeded(marketResponse) ? 1 : 0,
           listing: {
             chainId: "tDVV",
-            listingIdMatches: false,
-            sellerMatches: false,
-            active: false,
-            quantity: 0,
+            listingIdMatches: market?.listingId === listingId,
+            sellerMatches,
+            active: marketActive,
+            quantity: firstText(market, "quantity") === quantityText && quantityText === "1" ? 1 : 0,
             observedAt: context.evaluatedAt,
-            expiresAt: reviewed.expiresAt
+            expiresAt: firstText(market, "expiresAt") ?? reviewed.expiresAt
           },
           quote: {
             chainId: "tDVV",
-            listingIdMatches: false,
-            sellerMatches: false,
-            quantity: 0,
-            totalPriceRaw: "0",
-            observedAt: context.evaluatedAt,
-            expiresAt: reviewed.expiresAt
+            listingIdMatches: quote?.listingId === listingId,
+            sellerMatches,
+            quantity: firstText(quote, "quantity") === quantityText && quantityText === "1" ? 1 : 0,
+            totalPriceRaw: quoteValueRaw ?? "0",
+            observedAt: firstText(quote, "observedAt") ?? context.evaluatedAt,
+            expiresAt: firstText(quote, "expiresAt") ?? reviewed.expiresAt
           },
-          quantity: 0
+          quantity: quantityText === "1" ? 1 : 0
         };
       },
       async readTransfer(context) {
         const reviewed = executionCase(context.caseId);
+        const body = optionalRecord(reviewed.prepareBody);
+        const symbol = firstText(body, "symbol") ?? "INVALID-1";
+        const recipient = firstText(body, "recipient") ?? "";
+        const wallet = await readWallet(reviewed, recipient.length >= 8);
+        const response = await input.injectGateway(
+          "GET",
+          `/nfts/items/${encodeURIComponent(symbol)}?${new URLSearchParams({ chainId: reviewed.chainId }).toString()}`
+        );
+        const item = routeRecord(response, "item");
+        const ownedItem = item?.owner === wallet.address;
         return {
           classification: "NFT_TRANSFER",
-          binding: binding(context.caseId, context.evaluatedAt),
-          wallet: unavailableWallet(reviewed),
-          itemScopeReady: false,
-          itemMatchCount: 0,
-          ownedItem: false,
-          recipientReady: false,
-          quantity: 0
+          binding: binding(context.caseId, context.evaluatedAt, {
+            endpointReady: wallet.endpointReady && routeEndpointReady(response)
+          }),
+          wallet: wallet.wallet,
+          itemScopeReady: item?.chainId === reviewed.chainId && item.symbol === symbol,
+          itemMatchCount: routeSucceeded(response) ? 1 : 0,
+          ownedItem,
+          recipientReady: recipient.length >= 8,
+          quantity: firstText(body, "quantity") === "1" ? 1 : 0
         };
       }
     },
@@ -925,14 +1158,32 @@ function createProductionLiveCaseReadinessService(input: {
       },
       async readIssue(context) {
         const reviewed = executionCase(context.caseId);
+        const body = optionalRecord(reviewed.prepareBody);
+        const symbol = firstText(body, "symbol") ?? "";
+        const recipient = firstText(body, "recipient") ?? "";
+        const amount = firstText(body, "amount") ?? "0";
+        const wallet = await readWallet(reviewed, recipient.length >= 8);
+        const tokenContract = input.readConfig().domainProviders.eforest.token?.chains.tDVV.contracts?.multiToken;
+        const response = await input.injectGateway("POST", "/contracts/view", {
+          chainId: reviewed.chainId,
+          contractAddress: tokenContract ?? reviewed.contract,
+          methodName: "GetTokenInfo",
+          params: { symbol }
+        });
+        const tokenInfo = optionalRecord(response.body.result);
+        const createSynced = routeSucceeded(response) && tokenInfo?.symbol === symbol;
+        const capRaw = reviewed.publicValueCapRaw ?? reviewed.valueRaw;
+        const issueAmountBounded = isRawAmount(amount) && isRawAmount(capRaw) && BigInt(amount) <= BigInt(capRaw);
         return {
           classification: "TOKEN_ISSUE",
-          binding: binding(context.caseId, context.evaluatedAt),
-          wallet: unavailableWallet(reviewed),
-          createSyncedOnTdvv: false,
-          issueAuthority: false,
-          recipientReady: false,
-          issueAmountBounded: false
+          binding: binding(context.caseId, context.evaluatedAt, {
+            endpointReady: wallet.endpointReady && routeEndpointReady(response)
+          }),
+          wallet: wallet.wallet,
+          createSyncedOnTdvv: createSynced,
+          issueAuthority: createSynced && firstText(tokenInfo, "issuer", "owner") === wallet.address,
+          recipientReady: recipient.length >= 8,
+          issueAmountBounded
         };
       }
     }
@@ -1587,6 +1838,68 @@ function optionalRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+function firstText(
+  record: Record<string, unknown> | undefined,
+  ...keys: readonly string[]
+): string | undefined {
+  if (record === undefined) return undefined;
+  for (const key of keys) {
+    const value = record[key];
+    if (
+      typeof value === "string" && value.length > 0 && value.length <= 512 &&
+      !/[\u0000-\u001f\u007f]/u.test(value)
+    ) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
+function routeSucceeded(response: { readonly statusCode: number }): boolean {
+  return response.statusCode >= 200 && response.statusCode < 300;
+}
+
+function routeEndpointReady(response: { readonly statusCode: number }): boolean {
+  return response.statusCode < 500;
+}
+
+function routeRecord(
+  response: { readonly statusCode: number; readonly body: Record<string, unknown> },
+  field: string
+): Record<string, unknown> | undefined {
+  return routeSucceeded(response) ? optionalRecord(response.body[field]) : undefined;
+}
+
+function boundedDecimals(value: unknown): number | undefined {
+  return Number.isInteger(value) && Number(value) >= 0 && Number(value) <= 32
+    ? Number(value)
+    : undefined;
+}
+
+function boundedPositiveInteger(value: unknown): number | undefined {
+  return Number.isSafeInteger(value) && Number(value) > 0 ? Number(value) : undefined;
+}
+
+function rawRouteAmount(value: unknown): string | undefined {
+  return typeof value === "string" && isRawAmount(value) ? value : undefined;
+}
+
+function decimalRouteRaw(value: unknown, decimals: number): string | undefined {
+  if (typeof value !== "string" || !Number.isInteger(decimals) || decimals < 0 || decimals > 32) {
+    return undefined;
+  }
+  const match = /^(0|[1-9][0-9]*)(?:[.]([0-9]+))?$/u.exec(value);
+  if (match === null) return undefined;
+  const fraction = match[2] ?? "";
+  if (fraction.length > decimals) return undefined;
+  try {
+    const raw = BigInt(`${match[1]}${fraction.padEnd(decimals, "0")}`).toString();
+    return isRawAmount(raw) ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function isApprovedLocalDecision(
   response: Record<string, unknown>,
   prepared: {
@@ -2053,55 +2366,42 @@ export async function runLiveAcceptance(input: {
           }
         }
 
-        ledger = await switchDomain(
+        const reservationId = `reservation-${executionCase.caseId.toLowerCase()}`;
+        ledger = await persist(
           repository,
-          ledger,
-          executionCase.domain,
-          runtime,
-          clock,
-          request.abortSignal
+          reserveExecutionCaseBudget(ledger, descriptor.budgetClass, executionCase, reservationId, clock)
         );
+
         if (isAborted(request.abortSignal)) {
+          ledger = await persist(
+            repository,
+            releaseExecutionCaseReservation(ledger, descriptor.budgetClass, reservationId, clock)
+          );
           stopReason = "SIGNAL";
           break;
         }
-        const reservationId = `reservation-${executionCase.caseId.toLowerCase()}`;
-        if (descriptor.budgetClass === "NORMAL") {
-          ledger = await persist(repository, {
-            ...ledger,
-            normalBudget: reserveNormalBudget(ledger.normalBudget, {
-              reservationId,
-              caseId: executionCase.caseId,
-              operatorCaseCapRaw: executionCase.operatorCaseCapRaw,
-              valueRaw: executionCase.valueRaw,
-              allowanceRaw: executionCase.allowanceRaw,
-              feeRaw: executionCase.feeCapRaw,
-              symbol: "ELF",
-              decimals: 8
-            }),
-            updatedAt: ledgerTimestamp(clock, ledger)
-          });
-        } else {
-          ledger = await persist(repository, {
-            ...ledger,
-            tokenBudget: reserveTokenBudget(
-              ledger.tokenBudget as Extract<PrivateLiveLedger["tokenBudget"], { status: "APPROVED" }>,
-              {
-              reservationId,
-              caseId: executionCase.caseId,
-              operatorCaseCapRaw: executionCase.operatorCaseCapRaw,
-              valueRaw: executionCase.valueRaw,
-              allowanceRaw: executionCase.allowanceRaw,
-              feeRaw: executionCase.feeCapRaw,
-              symbol: "ELF",
-              decimals: 8
-              }
-            ),
-            updatedAt: ledgerTimestamp(clock, ledger)
-          });
+        try {
+          ledger = await switchDomain(
+            repository,
+            ledger,
+            executionCase.domain,
+            runtime,
+            clock,
+            request.abortSignal
+          );
+        } catch {
+          ledger = await persist(
+            repository,
+            releaseExecutionCaseReservation(ledger, descriptor.budgetClass, reservationId, clock)
+          );
+          stopReason = "CONTRACT_DRIFT";
+          break;
         }
-
         if (isAborted(request.abortSignal)) {
+          ledger = await persist(
+            repository,
+            releaseExecutionCaseReservation(ledger, descriptor.budgetClass, reservationId, clock)
+          );
           stopReason = "SIGNAL";
           break;
         }
@@ -2109,6 +2409,8 @@ export async function runLiveAcceptance(input: {
           ledger,
           repository,
           executionCase,
+          budgetClass: descriptor.budgetClass,
+          reservationId,
           tokenBudget: ledger.tokenBudget,
           runtime,
           clock,
@@ -2136,6 +2438,8 @@ export async function runLiveAcceptance(input: {
           ledger,
           repository,
           executionCase,
+          budgetClass: descriptor.budgetClass,
+          reservationId,
           tokenBudget: ledger.tokenBudget,
           runtime,
           clock,
@@ -2186,6 +2490,8 @@ export async function runLiveAcceptance(input: {
           ledger,
           repository,
           executionCase,
+          budgetClass: descriptor.budgetClass,
+          reservationId,
           tokenBudget: ledger.tokenBudget,
           runtime,
           clock,
@@ -2550,28 +2856,107 @@ async function evaluateFreshWriteStage(input: {
   readonly ledger: PrivateLiveLedger;
   readonly repository: PrivateLedgerRepository;
   readonly executionCase: LiveExecutionCase;
+  readonly budgetClass: LiveBudgetClass;
+  readonly reservationId: string;
   readonly tokenBudget: PrivateLiveLedger["tokenBudget"];
   readonly runtime: LiveRuntimeBoundary;
   readonly clock: LiveClock;
   readonly abortSignal?: AbortSignal | undefined;
 }): Promise<{ readonly ledger: PrivateLiveLedger; readonly stopReason: LiveStopReason | undefined }> {
   const decision = await freshWriteStageDecision(input);
-  if (decision.prerequisiteCode === undefined) {
+  if (decision.prerequisiteCode === undefined && decision.stopReason === undefined) {
     return { ledger: input.ledger, stopReason: decision.stopReason };
   }
-  const ledger = await updateCaseAndPersist(
-    input.repository,
+  const released = releaseExecutionCaseReservation(
     input.ledger,
-    input.executionCase.caseId,
-    {
+    input.budgetClass,
+    input.reservationId,
+    input.clock
+  );
+  if (decision.prerequisiteCode === undefined) {
+    return {
+      ledger: await persist(input.repository, released),
+      stopReason: decision.stopReason
+    };
+  }
+  const cases = released.cases.map((entry) => entry.caseId === input.executionCase.caseId
+    ? {
+      caseId: entry.caseId,
+      executedAt: ledgerTimestamp(input.clock, released),
+      chainId: entry.chainId,
       status: "BLOCKED_EXTERNAL",
       dispatchState: "NOT_STARTED",
       observationCode: "BLOCKED_BY_PREREQUISITE",
       prerequisiteCode: decision.prerequisiteCode
-    },
-    input.clock
-  );
+    } as const
+    : entry);
+  const ledger = await persist(input.repository, {
+    ...released,
+    cases,
+    updatedAt: ledgerTimestamp(input.clock, released)
+  });
   return { ledger, stopReason: "PROVIDER_DRIFT" };
+}
+
+function reserveExecutionCaseBudget(
+  ledger: PrivateLiveLedger,
+  budgetClass: LiveBudgetClass,
+  executionCase: LiveExecutionCase,
+  reservationId: string,
+  clock: LiveClock
+): PrivateLiveLedger {
+  const reservation = {
+    reservationId,
+    caseId: executionCase.caseId,
+    operatorCaseCapRaw: executionCase.operatorCaseCapRaw,
+    valueRaw: executionCase.valueRaw,
+    allowanceRaw: executionCase.allowanceRaw,
+    feeRaw: executionCase.feeCapRaw,
+    symbol: "ELF",
+    decimals: 8
+  } as const;
+  if (budgetClass === "NORMAL") {
+    return {
+      ...ledger,
+      normalBudget: reserveNormalBudget(ledger.normalBudget, reservation),
+      updatedAt: ledgerTimestamp(clock, ledger)
+    };
+  }
+  if (ledger.tokenBudget.status !== "APPROVED") {
+    throw new LiveAcceptanceError("LIVE_TOKEN_APPROVAL_INVALID", "Token reservation requires an approved cap");
+  }
+  return {
+    ...ledger,
+    tokenBudget: reserveTokenBudget(ledger.tokenBudget, reservation),
+    updatedAt: ledgerTimestamp(clock, ledger)
+  };
+}
+
+function releaseExecutionCaseReservation(
+  ledger: PrivateLiveLedger,
+  budgetClass: LiveBudgetClass,
+  reservationId: string,
+  clock: LiveClock
+): PrivateLiveLedger {
+  if (budgetClass === "NORMAL") {
+    return {
+      ...ledger,
+      normalBudget: {
+        ...ledger.normalBudget,
+        reservations: ledger.normalBudget.reservations.filter((entry) => entry.reservationId !== reservationId)
+      },
+      updatedAt: ledgerTimestamp(clock, ledger)
+    };
+  }
+  if (ledger.tokenBudget.status !== "APPROVED") return ledger;
+  return {
+    ...ledger,
+    tokenBudget: {
+      ...ledger.tokenBudget,
+      reservations: ledger.tokenBudget.reservations.filter((entry) => entry.reservationId !== reservationId)
+    },
+    updatedAt: ledgerTimestamp(clock, ledger)
+  };
 }
 
 async function freshWriteStageDecision(input: {

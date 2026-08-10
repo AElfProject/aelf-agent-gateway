@@ -300,7 +300,7 @@ describe("production live acceptance composition", () => {
       await session.runtime.setDomain("CORE", true);
       const prepared = await session.runtime.prepare(coreCase());
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 50);
+      const timeout = setTimeout(() => controller.abort(), 5_000);
       const acknowledged = {
         prepareId: prepared.prepareId,
         preview: prepared.preview,
@@ -505,6 +505,7 @@ describe("production live acceptance composition", () => {
   it("constructs closed default outcomes for all fourteen catalog identities", async () => {
     const root = await temporaryRoot();
     const bundle = await bootstrapRepositoryBundle({ sqlite: { filename: join(root, "default-catalog-readiness.sqlite") } });
+    await seedWallet(bundle);
     const dependencies = productionDependencies(bundle, createDispatchWorker());
     const requests: Array<{ readonly method: "GET" | "POST"; readonly url: string }> = [];
     const session = await createDefaultLiveCliComposition({
@@ -515,33 +516,54 @@ describe("production live acceptance composition", () => {
       },
       appOptions: {
         ...dependencies.appOptions,
-        eforestReadSdk: quoteOnlyEforestSdk()
+        policy: catalogReadPolicy(),
+        contractViewProvider: catalogContractViewProvider(),
+        awakenReadSdk: catalogAwakenSdk(),
+        tomorrowDaoReadSdk: catalogTomorrowDaoSdk(),
+        eforestReadSdk: catalogEforestSdk()
       }
     }).composeRuntime(reviewedCatalogPlan());
     const expected = new Map<string, object>([
-      ["CORE-01", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "CONTRACT_SET" }],
-      ["CORE-02", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "HARMLESS_CONTRACT" }],
-      ["AWAKEN-01", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "ENDPOINT" }],
+      ["CORE-01", { status: "READY" }],
+      ["CORE-02", { status: "READY" }],
+      ["AWAKEN-01", { status: "READY" }],
       ["DAO-01", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "HARMLESS_CONTRACT" }],
       ["DAO-02", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "ENDPOINT" }],
       ["NFT-01", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "DISPOSABLE_SYMBOL" }],
-      ["NFT-02", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "OWNED_COLLECTION" }],
-      ["NFT-03", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "OWNED_ITEM" }],
-      ["NFT-04", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "ACTIVE_LISTING" }],
-      ["NFT-05", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "OWNED_ITEM" }],
+      ["NFT-02", { status: "READY" }],
+      ["NFT-03", { status: "READY" }],
+      ["NFT-04", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "STABLE_QUOTE" }],
+      ["NFT-05", { status: "READY" }],
       ["TOKEN-01", { status: "READY" }],
       ["TOKEN-02", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "MAINCHAIN_FUNDING" }],
       ["TOKEN-03", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "TOKEN_CREATE_SYNC" }],
-      ["TOKEN-04", { status: "BLOCKED_EXTERNAL", prerequisiteCode: "TOKEN_CREATE_SYNC" }]
+      ["TOKEN-04", { status: "READY" }]
     ]);
 
     try {
+      const actual = new Map<string, object>();
       for (const { caseId } of LIVE_CASE_CATALOG) {
-        await expect(session.runtime.readCaseGate(caseId), caseId).resolves.toEqual(expected.get(caseId));
+        actual.set(caseId, await session.runtime.readCaseGate(caseId));
       }
+      expect(actual).toEqual(expected);
       expect(requests.filter(({ method, url }) =>
         method === "GET" && url === "/tokens/seeds/quote?symbol=NYXQA"
       )).toHaveLength(1);
+      for (const expectedRoute of [
+        "/balances?",
+        "/contracts/view",
+        "/defi/awaken/pairs?",
+        "/defi/awaken/quotes?",
+        "/dao/network/proposals?",
+        "/dao/network/proposals/",
+        "/dao/proposals/",
+        "/nfts/collections/",
+        "/nfts/items/",
+        "/nfts/items/FOREST-1/market?",
+        "/nfts/items/FOREST-1/quote?"
+      ]) {
+        expect(requests.some(({ url }) => url.startsWith(expectedRoute)), expectedRoute).toBe(true);
+      }
       expect(requests.some(({ method, url }) => method === "POST" && /\/(?:prepare|send)$/u.test(url)))
         .toBe(false);
     } finally {
@@ -1020,6 +1042,7 @@ function defaultCatalogRuntimeConfig(): RuntimeConfig {
     proposal: address("D", "tDVV"),
     vote: address("E", "tDVV")
   };
+  config.domainProviders.tomorrowDao.proposalTargetAllowlist = [destination];
   config.domainProviders.eforest.chains.tDVV.contracts = {
     collection: address("F", "tDVV"),
     multiToken: address("G", "tDVV"),
@@ -1045,28 +1068,419 @@ function quoteOnlyEforestSdk() {
   };
 }
 
+function catalogReadPolicy() {
+  const config = defaultCatalogRuntimeConfig();
+  const tokenContract = config.domainProviders.eforest.token!.chains.tDVV.contracts!.multiToken;
+  const awakenTokenContract = config.domainProviders.awaken.chains.tDVV.contracts!.token;
+  return {
+    ...config.policy,
+    contractAllowlist: [
+      {
+        chainId: "tDVV" as const,
+        contractAddress: awakenTokenContract,
+        methodName: "GetAllowance",
+        methodType: "view" as const,
+        riskLevel: "LOW" as const
+      },
+      {
+        chainId: "tDVV" as const,
+        contractAddress: "ELF_HARMLESSCONTRACT12345_tDVV",
+        methodName: "ReadOnlyNoop",
+        methodType: "view" as const,
+        riskLevel: "LOW" as const
+      },
+      {
+        chainId: "tDVV" as const,
+        contractAddress: tokenContract,
+        methodName: "GetTokenInfo",
+        methodType: "view" as const,
+        riskLevel: "LOW" as const
+      }
+    ]
+  };
+}
+
+function catalogContractViewProvider() {
+  return {
+    async viewContract(input: { readonly methodName: string; readonly params: Record<string, unknown> }) {
+      if (input.methodName === "ReadOnlyNoop") return { acknowledged: true };
+      if (input.methodName === "GetAllowance") return { allowance: "100000" };
+      if (input.methodName === "GetTokenInfo") {
+        return { symbol: input.params.symbol, issuer: fromAddress };
+      }
+      throw new Error("Unexpected catalog contract view");
+    }
+  };
+}
+
+function catalogAwakenSdk() {
+  return {
+    async getAwakenSwapQuote(_config: unknown, params: Record<string, unknown>) {
+      return {
+        amountIn: params.amountIn,
+        amountOut: "0.5",
+        splits: 1,
+        distributions: [{
+          percent: 100,
+          amountIn: params.amountIn,
+          amountOut: "0.5",
+          tokens: [{ symbol: "ELF" }, { symbol: "USDT" }],
+          feeRates: [0.003]
+        }]
+      };
+    },
+    async getAwakenPair() {
+      return {
+        id: "pair-elf-usdt",
+        address: fromAddress,
+        token0: { symbol: "ELF", decimals: 8 },
+        token1: { symbol: "USDT", decimals: 6 },
+        feeRate: "0.003",
+        price: "1",
+        tvl: "100",
+        valueLocked0: "10",
+        valueLocked1: "100"
+      };
+    },
+    async getAwakenLiquidityPositions() {
+      throw new Error("not used");
+    }
+  };
+}
+
+function catalogTomorrowDaoSdk() {
+  return {
+    async listTomorrowDaoNetworkProposals() {
+      return {
+        success: true,
+        data: { totalCount: 1, items: [{ proposalId: "d".repeat(64), status: "ACTIVE" }] }
+      };
+    },
+    async getTomorrowDaoNetworkProposal(_context: unknown, params: Record<string, unknown>) {
+      return {
+        success: true,
+        data: {
+          proposal: {
+            proposalId: params.proposalId,
+            status: "ACTIVE",
+            targetAddress: destination,
+            methodName: "UpdateMetadata",
+            expiresAt: "2030-01-01T00:05:00.000Z"
+          }
+        }
+      };
+    },
+    async getTomorrowDaoProposalContext(_context: unknown, params: Record<string, unknown>) {
+      return {
+        success: true,
+        data: { ...params, address: fromAddress, canVote: true, hasVoted: false, votingPower: "1", allowance: "0" }
+      };
+    },
+    async listTomorrowDaoProposalDiscussions() {
+      throw new Error("not used");
+    }
+  };
+}
+
+function catalogEforestSdk() {
+  return {
+    async getCollection(_apiBaseUrl: string, input: { readonly symbol: string }) {
+      return {
+        symbol: input.symbol,
+        name: "Forest",
+        owner: fromAddress,
+        issuer: fromAddress,
+        totalSupply: "1",
+        itemCount: 1
+      };
+    },
+    async getItem(_apiBaseUrl: string, input: { readonly symbol: string }) {
+      return {
+        symbol: input.symbol,
+        collectionSymbol: "FOREST-0",
+        name: "Tree",
+        owner: fromAddress,
+        issuer: fromAddress,
+        supply: "1",
+        burnable: true
+      };
+    },
+    async getMarketDetail(_apiBaseUrl: string, input: { readonly symbol: string }) {
+      return {
+        symbol: input.symbol,
+        listingId: "listing-1",
+        seller: fromAddress,
+        quantity: "1",
+        paymentSymbol: "ELF",
+        price: "0.001",
+        expiresAt: "2030-01-01T00:05:00.000Z",
+        status: "ACTIVE"
+      };
+    },
+    async getPriceQuote(_apiBaseUrl: string, input: { readonly symbol: string; readonly quantity: string }) {
+      return {
+        symbol: input.symbol,
+        listingId: "listing-1",
+        seller: fromAddress,
+        quantity: input.quantity,
+        paymentSymbol: "ELF",
+        unitPrice: "0.001",
+        totalPrice: "0.001",
+        observedAt: "2030-01-01T00:00:00.000Z",
+        expiresAt: "2030-01-01T00:05:00.000Z"
+      };
+    },
+    async getTokenSeedQuote(_apiBaseUrl: string, symbol: string) {
+      return { symbol, tokenType: "FT", status: 0, tokenPrice: { symbol: "ELF", amount: "2" } };
+    }
+  };
+}
+
 function reviewedCatalogPlan(): ReviewedLiveCasePlan {
   return {
     ...reviewedPlan(),
-    cases: LIVE_CASE_CATALOG.map((descriptor, index) => ({
-      caseId: descriptor.caseId,
-      chainId: descriptor.chainId,
-      domain: descriptor.domain,
-      contract: "AElf.ContractNames.Token",
-      method: descriptor.classification === "READ" ? "GetSeedQuote" : "Execute",
-      ...(descriptor.caseId === "TOKEN-01" ? { readInput: { symbol: "NYXQA" } } : {}),
-      valueRaw: descriptor.classification === "READ" ? "0" : "100000",
-      allowanceRaw: "0",
-      feeCapRaw: descriptor.classification === "READ" ? "0" : "10000",
-      operatorCaseCapRaw: descriptor.classification === "READ" ? "0" : "1000000",
-      ...(descriptor.caseId === "TOKEN-04"
-        ? { publicValueCapRaw: "1", publicValueSymbol: "NYXQA", publicValueDecimals: 8 }
-        : {}),
-      expiresAt: "2030-01-01T00:05:00.000Z",
-      risk: "LOW",
-      payloadHash: (index + 1).toString(16).padStart(64, "0")
-    }))
+    cases: LIVE_CASE_CATALOG.map((descriptor, index) => catalogReviewedCase(descriptor, index))
   };
+}
+
+function catalogReviewedCase(
+  descriptor: (typeof LIVE_CASE_CATALOG)[number],
+  index: number
+): LiveExecutionCase {
+  const base = {
+    caseId: descriptor.caseId,
+    chainId: descriptor.chainId,
+    domain: descriptor.domain,
+    valueRaw: "0",
+    allowanceRaw: "0",
+    feeCapRaw: descriptor.classification === "READ" ? "0" : "10000",
+    operatorCaseCapRaw: descriptor.classification === "READ" ? "0" : "1000000",
+    expiresAt: "2030-01-01T00:05:00.000Z",
+    risk: "LOW" as const,
+    payloadHash: (index + 1).toString(16).padStart(64, "0")
+  };
+  const idempotencyKey = `live-catalog-${descriptor.caseId.toLowerCase()}`;
+  const hash = (marker: string) => marker.repeat(64);
+
+  switch (descriptor.caseId) {
+    case "CORE-01":
+      return coreCase();
+    case "CORE-02":
+      return reviewedCoreContractPlan().cases[0]!;
+    case "AWAKEN-01":
+      return {
+        ...base,
+        contract: "AElf.ContractNames.Awaken",
+        method: "SwapExactTokensForTokens",
+        valueRaw: "100000",
+        allowanceRaw: "100000",
+        preparePath: "/defi/awaken/swaps/prepare",
+        sendPath: "/defi/awaken/swaps/send",
+        prepareBody: {
+          walletId,
+          chainId: "tDVV",
+          symbolIn: "ELF",
+          symbolOut: "USDT",
+          amountIn: "0.001",
+          slippageBps: 50,
+          idempotencyKey
+        }
+      };
+    case "DAO-01":
+      return {
+        ...base,
+        contract: "AElf.ContractNames.TomorrowDAO",
+        method: "CreateProposal",
+        preparePath: "/dao/proposals/prepare",
+        sendPath: "/dao/proposals/send",
+        prepareBody: {
+          walletId,
+          chainId: "tDVV",
+          idempotencyKey,
+          entrypoint: "CreateProposal",
+          proposalBasicInfo: {
+            daoId: hash("a"),
+            proposalTitle: "Live catalog proposal",
+            proposalDescription: "Bounded provider readiness fixture",
+            schemeAddress: destination,
+            voteSchemeId: hash("b"),
+            activeTimePeriod: "300",
+            activeStartTime: "1893456000",
+            activeEndTime: "1893456300"
+          },
+          expiry: base.expiresAt,
+          onChainProposalType: "GOVERNANCE",
+          transaction: {
+            kind: "DAO_UPDATE_METADATA",
+            toAddress: destination,
+            contractMethodName: "UpdateMetadata",
+            params: {
+              daoId: hash("a"),
+              metadata: { logoUrl: "", description: "bounded", socialMedia: {} }
+            }
+          },
+          token: hash("c")
+        }
+      };
+    case "DAO-02":
+      return {
+        ...base,
+        contract: "AElf.ContractNames.TomorrowDAO",
+        method: "Vote",
+        preparePath: "/dao/votes/prepare",
+        sendPath: "/dao/votes/send",
+        prepareBody: {
+          walletId,
+          chainId: "tDVV",
+          idempotencyKey,
+          daoId: hash("a"),
+          proposalId: hash("d"),
+          votingItemId: hash("d"),
+          option: "APPROVE",
+          voteAmount: "1",
+          votingToken: "ELF",
+          expiry: base.expiresAt
+        }
+      };
+    case "NFT-01":
+      return {
+        ...base,
+        contract: "AElf.ContractNames.TokenAdapter",
+        method: "CreateCollection",
+        preparePath: "/nfts/collections/prepare",
+        sendPath: "/nfts/collections/send",
+        prepareBody: {
+          walletId,
+          chainId: "tDVV",
+          issueChainId: "tDVV",
+          symbol: "FOREST-0",
+          seedSymbol: "SEED-1",
+          name: "Forest",
+          totalSupply: "1",
+          burnable: true,
+          feeSymbol: "ELF",
+          maxFee: "0.0001",
+          idempotencyKey
+        }
+      };
+    case "NFT-02":
+      return {
+        ...base,
+        contract: "AElf.ContractNames.Token",
+        method: "Create",
+        preparePath: "/nfts/items/prepare",
+        sendPath: "/nfts/items/send",
+        prepareBody: {
+          walletId,
+          chainId: "tDVV",
+          parentSymbol: "FOREST-0",
+          symbol: "FOREST-1",
+          name: "Tree",
+          totalSupply: "1",
+          burnable: true,
+          metadata: { rarity: "unique" },
+          feeSymbol: "ELF",
+          maxFee: "0.0001",
+          idempotencyKey
+        }
+      };
+    case "NFT-03":
+      return {
+        ...base,
+        contract: "AElf.ContractNames.ForestMarket",
+        method: "ListWithFixedPrice",
+        preparePath: "/nfts/listings/prepare",
+        sendPath: "/nfts/listings/send",
+        prepareBody: {
+          walletId,
+          chainId: "tDVV",
+          symbol: "FOREST-1",
+          quantity: "1",
+          paymentSymbol: "ELF",
+          paymentAmount: "0.001",
+          listingDurationSeconds: 300,
+          idempotencyKey
+        }
+      };
+    case "NFT-04":
+      return {
+        ...base,
+        contract: "AElf.ContractNames.ForestMarket",
+        method: "Deal",
+        valueRaw: "100000",
+        preparePath: "/nfts/purchases/prepare",
+        sendPath: "/nfts/purchases/send",
+        prepareBody: {
+          walletId,
+          chainId: "tDVV",
+          symbol: "FOREST-1",
+          listingId: "listing-1",
+          quantity: "1",
+          paymentSymbol: "ELF",
+          maxPayment: "0.001",
+          idempotencyKey
+        }
+      };
+    case "NFT-05":
+      return {
+        ...base,
+        contract: "AElf.ContractNames.Token",
+        method: "Transfer",
+        preparePath: "/nfts/transfers/prepare",
+        sendPath: "/nfts/transfers/send",
+        prepareBody: {
+          walletId,
+          chainId: "tDVV",
+          symbol: "FOREST-1",
+          quantity: "1",
+          recipient: destination,
+          idempotencyKey
+        }
+      };
+    case "TOKEN-01":
+      return {
+        ...base,
+        contract: "AElf.ContractNames.TokenHolder",
+        method: "GetSeedQuote",
+        readInput: { symbol: "NYXQA" }
+      };
+    case "TOKEN-02":
+      return {
+        ...base,
+        contract: "AElf.ContractNames.TokenHolder",
+        method: "Buy",
+        preparePath: "/tokens/seeds/purchase/prepare",
+        sendPath: "/tokens/seeds/purchase/send"
+      };
+    case "TOKEN-03":
+      return {
+        ...base,
+        contract: "AElf.ContractNames.Token",
+        method: "Create",
+        preparePath: "/tokens/create/prepare",
+        sendPath: "/tokens/create/send"
+      };
+    case "TOKEN-04":
+      return {
+        ...base,
+        contract: defaultCatalogRuntimeConfig().domainProviders.eforest.token!.chains.tDVV.contracts!.multiToken,
+        method: "Issue",
+        publicValueCapRaw: "1",
+        publicValueSymbol: "NYXQA",
+        publicValueDecimals: 8,
+        preparePath: "/tokens/issues/prepare",
+        sendPath: "/tokens/issues/send",
+        prepareBody: {
+          walletId,
+          chainId: "tDVV",
+          createPrepareId: "create-confirmed-1",
+          symbol: "NYXQA",
+          amount: "1",
+          recipient: destination,
+          idempotencyKey
+        }
+      };
+  }
 }
 
 function readinessRuntimeConfig(): RuntimeConfig {
