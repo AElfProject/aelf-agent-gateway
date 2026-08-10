@@ -18,7 +18,7 @@ subtasks:
 - T003
 - T004
 - T005
-agent: codex
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/domain/
@@ -30,6 +30,7 @@ owned_files:
 - tests/unit/aelf-node-adapter.test.ts
 role: implementer
 tags: []
+shell_pid: "36223"
 ---
 
 ## ⚡ Do This First: Load Agent Profile
@@ -207,3 +208,8 @@ pnpm secret:scan
 
 Reject the WP if malformed JSON can fall back to protobuf, duplicate fields are silently accepted, fragments are merged by last-write-wins, amount agreement is not exact, the legacy fixture changes, or any invalid case can produce a partial confirmed effect. Verify the production-shaped test exercises the adapter path and would fail if the new decoder logic were removed.
 
+
+## Activity Log
+
+- 2026-08-10T03:11:53Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
+- 2026-08-10T03:29:29Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Ready for review: dual-format params decoding, strict event-fragment merging, and fail-closed CORE-01 regressions; dirty preflight contains pre-existing planning artifacts only

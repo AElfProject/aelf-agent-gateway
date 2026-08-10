@@ -12,5 +12,7 @@
   "purpose_tldr": "Make confirmed aelf transactions reconcile through the Gateway against real public-node response shapes.",
   "slug": "13-aelf-public-node-reconciliation-01KZMSBZ",
   "target_branch": "codex/13-aelf-public-node-reconciliation",
-  "topology": "coord"
+  "topology": "coord",
+  "vcs": "git",
+  "vcs_locked_at": "2026-08-10T03:11:50.551182+00:00"
 }
