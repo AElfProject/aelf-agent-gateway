@@ -22,9 +22,9 @@ subtasks:
 - T008
 - T009
 - T010
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: src/adapters/
 create_intent: []
 execution_mode: code_change
@@ -35,7 +35,7 @@ owned_files:
 - src/adapters/eforest-adapter.ts
 - tests/provider-contract/domain-read-providers.test.ts
 - tests/integration/domain-read-routes.test.ts
-role: implementer
+role: reviewer
 tags: []
 shell_pid: "36223"
 ---
@@ -292,3 +292,4 @@ Reject if the adapter maps the envelope root, accepts limit >20, silently select
 - 2026-08-10T09:33:45Z – codex:gpt-5.6-sol:implementer:implementer – shell_pid=36223 – Ready for review: 6ce8b34; RED 12 expected regressions; GREEN focused 40/40, provider 430 passed/1 skipped, Token quote 35/35, architecture+security 7/7; typecheck, lint, build, dependency audit, secret scan passed; deletion checks 2/2 non-vacuous; ruff diff-scoped skipped with no changed Python files (exit 0); authorized security fixture sync; no live write, Mobile approval, push, or merge.
 - 2026-08-10T09:34:57Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
 - 2026-08-10T09:50:22Z – user – shell_pid=36223 – Moved to planned
+- 2026-08-10T09:56:35Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Started implementation via action command
