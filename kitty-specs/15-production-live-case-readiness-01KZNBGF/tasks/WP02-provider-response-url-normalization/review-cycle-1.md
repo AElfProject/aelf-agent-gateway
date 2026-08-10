@@ -1,3 +1,21 @@
+---
+affected_files:
+- src/adapters/eforest-runtime-sdk.ts
+- src/adapters/tomorrowdao-adapter.ts
+- tests/provider-contract/domain-read-providers.test.ts
+cycle_number: 1
+mission_slug: 15-production-live-case-readiness-01KZNBGF
+reproduction_command: pnpm exec vitest run tests/provider-contract/domain-read-providers.test.ts
+reviewed_at: '2026-08-10T09:50:21Z'
+reviewer_agent: reviewer-renata
+verdict: rejected
+wp_id: WP02
+review_artifact_override_at: "2026-08-10T10:28:57Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP02"
+review_artifact_override_reason: "Cycle-2 reviewer override of historical review-cycle-1 rejection: f3cfefa closes all four blockers. Independent probes verified raw secret/oversize/depth/node rejection before projection, sparse adapter success, totalCount uniqueness rejection at bounded limit 20, and deep TomorrowDAO ambiguity rejection. Focused 48/48, provider 438 passed/1 skipped, TOKEN-01 35/35, full 1982 passed/19 skipped, architecture/security 7/7, typecheck, build, dependency audit, secret scan, diff check passed; reverse-f3cfefa deletion produced the exact 9 expected failures."
+---
+
 # WP02 Review Cycle 1
 
 Verdict: REJECTED
