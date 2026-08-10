@@ -35,11 +35,11 @@
 
 **Included Subtasks**:
 
-- [ ] T001 Add production-shaped and legacy decoder regression fixtures (WP01)
-- [ ] T002 Implement bounded dual-format transfer params decoding (WP01)
-- [ ] T003 Merge indexed and non-indexed event fragments strictly (WP01)
-- [ ] T004 Enforce fail-closed consistency and bounded evidence rules (WP01)
-- [ ] T005 Run focused decoder regressions and record the closed contract (WP01)
+- [x] T001 Add production-shaped and legacy decoder regression fixtures (WP01)
+- [x] T002 Implement bounded dual-format transfer params decoding (WP01)
+- [x] T003 Merge indexed and non-indexed event fragments strictly (WP01)
+- [x] T004 Enforce fail-closed consistency and bounded evidence rules (WP01)
+- [x] T005 Run focused decoder regressions and record the closed contract (WP01)
 
 **Implementation Sketch**:
 
