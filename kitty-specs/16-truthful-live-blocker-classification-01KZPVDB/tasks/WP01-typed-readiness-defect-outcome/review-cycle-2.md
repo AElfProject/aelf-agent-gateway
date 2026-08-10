@@ -7,6 +7,10 @@ reviewed_at: '2026-08-10T23:19:31Z'
 reviewer_agent: unknown
 verdict: rejected
 wp_id: WP01
+review_artifact_override_at: "2026-08-10T23:52:56Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP01"
+review_artifact_override_reason: "Arbiter approval: independent cycle-3 Reviewer Renata found no blockers and approved acea0f2 after 201 focused, 2091 full, static/build/security gates, contract round-trip, and three deletion-sensitive mutations. Override is limited to the stale latest cycle-2 rejected artifact because the generated cycle-3 approve prompt provides no approved-artifact writer."
 ---
 
 # WP01 Review Cycle 2
