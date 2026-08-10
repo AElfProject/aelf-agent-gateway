@@ -1,11 +1,11 @@
 ---
 affected_files:
-- src/services/live-case-readiness-service.ts
-- scripts/live-acceptance.ts
-- src/domain/live-acceptance.ts
-- contracts/live-evidence.schema.json
-- tests/ops/live-acceptance-production-composition.test.ts
-- tests/contract/live-read-evidence-contract.test.ts
+  - path: src/services/live-case-readiness-service.ts
+  - path: scripts/live-acceptance.ts
+  - path: src/domain/live-acceptance.ts
+  - path: contracts/live-evidence.schema.json
+  - path: tests/ops/live-acceptance-production-composition.test.ts
+  - path: tests/contract/live-read-evidence-contract.test.ts
 cycle_number: 1
 mission_slug: 15-production-live-case-readiness-01KZNBGF
 reproduction_command: pnpm exec vitest run tests/ops/live-acceptance-production-composition.test.ts tests/contract/live-read-evidence-contract.test.ts

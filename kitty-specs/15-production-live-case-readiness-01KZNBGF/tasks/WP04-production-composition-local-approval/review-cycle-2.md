@@ -1,8 +1,8 @@
 ---
 affected_files:
-- scripts/live-acceptance.ts
-- tests/ops/live-acceptance-production-composition.test.ts
-- tests/ops/live-acceptance-runner.test.ts
+  - path: scripts/live-acceptance.ts
+  - path: tests/ops/live-acceptance-production-composition.test.ts
+  - path: tests/ops/live-acceptance-runner.test.ts
 cycle_number: 2
 mission_slug: 15-production-live-case-readiness-01KZNBGF
 reproduction_command: pnpm exec vitest run tests/ops/live-acceptance-production-composition.test.ts tests/ops/live-acceptance-runner.test.ts
