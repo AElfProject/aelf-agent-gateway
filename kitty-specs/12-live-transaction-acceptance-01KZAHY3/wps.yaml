@@ -40,7 +40,6 @@ work_packages:
     dependencies:
       - WP01
     owned_files:
-      - "src/adapters/eforest-adapter.ts"
       - "src/adapters/eforest-runtime-sdk.ts"
       - "src/config/domain-providers.ts"
       - "src/config/provider-endpoints.ts"
@@ -160,7 +159,6 @@ work_packages:
       - "src/adapters/aelf-node-adapter.ts"
       - "src/schemas/transaction.ts"
       - "src/services/chain-query-service.ts"
-      - "src/app.ts"
       - "src/config/write-mode.ts"
       - "src/plugins/write-mode.ts"
       - "scripts/live-acceptance.ts"
@@ -224,6 +222,9 @@ work_packages:
       - "tests/ops/nyxid-approval-doctor.test.ts"
       - "tests/ops/release-gate.test.ts"
       - "tests/security/production-readiness-boundary.test.ts"
+      - "src/adapters/eforest-adapter.ts"
+      - "src/app.ts"
+      - "src/schemas/admin.ts"
     requirement_refs:
       - FR-001
       - FR-003
@@ -252,6 +253,7 @@ work_packages:
       - WP06
     owned_files:
       - "README.md"
+      - "README_EN.md"
       - "README.zh-CN.md"
       - "docs/live-transaction-acceptance.md"
       - "docs/nyxid-aelf-gateway-operator-guide.md"

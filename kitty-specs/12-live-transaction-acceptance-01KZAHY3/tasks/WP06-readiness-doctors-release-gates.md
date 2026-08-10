@@ -25,7 +25,7 @@ subtasks:
 - T034
 - T035
 - T036
-agent: codex
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: scripts/
@@ -44,11 +44,19 @@ owned_files:
 - tests/ops/nyxid-approval-doctor.test.ts
 - tests/ops/release-gate.test.ts
 - tests/security/production-readiness-boundary.test.ts
+- src/adapters/eforest-adapter.ts
+- src/app.ts
+- src/schemas/admin.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # WP06: Readiness Doctors and Release Gates
+
+Cycle 2 ownership correction completed: WP06 used the existing bilingual README pair, API documentation generator, and README sync contract to prove the mandatory exact-72 full release gate. After approval these sequentially shared files transferred to WP07 for the complete public-documentation revision.
+
+Cycle 3 ownership correction: WP06 takes sequential ownership of the eForest adapter, application composer, and admin readiness schema so Token quote/contract attestation is delivered through the real typed and serialized production path. The scope is limited to a closed, sanitized readiness projection; provider payloads, budget authorization, and transaction behavior remain unchanged.
 
 ## ⚡ Do This First: Load Agent Profile
 
@@ -408,3 +416,22 @@ Inspect every doctor and release command for side effects. Runtime doctor traffi
 Audit privacy with adversarial values, not visual inspection alone. Reports and public projection must omit addresses, wallet/owner IDs, local paths, credentials, provider payloads, raw responses, signed bytes, and private ledger contents while still allowing confirmed public transaction references.
 
 Finally, run the focused suite and inspect the safe-close evidence. WP08 cannot be accepted if any external gap was converted to PASS, Token purchase lacks a newly approved cap, Mobile/local fallback weakened same-owner approval, an UNKNOWN remains unresolved, any write family remains enabled, or NyxID was not restored for new approvals.
+
+## Activity Log
+
+- 2026-08-06T15:42:03Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
+- 2026-08-06T16:50:58Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review: exact 72-operation readiness, read-only Token doctor, secret-safe 22-stage release gates, final-evidence validation, and privacy boundaries verified
+- 2026-08-06T16:52:31Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T17:11:13Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T17:17:10Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T17:36:58Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review cycle 2: stale Token quote and global prepare/send blockers fail closed; NyxID exact OpenAPI attestation and real env isolation added; bilingual exact-72 docs, full tests, docs, and coverage pass; ruff diff-scoped check: no changed Python files, exit 0
+- 2026-08-06T17:38:35Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T17:49:45Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T17:57:00Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T18:11:59Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review cycle 3: production-composed Token quote and exact-contract readiness now flows through the eForest adapter, app composer, sanitizer, OpenAPI serializer, and GET-only domain doctor; fresh passes while missing, unknown, stale, expired, and incomplete states fail closed; full gates pass; ruff diff-scoped check: no changed Python files, exit 0
+- 2026-08-06T18:13:35Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T18:26:59Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T18:31:17Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T18:37:12Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review cycle 4: quote-time exact contract digest is retained privately and compared with the current typed contract set; structurally valid contract drift degrades serialized readiness and blocks Token read plus every prepare/send without leaking hashes or addresses; full gates pass; ruff diff-scoped check: no changed Python files, exit 0
+- 2026-08-06T18:37:45Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T18:46:25Z – user – shell_pid=82955 – Review passed: cycle 4 exact-contract drift replay, redaction, deletion tests, and full/contract/security/coverage gates passed
