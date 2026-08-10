@@ -1,6 +1,6 @@
 {
-  "revision": "1925ebb2e498e7fac6f2b0e3b7e0e616caf78481",
-  "generatedAt": "2026-08-07T11:21:35.210Z",
+  "revision": "626117e5b510a18be3691b4cb2b70235566332ac",
+  "generatedAt": "2026-08-10T19:57:08.041Z",
   "cases": [
     {
       "caseId": "CORE-01",
@@ -14,106 +14,114 @@
     },
     {
       "caseId": "CORE-02",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:56:50.662Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Required live fixture is unavailable. / 缺少所需 live fixture。"
+      "prerequisite": "Configure the reviewed harmless contract and method before retrying."
     },
     {
       "caseId": "AWAKEN-01",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:56:53.719Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Required public endpoint is unavailable. / 所需公共 endpoint 不可用。"
+      "prerequisite": "Provide one fresh exact tDVV swap route with the reviewed contracts, bounded liquidity, balance, and exact allowance before retrying."
     },
     {
       "caseId": "DAO-01",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:56:55.174Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Required public endpoint is unavailable. / 所需公共 endpoint 不可用。"
+      "prerequisite": "Configure the reviewed harmless contract and method before retrying."
     },
     {
       "caseId": "DAO-02",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:56:57.586Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Required public endpoint is unavailable. / 所需公共 endpoint 不可用。"
+      "prerequisite": "Provide one exact active reviewed DAO proposal and current voter authority before retrying."
     },
     {
       "caseId": "NFT-01",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:56:59.404Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Required public endpoint is unavailable. / 所需公共 endpoint 不可用。"
+      "prerequisite": "Provide one unused uppercase disposable NFT symbol and current creator authority before retrying."
     },
     {
       "caseId": "NFT-02",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:57:01.130Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Required public endpoint is unavailable. / 所需公共 endpoint 不可用。"
+      "prerequisite": "Provide one currently owned reviewed NFT collection and item with current creator authority before retrying."
     },
     {
       "caseId": "NFT-03",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:57:02.066Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Required public endpoint is unavailable. / 所需公共 endpoint 不可用。"
+      "prerequisite": "Provide one currently owned reviewed NFT item, the exact reviewed market, and bounded listing terms before retrying."
     },
     {
       "caseId": "NFT-04",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:57:04.208Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Required public endpoint is unavailable. / 所需公共 endpoint 不可用。"
+      "prerequisite": "Provide one exact active reviewed NFT listing with current buyer funding and the bounded payment allowance before retrying."
     },
     {
       "caseId": "NFT-05",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:57:05.181Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Required public endpoint is unavailable. / 所需公共 endpoint 不可用。"
+      "prerequisite": "Provide one currently owned reviewed NFT item and one reviewed disposable recipient before retrying."
     },
     {
       "caseId": "TOKEN-01",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:57:06.185Z",
       "chainId": "AELF",
       "status": "PASS",
-      "observation": "Read-only result verified. / 已验证只读结果。 Budget class: TOKEN. / 预算类别：TOKEN。"
+      "effectCount": 0,
+      "verifiedRead": {
+        "kind": "TOKEN_SEED_QUOTE",
+        "symbol": "NYXQA",
+        "status": "AVAILABLE",
+        "priceSymbol": "ELF",
+        "priceAmount": "2"
+      },
+      "observation": "Read-only result verified. / 已验证只读结果。 Budget class: TOKEN. / 预算类别：TOKEN。 Verified TOKEN_SEED_QUOTE: NYXQA AVAILABLE at 2 ELF; effect count: 0."
     },
     {
       "caseId": "TOKEN-02",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:57:06.598Z",
       "chainId": "AELF",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。",
-      "prerequisite": "Required bounded balance is unavailable. / 缺少所需有界余额。"
+      "prerequisite": "Provide current AELF MainChain funding and a separate current run-bound Token cap approval; do not prepare before both are confirmed."
     },
     {
       "caseId": "TOKEN-03",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:57:07.004Z",
       "chainId": "AELF",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。",
-      "prerequisite": "Required disposable asset is unavailable. / 缺少所需可丢弃资产。"
+      "prerequisite": "Confirm the exact purchased SEED, current creator authority, reviewed Token configuration, and exact contracts; do not prepare before all are confirmed."
     },
     {
       "caseId": "TOKEN-04",
-      "executedAt": "2026-08-07T11:21:35.210Z",
+      "executedAt": "2026-08-10T19:57:08.027Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。",
-      "prerequisite": "Required live fixture is unavailable. / 缺少所需 live fixture。"
+      "prerequisite": "Confirm the exact Token create/sync state on tDVV, current issue authority, reviewed recipient, and bounded issue amount before retrying."
     }
   ]
 }
