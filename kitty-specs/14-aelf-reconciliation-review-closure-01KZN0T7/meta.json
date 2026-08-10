@@ -1,0 +1,15 @@
+{
+  "coordination_branch": "kitty/mission-14-aelf-reconciliation-review-closure-01KZN0T7",
+  "created_at": "2026-08-10T05:02:35.565962+00:00",
+  "flattened": false,
+  "friendly_name": "14. AELF Reconciliation Review Closure",
+  "mission_id": "01KZN0T71DEDBAKQ07TT8RJBZS",
+  "mission_number": null,
+  "mission_slug": "14-aelf-reconciliation-review-closure-01KZN0T7",
+  "mission_type": "software-dev",
+  "purpose_context": "Gateway operators need every conflicting public-node alias to fail closed before a confirmed transaction effect is exposed, while maintainers need Mission 13's accepted, task, issue, and review artifacts to remain terminal and internally consistent after merge. This follow-up adds deletion-sensitive offline regressions, fixes only the closed reconciliation boundary, repairs traceable governance evidence without rewriting historical failures, and performs no wallet, Mobile, chain, or remote write.",
+  "purpose_tldr": "Close Mission 13's fail-closed alias and lifecycle-evidence review findings.",
+  "slug": "14-aelf-reconciliation-review-closure-01KZN0T7",
+  "target_branch": "codex/14-aelf-reconciliation-review-closure",
+  "topology": "coord"
+}
