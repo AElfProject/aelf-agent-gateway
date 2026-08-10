@@ -29,7 +29,7 @@ subtasks:
 - T014
 - T015
 - T016
-agent: codex
+agent: "codex:gpt-5.6-sol:implementer-ivan:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/domain/
@@ -48,6 +48,7 @@ owned_files:
 - tests/unit/live-evidence-sanitizer.test.ts
 role: implementer
 tags: []
+shell_pid: "36223"
 ---
 
 # WP03: Closed fourteen-case readiness gates
@@ -315,3 +316,7 @@ pnpm secret:scan
 
 Reject if any case is handled by prefix/domain fallback, provider raw objects reach evaluators/evidence, page/timeout bounds are absent, one NFT gate serves multiple lifecycles, TOKEN-01 implies approval, TOKEN-02/03 can become READY from quote+tDVV funds, or deletion tests are vacuous. Review the complete 14-row decision table and independently remove one registry member.
 
+
+## Activity Log
+
+- 2026-08-10T10:31:06Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=36223 – Assigned agent via action command
