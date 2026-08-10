@@ -183,12 +183,12 @@
 
 **Included Subtasks**:
 
-- [ ] T017 Add RED production-composition cases for every catalog identity (WP04)
-- [ ] T018 Wire typed gate service through production Gateway composition (WP04)
-- [ ] T019 Persist same-owner LOCAL approval from acknowledged CLI execution (WP04)
-- [ ] T020 Revalidate, reserve, enable one domain, and always safe-close (WP04)
-- [ ] T021 Prove exactly-one dispatch, duplicate send, and reconciliation (WP04)
-- [ ] T022 Run fresh-process and full ops integration gates (WP04)
+- [x] T017 Add RED production-composition cases for every catalog identity (WP04)
+- [x] T018 Wire typed gate service through production Gateway composition (WP04)
+- [x] T019 Persist same-owner LOCAL approval from acknowledged CLI execution (WP04)
+- [x] T020 Revalidate, reserve, enable one domain, and always safe-close (WP04)
+- [x] T021 Prove exactly-one dispatch, duplicate send, and reconciliation (WP04)
+- [x] T022 Run fresh-process and full ops integration gates (WP04)
 
 **Implementation Sketch**:
 
