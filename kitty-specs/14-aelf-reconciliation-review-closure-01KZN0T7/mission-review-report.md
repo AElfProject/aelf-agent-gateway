@@ -141,9 +141,8 @@ None for Mission 14 release readiness. Coordination-worktree cleanup remains Spe
 
 ## Retrospective Reminder
 
-The runtime-authored record exists at `kitty-specs/14-aelf-reconciliation-review-closure-01KZN0T7/retrospective.yaml`. Complete the canonical post-merge sequence with:
+The runtime-authored record exists at `kitty-specs/14-aelf-reconciliation-review-closure-01KZN0T7/retrospective.yaml`, and the event log contains `RetrospectiveCaptured` with no capture failure.
 
-- `spec-kitty retrospect summary`
-- `spec-kitty agent retrospect synthesize --mission 14-aelf-reconciliation-review-closure-01KZN0T7` (dry-run)
-
-Apply proposals only through an explicitly reviewed follow-up; this mission review does not mutate doctrine or glossary state.
+- `spec-kitty retrospect summary` exited 0 but reported zero aggregated missions. This is a non-blocking cross-mission aggregation visibility issue in the current repository layout, not a Mission 14 product or code defect.
+- `spec-kitty agent retrospect synthesize --mission 14-aelf-reconciliation-review-closure-01KZN0T7` completed in dry-run mode with `planned=0`, `applied=0`, `conflicts=0`, and `rejected=0`.
+- No proposal was applied, so doctrine, DRG, and glossary state remain unchanged.
