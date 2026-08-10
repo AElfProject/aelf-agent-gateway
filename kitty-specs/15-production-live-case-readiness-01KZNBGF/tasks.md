@@ -266,12 +266,12 @@
 
 **Included Subtasks**:
 
-- [ ] T027 Freeze candidate revision and prove safe read-only startup (WP06)
-- [ ] T028 Run one complete typed 14-case production preflight (WP06)
-- [ ] T029 Execute only currently READY bounded tDVV normal cases (WP06)
-- [ ] T030 Reconcile confirmed effects and publish txId/AelfScan references (WP06)
-- [ ] T031 Publish exact blocked prerequisites and TOKEN-01 read evidence (WP06)
-- [ ] T032 Prove final write-disabled posture and close evidence (WP06)
+- [x] T027 Freeze candidate revision and prove safe read-only startup (WP06)
+- [x] T028 Run one complete typed 14-case production preflight (WP06)
+- [x] T029 Execute only currently READY bounded tDVV normal cases (WP06)
+- [x] T030 Reconcile confirmed effects and publish txId/AelfScan references (WP06)
+- [x] T031 Publish exact blocked prerequisites and TOKEN-01 read evidence (WP06)
+- [x] T032 Prove final write-disabled posture and close evidence (WP06)
 
 **Implementation Sketch**:
 
