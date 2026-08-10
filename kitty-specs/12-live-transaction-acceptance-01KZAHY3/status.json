@@ -1,16 +1,16 @@
 {
-  "event_count": 139,
-  "last_event_id": "01KZD8B6S8XGHE3W28FD7CJFHS",
-  "materialized_at": "2026-08-07T04:40:16.936966+00:00",
+  "event_count": 147,
+  "last_event_id": "01KZMR87J89J8DR1W9PKST709K",
+  "materialized_at": "2026-08-10T02:32:57.672588+00:00",
   "mission_number": "12",
   "mission_slug": "12-live-transaction-acceptance-01KZAHY3",
   "mission_type": "software-dev",
   "summary": {
-    "approved": 8,
+    "approved": 0,
     "blocked": 0,
     "canceled": 0,
     "claimed": 0,
-    "done": 0,
+    "done": 8,
     "for_review": 0,
     "in_progress": 0,
     "in_review": 0,
@@ -18,60 +18,60 @@
   },
   "work_packages": {
     "WP01": {
-      "actor": "user",
+      "actor": "merge",
       "force_count": 2,
-      "lane": "approved",
-      "last_event_id": "01KZATSPAPBZ65SW5BKY70DCR9",
-      "last_transition_at": "2026-08-06T06:05:02.678255+00:00"
+      "lane": "done",
+      "last_event_id": "01KZMR80Y6S61CN23TFVNNG7KB",
+      "last_transition_at": "2026-08-10T02:32:50.886961+00:00"
     },
     "WP02": {
-      "actor": "user",
+      "actor": "merge",
       "force_count": 2,
-      "lane": "approved",
-      "last_event_id": "01KZAZHM0XTE11X52JN18TD331",
-      "last_transition_at": "2026-08-06T07:28:01.053927+00:00"
+      "lane": "done",
+      "last_event_id": "01KZMR820DRRBSW9FKQBYFQVZ5",
+      "last_transition_at": "2026-08-10T02:32:51.981090+00:00"
     },
     "WP03": {
-      "actor": "user",
+      "actor": "merge",
       "force_count": 3,
-      "lane": "approved",
-      "last_event_id": "01KZBKWD8QQD8WV185N12ZGNXT",
-      "last_transition_at": "2026-08-06T13:23:26.103751+00:00"
+      "lane": "done",
+      "last_event_id": "01KZMR83VPWH6VJJGH4XYHQQXX",
+      "last_transition_at": "2026-08-10T02:32:53.879025+00:00"
     },
     "WP04": {
-      "actor": "user",
+      "actor": "merge",
       "force_count": 3,
-      "lane": "approved",
-      "last_event_id": "01KZB4M6DR76WYYF6EW6SSVKVN",
-      "last_transition_at": "2026-08-06T08:56:48.312299+00:00"
+      "lane": "done",
+      "last_event_id": "01KZMR82XRZEY9ZK196R0YFGEQ",
+      "last_transition_at": "2026-08-10T02:32:52.920563+00:00"
     },
     "WP05": {
-      "actor": "user",
+      "actor": "merge",
       "force_count": 4,
-      "lane": "approved",
-      "last_event_id": "01KZBVKWPR7ZA85H2Y0MPQWWYP",
-      "last_transition_at": "2026-08-06T15:38:35.608233+00:00"
+      "lane": "done",
+      "last_event_id": "01KZMR84SHG4C4JNGNTXNNM0RA",
+      "last_transition_at": "2026-08-10T02:32:54.833751+00:00"
     },
     "WP06": {
-      "actor": "user",
+      "actor": "merge",
       "force_count": 3,
-      "lane": "approved",
-      "last_event_id": "01KZC6BSJKT123QEK9F0HRHBPN",
-      "last_transition_at": "2026-08-06T18:46:24.595612+00:00"
+      "lane": "done",
+      "last_event_id": "01KZMR85QA84BT1273ARH3J2BC",
+      "last_transition_at": "2026-08-10T02:32:55.786918+00:00"
     },
     "WP07": {
-      "actor": "user",
+      "actor": "merge",
       "force_count": 1,
-      "lane": "approved",
-      "last_event_id": "01KZCA8W6H8954W800XR4WR20R",
-      "last_transition_at": "2026-08-06T19:54:43.281538+00:00"
+      "lane": "done",
+      "last_event_id": "01KZMR86MK0VEE9FN60VD16RWS",
+      "last_transition_at": "2026-08-10T02:32:56.723208+00:00"
     },
     "WP08": {
-      "actor": "user",
+      "actor": "merge",
       "force_count": 1,
-      "lane": "approved",
-      "last_event_id": "01KZD8B6S8XGHE3W28FD7CJFHS",
-      "last_transition_at": "2026-08-07T04:40:16.936966+00:00"
+      "lane": "done",
+      "last_event_id": "01KZMR87J89J8DR1W9PKST709K",
+      "last_transition_at": "2026-08-10T02:32:57.672588+00:00"
     }
   }
 }
