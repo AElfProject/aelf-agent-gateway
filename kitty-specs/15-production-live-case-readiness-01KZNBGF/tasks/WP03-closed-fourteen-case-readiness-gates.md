@@ -29,7 +29,7 @@ subtasks:
 - T014
 - T015
 - T016
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: reviewer-renata
 authoritative_surface: src/domain/
@@ -324,3 +324,6 @@ Reject if any case is handled by prefix/domain fallback, provider raw objects re
 - 2026-08-10T11:08:27Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
 - 2026-08-10T11:18:05Z – user – shell_pid=36223 – Moved to planned
 - 2026-08-10T11:20:21Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Started implementation via action command
+- 2026-08-10T11:40:17Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Ready for cycle-2 review: 31024a8; behavioral RED production readCaseGate stayed legacy READY and verifiedRead was absent; GREEN focused 92/92, full 2038 passed/19 skipped, contract 62/62, architecture 2/2, security 84/84 plus secret health 2/2, typecheck/lint/build/docs/audit/secret/diff passed; deletion of service wiring, verifiedRead projection, and TOKEN-04 registry each failed precisely; no live write, approval, Mobile, push, or merge.
+- 2026-08-10T11:40:32Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T11:50:03Z – user – shell_pid=36223 – Cycle-2 reviewer override of historical cycle-1 rejection: fix 31024a80133df6dfef32a8cd2c376c2098004505 adds a real deletion-sensitive production readCaseGate caller for LiveCaseReadinessService and exact five-key TOKEN-01 verifiedRead JSON/schema projection with private fields excluded. Focused 92/92, full 2038 passed/19 skipped, contract 62/62, architecture 2/2, security 84/84 plus secret health 2/2, typecheck, build, dependency audit, standalone secret scan, diff check, and isolated service-wiring deletion mutation passed.

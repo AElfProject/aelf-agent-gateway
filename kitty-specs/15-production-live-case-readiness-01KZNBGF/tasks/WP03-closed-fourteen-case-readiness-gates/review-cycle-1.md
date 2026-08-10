@@ -1,3 +1,24 @@
+---
+affected_files:
+- src/services/live-case-readiness-service.ts
+- scripts/live-acceptance.ts
+- src/domain/live-acceptance.ts
+- contracts/live-evidence.schema.json
+- tests/ops/live-acceptance-production-composition.test.ts
+- tests/contract/live-read-evidence-contract.test.ts
+cycle_number: 1
+mission_slug: 15-production-live-case-readiness-01KZNBGF
+reproduction_command: pnpm exec vitest run tests/ops/live-acceptance-production-composition.test.ts tests/contract/live-read-evidence-contract.test.ts
+reviewed_at: '2026-08-10T11:18:05Z'
+reviewer_agent: reviewer-renata
+verdict: rejected
+wp_id: WP03
+review_artifact_override_at: "2026-08-10T11:50:02Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP03"
+review_artifact_override_reason: "Cycle-2 reviewer override of historical cycle-1 rejection: fix 31024a80133df6dfef32a8cd2c376c2098004505 adds a real deletion-sensitive production readCaseGate caller for LiveCaseReadinessService and exact five-key TOKEN-01 verifiedRead JSON/schema projection with private fields excluded. Focused 92/92, full 2038 passed/19 skipped, contract 62/62, architecture 2/2, security 84/84 plus secret health 2/2, typecheck, build, dependency audit, standalone secret scan, diff check, and isolated service-wiring deletion mutation passed."
+---
+
 # WP03 Review Cycle 1
 
 ## Blocking Findings
