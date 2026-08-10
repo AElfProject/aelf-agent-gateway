@@ -28,6 +28,8 @@ model: ''
 owned_files:
 - src/domain/transaction-effect.ts
 - tests/unit/aelf-node-adapter.test.ts
+- tests/integration/transaction-result.test.ts
+- scripts/provider-sdk-smoke.mjs
 role: implementer
 tags: []
 shell_pid: "36223"
@@ -51,7 +53,7 @@ The production-shaped contract is fixed: canonical Mission 12 `CORE-01` evidence
 
 The existing `HttpAelfNodeAdapter` already maps projection errors to the established `AelfNodeProviderUnavailableError`, which becomes public `AELF_NODE_UNAVAILABLE`. Preserve that boundary. Do not add a new public error type, parser detail, generic event decoder, provider dispatcher, or fallback that guesses missing values.
 
-Only modify the two owned files. The decoder remains in `src/domain/transaction-effect.ts`; adapter behavior is exercised through `tests/unit/aelf-node-adapter.test.ts`. Keep the algorithm O(payload bytes + log count), the current maximum of 64 logs, and the 65,536-byte limit for encoded or JSON payloads. Raw amounts must remain canonical non-negative decimal values within signed int64.
+Only modify the four owned files. The decoder remains in `src/domain/transaction-effect.ts`; adapter behavior is exercised through `tests/unit/aelf-node-adapter.test.ts`. The existing integration and provider-smoke confirmed fixtures are also owned here solely so they can be migrated to the stricter closed evidence contract introduced by this decoder. Keep the algorithm O(payload bytes + log count), the current maximum of 64 logs, and the 65,536-byte limit for encoded or JSON payloads. Raw amounts must remain canonical non-negative decimal values within signed int64.
 
 Start the WP using:
 
@@ -166,23 +168,26 @@ Follow RED -> GREEN -> REFACTOR. Do not run live RPC, wallet, prepare, approval,
 - `pnpm typecheck`
 - Review failures to ensure every invalid case reaches the established safe error boundary.
 
-## Subtask T005: Run Focused Decoder Regressions and Record the Closed Contract
+## Subtask T005: Migrate Existing Confirmed Fixtures and Run Decoder/Full Regressions
 
-**Purpose**: Complete the dependency handoff to WP02 with a green, reviewable decoder implementation.
+**Purpose**: Complete the dependency handoff to WP02 with a green, reviewable decoder implementation and no repository-level regression from stale confirmed fixtures.
 
 **Steps**:
 
-1. Refactor only after all cases are green. Remove duplication while retaining explicit JSON and protobuf strategies and deterministic field merging.
-2. Run the focused unit suite repeatedly to prove deterministic exact values for the production-shaped fixture.
-3. Run typecheck and the nearest related unit suites if changes affect shared helper types.
-4. Inspect `git diff --name-only` and confirm only the two owned files changed in this WP worktree.
-5. Review the fixture for secret/privacy compliance: the approved public txId and block/value/fee facts may remain; wallet addresses, signed bytes, credentials, private identities, and absolute user paths may not.
-6. Create a conforming implementation commit and mark T001-T005 complete through Spec Kitty. Do not update Mission 12 evidence yet; WP02 owns that closure.
+1. Refactor only after all decoder cases are green. Remove duplication while retaining explicit JSON and protobuf strategies and deterministic field merging.
+2. Update the pre-existing confirmed fixtures in `tests/integration/transaction-result.test.ts` so every `MINED`/confirmed response includes valid bounded `Transaction.Params`, `Transferred`, and `TransactionFeeCharged` evidence. Preserve their existing route/audit assertions; WP02 owns the new production-shaped route-effect assertion in a separate file.
+3. Update the confirmed fixture emitted by `scripts/provider-sdk-smoke.mjs` to the same closed evidence contract. Do not weaken the projector or change the provider smoke's externally observed success behavior.
+4. Re-run the previously failing integration and provider-contract smoke tests, then run `pnpm test` and require zero failures. A downstream ownership note is not sufficient for re-review.
+5. Run typecheck, focused unit, contract, security, build, lint, dependency, docs, and secret gates. Review all fixtures for privacy: approved public txId/block/value/fee facts may remain; wallet addresses, signed bytes, credentials, private identities, and absolute user paths may not.
+6. Inspect `git diff --name-only` and confirm only the four owned files changed in this WP worktree.
+7. Create a conforming implementation/fix commit and mark T001-T005 complete through Spec Kitty. Do not update Mission 12 evidence yet; WP02 owns that closure.
 
 **Validation**:
 
 ```bash
 pnpm exec vitest run tests/unit/aelf-node-adapter.test.ts
+pnpm exec vitest run tests/integration/transaction-result.test.ts tests/provider-contract/built-runtime-provider-smoke.test.ts
+pnpm test
 pnpm typecheck
 pnpm secret:scan
 ```
@@ -195,7 +200,8 @@ pnpm secret:scan
 - The entire negative matrix fails closed through the existing safe error boundary.
 - Pending/failed status behavior remains intact.
 - Tests perform no network write, chain transaction, wallet action, or Mobile approval request.
-- Only owned files changed and at least one WP implementation commit exists.
+- All existing confirmed fixtures obey the closed evidence contract and the full suite has zero failures.
+- Only the four owned files changed and at least one WP implementation/fix commit exists.
 
 ## Risks and Mitigations
 

@@ -22,12 +22,13 @@ agent: codex
 history: []
 agent_profile: node-norris
 authoritative_surface: src/routes/
-create_intent: []
+create_intent:
+- tests/integration/public-transaction-effect-route.test.ts
 execution_mode: code_change
 model: ''
 owned_files:
 - src/routes/transactions.ts
-- tests/integration/transaction-result.test.ts
+- tests/integration/public-transaction-effect-route.test.ts
 role: implementer
 tags: []
 ---
@@ -74,7 +75,7 @@ WP01 must already be implemented and approved. This WP performs automated local 
 
 **Steps**:
 
-1. In `tests/integration/transaction-result.test.ts`, add an offline node stub/fixture with the same sanitized production-shaped layout used by WP01:
+1. Create `tests/integration/public-transaction-effect-route.test.ts` with an offline node stub/fixture using the same sanitized production-shaped layout accepted by WP01:
    - confirmed public-node status;
    - canonical approved txId and block `332246938`;
    - JSON text transaction params;
@@ -87,7 +88,7 @@ WP01 must already be implemented and approved. This WP performs automated local 
 
 **Validation**:
 
-- `pnpm exec vitest run tests/integration/transaction-result.test.ts`
+- `pnpm exec vitest run tests/integration/public-transaction-effect-route.test.ts`
 - Confirm the new black-box assertion fails before T007 and existing cases stay green.
 
 ## Subtask T007: Propagate the Verified Transaction Effect Through the Route
@@ -101,11 +102,11 @@ WP01 must already be implemented and approved. This WP performs automated local 
 3. Preserve omission behavior for pending/failed results that legitimately do not carry a confirmed effect.
 4. Do not modify the schema, operationId, route path, query parser, authorization, error mapper, logging, or provider adapter.
 5. Keep the change minimal and type-safe; avoid `as any`, spreading provider-native payloads, or serializing bigint directly.
-6. Run the new black-box case and existing transaction-result integration suite until green.
+6. Run the new black-box case and the existing transaction-result integration suite until green. The existing file is read-only in WP02 because WP01 already migrated its legacy confirmed fixtures.
 
 **Validation**:
 
-- `pnpm exec vitest run tests/integration/transaction-result.test.ts`
+- `pnpm exec vitest run tests/integration/public-transaction-effect-route.test.ts tests/integration/transaction-result.test.ts`
 - `pnpm typecheck`
 - Confirm the response contains exactly the existing typed effect fields and no raw provider data.
 
@@ -124,7 +125,7 @@ WP01 must already be implemented and approved. This WP performs automated local 
 
 **Validation**:
 
-- `pnpm exec vitest run tests/integration/transaction-result.test.ts`
+- `pnpm exec vitest run tests/integration/public-transaction-effect-route.test.ts tests/integration/transaction-result.test.ts`
 - Run the nearest existing circuit/redaction suite if it is outside this file without modifying its ownership surface.
 
 ## Subtask T009: Run Full Local Quality and Safety Gates
@@ -144,7 +145,7 @@ WP01 must already be implemented and approved. This WP performs automated local 
 **Validation**:
 
 ```bash
-pnpm exec vitest run tests/unit/aelf-node-adapter.test.ts tests/integration/transaction-result.test.ts
+pnpm exec vitest run tests/unit/aelf-node-adapter.test.ts tests/integration/public-transaction-effect-route.test.ts tests/integration/transaction-result.test.ts
 pnpm typecheck
 pnpm test
 pnpm test:contract

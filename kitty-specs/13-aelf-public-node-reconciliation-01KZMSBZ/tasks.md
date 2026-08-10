@@ -8,7 +8,7 @@
 | T002 | Implement bounded dual-format transfer params decoding | WP01 | No |
 | T003 | Merge indexed and non-indexed event fragments strictly | WP01 | No |
 | T004 | Enforce fail-closed consistency and bounded evidence rules | WP01 | No |
-| T005 | Run focused decoder regressions and record the closed contract | WP01 | No |
+| T005 | Migrate existing confirmed fixtures and run decoder/full regressions | WP01 | No |
 | T006 | Add a public-route production-shaped RED regression | WP02 | No |
 | T007 | Propagate the verified transaction effect through the route | WP02 | No |
 | T008 | Prove public error, status, routing, and redaction compatibility | WP02 | No |
@@ -31,7 +31,7 @@
 
 **Plan Concerns**: IC-01, IC-02
 
-**Owned Files**: `src/domain/transaction-effect.ts`, `tests/unit/aelf-node-adapter.test.ts`
+**Owned Files**: `src/domain/transaction-effect.ts`, `tests/unit/aelf-node-adapter.test.ts`, `tests/integration/transaction-result.test.ts`, `scripts/provider-sdk-smoke.mjs`
 
 **Included Subtasks**:
 
@@ -39,7 +39,7 @@
 - [x] T002 Implement bounded dual-format transfer params decoding (WP01)
 - [x] T003 Merge indexed and non-indexed event fragments strictly (WP01)
 - [x] T004 Enforce fail-closed consistency and bounded evidence rules (WP01)
-- [x] T005 Run focused decoder regressions and record the closed contract (WP01)
+- [x] T005 Migrate existing confirmed fixtures and run decoder/full regressions (WP01)
 
 **Implementation Sketch**:
 
@@ -47,7 +47,7 @@
 2. Normalize JSON-form and canonical protobuf-form params into the same `{symbol, amountRaw}` boundary.
 3. Decode every indexed/non-indexed protobuf fragment independently and merge fields only when unique and consistent.
 4. Preserve all closed-world ELF, size, log-count, int64, amount-agreement, and provider-error invariants.
-5. Run the focused unit suite and typecheck before handing the decoder to WP02.
+5. Migrate all pre-existing confirmed fixtures to the closed evidence contract and require the full suite to pass before handing the decoder to WP02.
 
 **Parallel Opportunities**: None inside this WP. Tests and production behavior deliberately move together under TDD, and both owned files form one reviewable decoder contract.
 
@@ -73,7 +73,7 @@
 
 **Plan Concerns**: IC-03
 
-**Owned Files**: `src/routes/transactions.ts`, `tests/integration/transaction-result.test.ts`
+**Owned Files**: `src/routes/transactions.ts`, `tests/integration/public-transaction-effect-route.test.ts`
 
 **Included Subtasks**:
 
