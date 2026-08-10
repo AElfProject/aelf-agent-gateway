@@ -25,9 +25,9 @@ subtasks:
 - T024
 - T025
 - T026
-agent: codex
+agent: "codex:gpt-5.6-sol:implementer-ivan:implementer"
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: scripts/
 create_intent: []
 execution_mode: code_change
@@ -42,8 +42,9 @@ owned_files:
 - tests/security/live-evidence-boundary.test.ts
 - tests/contract/completion-audit.test.ts
 - tests/contract/readme-api-sync.test.ts
-role: implementer
+role: reviewer
 tags: []
+shell_pid: "36223"
 ---
 
 # WP05: Public publisher and operator documentation
@@ -251,3 +252,7 @@ git diff --check
 
 Reject if specific blockers are flattened back to generic text, TOKEN-01 output implies approval, a write PASS can lack one effect/tx reference, docs still claim endpoints are unavailable, Mobile/UI is required, private/provider material appears, or WP06 evidence files were pre-edited. Independently run the public-boundary tests and remove one critical runbook statement.
 
+
+## Activity Log
+
+- 2026-08-10T14:34:05Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=36223 – Assigned agent via action command
