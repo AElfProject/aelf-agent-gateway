@@ -59,8 +59,11 @@ describe("domain provider security architecture", () => {
     let listingExpiry = "2040-01-01T00:00:00.000Z";
     const fetchFn = async (input: string | URL): Promise<Response> => {
       const path = new URL(input).pathname;
-      const item = path.includes("nft-collections")
+      const isCollectionDetail = path.includes("/nft/nft-collection/");
+      const isItemDetail = path.endsWith("/nft/nft-info");
+      const item = isCollectionDetail
         ? {
+            id: "collection-id",
             symbol: "ART-1",
             name: "Collection",
             description: "Description",
@@ -71,8 +74,9 @@ describe("domain provider security architecture", () => {
             imageUrl: "https://image.test/collection.png",
             metadata: { genre: "art" }
           }
-        : path.includes("nft-infos-user-profile")
+        : isItemDetail
           ? {
+              id: "item-id",
               symbol: "ART-1",
               collectionSymbol: "ART-0",
               name: "Item",
@@ -96,7 +100,8 @@ describe("domain provider security architecture", () => {
               expireTime: listingExpiry,
               status: "ACTIVE"
             };
-      return new Response(JSON.stringify({ data: { items: [item] } }), {
+      const body = isCollectionDetail || isItemDetail ? { data: item } : { data: { items: [item] } };
+      return new Response(JSON.stringify(body), {
         status: 200,
         headers: { "content-type": "application/json" }
       });
@@ -112,9 +117,13 @@ describe("domain provider security architecture", () => {
       quoteTtlMs: 60_000
     });
 
-    await expect(sdk.getCollection("https://forest.test/", { chainId: "AELF", symbol: "ART-1" }))
+    await expect(sdk.getCollection("https://forest.test/", {
+      chainId: "AELF", symbol: "ART-1", collectionId: "collection-id"
+    }))
       .resolves.toMatchObject({ name: "Collection", itemCount: 2, metadata: { genre: "art" } });
-    await expect(sdk.getItem("https://forest.test/", { chainId: "AELF", symbol: "ART-1" }))
+    await expect(sdk.getItem("https://forest.test/", {
+      chainId: "AELF", symbol: "ART-1", itemId: "item-id", owner: "owner"
+    }))
       .resolves.toMatchObject({ name: "Item", burnable: false, metadata: { rarity: "one" } });
     await expect(sdk.getMarketDetail("https://forest.test/", { chainId: "AELF", symbol: "ART-1" }))
       .resolves.toMatchObject({ listingId: "listing-1", paymentSymbol: "ELF", paymentDecimals: 8 });
@@ -252,6 +261,7 @@ describe("domain provider security architecture", () => {
     let status = 200;
     let payload: unknown = {
       items: [{
+        id: "collection-id",
         symbol: "ART-1",
         name: "Collection",
         owner: "owner",
@@ -266,13 +276,14 @@ describe("domain provider security architecture", () => {
     });
 
     await expect(sdk.getCollection("https://forest.test/", {
-      chainId: "AELF", symbol: "ART-1"
+      chainId: "AELF", symbol: "ART-1", owner: "owner"
     })).resolves.toMatchObject({ totalSupply: "1", itemCount: 0 });
     payload = { items: [] };
     await expect(sdk.getCollection("https://forest.test/", {
-      chainId: "AELF", symbol: "ART-1"
+      chainId: "AELF", symbol: "ART-1", owner: "owner"
     })).rejects.toThrow(/exactly one/u);
     payload = { items: [{
+      id: "collection-id",
       symbol: "ART-1",
       name: "Collection",
       owner: "owner",
@@ -282,11 +293,11 @@ describe("domain provider security architecture", () => {
       metadata: { invalid: 1 }
     }] };
     await expect(sdk.getCollection("https://forest.test/", {
-      chainId: "AELF", symbol: "ART-1"
+      chainId: "AELF", symbol: "ART-1", owner: "owner"
     })).rejects.toThrow(/metadata/u);
     status = 503;
     await expect(sdk.getCollection("https://forest.test/", {
-      chainId: "AELF", symbol: "ART-1"
+      chainId: "AELF", symbol: "ART-1", owner: "owner"
     })).rejects.toThrow(/HTTP 503/u);
   });
 });

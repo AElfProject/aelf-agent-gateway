@@ -88,15 +88,15 @@ const caseDescriptorById = new Map<string, LiveCaseDescriptor>(
   LIVE_CASE_CATALOG.map((entry) => [entry.caseId, entry])
 );
 
-function descriptor(
-  caseId: string,
+function descriptor<const CaseId extends string>(
+  caseId: CaseId,
   domain: LiveDomain,
   chainId: LiveChainId,
   classification: LiveCaseClassification,
   budgetClass: LiveBudgetClass,
   scenarioCapRaw?: string,
   quantityCap?: string
-): LiveCaseDescriptor {
+): LiveCaseDescriptor & { readonly caseId: CaseId } {
   return {
     caseId,
     domain,
@@ -805,7 +805,26 @@ export const EXTERNAL_PREREQUISITE_CODES = [
   "FIXTURE",
   "LIQUIDITY",
   "STABLE_QUOTE",
-  "TOKEN_APPROVAL"
+  "TOKEN_APPROVAL",
+  "CONTRACT_SET",
+  "CASE_IDENTITY",
+  "FRESHNESS",
+  "ALREADY_CONFIRMED",
+  "OWNER_WALLET",
+  "RECIPIENT",
+  "ALLOWANCE",
+  "HARMLESS_CONTRACT",
+  "PROPOSER_AUTHORITY",
+  "ACTIVE_PROPOSAL",
+  "VOTER_AUTHORITY",
+  "DISPOSABLE_SYMBOL",
+  "CREATOR_AUTHORITY",
+  "OWNED_COLLECTION",
+  "OWNED_ITEM",
+  "ACTIVE_LISTING",
+  "MAINCHAIN_FUNDING",
+  "TOKEN_CREATE_SYNC",
+  "ISSUE_AUTHORITY"
 ] as const;
 export type ExternalPrerequisiteCode = (typeof EXTERNAL_PREREQUISITE_CODES)[number];
 
@@ -1562,6 +1581,15 @@ export interface PublicEvidenceRow {
   readonly transactionReference?: string;
   readonly observation: string;
   readonly prerequisite?: string;
+  readonly verifiedRead?: PublicVerifiedTokenRead;
+}
+
+export interface PublicVerifiedTokenRead {
+  readonly kind: "TOKEN_SEED_QUOTE";
+  readonly symbol: string;
+  readonly status: "AVAILABLE";
+  readonly priceSymbol: "ELF";
+  readonly priceAmount: string;
 }
 
 export interface PublicLiveEvidence {
@@ -1584,15 +1612,38 @@ function observationFor(code: LiveObservationCode, budgetClass: LiveBudgetClass)
 }
 
 const prerequisiteText: Readonly<Record<ExternalPrerequisiteCode, string>> = Object.freeze({
-  ENDPOINT: "Required public endpoint is unavailable. / 所需公共 endpoint 不可用。",
+  ENDPOINT: "Restore the required bounded public read endpoint before retrying.",
   ASSET: "Required disposable asset is unavailable. / 缺少所需可丢弃资产。",
   AUTHORITY: "Required live authority is unavailable. / 缺少所需 live authority。",
   BALANCE: "Required bounded balance is unavailable. / 缺少所需有界余额。",
   FIXTURE: "Required live fixture is unavailable. / 缺少所需 live fixture。",
   LIQUIDITY: "Required bounded liquidity is unavailable. / 缺少所需有界流动性。",
   STABLE_QUOTE: "A stable current quote is unavailable. / 缺少当前稳定 quote。",
-  TOKEN_APPROVAL: "Current run-bound Token cap is unapproved. / 当前 run 绑定的 Token cap 未获批准。"
+  TOKEN_APPROVAL: "Approve a separate current run-bound Token cap before retrying.",
+  CONTRACT_SET: "Restore the exact reviewed contract set before retrying.",
+  CASE_IDENTITY: "Restore the exact reviewed case identity before retrying.",
+  FRESHNESS: "Refresh all case-bound facts immediately before retrying.",
+  ALREADY_CONFIRMED: "Keep the existing confirmed case effect and do not repeat it.",
+  OWNER_WALLET: "Provide the reviewed owner wallet and required caller authority before retrying.",
+  RECIPIENT: "Provide one reviewed disposable recipient before retrying.",
+  ALLOWANCE: "Provide only the bounded allowance required by the reviewed case before retrying.",
+  HARMLESS_CONTRACT: "Configure the reviewed harmless contract and method before retrying.",
+  PROPOSER_AUTHORITY: "Provide current proposer authority for the reviewed DAO fixture before retrying.",
+  ACTIVE_PROPOSAL: "Provide one exact active reviewed DAO proposal before retrying.",
+  VOTER_AUTHORITY: "Provide current voter authority for the reviewed proposal before retrying.",
+  DISPOSABLE_SYMBOL: "Provide one unused uppercase disposable symbol before retrying.",
+  CREATOR_AUTHORITY: "Provide current creator or issuer authority for the reviewed asset before retrying.",
+  OWNED_COLLECTION: "Provide one currently owned reviewed NFT collection before retrying.",
+  OWNED_ITEM: "Provide one currently owned reviewed NFT item before retrying.",
+  ACTIVE_LISTING: "Provide one exact active reviewed NFT listing before retrying.",
+  MAINCHAIN_FUNDING: "Provide a separate current AELF MainChain funding snapshot before retrying.",
+  TOKEN_CREATE_SYNC: "Confirm the exact SEED purchase or tDVV create and sync prerequisite before retrying.",
+  ISSUE_AUTHORITY: "Provide current issue authority and a bounded recipient amount before retrying."
 });
+
+export function livePrerequisiteNextAction(code: ExternalPrerequisiteCode): string {
+  return prerequisiteText[code];
+}
 
 const publicTransactionReferencePattern = /^(?:[0-9a-f]{64}|tx:[0-9a-f]{64}|https:\/\/(?:aelfscan[.]io|testnet[.]aelfscan[.]io|explorer[.]aelf[.]io)\/tx\/[0-9a-f]{64})$/u;
 const forbiddenPublicContentPatterns = [
@@ -1635,7 +1686,7 @@ export function assertPublicEvidenceBoundary(value: unknown): asserts value is P
     assertExactKeys(
       row,
       ["caseId", "executedAt", "chainId", "status", "observation"],
-      ["boundedValue", "effectCount", "transactionReference", "prerequisite"]
+      ["boundedValue", "effectCount", "transactionReference", "prerequisite", "verifiedRead"]
     );
     const caseId = requireString(row.caseId, "case ID");
     if (!/^[A-Z]+-[0-9]{2}$/u.test(caseId)) ledgerFormatError("Public case ID is invalid");
@@ -1656,6 +1707,11 @@ export function assertPublicEvidenceBoundary(value: unknown): asserts value is P
     }
     if (row.prerequisite !== undefined) {
       assertBoundedPublicText(requireString(row.prerequisite, "prerequisite"), "prerequisite", 1, 500);
+    }
+    if (row.verifiedRead !== undefined) {
+      assertPublicVerifiedTokenRead(row.verifiedRead, caseId, row.status, row.effectCount);
+    } else if (caseId === "TOKEN-01" && row.status === "PASS") {
+      ledgerFormatError("TOKEN-01 PASS requires a public verified read");
     }
   });
   if (caseIds.size !== rows.length || LIVE_CASE_CATALOG.some(({ caseId }) => !caseIds.has(caseId))) {
@@ -1688,12 +1744,15 @@ function projectPublicCase(
       ) {
         return ledgerFormatError("Read-only PASS requires a verified read observation");
       }
+      const verifiedRead = publicVerifiedTokenRead(entry.verifiedRead, tokenBudget);
       return {
         caseId: entry.caseId,
         executedAt: entry.executedAt,
         chainId: entry.chainId,
         status: "PASS",
-        observation: observationFor("READ_ONLY_CONFIRMED", descriptor.budgetClass)
+        effectCount: 0,
+        verifiedRead: verifiedRead.value,
+        observation: `${observationFor("READ_ONLY_CONFIRMED", descriptor.budgetClass)} ${verifiedRead.observation}`
       };
     }
     if (
@@ -1754,6 +1813,62 @@ function projectPublicCase(
     status: "NOT_RUN",
     observation
   };
+}
+
+function publicVerifiedTokenRead(
+  verifiedRead: VerifiedReadObservation,
+  tokenBudget: TokenBudgetState
+): Readonly<{ value: PublicVerifiedTokenRead; observation: string }> {
+  if (
+    tokenBudget.status !== "UNAPPROVED" ||
+    tokenBudget.quoteObservation === undefined ||
+    tokenBudget.quoteObservation.quoteStatus !== "AVAILABLE" ||
+    tokenBudget.quoteObservation.quoteDigest !== verifiedRead.observationDigest
+  ) {
+    return ledgerFormatError("TOKEN-01 PASS requires one matching unapproved available quote observation");
+  }
+  const quote = tokenBudget.quoteObservation;
+  if (!/^[A-Z]{1,10}$/u.test(quote.quoteSymbol) || quote.symbol !== "ELF") {
+    return ledgerFormatError("TOKEN-01 PASS quote has an invalid public symbol binding");
+  }
+  const price = formatRawDecimal(quote.priceRaw, quote.decimals);
+  const text = `Verified TOKEN_SEED_QUOTE: ${quote.quoteSymbol} AVAILABLE at ${price} ${quote.symbol}; effect count: 0.`;
+  assertBoundedPublicText(text, "verified Token read", 1, 200);
+  return {
+    value: {
+      kind: "TOKEN_SEED_QUOTE",
+      symbol: quote.quoteSymbol,
+      status: "AVAILABLE",
+      priceSymbol: "ELF",
+      priceAmount: price
+    },
+    observation: text
+  };
+}
+
+function assertPublicVerifiedTokenRead(
+  value: unknown,
+  caseId: string,
+  status: unknown,
+  effectCount: unknown
+): void {
+  if (caseId !== "TOKEN-01" || status !== "PASS" || effectCount !== 0) {
+    ledgerFormatError("Public verified read is only valid for a zero-effect TOKEN-01 PASS");
+  }
+  const read = requireRecord(value, "public verified read");
+  assertExactKeys(read, ["kind", "symbol", "status", "priceSymbol", "priceAmount"]);
+  requireEnum(read.kind, ["TOKEN_SEED_QUOTE"] as const, "public verified read kind");
+  const symbol = requireString(read.symbol, "public verified read symbol");
+  if (!/^[A-Z]{1,10}$/u.test(symbol)) ledgerFormatError("Public verified read symbol is invalid");
+  requireEnum(read.status, ["AVAILABLE"] as const, "public verified read status");
+  requireEnum(read.priceSymbol, ["ELF"] as const, "public verified read price symbol");
+  const priceAmount = requireString(read.priceAmount, "public verified read price amount");
+  if (
+    priceAmount.length > 64 ||
+    !/^(?:[1-9]\d*(?:[.]\d*[1-9])?|0[.]\d*[1-9])$/u.test(priceAmount)
+  ) {
+    ledgerFormatError("Public verified read price amount is invalid");
+  }
 }
 
 function formatBoundedValue(
