@@ -11,7 +11,7 @@ requirement_refs:
 tracker_refs: []
 planning_base_branch: codex/13-aelf-public-node-reconciliation
 merge_target_branch: codex/13-aelf-public-node-reconciliation
-branch_strategy: Planning artifacts were created on codex/13-aelf-public-node-reconciliation. Spec Kitty allocates the implementation worktree after WP01 is approved, and completed work returns to the same local mission branch unless the operator explicitly redirects it.
+branch_strategy: Planning artifacts for this mission were generated on codex/13-aelf-public-node-reconciliation. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into codex/13-aelf-public-node-reconciliation unless the human explicitly redirects the landing branch.
 subtasks:
 - T006
 - T007
@@ -28,7 +28,6 @@ model: ''
 owned_files:
 - src/routes/transactions.ts
 - tests/integration/transaction-result.test.ts
-- kitty-specs/12-live-transaction-acceptance-01KZAHY3/issue-matrix.md
 role: implementer
 tags: []
 ---
@@ -51,7 +50,7 @@ The route must return the canonical txId, block `332246938`, `valueRaw="100000"`
 
 The service and `transactionResultResponseSchema` already support an optional typed `transactionEffect`; `src/routes/transactions.ts` currently drops it while constructing the response. The implementation should therefore be a narrow propagation fix, not a new DTO layer or parser. The black-box test must inject the realistic public-node response and exercise Fastify's public route, so it fails if either WP01 parsing or route propagation is removed.
 
-Mission 12's `issue-matrix.md` records the reconciliation defect as deferred to Mission 13. Update only that disposition with verifiable local commit/test references after the behavior and gates pass. Do not rewrite Mission 12's historical review result or chain facts.
+Mission 12's `issue-matrix.md` records the reconciliation defect as deferred to Mission 13. Because Spec Kitty excludes governance artifacts from implementation ownership, this WP prepares verifiable local commit/test references; the orchestrator updates the issue disposition after Mission 13 passes accept. Do not edit `kitty-specs/` from this worktree or rewrite Mission 12's historical review result or chain facts.
 
 Start the WP using:
 
@@ -155,30 +154,29 @@ pnpm audit:dependencies
 pnpm secret:scan
 ```
 
-## Subtask T010: Close Mission 12's Deferred Reconciliation Issue with Evidence
+## Subtask T010: Prepare Traceable Evidence for Mission 12's Deferred Issue Closure
 
-**Purpose**: Link the original failed reconciliation finding to the accepted Mission 13 behavior without altering historical facts.
+**Purpose**: Produce the exact evidence the orchestrator will use after accept to link the original failed reconciliation finding to Mission 13 without altering historical facts.
 
 **Steps**:
 
-1. Open `kitty-specs/12-live-transaction-acceptance-01KZAHY3/issue-matrix.md` and locate the deferred public-node reconciliation entry.
-2. Preserve the original issue description, public txId/block/value/fee facts, and Mission 12 review history.
-3. Update its current disposition to fixed by Mission 13 only after focused and required local gates pass.
-4. Add traceable references to:
+1. Read `kitty-specs/12-live-transaction-acceptance-01KZAHY3/issue-matrix.md` only to confirm the deferred public-node reconciliation entry and its expected evidence fields.
+2. Preserve the original issue description, public txId/block/value/fee facts, and Mission 12 review history; do not modify that file from the WP worktree.
+3. Collect traceable references for the orchestrator's post-accept update:
    - Mission 13 identifier and relevant WP implementation commit(s);
    - the unit production-shaped regression;
    - the public-route black-box regression;
    - focused/full/security/secret results;
    - any remaining external release-gate prerequisite, clearly separated from parser correctness.
+4. Report those references in the WP completion/review history so they survive lane merge and can be consumed by the orchestrator.
 5. Do not claim a successful live transaction in Mission 13; the mission reuses approved public evidence and performs no new chain write.
-6. Ensure the issue matrix contains no private wallet address, credential, raw signed transaction, provider secret, or personal absolute path.
-7. Create the WP02 implementation commit after the evidence accurately reflects the completed work. Spec Kitty's later accept/mission-review artifacts remain authoritative for final gate verdicts.
+6. Create the WP02 implementation commit after code and tests pass. Spec Kitty's later accept/mission-review artifacts remain authoritative for the final gate verdict and issue-matrix edit.
 
 **Validation**:
 
-- Re-run `pnpm secret:scan` after editing the issue matrix.
-- Confirm all referenced paths are repository-relative and all commit hashes exist locally.
-- Confirm `git diff --name-only` contains only WP02's three owned files.
+- Re-run `pnpm secret:scan` after completing the evidence-producing tests.
+- Confirm all reported paths are repository-relative and all commit hashes exist locally.
+- Confirm `git diff --name-only` contains only WP02's two owned files.
 
 ## Definition of Done
 
@@ -186,7 +184,7 @@ pnpm secret:scan
 - The route propagates the service value without contract or schema widening.
 - Pending, failed, routing, provider-error, circuit, and redaction behavior remains compatible.
 - Focused, full, typecheck, contract, security, docs, dependency, and secret gates pass, except an explicitly documented external NyxID/PostgreSQL prerequisite for the aggregate release gate.
-- Mission 12's deferred issue points to Mission 13's concrete local fix and verification evidence without rewriting history.
+- WP completion history contains the concrete local fix and verification evidence needed for the orchestrator to close Mission 12's deferred issue after accept.
 - Zero network write, chain transaction, wallet interaction, or Mobile approval request occurred.
 - Only owned files changed and at least one WP implementation commit exists.
 
@@ -199,5 +197,4 @@ pnpm secret:scan
 
 ## Reviewer Guidance
 
-Reject the WP if the test mocks a prebuilt `transactionEffect`, the handler reshapes or guesses effect data, invalid evidence exposes a partial effect, public error/status/routing behavior changes, Mission 12 history is rewritten, or any verification triggers wallet/Mobile/chain activity. Confirm the issue matrix references real local commits and tests and that the production-shaped black-box test fails when route propagation is removed.
-
+Reject the WP if the test mocks a prebuilt `transactionEffect`, the handler reshapes or guesses effect data, invalid evidence exposes a partial effect, public error/status/routing behavior changes, Mission 12 history is rewritten, or any verification triggers wallet/Mobile/chain activity. Confirm the WP completion evidence references real local commits and tests and that the production-shaped black-box test fails when route propagation is removed.

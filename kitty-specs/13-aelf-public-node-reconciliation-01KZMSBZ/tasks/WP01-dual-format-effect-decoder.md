@@ -11,7 +11,7 @@ requirement_refs:
 tracker_refs: []
 planning_base_branch: codex/13-aelf-public-node-reconciliation
 merge_target_branch: codex/13-aelf-public-node-reconciliation
-branch_strategy: Planning artifacts were created on codex/13-aelf-public-node-reconciliation. Spec Kitty allocates the implementation worktree from the computed lane, and completed work returns to the same local mission branch unless the operator explicitly redirects it.
+branch_strategy: Planning artifacts for this mission were generated on codex/13-aelf-public-node-reconciliation. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into codex/13-aelf-public-node-reconciliation unless the human explicitly redirects the landing branch.
 subtasks:
 - T001
 - T002

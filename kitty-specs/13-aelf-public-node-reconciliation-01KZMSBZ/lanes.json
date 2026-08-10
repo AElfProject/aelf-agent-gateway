@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "mission_slug": "13-aelf-public-node-reconciliation-01KZMSBZ",
+  "mission_id": "01KZMSBZJFCJ42B35PWJJ999CN",
+  "mission_branch": "kitty/mission-13-aelf-public-node-reconciliation-01KZMSBZ",
+  "target_branch": "codex/13-aelf-public-node-reconciliation",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "src/domain/transaction-effect.ts",
+        "tests/unit/aelf-node-adapter.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup",
+        "workspace"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "src/routes/transactions.ts",
+        "tests/integration/transaction-result.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "app-shell",
+        "artifact-rendering",
+        "legacy-cleanup",
+        "tests",
+        "tracker-integration",
+        "workspace"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    }
+  ],
+  "computed_at": "2026-08-10T03:09:40.963887+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}
