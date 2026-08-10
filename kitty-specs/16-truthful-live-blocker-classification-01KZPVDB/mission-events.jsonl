@@ -1,0 +1,1 @@
+{"mission": "software-dev", "payload": {"action": "research", "agent": "planner-priti", "decision_kind": "step", "mission_state": "discovery", "result_input": "success", "wp_id": null}, "timestamp": "2026-08-10T22:09:39.031423+00:00", "type": "MissionNextInvoked"}

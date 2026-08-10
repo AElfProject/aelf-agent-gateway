@@ -1,0 +1,7 @@
+evidence_id,source_id,claim,location,verification,status
+E-001,S-001,Arbitrary reader exceptions become BLOCKED_EXTERNAL ENDPOINT,src/services/live-case-readiness-service.ts:151-155,code inspection,confirmed
+E-002,S-002,Seven case and ENDPOINT pairs are rewritten as asset or authority actions,src/domain/live-acceptance.ts:1644-1654,code inspection,confirmed
+E-003,S-003,Tests lock reader exception to ENDPOINT behavior,tests/unit/live-case-readiness-service.test.ts:229-244,test inspection,confirmed
+E-004,S-004,Tests lock case-specific ENDPOINT reinterpretation,tests/unit/live-evidence-sanitizer.test.ts:35-105,test inspection,confirmed
+E-005,S-005,Seven public rows contain reinterpreted ENDPOINT causes,docs/live-transaction-evidence.json:24-85,artifact inspection,confirmed
+E-006,S-006,Mission 15 review classifies the issue as HIGH and release-blocking,kitty-specs/15-production-live-case-readiness-01KZNBGF/mission-review-report.md,post-merge review,confirmed

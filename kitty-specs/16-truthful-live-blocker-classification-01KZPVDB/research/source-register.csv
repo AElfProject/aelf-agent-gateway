@@ -1,0 +1,7 @@
+source_id,type,title,path,accessed_at,scope
+S-001,source,Live case readiness service,src/services/live-case-readiness-service.ts,2026-08-11,reader outcome classification
+S-002,source,Live evidence domain projection,src/domain/live-acceptance.ts,2026-08-11,public prerequisite projection
+S-003,test,Live readiness service tests,tests/unit/live-case-readiness-service.test.ts,2026-08-11,reader exception contract
+S-004,test,Live evidence sanitizer tests,tests/unit/live-evidence-sanitizer.test.ts,2026-08-11,case-specific public mapping
+S-005,evidence,Mission 15 public evidence,docs/live-transaction-evidence.json,2026-08-11,affected rows
+S-006,review,Mission 15 post-merge review,kitty-specs/15-production-live-case-readiness-01KZNBGF/mission-review-report.md,2026-08-11,blocking finding and remediation
