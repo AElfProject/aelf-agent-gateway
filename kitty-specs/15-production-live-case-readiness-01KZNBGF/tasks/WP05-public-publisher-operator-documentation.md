@@ -25,9 +25,9 @@ subtasks:
 - T024
 - T025
 - T026
-agent: codex
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: scripts/
 create_intent: []
 execution_mode: code_change
@@ -42,8 +42,9 @@ owned_files:
 - tests/security/live-evidence-boundary.test.ts
 - tests/contract/completion-audit.test.ts
 - tests/contract/readme-api-sync.test.ts
-role: implementer
+role: reviewer
 tags: []
+shell_pid: "36223"
 ---
 
 # WP05: Public publisher and operator documentation
@@ -251,3 +252,21 @@ git diff --check
 
 Reject if specific blockers are flattened back to generic text, TOKEN-01 output implies approval, a write PASS can lack one effect/tx reference, docs still claim endpoints are unavailable, Mobile/UI is required, private/provider material appears, or WP06 evidence files were pre-edited. Independently run the public-boundary tests and remove one critical runbook statement.
 
+
+## Activity Log
+
+- 2026-08-10T14:34:05Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=36223 – Assigned agent via action command
+- 2026-08-10T15:14:36Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=36223 – Ready for independent review: implementation 9d7afe8; focused 35/35, full 2056, contract 65, security 86; four deletion mutations failed precisely and were restored; no live endpoint, write, Mobile, push, or merge.
+- 2026-08-10T15:15:46Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T15:30:14Z – user – shell_pid=36223 – Moved to planned
+- 2026-08-10T15:36:19Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Started implementation via action command
+- 2026-08-10T15:37:51Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Cycle 2 review feedback acknowledged: confine canonical public outputs inside repositoryRoot, align current Mission 15 destinations with WP06 live-transaction-evidence pair, and enforce exact 11-column JSON/Markdown black-box parity.
+- 2026-08-10T16:05:26Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Cycle 2 ready for independent review: implementation bd18e0c; focused 37/37, contract 66/66, security 87/87 plus health secret 2/2, architecture 7/7, full 2058 passed, typecheck/lint/build/docs/dependency/secret/diff gates passed; confinement, symlink-parent, and 11-column parity mutations failed precisely and were restored; no live endpoint, write, Mobile, push, merge, or WP06 artifact edit.
+- 2026-08-10T16:09:05Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Cycle 2 ready for independent review: bd18e0c closes canonical output confinement, WP06 destination alignment, and exact 11-column JSON/Markdown parity; focused 37, contract 66, security 87+2, architecture 7, full 2058; three targeted mutations failed and restored; no live/write/Mobile/push/merge.
+- 2026-08-10T16:09:52Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T16:22:07Z – user – shell_pid=36223 – Moved to planned
+- 2026-08-10T16:26:18Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Started implementation via action command
+- 2026-08-10T16:27:35Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Cycle 3 review feedback acknowledged: require generatedAt in the public test projection and exact black-box Markdown generation-time metadata parity, including missing, duplicate, and mismatched detection; renderer remains unchanged in the final diff.
+- 2026-08-10T16:34:20Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Cycle 3 ready for independent review: implementation fdd790b adds required generatedAt projection and exact one-line Markdown metadata parsing/equality; deletion mutation failed precisely with metadata count 0 versus 1 and was restored; focused 37/37, contract 66/66, security 87/87 plus health secret 2/2, architecture 7/7, full 2058 passed, typecheck/lint/build/docs/dependency/secret/diff gates passed; final diff is one WP05-owned test file; no renderer, live endpoint, write, Mobile, push, merge, or WP06 artifact edit.
+- 2026-08-10T16:36:02Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Cycle 3 ready for independent review: fdd790b locks required generatedAt across JSON/Markdown metadata; deletion mutation failed 14 pass/1 fail and restored; all gates pass; one owned test file only; no live/write/Mobile/push/merge/WP06 edit.
+- 2026-08-10T16:37:12Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command

@@ -140,12 +140,12 @@
 
 **Included Subtasks**:
 
-- [ ] T011 Define closed readiness facts, prerequisites, and registry (WP03)
-- [ ] T012 Implement CORE, Awaken, and DAO gates (WP03)
-- [ ] T013 Implement five distinct NFT gates (WP03)
-- [ ] T014 Implement TOKEN-01 through TOKEN-04 boundary gates (WP03)
-- [ ] T015 Enforce 14-case completeness, freshness, and zero-fallback behavior (WP03)
-- [ ] T016 Prove gate deletion sensitivity and public prerequisite projection (WP03)
+- [x] T011 Define closed readiness facts, prerequisites, and registry (WP03)
+- [x] T012 Implement CORE, Awaken, and DAO gates (WP03)
+- [x] T013 Implement five distinct NFT gates (WP03)
+- [x] T014 Implement TOKEN-01 through TOKEN-04 boundary gates (WP03)
+- [x] T015 Enforce 14-case completeness, freshness, and zero-fallback behavior (WP03)
+- [x] T016 Prove gate deletion sensitivity and public prerequisite projection (WP03)
 
 **Implementation Sketch**:
 
@@ -183,12 +183,12 @@
 
 **Included Subtasks**:
 
-- [ ] T017 Add RED production-composition cases for every catalog identity (WP04)
-- [ ] T018 Wire typed gate service through production Gateway composition (WP04)
-- [ ] T019 Persist same-owner LOCAL approval from acknowledged CLI execution (WP04)
-- [ ] T020 Revalidate, reserve, enable one domain, and always safe-close (WP04)
-- [ ] T021 Prove exactly-one dispatch, duplicate send, and reconciliation (WP04)
-- [ ] T022 Run fresh-process and full ops integration gates (WP04)
+- [x] T017 Add RED production-composition cases for every catalog identity (WP04)
+- [x] T018 Wire typed gate service through production Gateway composition (WP04)
+- [x] T019 Persist same-owner LOCAL approval from acknowledged CLI execution (WP04)
+- [x] T020 Revalidate, reserve, enable one domain, and always safe-close (WP04)
+- [x] T021 Prove exactly-one dispatch, duplicate send, and reconciliation (WP04)
+- [x] T022 Run fresh-process and full ops integration gates (WP04)
 
 **Implementation Sketch**:
 

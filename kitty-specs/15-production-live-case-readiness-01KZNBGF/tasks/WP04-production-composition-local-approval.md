@@ -28,9 +28,9 @@ subtasks:
 - T020
 - T021
 - T022
-agent: codex
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: scripts/
 create_intent: []
 execution_mode: code_change
@@ -42,8 +42,9 @@ owned_files:
 - tests/ops/live-acceptance-runner.test.ts
 - tests/integration/runtime-composition.test.ts
 - tests/security/production-readiness-boundary.test.ts
-role: implementer
+role: reviewer
 tags: []
+shell_pid: "36223"
 ---
 
 # WP04: Production composition and no-Mobile LOCAL approval
@@ -287,3 +288,20 @@ pnpm secret:scan
 ## Reviewer Guidance
 
 Reject if tests replace the app/approval service, the CLI writes approval rows directly, acknowledgement is optional, Mobile is contacted, send accepts more than prepareId, the final gate is absent, unknown/pending triggers a replacement, TOKEN-02/03 can prepare, or rollback is not attempted on every fault. Independently run at least one approval-bypass and rollback deletion test and inspect production config after closure.
+
+## Activity Log
+
+- 2026-08-10T11:52:52Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
+- 2026-08-10T12:59:55Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Ready for review: fc69c17; RED default TOKEN-01 returned ENDPOINT and acknowledged same-owner approval returned false/no POST; GREEN default exact 14-case outcomes, TOKEN-01 typed quote, authenticated LOCAL POST+GET binding, post-prepare revalidation, one-domain rollback, duplicate send one dispatch; focused 171/171, full 2047 passed/19 skipped, contract 62/62, architecture 18/18, security 84/84 plus secret integration 2/2, typecheck/lint/build/docs/audit/secret/diff passed; no live endpoint, chain write, Mobile, push, or merge.
+- 2026-08-10T13:00:09Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T13:11:52Z – user – shell_pid=36223 – Moved to planned
+- 2026-08-10T13:17:29Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Started implementation via action command
+- 2026-08-10T14:17:23Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Ready for cycle-2 review: 6148795; RED reservation save occurred after domain enable and persistence failure still enabled domain; default route reader deletion failed at balance/Awaken invocation; GREEN durable reserve before enable, route-backed exact 14 outcomes through authenticated app routes, focused 175/175, full 2051 passed/19 skipped, contract 62/62, architecture 2/2, security 84/84 plus secret integration 2/2, typecheck/lint/build/docs/audit/secret/diff passed; deletion of route reader, reservation persistence, LOCAL ack, outer rollback each RED; no live write/Mobile/push/merge.
+- 2026-08-10T14:17:49Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T14:30:13Z – user – shell_pid=36223 – Cycle-2 arbiter override of historical review-cycle-1 rejection: fix 6148795 closes both blockers. Durable reservation is persisted before setDomain(true); reservation persistence failure enables zero domains; activation/configuration/fresh revalidation failures release the original reservation and safe-close. Default exact-fourteen composition now traverses authenticated buildApp Gateway routes for CORE balances/contract view, Awaken pair/quote, DAO list/detail/context, NFT collection/item/market/quote, TOKEN-01 quote and TOKEN-04 contract view; TOKEN-02/03 remain pre-prepare blocked. Independent deletion of Awaken quote reader changed READY to CASE_IDENTITY and failed the black-box exact-fourteen test; ack enforcement and both rollback boundaries also failed their behavior tests when deleted, all restored green. Focused 175/175; full 2051 passed/19 skipped; contract 62/62; architecture 2/2; security 84/84 plus secret integration 2/2; typecheck, lint, build, docs API, dependency audit, secret scan, diff ownership passed. LOCAL POST+GET same-owner immutable binding, prepareId-only send, post-prepare revalidation, duplicate one sign/broadcast/effect, Mobile zero verified. No live endpoint, chain write, real approval, push, or merge.
+- 2026-08-10T17:09:25Z – user – shell_pid=36223 – Moved to planned
+- 2026-08-10T17:10:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Started implementation via action command
+- 2026-08-10T17:13:36Z – codex – shell_pid=36223 – Cycle 3 review feedback acknowledged: fix the path-only CLI production preflight boundary without live writes, Mobile approval, or out-of-scope changes.
+- 2026-08-10T17:37:03Z – codex – shell_pid=36223 – Cycle 3 implementation complete at bd55e04: path-only CLI now loads exact canonical reviewed plan, opens owner-only ledger, composes the production buildApp runtime, persists typed fourteen-case preflight outcomes, preserves CORE-01 ALREADY_CONFIRMED, records TOKEN-01 zero-effect quote with UNAPPROVED Token budget, and performs zero domain enable/prepare/approval/send/worker/Mobile calls. Old !parsed.execute guard deletion mutation RED then restored GREEN. Focused 176/176 plus final ops 133/133; full 2052 passed/19 skipped; contract 62/62; architecture 2/2; security 84/84 plus secret health 2/2; typecheck/lint/build/docs 72/audit/secret/diff passed. Ruff diff-scoped: no changed Python files, exit 0. No live endpoint, chain write, Mobile, push, merge, or move-task.
+- 2026-08-10T17:38:42Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Cycle 3 ready: bd55e04 implements path-only production exact-14 typed preflight with owner-only ledger and zero write/Mobile calls; old early guard mutation RED; all gates green; no live/push/merge.
+- 2026-08-10T17:39:13Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
