@@ -5,36 +5,63 @@ import { build } from "esbuild";
 
 const outputDirectory = resolve("dist/provider-skills");
 const stagingDirectory = resolve("dist", `.provider-skills-${process.pid}-${randomUUID()}`);
+const nodeRequireCompatibilityBanner =
+  'import { createRequire as __aelfGatewayCreateRequire } from "node:module"; const require = __aelfGatewayCreateRequire(import.meta.url);';
 const bundles = [
-  ["scripts/provider-skill-entrypoints/aelfscan.ts", "aelfscan-agent-skills.mjs", "esm"],
-  ["scripts/provider-skill-entrypoints/portkey-eoa.ts", "portkey-eoa-agent-skills.mjs", "esm", [
-    portkeyReadOnlyAddressPlugin()
-  ]],
-  ["scripts/provider-skill-entrypoints/aelf-node.ts", "aelf-node-skill.cjs", "cjs"],
-  ["scripts/provider-skill-entrypoints/awaken.ts", "awaken-agent-kit.mjs", "esm", [
-    awakenReadOnlyPlugin()
-  ]],
-  ["scripts/provider-skill-entrypoints/tomorrowdao.ts", "tomorrowdao-agent-skills.mjs", "esm", [
-    tomorrowDaoReadOnlyPlugin()
-  ]],
-  ["scripts/provider-skill-entrypoints/eforest.ts", "eforest-agent-skills.mjs", "esm", [
-    eforestReadOnlyPlugin()
-  ]]
+  {
+    entryPoint: "scripts/provider-skill-entrypoints/aelfscan.ts",
+    outputFile: "aelfscan-agent-skills.mjs",
+    format: "esm"
+  },
+  {
+    entryPoint: "scripts/provider-skill-entrypoints/portkey-eoa.ts",
+    outputFile: "portkey-eoa-agent-skills.mjs",
+    format: "esm",
+    plugins: [portkeyReadOnlyAddressPlugin()]
+  },
+  {
+    entryPoint: "scripts/provider-skill-entrypoints/aelf-node.ts",
+    outputFile: "aelf-node-skill.cjs",
+    format: "cjs"
+  },
+  {
+    entryPoint: "scripts/provider-skill-entrypoints/awaken.ts",
+    outputFile: "awaken-agent-kit.mjs",
+    format: "esm",
+    plugins: [awakenReadOnlyPlugin()],
+    nodeRequireCompatibility: true
+  },
+  {
+    entryPoint: "scripts/provider-skill-entrypoints/tomorrowdao.ts",
+    outputFile: "tomorrowdao-agent-skills.mjs",
+    format: "esm",
+    plugins: [tomorrowDaoReadOnlyPlugin()]
+  },
+  {
+    entryPoint: "scripts/provider-skill-entrypoints/eforest.ts",
+    outputFile: "eforest-agent-skills.mjs",
+    format: "esm",
+    plugins: [eforestReadOnlyPlugin()]
+  }
 ];
 
 await mkdir(stagingDirectory, { recursive: true });
 try {
-  await Promise.all(bundles.map(([entryPoint, outputFile, format, plugins]) =>
-    bundle(entryPoint, outputFile, format, plugins)
-  ));
+  await Promise.all(bundles.map(bundle));
   await mkdir(outputDirectory, { recursive: true });
-  await Promise.all(bundles.map(([, outputFile]) => publish(outputFile)));
-  await removeUnexpectedOutputs(new Set(bundles.map(([, outputFile]) => outputFile)));
+  await Promise.all(bundles.map(({ outputFile }) => publish(outputFile)));
+  await removeUnexpectedOutputs(new Set(bundles.map(({ outputFile }) => outputFile)));
 } finally {
   await rm(stagingDirectory, { recursive: true, force: true });
 }
 
-async function bundle(entryPoint, outputFile, format, plugins = []) {
+async function bundle({
+  entryPoint,
+  outputFile,
+  format,
+  plugins = [],
+  nodeRequireCompatibility = false
+}) {
   await build({
     entryPoints: [resolve(entryPoint)],
     outfile: resolve(stagingDirectory, outputFile),
@@ -44,7 +71,8 @@ async function bundle(entryPoint, outputFile, format, plugins = []) {
     target: "node20",
     logLevel: "warning",
     legalComments: "none",
-    plugins
+    plugins,
+    banner: nodeRequireCompatibility ? { js: nodeRequireCompatibilityBanner } : undefined
   });
 }
 
