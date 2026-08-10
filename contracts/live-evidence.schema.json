@@ -22,7 +22,23 @@
           "effectCount": { "type": "integer", "minimum": 0, "maximum": 16 },
           "transactionReference": { "type": "string", "maxLength": 160 },
           "observation": { "type": "string", "minLength": 1, "maxLength": 500 },
-          "prerequisite": { "type": "string", "maxLength": 500 }
+          "prerequisite": { "type": "string", "maxLength": 500 },
+          "verifiedRead": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "symbol", "status", "priceSymbol", "priceAmount"],
+            "properties": {
+              "kind": { "const": "TOKEN_SEED_QUOTE" },
+              "symbol": { "type": "string", "pattern": "^[A-Z]{1,10}$" },
+              "status": { "const": "AVAILABLE" },
+              "priceSymbol": { "const": "ELF" },
+              "priceAmount": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^(?:[1-9][0-9]*(?:[.][0-9]*[1-9])?|0[.][0-9]*[1-9])$"
+              }
+            }
+          }
         }
       }
     }

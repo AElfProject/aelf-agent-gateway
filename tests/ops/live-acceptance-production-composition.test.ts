@@ -18,6 +18,7 @@ import { resolveGatewayWriteDomain } from "../../src/config/write-mode.js";
 import type { RepositoryBundle } from "../../src/db/client.js";
 import { bootstrapRepositoryBundle } from "../../src/db/migrate.js";
 import { computeTransferPayloadHash } from "../../src/domain/approval-state.js";
+import { LiveCaseReadinessService } from "../../src/services/live-case-readiness-service.js";
 import {
   LIVE_DOMAINS,
   createInitialLiveLedger,
@@ -71,6 +72,55 @@ describe("production live acceptance composition", () => {
     expect(Object.values(projected.domainProviders.eforest.token!.chains)
       .every(({ writeEnabled }) => !writeEnabled)).toBe(true);
     expect(resolveGatewayWriteDomain(projected.writeMode, projected.domainProviders)).toBe("CORE");
+  });
+
+  it("calls the closed readiness service through the production case-gate boundary", async () => {
+    const root = await temporaryRoot();
+    const bundle = await bootstrapRepositoryBundle({ sqlite: { filename: join(root, "readiness.sqlite") } });
+    await seedWallet(bundle);
+    let transferReads = 0;
+    const unsupportedRead = async (): Promise<never> => {
+      throw new Error("Unexpected readiness reader");
+    };
+    const liveCaseReadinessService = new LiveCaseReadinessService({
+      core: {
+        async readTransfer(context) {
+          transferReads += 1;
+          return alreadyConfirmedCoreFacts(context.evaluatedAt);
+        },
+        readHarmlessContract: unsupportedRead
+      },
+      awaken: { readSwap: unsupportedRead },
+      dao: { readProposalCreate: unsupportedRead, readVote: unsupportedRead },
+      nft: {
+        readCollectionCreate: unsupportedRead,
+        readItemCreate: unsupportedRead,
+        readListing: unsupportedRead,
+        readPurchase: unsupportedRead,
+        readTransfer: unsupportedRead
+      },
+      token: {
+        readQuote: unsupportedRead,
+        readSeedPurchase: unsupportedRead,
+        readCreate: unsupportedRead,
+        readIssue: unsupportedRead
+      }
+    });
+    const session = await createDefaultLiveCliComposition({
+      ...productionDependencies(bundle, createDispatchWorker()),
+      liveCaseReadinessService
+    }).composeRuntime(reviewedPlan());
+
+    try {
+      await session.runtime.setDomain("CORE", true);
+      await expect(session.runtime.readCaseGate("CORE-01")).resolves.toEqual({
+        status: "BLOCKED_EXTERNAL",
+        prerequisiteCode: "ALREADY_CONFIRMED"
+      });
+      expect(transferReads).toBe(1);
+    } finally {
+      await session.close();
+    }
   });
 
   it("uses the imported buildApp with persistent repositories and proves typed duplicate effects", async () => {
@@ -488,6 +538,45 @@ function coreCase(): LiveExecutionCase {
       idempotencyKey: "live-production-core-01"
     }
   };
+}
+
+function alreadyConfirmedCoreFacts(evaluatedAt: string) {
+  const expiresAt = new Date(Date.parse(evaluatedAt) + 300_000).toISOString();
+  const digest = "a".repeat(64);
+  return {
+    classification: "CORE_TRANSFER",
+    binding: {
+      caseId: "CORE-01",
+      chainId: "tDVV",
+      evaluatedAt,
+      observedAt: evaluatedAt,
+      expiresAt,
+      endpointReady: true,
+      configurationReady: true,
+      requestedIdentity: "identity-core-01",
+      observedIdentity: "identity-core-01",
+      reviewedCaseDigest: digest,
+      observedCaseDigest: digest,
+      expectedContractSetHash: digest,
+      observedContractSetHash: digest
+    },
+    wallet: {
+      ownerWalletReady: true,
+      ownerAuthority: true,
+      recipientReady: true,
+      valueRaw: "800000",
+      allowanceExposureRaw: "0",
+      feeRaw: "50000",
+      balanceRaw: "1000000",
+      allowanceRaw: "0",
+      requiredAllowanceRaw: "0",
+      caseCapRaw: "1000000",
+      operatorRemainingRaw: "200000000"
+    },
+    tokenSymbol: "ELF",
+    recipientReady: true,
+    alreadyConfirmed: true
+  } as const;
 }
 
 function executionRequest(cases: readonly LiveExecutionCase[]) {

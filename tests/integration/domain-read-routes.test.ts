@@ -2,6 +2,8 @@ import fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AwakenAdapter, type AwakenReadSdk } from "../../src/adapters/awaken-adapter.js";
 import { EforestAdapter, type EforestReadSdk } from "../../src/adapters/eforest-adapter.js";
+import { EforestRuntimeSdk } from "../../src/adapters/eforest-runtime-sdk.js";
+import type { DomainChainReadAdapter } from "../../src/adapters/domain-chain-read-adapter.js";
 import { TomorrowDaoAdapter, type TomorrowDaoReadSdk } from "../../src/adapters/tomorrowdao-adapter.js";
 import type { WalletProfileRepository } from "../../src/db/repositories/wallet-profile-repository.js";
 import { registerErrorHandler } from "../../src/plugins/error-handler.js";
@@ -144,6 +146,50 @@ describe("curated domain read routes", () => {
     expect(response.body).not.toContain("must-never-escape");
     await isolated.close();
   });
+
+  it("fails symbol-only production eForest resource reads before provider HTTP without leaking scope", async () => {
+    const isolated = fastify({ logger: false });
+    await registerTracePlugin(isolated);
+    registerErrorHandler(isolated);
+    isolated.decorateRequest("identity");
+    isolated.addHook("onRequest", async (request) => {
+      request.identity = {
+        userId: ownerId,
+        scopes: [],
+        roles: [],
+        isAdmin: false,
+        hasIdentityToken: true,
+        hasDelegationToken: true
+      };
+    });
+    let fetchInvocations = 0;
+    const runtime = new EforestRuntimeSdk({
+      chainReader: {} as DomainChainReadAdapter,
+      fetchFn: async () => {
+        fetchInvocations += 1;
+        return new Response(JSON.stringify({ providerOnly: "must-never-escape" }), { status: 200 });
+      }
+    });
+    await registerNftReadRoutes(
+      isolated,
+      new NftReadService(new EforestAdapter({ apiBaseUrl: "https://eforest.test/api", sdk: runtime }))
+    );
+
+    for (const url of [
+      "/nfts/collections/FOREST-0?chainId=tDVV",
+      "/nfts/items/FOREST-1?chainId=tDVV"
+    ]) {
+      const response = await isolated.inject({ method: "GET", url });
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toMatchObject({
+        ok: false,
+        error: { code: "DOMAIN_PROVIDER_UNAVAILABLE", retriable: true }
+      });
+      expect(response.body).not.toMatch(/must-never-escape|eforest\.test|stack|query-secret/iu);
+    }
+    expect(fetchInvocations).toBe(0);
+    await isolated.close();
+  });
 });
 
 function walletRepository(): WalletProfileRepository {
@@ -243,7 +289,10 @@ function daoSdk(): TomorrowDaoReadSdk {
   };
   return {
     listTomorrowDaoNetworkProposals: vi.fn(async () => ({ success: true, data: { totalCount: 1, items: [proposal] } })),
-    getTomorrowDaoNetworkProposal: vi.fn(async () => ({ success: true, data: proposal })),
+    getTomorrowDaoNetworkProposal: vi.fn(async () => ({
+      success: true,
+      data: { proposal, organization: {}, bpList: [], parliamentProposerList: [] }
+    })),
     getTomorrowDaoProposalContext: vi.fn(async (_context, params) => ({
       success: true,
       data: { ...params, canVote: true, hasVoted: false }
