@@ -118,6 +118,7 @@ export class TomorrowDaoAdapter {
     limit: number;
     proposalType?: number;
   }): Promise<DaoNetworkProposalList> {
+    assertProposalPageLimit(input.limit);
     const data = await this.call("network-proposals", input.chainId, async (context) =>
       await this.sdk.listTomorrowDaoNetworkProposals(context, {
         chainId: input.chainId,
@@ -127,7 +128,7 @@ export class TomorrowDaoAdapter {
       })
     );
     const record = providerRecord("tomorrowdao", data);
-    const items = providerArray("tomorrowdao", record.items ?? [], "items", 100).map((item, index) =>
+    const items = providerArray("tomorrowdao", record.items ?? [], "items", input.limit).map((item, index) =>
       mapProposalSummary(item, input.chainId, index)
     );
     return {
@@ -146,16 +147,16 @@ export class TomorrowDaoAdapter {
         proposalId: input.proposalId
       })
     );
-    const summary = mapProposalSummary(data, input.chainId);
+    const record = unwrapProposalDetail(data);
+    const summary = mapProposalSummary(record, input.chainId);
     if (summary.proposalId !== input.proposalId) {
       throw malformed("tomorrowdao", "Proposal response does not match proposalId");
     }
-    const record = providerRecord("tomorrowdao", data);
     const detail: DaoNetworkProposalDetail = { chainId: input.chainId, ...summary };
     assignDefined(detail, "description", optionalProviderText("tomorrowdao", first(record, ["description"]), "description"));
-    assignDefined(detail, "organizationAddress", optionalProviderAddress("tomorrowdao", first(record, ["organizationAddress", "organization"]), "organizationAddress", input.chainId));
-    assignDefined(detail, "targetAddress", optionalProviderAddress("tomorrowdao", first(record, ["targetAddress", "toAddress"]), "targetAddress", input.chainId));
-    assignDefined(detail, "methodName", optionalProviderText("tomorrowdao", first(record, ["methodName", "contractMethodName"]), "methodName", 128));
+    assignDefined(detail, "organizationAddress", optionalProviderAddress("tomorrowdao", first(record, ["organizationAddress", "orgAddress", "organization"]), "organizationAddress", input.chainId));
+    assignDefined(detail, "targetAddress", optionalProviderAddress("tomorrowdao", first(record, ["targetAddress", "contractAddress", "toAddress"]), "targetAddress", input.chainId));
+    assignDefined(detail, "methodName", optionalProviderText("tomorrowdao", first(record, ["methodName", "contractMethod", "contractMethodName"]), "methodName", 128));
     assignDefined(detail, "approvals", providerDecimal("tomorrowdao", first(record, ["approvals", "approvalCount"]), "approvals", { optional: true }));
     assignDefined(detail, "rejections", providerDecimal("tomorrowdao", first(record, ["rejections", "rejectionCount"]), "rejections", { optional: true }));
     assignDefined(detail, "abstentions", providerDecimal("tomorrowdao", first(record, ["abstentions", "abstentionCount"]), "abstentions", { optional: true }));
@@ -255,7 +256,7 @@ function mapProposalSummary(value: unknown, chainId: ChainId, index?: number): D
   assignDefined(result, "status", optionalProviderText("tomorrowdao", record.status, "status", 64));
   assignDefined(result, "proposer", optionalProviderAddress("tomorrowdao", first(record, ["proposer", "proposerAddress"]), "proposer", chainId));
   assignDefined(result, "proposalType", optionalStringish(first(record, ["proposalType", "type"]), "proposalType"));
-  assignDefined(result, "createdAt", optionalProviderText("tomorrowdao", first(record, ["createdAt", "createTime"]), "createdAt", 64));
+  assignDefined(result, "createdAt", optionalProviderText("tomorrowdao", first(record, ["createdAt", "createAt", "createTime"]), "createdAt", 64));
   assignDefined(result, "expiresAt", optionalProviderText("tomorrowdao", first(record, ["expiresAt", "expiredTime", "expirationTime"]), "expiresAt", 64));
   return result;
 }
@@ -299,6 +300,37 @@ function first(record: Record<string, unknown>, keys: readonly string[]): unknow
     }
   }
   return undefined;
+}
+
+function assertProposalPageLimit(limit: number): void {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) {
+    throw malformed("tomorrowdao", "Proposal page limit must be between 1 and 20");
+  }
+}
+
+function unwrapProposalDetail(value: unknown): Record<string, unknown> {
+  const envelope = providerRecord("tomorrowdao", value, "proposal detail");
+  if (!Object.hasOwn(envelope, "proposal") || countProposalCandidates(envelope) !== 1) {
+    throw malformed("tomorrowdao", "Proposal detail must contain exactly one reviewed proposal object");
+  }
+  return providerRecord("tomorrowdao", envelope.proposal, "proposal detail.proposal");
+}
+
+function countProposalCandidates(value: unknown, depth = 0): number {
+  if (depth > 4 || value === null || typeof value !== "object") {
+    return 0;
+  }
+  if (Array.isArray(value)) {
+    return value.reduce((total, entry) => total + countProposalCandidates(entry, depth + 1), 0);
+  }
+  let total = 0;
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (key === "proposal") {
+      total += 1;
+    }
+    total += countProposalCandidates(entry, depth + 1);
+  }
+  return total;
 }
 
 function createRuntimeTomorrowDaoSdk(): TomorrowDaoReadSdk {

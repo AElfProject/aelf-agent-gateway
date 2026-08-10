@@ -1,7 +1,11 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { ChainId } from "../schemas/common.js";
-import type { EforestReadSdk } from "./eforest-adapter.js";
+import type {
+  EforestCollectionReadInput,
+  EforestItemReadInput,
+  EforestReadSdk
+} from "./eforest-adapter.js";
 import type { DomainChainReadAdapter } from "./domain-chain-read-adapter.js";
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
@@ -33,22 +37,35 @@ export class EforestRuntimeSdk implements EforestReadSdk {
 
   async getTokenSeedQuote(apiBaseUrl: string, symbol: string, tokenType: "FT"): Promise<unknown> {
     const reader = await this.loadTokenSeedQuoteReader();
-    return await reader(normalizeQuoteApiBaseUrl(apiBaseUrl), symbol, tokenType);
+    return await reader(normalizeApiBaseUrl(apiBaseUrl).href.replace(/\/+$/u, ""), symbol, tokenType);
   }
 
-  async getCollection(apiBaseUrl: string, input: { chainId: ChainId; symbol: string }): Promise<unknown> {
-    const item = await this.first(apiBaseUrl, "/api/app/nft/nft-collections", {
-      chainId: input.chainId,
-      symbol: input.symbol,
-      skipCount: "0",
-      maxResultCount: "1"
-    });
+  async getCollection(apiBaseUrl: string, input: EforestCollectionReadInput): Promise<unknown> {
+    const collectionId = optionalScope(input.collectionId, "collectionId");
+    const owner = optionalScope(input.owner, "owner");
+    if (collectionId === undefined && owner === undefined) {
+      throw new Error("eForest collection fixture requires collectionId or owner");
+    }
+    const item = collectionId === undefined
+      ? await this.exactlyOne(apiBaseUrl, "/app/nft/nft-collections", {
+          chainId: input.chainId,
+          symbol: input.symbol,
+          addressList: owner!,
+          skipCount: "0",
+          maxResultCount: "1"
+        }, (candidate) => collectionMatches(candidate, input, owner))
+      : await this.detail(apiBaseUrl, `/app/nft/nft-collection/${encodeURIComponent(collectionId)}`);
+    const actualCollectionId = matchingIdentity(item, ["id", "collectionId", "nftCollectionId"], collectionId, "collectionId");
+    const symbol = matchingText(item, ["symbol", "tokenSymbol"], input.symbol, "symbol");
+    const actualOwner = matchingText(item, ["owner", "creatorAddress", "issuer"], owner, "owner");
+    assertOptionalChain(item, input.chainId);
     return {
       chainId: input.chainId,
-      symbol: input.symbol,
+      collectionId: actualCollectionId,
+      symbol,
       name: text(item, "name", "tokenName", "collectionName"),
       description: optionalText(item, "description"),
-      owner: text(item, "owner", "creatorAddress", "issuer"),
+      owner: actualOwner,
       issuer: text(item, "issuer", "creatorAddress", "owner"),
       totalSupply: integerText(item, "totalSupply", "supply"),
       itemCount: integerNumber(item, "itemCount", "itemsCount", "nftCount"),
@@ -57,20 +74,28 @@ export class EforestRuntimeSdk implements EforestReadSdk {
     };
   }
 
-  async getItem(apiBaseUrl: string, input: { chainId: ChainId; symbol: string }): Promise<unknown> {
-    const item = await this.first(apiBaseUrl, "/api/app/nft/nft-infos-user-profile", {
-      chainId: input.chainId,
-      symbol: input.symbol,
-      skipCount: "0",
-      maxResultCount: "1"
+  async getItem(apiBaseUrl: string, input: EforestItemReadInput): Promise<unknown> {
+    const itemId = optionalScope(input.itemId, "itemId");
+    const owner = optionalScope(input.owner, "owner");
+    if (itemId === undefined || owner === undefined) {
+      throw new Error("eForest item fixture requires itemId and owner/address");
+    }
+    const item = await this.detail(apiBaseUrl, "/app/nft/nft-info", {
+      id: itemId,
+      address: owner
     });
+    const actualItemId = matchingIdentity(item, ["id", "itemId", "nftInfoId"], itemId, "itemId");
+    const symbol = matchingText(item, ["symbol", "tokenSymbol"], input.symbol, "symbol");
+    const actualOwner = matchingText(item, ["owner", "ownerAddress", "creatorAddress", "issuer"], owner, "owner");
+    assertOptionalChain(item, input.chainId);
     return {
       chainId: input.chainId,
-      symbol: input.symbol,
+      itemId: actualItemId,
+      symbol,
       collectionSymbol: text(item, "collectionSymbol"),
       name: text(item, "name", "tokenName", "nftName"),
       description: optionalText(item, "description"),
-      owner: text(item, "owner", "ownerAddress", "creatorAddress", "issuer"),
+      owner: actualOwner,
       issuer: text(item, "issuer", "creatorAddress", "owner"),
       supply: integerText(item, "supply", "totalSupply", "issued"),
       burnable: booleanValue(item, "burnable", "isBurnable"),
@@ -144,30 +169,39 @@ export class EforestRuntimeSdk implements EforestReadSdk {
     apiBaseUrl: string,
     input: { chainId: ChainId; symbol: string }
   ): Promise<Record<string, unknown>> {
-    return await this.first(apiBaseUrl, "/api/app/market/nft-listings", {
+    return await this.exactlyOne(apiBaseUrl, "/app/market/nft-listings", {
       chainId: input.chainId,
       symbol: input.symbol,
       skipCount: "0",
       maxResultCount: "1"
-    });
+    }, (candidate) => listingMatches(candidate, input));
   }
 
-  private async first(
+  private async exactlyOne(
     apiBaseUrl: string,
     path: string,
-    query: Record<string, string>
+    query: Record<string, string>,
+    matches: (candidate: Record<string, unknown>) => boolean
   ): Promise<Record<string, unknown>> {
     const payload = await this.get(apiBaseUrl, path, query);
-    const record = unwrap(payload);
+    const record = unwrapReviewed(payload);
     const items = record.items ?? record.Items;
-    if (!Array.isArray(items) || items.length !== 1 || !isRecord(items[0])) {
+    if (!Array.isArray(items) || items.length !== 1 || !isRecord(items[0]) || !matches(items[0])) {
       throw new Error("eForest response must contain exactly one matching item");
     }
     return items[0];
   }
 
+  private async detail(
+    apiBaseUrl: string,
+    path: string,
+    query: Record<string, string> = {}
+  ): Promise<Record<string, unknown>> {
+    return unwrapReviewed(await this.get(apiBaseUrl, path, query));
+  }
+
   private async get(apiBaseUrl: string, path: string, query: Record<string, string>): Promise<unknown> {
-    const url = new URL(path.replace(/^\//u, ""), ensureTrailingSlash(apiBaseUrl));
+    const url = joinProviderUrl(apiBaseUrl, path);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     const response = await this.fetchFn(url, { method: "GET", headers: { accept: "application/json" } });
     if (!response.ok) throw new Error(`eForest HTTP ${response.status}`);
@@ -180,9 +214,12 @@ function normalizeListing(
   listing: Record<string, unknown>
 ): Record<string, unknown> {
   const token = isRecord(listing.purchaseToken) ? listing.purchaseToken : {};
+  const symbol = listingSymbol(listing);
+  if (symbol !== input.symbol) throw new Error("eForest listing symbol does not match the request");
+  assertOptionalChain(listing, input.chainId);
   return {
     chainId: input.chainId,
-    symbol: input.symbol,
+    symbol,
     listingId: text(listing, "listingId", "id", "whitelistId"),
     seller: text(listing, "seller", "owner", "ownerAddress"),
     quantity: integerText(listing, "quantity"),
@@ -196,14 +233,16 @@ function normalizeListing(
   };
 }
 
-function unwrap(value: unknown): Record<string, unknown> {
-  let record = requireRecord(value);
-  for (let depth = 0; depth < 3; depth += 1) {
-    const nested = record.data ?? record.Data ?? record.result ?? record.Result;
-    if (!isRecord(nested)) break;
-    record = nested;
+function unwrapReviewed(value: unknown): Record<string, unknown> {
+  const record = requireRecord(value);
+  const wrapperKeys = ["data", "Data", "result", "Result"].filter((key) => key in record);
+  if (wrapperKeys.length === 0) return record;
+  if (wrapperKeys.length !== 1) throw new Error("eForest response wrapper is ambiguous");
+  const nested = requireRecord(record[wrapperKeys[0]!]);
+  if (["data", "Data", "result", "Result"].some((key) => key in nested)) {
+    throw new Error("eForest response wrapper is too deep");
   }
-  return record;
+  return nested;
 }
 function requireRecord(value: unknown): Record<string, unknown> {
   if (!isRecord(value)) throw new Error("eForest response must be an object");
@@ -258,18 +297,119 @@ function multiplyIntegerText(left: string, right: string): string {
   if (!/^\d+$/u.test(left) || !/^\d+$/u.test(right)) throw new Error("eForest quote amounts must be atomic integers");
   return (BigInt(left) * BigInt(right)).toString();
 }
-function ensureTrailingSlash(value: string): string { return value.endsWith("/") ? value : `${value}/`; }
-
-function normalizeQuoteApiBaseUrl(value: string): string {
-  const parsed = new URL(value);
+function normalizeApiBaseUrl(value: string): URL {
+  assertNoRawTraversal(value);
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("eForest endpoint is not a safe provider URL");
+  }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new Error("eForest quote endpoint must use HTTP(S)");
+    throw new Error("eForest endpoint must use HTTP(S)");
   }
   if (parsed.username.length > 0 || parsed.password.length > 0 || parsed.search.length > 0 || parsed.hash.length > 0) {
-    throw new Error("eForest quote endpoint is not a safe provider URL");
+    throw new Error("eForest endpoint is not a safe provider URL");
   }
   parsed.pathname = parsed.pathname.replace(/\/+$/u, "");
-  return parsed.href.replace(/\/+$/u, "");
+  return parsed;
+}
+
+function joinProviderUrl(apiBaseUrl: string, providerPath: string): URL {
+  if (!/^\/app\//u.test(providerPath) || /[?#]/u.test(providerPath)) {
+    throw new Error("eForest provider path is not safe");
+  }
+  assertNoPathTraversal(providerPath);
+  const parsed = normalizeApiBaseUrl(apiBaseUrl);
+  parsed.pathname = `${parsed.pathname}${providerPath}`.replace(/\/{2,}/gu, "/");
+  return parsed;
+}
+
+function assertNoRawTraversal(value: string): void {
+  const scheme = value.indexOf("://");
+  const pathStart = scheme < 0 ? 0 : value.indexOf("/", scheme + 3);
+  if (pathStart < 0) return;
+  const rawPath = value.slice(pathStart).split(/[?#]/u, 1)[0]!;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    throw new Error("eForest endpoint is not a safe provider URL");
+  }
+  assertNoPathTraversal(decoded);
+}
+
+function assertNoPathTraversal(path: string): void {
+  if (path.split("/").some((segment) => segment === "." || segment === "..")) {
+    throw new Error("eForest endpoint path traversal is not allowed");
+  }
+}
+
+function optionalScope(value: string | undefined, field: string): string | undefined {
+  if (value === undefined) return undefined;
+  const normalized = value.trim();
+  if (normalized.length === 0 || normalized.length > 160 || !/^[A-Za-z0-9_.:-]+$/u.test(normalized)) {
+    throw new Error(`eForest ${field} fixture scope is invalid`);
+  }
+  return normalized;
+}
+
+function collectionMatches(
+  candidate: Record<string, unknown>,
+  input: EforestCollectionReadInput,
+  owner: string | undefined
+): boolean {
+  return optionalText(candidate, "symbol", "tokenSymbol") === input.symbol &&
+    optionalText(candidate, "owner", "creatorAddress", "issuer") === owner;
+}
+
+function listingMatches(candidate: Record<string, unknown>, input: { chainId: ChainId; symbol: string }): boolean {
+  return listingSymbol(candidate) === input.symbol && optionalChainMatches(candidate, input.chainId);
+}
+
+function listingSymbol(record: Record<string, unknown>): string {
+  const direct = optionalText(record, "symbol", "nftSymbol");
+  if (direct !== undefined) return direct;
+  const nftInfo = isRecord(record.nftInfo) ? record.nftInfo : undefined;
+  if (nftInfo !== undefined) return text(nftInfo, "symbol", "nftSymbol");
+  throw new Error("eForest listing symbol is missing");
+}
+
+function matchingIdentity(
+  record: Record<string, unknown>,
+  keys: string[],
+  expected: string | undefined,
+  field: string
+): string {
+  const actual = text(record, ...keys);
+  if (expected !== undefined && actual !== expected) {
+    throw new Error(`eForest ${field} does not match the request`);
+  }
+  return actual;
+}
+
+function matchingText(
+  record: Record<string, unknown>,
+  keys: string[],
+  expected: string | undefined,
+  field: string
+): string {
+  const actual = text(record, ...keys);
+  if (expected !== undefined && actual !== expected) {
+    throw new Error(`eForest ${field} does not match the request`);
+  }
+  return actual;
+}
+
+function optionalChainMatches(record: Record<string, unknown>, expected: ChainId): boolean {
+  const actual = optionalText(record, "chainId", "chain");
+  return actual === undefined || actual === expected;
+}
+
+function assertOptionalChain(record: Record<string, unknown>, expected: ChainId): void {
+  if (!optionalChainMatches(record, expected)) {
+    throw new Error("eForest chain does not match the request");
+  }
 }
 
 async function loadEforestQuoteModule(): Promise<unknown> {
