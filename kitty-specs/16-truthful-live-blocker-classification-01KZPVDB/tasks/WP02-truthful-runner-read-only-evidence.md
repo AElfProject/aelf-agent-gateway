@@ -33,7 +33,7 @@ subtasks:
 - T010
 - T011
 - T012
-agent: codex
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/domain/live-acceptance.ts
@@ -61,6 +61,7 @@ owned_files:
 - docs/security-review.md
 role: implementer
 tags: []
+shell_pid: "36223"
 ---
 
 # WP02: Truthful runner and read-only evidence
@@ -302,3 +303,7 @@ git diff --check
 ## Reviewer Guidance
 
 Reject if the runner stops before all fourteen read-only rows, if execution reaches any write-capable call after defect, if a public defect has a prerequisite or trace, if any case-specific `ENDPOINT` inference survives, if evidence was generated with `--execute`, if TOKEN-02/03 imply authorization, or if old evidence timestamps/text are reused. Independently restore one old rewrite and remove defect continuation to prove focused tests fail.
+
+## Activity Log
+
+- 2026-08-10T23:54:35Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
