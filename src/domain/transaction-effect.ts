@@ -1,5 +1,12 @@
 const maxRawAmount = 9_223_372_036_854_775_807n;
 const maxEncodedPayloadBytes = 65_536;
+const maxEventFragments = 64;
+const canonicalJsonAmount = '(?:"(?:0|[1-9][0-9]*)"|(?:0|[1-9][0-9]*))';
+const canonicalJsonTransferParams = new RegExp(
+  `^\\{\\s*(?:"symbol"\\s*:\\s*"ELF"\\s*,\\s*"amount"\\s*:\\s*${canonicalJsonAmount}|` +
+    `"amount"\\s*:\\s*${canonicalJsonAmount}\\s*,\\s*"symbol"\\s*:\\s*"ELF")\\s*\\}$`,
+  "u"
+);
 
 export interface ConfirmedTransactionEffect {
   readonly schemaVersion: 1;
@@ -30,20 +37,24 @@ export interface DuplicateTransactionOutcome {
 export function projectAelfConfirmedTransactionEffect(
   transactionReference: string,
   providerPayload: unknown
-): ConfirmedTransactionEffect | undefined {
+): ConfirmedTransactionEffect {
   if (!isCanonicalTransactionReference(transactionReference)) {
     throw new Error("Confirmed transaction reference is invalid");
   }
   const result = unwrapProviderRecord(providerPayload);
   const transaction = optionalVariantRecord(result, "Transaction", "transaction");
-  if (transaction === undefined) return undefined;
+  if (transaction === undefined) {
+    throw new Error("Confirmed transaction input is unavailable");
+  }
   const method = variantString(transaction, "MethodName", "methodName");
-  if (method !== "Transfer") return undefined;
+  if (method !== "Transfer") {
+    throw new Error("Confirmed transaction method is unsupported");
+  }
   const params = variantString(transaction, "Params", "params");
-  if (params === undefined || requireSingleProtoString(params, 2) !== "ELF") {
+  if (params === undefined) {
     throw new Error("Confirmed transfer input is unavailable");
   }
-  const valueRaw = requireSingleProtoVarint(params, 3);
+  const { symbol, amountRaw: valueRaw } = decodeTransferParams(params);
   const logsValue = result.Logs ?? result.logs;
   if (!Array.isArray(logsValue) || logsValue.length > 64) {
     throw new Error("Confirmed transaction logs are unavailable");
@@ -54,11 +65,10 @@ export function projectAelfConfirmedTransactionEffect(
     throw new Error("Confirmed transfer effect is unavailable");
   }
   for (const transfer of transfers) {
-    const encoded = variantString(transfer, "NonIndexed", "nonIndexed");
+    const fields = mergeEventFragments(transfer);
     if (
-      encoded === undefined ||
-      requireSingleProtoString(encoded, 3) !== "ELF" ||
-      requireSingleProtoVarint(encoded, 4) !== valueRaw
+      requireSingleProtoString(fields, 3) !== "ELF" ||
+      requireSingleProtoVarint(fields, 4) !== valueRaw
     ) {
       throw new Error("Confirmed transfer effect does not match the transaction input");
     }
@@ -85,7 +95,7 @@ export function projectAelfConfirmedTransactionEffect(
     allowanceRaw: allowanceRaw.toString(),
     feeRaw: feeRaw.toString(),
     effectCount: transfers.length,
-    symbol: "ELF",
+    symbol,
     decimals: 8
   };
 }
@@ -166,13 +176,18 @@ function sumEffectAmounts(
 ): bigint {
   let total = 0n;
   for (const log of logs) {
-    const encoded = variantString(log, "NonIndexed", "nonIndexed");
-    if (encoded === undefined || requireSingleProtoString(encoded, symbolField) !== "ELF") {
+    const fields = mergeEventFragments(log);
+    if (requireSingleProtoString(fields, symbolField) !== "ELF") {
       throw new Error(errorMessage);
     }
-    total = checkedRawAdd(total, requireSingleProtoVarint(encoded, amountField));
+    total = checkedRawAdd(total, requireSingleProtoVarint(fields, amountField));
   }
   return total;
+}
+
+interface TransferInput {
+  readonly symbol: "ELF";
+  readonly amountRaw: bigint;
 }
 
 interface ProtoField {
@@ -181,8 +196,101 @@ interface ProtoField {
   readonly value: bigint | Buffer;
 }
 
+function decodeTransferParams(value: string): TransferInput {
+  if (Buffer.byteLength(value, "utf8") > maxEncodedPayloadBytes) {
+    throw new Error("Confirmed transfer input is oversized");
+  }
+  const normalized = value.trim();
+  return normalized.startsWith("{")
+    ? decodeJsonTransferParams(normalized)
+    : decodeProtobufTransferParams(value);
+}
+
+function decodeJsonTransferParams(value: string): TransferInput {
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(value) as unknown;
+  } catch {
+    throw new Error("Confirmed JSON transfer input is invalid");
+  }
+  if (
+    !canonicalJsonTransferParams.test(value) ||
+    !isOrdinaryRecord(decoded) ||
+    Object.keys(decoded).length !== 2 ||
+    decoded.symbol !== "ELF"
+  ) {
+    throw new Error("Confirmed JSON transfer input is invalid");
+  }
+  const amount = decoded.amount;
+  if (typeof amount === "string") {
+    if (!isRawAmount(amount)) {
+      throw new Error("Confirmed JSON transfer amount is invalid");
+    }
+    return { symbol: "ELF", amountRaw: BigInt(amount) };
+  }
+  if (
+    typeof amount !== "number" ||
+    !Number.isSafeInteger(amount) ||
+    amount < 0
+  ) {
+    throw new Error("Confirmed JSON transfer amount is invalid");
+  }
+  return { symbol: "ELF", amountRaw: BigInt(amount) };
+}
+
+function decodeProtobufTransferParams(value: string): TransferInput {
+  const fields = parseProtoFields(value);
+  if (requireSingleProtoString(fields, 2) !== "ELF") {
+    throw new Error("Confirmed transfer input unit is unavailable");
+  }
+  return {
+    symbol: "ELF",
+    amountRaw: requireSingleProtoVarint(fields, 3)
+  };
+}
+
+function mergeEventFragments(log: Record<string, unknown>): readonly ProtoField[] {
+  const indexedValue = optionalVariantValue(log, "Indexed", "indexed");
+  const fragments: string[] = [];
+  if (indexedValue !== undefined) {
+    if (!Array.isArray(indexedValue) || indexedValue.length > maxEventFragments) {
+      throw new Error("Observed indexed event fragments are unavailable");
+    }
+    for (const fragment of indexedValue) {
+      if (typeof fragment !== "string") {
+        throw new Error("Observed indexed event fragment is invalid");
+      }
+      fragments.push(fragment);
+    }
+  }
+  const nonIndexedValue = optionalVariantValue(log, "NonIndexed", "nonIndexed");
+  if (nonIndexedValue !== undefined) {
+    if (typeof nonIndexedValue !== "string") {
+      throw new Error("Observed non-indexed event fragment is invalid");
+    }
+    fragments.push(nonIndexedValue);
+  }
+  if (fragments.length === 0 || fragments.length > maxEventFragments) {
+    throw new Error("Observed event fragments are unavailable");
+  }
+
+  const fields = fragments.flatMap((fragment) => parseProtoFields(fragment));
+  const observedFields = new Set<number>();
+  for (const field of fields) {
+    if (observedFields.has(field.field)) {
+      throw new Error("Observed event field is ambiguous");
+    }
+    observedFields.add(field.field);
+  }
+  return fields;
+}
+
 function parseProtoFields(encoded: string): readonly ProtoField[] {
-  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded) || encoded.length % 4 !== 0) {
+  if (
+    Buffer.byteLength(encoded, "utf8") > maxEncodedPayloadBytes ||
+    !/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded) ||
+    encoded.length % 4 !== 0
+  ) {
     throw new Error("Observed protobuf is not canonical base64");
   }
   const bytes = Buffer.from(encoded, "base64");
@@ -198,7 +306,11 @@ function parseProtoFields(encoded: string): readonly ProtoField[] {
   while (offset < bytes.length) {
     const tag = readProtoVarint(bytes, offset);
     offset = tag.offset;
-    const field = Number(tag.value >> 3n);
+    const fieldValue = tag.value >> 3n;
+    if (fieldValue > 536_870_911n) {
+      throw new Error("Observed protobuf field is invalid");
+    }
+    const field = Number(fieldValue);
     const wire = Number(tag.value & 7n);
     if (field < 1) throw new Error("Observed protobuf field is invalid");
     if (wire === 0) {
@@ -223,10 +335,11 @@ function parseProtoFields(encoded: string): readonly ProtoField[] {
   return fields;
 }
 
-function requireSingleProtoVarint(encoded: string, field: number): bigint {
-  const matches = parseProtoFields(encoded).filter((entry) => entry.field === field && entry.wire === 0);
+function requireSingleProtoVarint(fields: readonly ProtoField[], field: number): bigint {
+  const matches = fields.filter((entry) => entry.field === field);
   if (
     matches.length !== 1 ||
+    matches[0]?.wire !== 0 ||
     typeof matches[0]?.value !== "bigint" ||
     matches[0].value > maxRawAmount
   ) {
@@ -235,9 +348,9 @@ function requireSingleProtoVarint(encoded: string, field: number): bigint {
   return matches[0].value;
 }
 
-function requireSingleProtoString(encoded: string, field: number): string {
-  const matches = parseProtoFields(encoded).filter((entry) => entry.field === field && entry.wire === 2);
-  if (matches.length !== 1 || !Buffer.isBuffer(matches[0]?.value)) {
+function requireSingleProtoString(fields: readonly ProtoField[], field: number): string {
+  const matches = fields.filter((entry) => entry.field === field);
+  if (matches.length !== 1 || matches[0]?.wire !== 2 || !Buffer.isBuffer(matches[0]?.value)) {
     throw new Error("Observed protobuf text is unavailable");
   }
   const value = matches[0].value.toString("utf8");
@@ -255,8 +368,16 @@ function readProtoVarint(
   for (let index = 0; index < 10; index += 1) {
     const byte = bytes[start + index];
     if (byte === undefined) throw new Error("Observed protobuf varint is truncated");
+    if (index === 9 && byte > 1) {
+      throw new Error("Observed protobuf varint is oversized");
+    }
     value |= BigInt(byte & 0x7f) << BigInt(index * 7);
-    if ((byte & 0x80) === 0) return { value, offset: start + index + 1 };
+    if ((byte & 0x80) === 0) {
+      if (index > 0 && byte === 0) {
+        throw new Error("Observed protobuf varint is non-canonical");
+      }
+      return { value, offset: start + index + 1 };
+    }
   }
   throw new Error("Observed protobuf varint is oversized");
 }
@@ -279,6 +400,19 @@ function optionalVariantRecord(
   return optionalRecord(record[first] ?? record[second]);
 }
 
+function optionalVariantValue(
+  record: Record<string, unknown>,
+  first: string,
+  second: string
+): unknown {
+  const hasFirst = Object.prototype.hasOwnProperty.call(record, first);
+  const hasSecond = Object.prototype.hasOwnProperty.call(record, second);
+  if (hasFirst && hasSecond) {
+    throw new Error("Observed provider field aliases are ambiguous");
+  }
+  return hasFirst ? record[first] : record[second];
+}
+
 function variantString(
   record: Record<string, unknown>,
   first: string,
@@ -298,6 +432,10 @@ function optionalRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown>
     : undefined;
+}
+
+function isOrdinaryRecord(value: unknown): value is Record<string, unknown> {
+  return optionalRecord(value) !== undefined && Object.getPrototypeOf(value) === Object.prototype;
 }
 
 function checkedRawAdd(left: bigint, right: bigint): bigint {

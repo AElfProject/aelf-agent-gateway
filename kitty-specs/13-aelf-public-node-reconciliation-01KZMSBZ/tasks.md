@@ -77,11 +77,11 @@
 
 **Included Subtasks**:
 
-- [x] T006 Add a public-route production-shaped RED regression (WP02)
-- [x] T007 Propagate the verified transaction effect through the route (WP02)
-- [x] T008 Prove public error, status, routing, and redaction compatibility (WP02)
-- [x] T009 Run full local quality and safety gates (WP02)
-- [x] T010 Prepare traceable evidence for Mission 12's deferred issue closure (WP02)
+- [ ] T006 Add a public-route production-shaped RED regression (WP02)
+- [ ] T007 Propagate the verified transaction effect through the route (WP02)
+- [ ] T008 Prove public error, status, routing, and redaction compatibility (WP02)
+- [ ] T009 Run full local quality and safety gates (WP02)
+- [ ] T010 Prepare traceable evidence for Mission 12's deferred issue closure (WP02)
 
 **Implementation Sketch**:
 

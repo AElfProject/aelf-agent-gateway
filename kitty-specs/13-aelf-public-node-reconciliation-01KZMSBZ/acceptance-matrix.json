@@ -2,137 +2,88 @@
   "mission_slug": "13-aelf-public-node-reconciliation-01KZMSBZ",
   "mission_number": "13",
   "mission_type": "software-dev",
-  "overall_verdict": "pass",
+  "overall_verdict": "pending",
   "criteria": [
     {
       "criterion_id": "FR-001",
-      "description": "The sanitized production-shaped CORE-01 public-node response reconciles as the exact confirmed ELF transfer observed on tDVV.",
+      "description": "Verify FR-001 is satisfied",
       "proof_type": "automated_test",
-      "evidence": "tests/unit/aelf-node-adapter.test.ts and tests/integration/public-transaction-effect-route.test.ts; implementation commits 2f40e3b and bb44c6f; focused verification passed 68/68.",
-      "pass_fail": "pass",
-      "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-10T04:32:05Z",
-      "notes": "The exact projection is block 332246938, valueRaw=100000, feeRaw=317500, allowanceRaw=0, effectCount=1, symbol=ELF, and decimals=8."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-002",
-      "description": "The previously supported encoded/protobuf transaction and event representation remains behaviorally compatible.",
+      "description": "Verify FR-002 is satisfied",
       "proof_type": "automated_test",
-      "evidence": "tests/unit/aelf-node-adapter.test.ts legacy protobuf and JSON/protobuf same-value round-trip cases; WP01 approved review transition 46443f1.",
-      "pass_fail": "pass",
-      "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-10T04:32:05Z",
-      "notes": "The focused unit suite passed 58/58 and deletion/round-trip review confirmed the legacy path still reaches the production projector."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-003",
-      "description": "Indexed and non-indexed fragments produce an effect only when each required field is unique and agrees with transaction input.",
+      "description": "Verify FR-003 is satisfied",
       "proof_type": "automated_test",
-      "evidence": "src/domain/transaction-effect.ts and tests/unit/aelf-node-adapter.test.ts duplicate, conflict, ordering, missing-field, and mismatch matrix; commit 2f40e3b.",
-      "pass_fail": "pass",
-      "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-10T04:32:05Z",
-      "notes": "Field merge rejects last-write-wins behavior and is independent of fragment order."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-004",
-      "description": "Confirmed transfer projection reports the canonical txId and exact closed typed effect through the public route.",
+      "description": "Verify FR-004 is satisfied",
       "proof_type": "automated_test",
-      "evidence": "tests/integration/public-transaction-effect-route.test.ts drives HttpAelfNodeAdapter, ChainQueryService, and Fastify; src/routes/transactions.ts typed passthrough; commit bb44c6f.",
-      "pass_fail": "pass",
-      "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-10T04:32:05Z",
-      "notes": "The reviewer deletion test against bb44c6f^ failed exactly because transactionEffect was undefined, proving the route assertion is non-vacuous."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-005",
-      "description": "Malformed, oversized, duplicated, conflicting, unsupported, incomplete, or ambiguous confirmed evidence fails closed without a partial effect.",
+      "description": "Verify FR-005 is satisfied",
       "proof_type": "automated_test",
-      "evidence": "tests/unit/aelf-node-adapter.test.ts negative matrix and tests/integration/public-transaction-effect-route.test.ts safe 503 assertion; commits 2f40e3b and ab6d46e.",
-      "pass_fail": "pass",
-      "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-10T04:32:05Z",
-      "notes": "Invalid confirmed evidence maps through the existing AELF_NODE_UNAVAILABLE boundary with no transactionEffect or raw parser detail."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-006",
-      "description": "Pending, failed, strict chain routing, provider errors, diagnostics redaction, and circuit behavior retain their observable contracts.",
+      "description": "Verify FR-006 is satisfied",
       "proof_type": "automated_test",
-      "evidence": "tests/unit/aelf-node-adapter.test.ts, tests/integration/transaction-result.test.ts, tests/integration/public-transaction-effect-route.test.ts, full suite 1886 passed/19 skipped, security 84/84.",
-      "pass_fail": "pass",
-      "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-10T04:32:05Z",
-      "notes": "AELF and tDVV remain the only supported chains; pending/failed responses omit confirmed effects and invalid confirmed responses remain safely redacted."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-007",
-      "description": "A production-shaped black-box regression exercises the public transaction-result route and fails if reconciliation or route propagation is removed.",
+      "description": "Verify FR-007 is satisfied",
       "proof_type": "automated_test",
-      "evidence": "tests/integration/public-transaction-effect-route.test.ts; RED run reported transactionEffect undefined before bb44c6f; reviewer deletion test reproduced the same observable failure at bb44c6f^.",
-      "pass_fail": "pass",
-      "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-10T04:32:05Z",
-      "notes": "The test substitutes only the external public node and uses the real adapter, service, schema, and Fastify route."
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     },
     {
       "criterion_id": "FR-008",
-      "description": "Mission 12's deferred public-node reconciliation issue references Mission 13's accepted fix and verification evidence before closeout.",
-      "proof_type": "code_review",
-      "evidence": "kitty-specs/12-live-transaction-acceptance-01KZAHY3/issue-matrix.md M12-POST-001 now has verdict fixed and references commits 2f40e3b, ab6d46e, bb44c6f and approved review transitions 46443f1, 7dbb6d8.",
-      "pass_fail": "pass",
-      "verified_by": "codex:gpt-5.6-sol",
-      "verified_at": "2026-08-10T04:32:05Z",
-      "notes": "The original Mission 12 FAIL review and public chain facts remain historical; only the deferred issue's current disposition was closed."
+      "description": "Verify FR-008 is satisfied",
+      "proof_type": "automated_test",
+      "evidence": null,
+      "pass_fail": "pending",
+      "verified_by": null,
+      "verified_at": null,
+      "notes": "TODO: replace with a real acceptance criterion"
     }
   ],
-  "negative_invariants": [
-    {
-      "invariant_id": "NFR-001",
-      "description": "No run of the production-shaped fixture yields values different from the exact CORE-01 projection.",
-      "verification_method": "custom_command",
-      "verification_command": "pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b exec vitest run tests/unit/aelf-node-adapter.test.ts tests/integration/public-transaction-effect-route.test.ts >/dev/null 2>&1",
-      "result": "confirmed_absent",
-      "evidence": "Command exited 0: "
-    },
-    {
-      "invariant_id": "NFR-002",
-      "description": "No malformed or conflicting fixture returns a partial or fabricated confirmed effect.",
-      "verification_method": "custom_command",
-      "verification_command": "pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b exec vitest run tests/unit/aelf-node-adapter.test.ts tests/integration/public-transaction-effect-route.test.ts >/dev/null 2>&1",
-      "result": "confirmed_absent",
-      "evidence": "Command exited 0: "
-    },
-    {
-      "invariant_id": "NFR-003",
-      "description": "No existing unit, integration, contract, or security reconciliation behavior regresses.",
-      "verification_method": "custom_command",
-      "verification_command": "pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b test >/dev/null 2>&1 && pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b test:contract >/dev/null 2>&1 && pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b test:security >/dev/null 2>&1",
-      "result": "confirmed_absent",
-      "evidence": "Command exited 0: "
-    },
-    {
-      "invariant_id": "NFR-004",
-      "description": "No required local quality, contract, security, documentation, dependency, or secret gate fails because of Mission 13.",
-      "verification_method": "custom_command",
-      "verification_command": "pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b typecheck >/dev/null 2>&1 && pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b build >/dev/null 2>&1 && pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b lint >/dev/null 2>&1 && pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b docs:api:check >/dev/null 2>&1 && pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b audit:dependencies >/dev/null 2>&1 && pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b secret:scan >/dev/null 2>&1",
-      "result": "confirmed_absent",
-      "evidence": "Command exited 0: "
-    },
-    {
-      "invariant_id": "NFR-005",
-      "description": "No tracked fixture, report, activity note, or mission artifact contains a secret, wallet identity, signed transaction, or personal absolute path.",
-      "verification_method": "custom_command",
-      "verification_command": "pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b secret:scan >/dev/null 2>&1 && pnpm secret:scan >/dev/null 2>&1",
-      "result": "confirmed_absent",
-      "evidence": "Command exited 0: "
-    },
-    {
-      "invariant_id": "NFR-006",
-      "description": "No Mission 13 verification performs a network write, chain transaction, wallet action, or Mobile approval request.",
-      "verification_method": "custom_command",
-      "verification_command": "pnpm --dir .worktrees/13-aelf-public-node-reconciliation-01KZMSBZ-lane-b exec vitest run tests/unit/aelf-node-adapter.test.ts tests/integration/public-transaction-effect-route.test.ts >/dev/null 2>&1",
-      "result": "confirmed_absent",
-      "evidence": "Command exited 0: "
-    }
-  ]
+  "negative_invariants": []
 }

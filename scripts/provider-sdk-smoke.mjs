@@ -27,7 +27,15 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (request.url?.includes("/api/blockChain/transactionResult")) {
-    response.end(JSON.stringify({ TransactionId: txId, Status: "MINED" }));
+    response.end(JSON.stringify({
+      TransactionId: txId,
+      Status: "MINED",
+      Transaction: {
+        MethodName: "Transfer",
+        Params: JSON.stringify({ symbol: "ELF", amount: 1 })
+      },
+      Logs: confirmedEffectLogs(1n, 1n)
+    }));
     return;
   }
   response.statusCode = 404;
@@ -99,4 +107,48 @@ try {
   node?.dispose?.();
   contractView?.dispose?.();
   await new Promise((resolve) => server.close(resolve));
+}
+
+function confirmedEffectLogs(valueRaw, feeRaw) {
+  return [
+    {
+      Name: "Transferred",
+      Indexed: [protobuf([protobufStringField(3, "ELF")])],
+      NonIndexed: protobuf([protobufVarintField(4, valueRaw)])
+    },
+    {
+      Name: "TransactionFeeCharged",
+      Indexed: [protobuf([protobufStringField(1, "ELF")])],
+      NonIndexed: protobuf([protobufVarintField(2, feeRaw)])
+    }
+  ];
+}
+
+function protobuf(fields) {
+  return Buffer.concat(fields).toString("base64");
+}
+
+function protobufStringField(field, value) {
+  const bytes = Buffer.from(value, "utf8");
+  return Buffer.concat([
+    protobufVarint(BigInt((field << 3) | 2)),
+    protobufVarint(BigInt(bytes.length)),
+    bytes
+  ]);
+}
+
+function protobufVarintField(field, value) {
+  return Buffer.concat([protobufVarint(BigInt(field << 3)), protobufVarint(value)]);
+}
+
+function protobufVarint(value) {
+  const bytes = [];
+  let remaining = value;
+  do {
+    let byte = Number(remaining & 0x7fn);
+    remaining >>= 7n;
+    if (remaining > 0n) byte |= 0x80;
+    bytes.push(byte);
+  } while (remaining > 0n);
+  return Buffer.from(bytes);
 }

@@ -9,8 +9,61 @@ import { projectDuplicateTransactionOutcome } from "../../src/domain/transaction
 
 const aelfTxId = "a".repeat(64);
 const tdvvTxId = "b".repeat(64);
+const core01TxId = "70b663f5f650adf103098e27761d4944" + "9202448e237065ecc8bc885b112fe6a1";
 
 describe("HttpAelfNodeAdapter strict chain routing", () => {
+  it("reconciles the production-shaped CORE-01 response across JSON params and event fragments", async () => {
+    const sdk: AelfNodeReadSdk = {
+      getTransactionResult: vi.fn(async () => ({
+        ok: true,
+        data: {
+          TransactionId: core01TxId,
+          Status: "MINED",
+          BlockNumber: "332246938",
+          Transaction: {
+            MethodName: "Transfer",
+            Params: JSON.stringify({ symbol: "ELF", amount: 100000 })
+          },
+          Logs: [
+            {
+              Name: "Transferred",
+              Indexed: [protobuf([protobufStringField(3, "ELF")])],
+              NonIndexed: protobuf([protobufVarintField(4, 100000n)])
+            },
+            {
+              Name: "TransactionFeeCharged",
+              Indexed: [protobuf([protobufStringField(1, "ELF")])],
+              NonIndexed: protobuf([protobufVarintField(2, 317500n)])
+            }
+          ]
+        },
+        traceId: "sdk-core-01"
+      })),
+      getChainStatus: vi.fn()
+    };
+    const adapter = new HttpAelfNodeAdapter({
+      tdvvRpcUrl: "https://tdvv-node.example",
+      sdk
+    });
+
+    await expect(adapter.getTransactionResult({ chainId: "tDVV", txId: core01TxId })).resolves.toMatchObject({
+      txId: core01TxId,
+      status: "CONFIRMED",
+      blockHeight: 332246938,
+      transactionEffect: {
+        schemaVersion: 1,
+        confirmationId: core01TxId,
+        operation: "TRANSFER",
+        valueRaw: "100000",
+        allowanceRaw: "0",
+        feeRaw: "317500",
+        effectCount: 1,
+        symbol: "ELF",
+        decimals: 8
+      }
+    });
+  });
+
   it("projects confirmed transfer value, allowance, fees, and effects through a closed typed boundary", async () => {
     const transactionId = "f".repeat(64);
     const sdk: AelfNodeReadSdk = {
@@ -68,6 +121,307 @@ describe("HttpAelfNodeAdapter strict chain routing", () => {
     expect(result.rawDetails).toBeDefined();
   });
 
+  it("normalizes a canonical JSON string amount and merges reordered event fragments", async () => {
+    const payload = confirmedTransferResult({
+      params: '{ "amount": "100000", "symbol": "ELF" }',
+      logs: [
+        {
+          Name: "Transferred",
+          Indexed: [
+            protobuf([protobufVarintField(4, 100000n)]),
+            protobuf([protobufStringField(3, "ELF")])
+          ]
+        },
+        {
+          Name: "TransactionFeeCharged",
+          Indexed: [protobuf([protobufVarintField(2, 7n)])],
+          NonIndexed: protobuf([protobufStringField(1, "ELF")])
+        },
+        {
+          Name: "TransactionFeeCharged",
+          Indexed: [protobuf([protobufStringField(1, "ELF")])],
+          NonIndexed: protobuf([protobufVarintField(2, 11n)])
+        },
+        {
+          Name: "Approved",
+          Indexed: [protobuf([protobufStringField(3, "ELF")])],
+          NonIndexed: protobuf([protobufVarintField(4, 13n)])
+        }
+      ]
+    });
+
+    await expect(readConfirmedResult(payload)).resolves.toMatchObject({
+      transactionEffect: {
+        valueRaw: "100000",
+        allowanceRaw: "13",
+        feeRaw: "18",
+        effectCount: 1,
+        symbol: "ELF"
+      }
+    });
+  });
+
+  it.each([
+    ["missing params", undefined],
+    ["malformed JSON without protobuf fallback", '{"symbol":"ELF","amount":100000'],
+    ["null JSON", "null"],
+    ["array JSON", "[]"],
+    ["floating amount", '{"symbol":"ELF","amount":1.5}'],
+    ["exponent amount", '{"symbol":"ELF","amount":1e3}'],
+    ["negative amount", '{"symbol":"ELF","amount":-1}'],
+    ["signed string amount", '{"symbol":"ELF","amount":"+1"}'],
+    ["non-canonical zero", '{"symbol":"ELF","amount":"00"}'],
+    ["unsafe numeric amount", '{"symbol":"ELF","amount":9007199254740992}'],
+    ["amount above signed int64", '{"symbol":"ELF","amount":"9223372036854775808"}'],
+    ["wrong symbol", '{"symbol":"TEST","amount":100000}'],
+    ["unknown execution field", '{"symbol":"ELF","amount":100000,"memo":""}'],
+    ["duplicate semantic alias", '{"symbol":"ELF","Symbol":"ELF","amount":100000}'],
+    ["duplicate amount key", '{"symbol":"ELF","amount":100000,"amount":100000}'],
+    ["nested amount", '{"symbol":"ELF","amount":{"value":"100000"}}']
+  ])("rejects confirmed JSON params with %s", async (_label, params) => {
+    await expect(readConfirmedResult(confirmedTransferResult({ params }))).rejects.toMatchObject({
+      name: "AelfNodeProviderUnavailableError",
+      message: "aelf node provider unavailable",
+      details: { cause: "Error" }
+    });
+  });
+
+  it.each([
+    [
+      "missing symbol",
+      protobuf([protobufVarintField(3, 100000n)])
+    ],
+    [
+      "duplicate symbol",
+      protobuf([
+        protobufStringField(2, "ELF"),
+        protobufStringField(2, "ELF"),
+        protobufVarintField(3, 100000n)
+      ])
+    ],
+    [
+      "wrong symbol wire type",
+      protobuf([protobufVarintField(2, 1n), protobufVarintField(3, 100000n)])
+    ],
+    [
+      "amount above signed int64",
+      protobuf([protobufStringField(2, "ELF"), protobufVarintField(3, 9223372036854775808n)])
+    ],
+    ["malformed base64", "not-base64"]
+  ])("rejects confirmed protobuf params with %s", async (_label, params) => {
+    await expect(readConfirmedResult(confirmedTransferResult({ params }))).rejects.toMatchObject({
+      name: "AelfNodeProviderUnavailableError"
+    });
+  });
+
+  it.each([
+    ["unsupported method", confirmedTransferResult({ methodName: "Approve" })],
+    [
+      "missing transaction",
+      {
+        TransactionId: core01TxId,
+        Status: "MINED",
+        Logs: productionEventLogs()
+      }
+    ],
+    ["missing transfer", confirmedTransferResult({ logs: [feeLog(317500n)] })],
+    ["missing fee", confirmedTransferResult({ logs: [transferLog(100000n)] })],
+    [
+      "transfer amount mismatch",
+      confirmedTransferResult({ logs: [transferLog(99999n), feeLog(317500n)] })
+    ],
+    [
+      "inconsistent transfer events",
+      confirmedTransferResult({ logs: [transferLog(100000n), transferLog(1n), feeLog(317500n)] })
+    ],
+    [
+      "more than 16 transfer effects",
+      confirmedTransferResult({
+        logs: [...Array.from({ length: 17 }, () => transferLog(100000n)), feeLog(317500n)]
+      })
+    ],
+    [
+      "duplicate same required field",
+      confirmedTransferResult({
+        logs: [
+          {
+            Name: "Transferred",
+            Indexed: [protobuf([protobufStringField(3, "ELF")])],
+            NonIndexed: protobuf([
+              protobufStringField(3, "ELF"),
+              protobufVarintField(4, 100000n)
+            ])
+          },
+          feeLog(317500n)
+        ]
+      })
+    ],
+    [
+      "duplicate conflicting required field",
+      confirmedTransferResult({
+        logs: [
+          {
+            Name: "Transferred",
+            Indexed: [protobuf([protobufStringField(3, "ELF")])],
+            NonIndexed: protobuf([
+              protobufStringField(3, "TEST"),
+              protobufVarintField(4, 100000n)
+            ])
+          },
+          feeLog(317500n)
+        ]
+      })
+    ],
+    [
+      "missing required event field",
+      confirmedTransferResult({
+        logs: [
+          { Name: "Transferred", NonIndexed: protobuf([protobufVarintField(4, 100000n)]) },
+          feeLog(317500n)
+        ]
+      })
+    ],
+    [
+      "required event field with wrong wire type",
+      confirmedTransferResult({
+        logs: [
+          {
+            Name: "Transferred",
+            Indexed: [protobuf([protobufVarintField(3, 1n)])],
+            NonIndexed: protobuf([protobufVarintField(4, 100000n)])
+          },
+          feeLog(317500n)
+        ]
+      })
+    ],
+    [
+      "malformed event base64",
+      confirmedTransferResult({
+        logs: [
+          { Name: "Transferred", Indexed: ["not-base64"], NonIndexed: protobuf([protobufVarintField(4, 100000n)]) },
+          feeLog(317500n)
+        ]
+      })
+    ],
+    [
+      "non-array indexed fragments",
+      confirmedTransferResult({
+        logs: [
+          {
+            Name: "Transferred",
+            Indexed: protobuf([protobufStringField(3, "ELF")]),
+            NonIndexed: protobuf([protobufVarintField(4, 100000n)])
+          },
+          feeLog(317500n)
+        ]
+      })
+    ],
+    [
+      "truncated event field",
+      confirmedTransferResult({
+        logs: [
+          {
+            Name: "Transferred",
+            Indexed: [Buffer.from([0x1a, 0x03, 0x45]).toString("base64")],
+            NonIndexed: protobuf([protobufVarintField(4, 100000n)])
+          },
+          feeLog(317500n)
+        ]
+      })
+    ],
+    [
+      "unsupported event wire type",
+      confirmedTransferResult({
+        logs: [
+          {
+            Name: "Transferred",
+            Indexed: [Buffer.from([0x1d]).toString("base64")],
+            NonIndexed: protobuf([protobufVarintField(4, 100000n)])
+          },
+          feeLog(317500n)
+        ]
+      })
+    ],
+    [
+      "fee sum overflow",
+      confirmedTransferResult({
+        logs: [transferLog(100000n), feeLog(9223372036854775807n), feeLog(1n)]
+      })
+    ],
+    [
+      "invalid approved allowance",
+      confirmedTransferResult({
+        logs: [
+          transferLog(100000n),
+          feeLog(317500n),
+          {
+            Name: "Approved",
+            Indexed: [protobuf([protobufStringField(3, "TEST")])],
+            NonIndexed: protobuf([protobufVarintField(4, 1n)])
+          }
+        ]
+      })
+    ],
+    [
+      "more than 64 logs",
+      confirmedTransferResult({
+        logs: [transferLog(100000n), feeLog(317500n), ...Array.from({ length: 63 }, () => ({ Name: "Other" }))]
+      })
+    ],
+    [
+      "oversized event fragment",
+      confirmedTransferResult({
+        logs: [
+          {
+            Name: "Transferred",
+            Indexed: [Buffer.alloc(65537, 0x18).toString("base64")],
+            NonIndexed: protobuf([protobufVarintField(4, 100000n)])
+          },
+          feeLog(317500n)
+        ]
+      })
+    ]
+  ])("fails the entire confirmed projection for %s", async (_label, payload) => {
+    await expect(readConfirmedResult(payload)).rejects.toMatchObject({
+      name: "AelfNodeProviderUnavailableError",
+      details: { cause: "Error" }
+    });
+  });
+
+  it("rejects oversized params and keeps provider payloads out of bounded error details", async () => {
+    const privateMarker = "private-provider-body-must-not-leak";
+    const oversizedJson = JSON.stringify({
+      symbol: "ELF",
+      amount: "100000",
+      unknown: privateMarker.repeat(3_000)
+    });
+    const error = await captureConfirmedError(confirmedTransferResult({ params: oversizedJson }));
+
+    expect(error).toMatchObject({
+      name: "AelfNodeProviderUnavailableError",
+      message: "aelf node provider unavailable",
+      details: { cause: "Error" }
+    });
+    expect(JSON.stringify(error)).not.toContain(privateMarker);
+
+    await expect(readConfirmedResult(confirmedTransferResult({
+      params: Buffer.alloc(65537, 0x08).toString("base64")
+    }))).rejects.toMatchObject({ name: "AelfNodeProviderUnavailableError" });
+  });
+
+  it.each([
+    ["PENDING", "PENDING"],
+    ["NODEVALIDATIONFAILED", "FAILED"]
+  ] as const)("does not decode missing confirmed evidence for %s results", async (providerStatus, expectedStatus) => {
+    await expect(readConfirmedResult({
+      TransactionId: core01TxId,
+      Status: providerStatus
+    })).resolves.toMatchObject({
+      status: expectedStatus,
+      txId: core01TxId
+    });
+  });
+
   it("derives zero additional transaction/effect evidence from two typed send observations", () => {
     const transactionEffect = {
       schemaVersion: 1 as const,
@@ -99,7 +453,7 @@ describe("HttpAelfNodeAdapter strict chain routing", () => {
       requestedUrls.push(url);
       return Response.json({
         TransactionId: new URL(url).searchParams.get("transactionId"),
-        Status: "MINED"
+        Status: "PENDING"
       });
     });
     const adapter = new HttpAelfNodeAdapter({
@@ -265,7 +619,16 @@ describe("HttpAelfNodeAdapter strict chain routing", () => {
             Status: chainId === "AELF" ? "SUCCESSFUL" : "queued",
             BlockNumber: "12",
             BlockHash: "c".repeat(64),
-            Transaction: { From: "ELF_FROM", To: "ELF_TO" },
+            Transaction: {
+              From: "ELF_FROM",
+              To: "ELF_TO",
+              MethodName: "Transfer",
+              Params: protobuf([
+                protobufStringField(2, "ELF"),
+                protobufVarintField(3, 800000n)
+              ])
+            },
+            Logs: [transferLog(800000n), feeLog(50000n)],
             ErrorMessage: "public failure detail",
             providerSecret: "must-not-leak"
           }
@@ -368,6 +731,70 @@ describe("HttpAelfNodeAdapter strict chain routing", () => {
 
 function protobuf(fields: readonly Buffer[]): string {
   return Buffer.concat(fields).toString("base64");
+}
+
+function confirmedTransferResult(options: {
+  readonly methodName?: unknown;
+  readonly params?: unknown;
+  readonly logs?: unknown;
+} = {}): Record<string, unknown> {
+  return {
+    TransactionId: core01TxId,
+    Status: "MINED",
+    BlockNumber: "332246938",
+    Transaction: {
+      MethodName: options.methodName ?? "Transfer",
+      Params: Object.prototype.hasOwnProperty.call(options, "params")
+        ? options.params
+        : JSON.stringify({ symbol: "ELF", amount: 100000 })
+    },
+    Logs: options.logs ?? productionEventLogs()
+  };
+}
+
+function productionEventLogs(): readonly Record<string, unknown>[] {
+  return [transferLog(100000n), feeLog(317500n)];
+}
+
+function transferLog(amount: bigint): Record<string, unknown> {
+  return {
+    Name: "Transferred",
+    Indexed: [protobuf([protobufStringField(3, "ELF")])],
+    NonIndexed: protobuf([protobufVarintField(4, amount)])
+  };
+}
+
+function feeLog(amount: bigint): Record<string, unknown> {
+  return {
+    Name: "TransactionFeeCharged",
+    Indexed: [protobuf([protobufStringField(1, "ELF")])],
+    NonIndexed: protobuf([protobufVarintField(2, amount)])
+  };
+}
+
+async function readConfirmedResult(payload: unknown) {
+  const sdk: AelfNodeReadSdk = {
+    getTransactionResult: vi.fn(async () => ({
+      ok: true,
+      data: payload,
+      traceId: "sdk-confirmed-fixture"
+    })),
+    getChainStatus: vi.fn()
+  };
+  const adapter = new HttpAelfNodeAdapter({
+    tdvvRpcUrl: "https://tdvv-node.example",
+    sdk
+  });
+  return await adapter.getTransactionResult({ chainId: "tDVV", txId: core01TxId });
+}
+
+async function captureConfirmedError(payload: unknown): Promise<unknown> {
+  try {
+    await readConfirmedResult(payload);
+  } catch (error) {
+    return error;
+  }
+  throw new Error("Expected confirmed projection to fail");
 }
 
 function protobufStringField(field: number, value: string): Buffer {

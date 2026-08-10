@@ -71,6 +71,7 @@ export async function registerTransactionRoutes(
         from: result.from,
         to: result.to,
         errorMessage: result.errorMessage,
+        transactionEffect: result.transactionEffect,
         rawDetails: result.rawDetails
       };
     }

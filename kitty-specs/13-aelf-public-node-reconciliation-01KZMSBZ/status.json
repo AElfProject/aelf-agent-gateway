@@ -1,0 +1,35 @@
+{
+  "event_count": 24,
+  "last_event_id": "01KZMZVJYGPDHKJ8WZJHBATRW2",
+  "materialized_at": "2026-08-10T04:45:51.952095+00:00",
+  "mission_number": "13",
+  "mission_slug": "13-aelf-public-node-reconciliation-01KZMSBZ",
+  "mission_type": "software-dev",
+  "summary": {
+    "approved": 0,
+    "blocked": 0,
+    "canceled": 0,
+    "claimed": 0,
+    "done": 2,
+    "for_review": 0,
+    "in_progress": 0,
+    "in_review": 0,
+    "planned": 0
+  },
+  "work_packages": {
+    "WP01": {
+      "actor": "merge",
+      "force_count": 3,
+      "lane": "done",
+      "last_event_id": "01KZMZVHY26XRAB5B9GVWEF2QY",
+      "last_transition_at": "2026-08-10T04:45:50.914161+00:00"
+    },
+    "WP02": {
+      "actor": "merge",
+      "force_count": 0,
+      "lane": "done",
+      "last_event_id": "01KZMZVJYGPDHKJ8WZJHBATRW2",
+      "last_transition_at": "2026-08-10T04:45:51.952095+00:00"
+    }
+  }
+}

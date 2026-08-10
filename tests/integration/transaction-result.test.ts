@@ -48,8 +48,11 @@ describe("HTTP integration boundary: aelf transaction result read path", () => {
           BlockNumber: 999,
           Transaction: {
             From: "ELF_FROM_AELF",
-            To: "ELF_TO_AELF"
+            To: "ELF_TO_AELF",
+            MethodName: "Transfer",
+            Params: JSON.stringify({ symbol: "ELF", amount: 800000 })
           },
+          Logs: confirmedEffectLogs(800000n, 50000n),
           Authorization: "Bearer node-secret",
           signer
         });
@@ -287,3 +290,47 @@ describe("HTTP integration boundary: aelf transaction result read path", () => {
     ]);
   });
 });
+
+function confirmedEffectLogs(valueRaw: bigint, feeRaw: bigint): readonly Record<string, unknown>[] {
+  return [
+    {
+      Name: "Transferred",
+      Indexed: [protobuf([protobufStringField(3, "ELF")])],
+      NonIndexed: protobuf([protobufVarintField(4, valueRaw)])
+    },
+    {
+      Name: "TransactionFeeCharged",
+      Indexed: [protobuf([protobufStringField(1, "ELF")])],
+      NonIndexed: protobuf([protobufVarintField(2, feeRaw)])
+    }
+  ];
+}
+
+function protobuf(fields: readonly Buffer[]): string {
+  return Buffer.concat(fields).toString("base64");
+}
+
+function protobufStringField(field: number, value: string): Buffer {
+  const bytes = Buffer.from(value, "utf8");
+  return Buffer.concat([
+    protobufVarint(BigInt((field << 3) | 2)),
+    protobufVarint(BigInt(bytes.length)),
+    bytes
+  ]);
+}
+
+function protobufVarintField(field: number, value: bigint): Buffer {
+  return Buffer.concat([protobufVarint(BigInt(field << 3)), protobufVarint(value)]);
+}
+
+function protobufVarint(value: bigint): Buffer {
+  const bytes: number[] = [];
+  let remaining = value;
+  do {
+    let byte = Number(remaining & 0x7fn);
+    remaining >>= 7n;
+    if (remaining > 0n) byte |= 0x80;
+    bytes.push(byte);
+  } while (remaining > 0n);
+  return Buffer.from(bytes);
+}
