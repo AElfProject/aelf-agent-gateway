@@ -1641,8 +1641,25 @@ const prerequisiteText: Readonly<Record<ExternalPrerequisiteCode, string>> = Obj
   ISSUE_AUTHORITY: "Provide current issue authority and a bounded recipient amount before retrying."
 });
 
+const casePrerequisiteText: Readonly<Record<string, string>> = Object.freeze({
+  "AWAKEN-01:ENDPOINT": "Provide one fresh exact tDVV swap route with the reviewed contracts, bounded liquidity, balance, and exact allowance before retrying.",
+  "DAO-02:ENDPOINT": "Provide one exact active reviewed DAO proposal and current voter authority before retrying.",
+  "NFT-01:ENDPOINT": "Provide one unused uppercase disposable NFT symbol and current creator authority before retrying.",
+  "NFT-02:ENDPOINT": "Provide one currently owned reviewed NFT collection and item with current creator authority before retrying.",
+  "NFT-03:ENDPOINT": "Provide one currently owned reviewed NFT item, the exact reviewed market, and bounded listing terms before retrying.",
+  "NFT-04:ENDPOINT": "Provide one exact active reviewed NFT listing with current buyer funding and the bounded payment allowance before retrying.",
+  "NFT-05:ENDPOINT": "Provide one currently owned reviewed NFT item and one reviewed disposable recipient before retrying.",
+  "TOKEN-02:MAINCHAIN_FUNDING": "Provide current AELF MainChain funding and a separate current run-bound Token cap approval; do not prepare before both are confirmed.",
+  "TOKEN-03:TOKEN_CREATE_SYNC": "Confirm the exact purchased SEED, current creator authority, reviewed Token configuration, and exact contracts; do not prepare before all are confirmed.",
+  "TOKEN-04:TOKEN_CREATE_SYNC": "Confirm the exact Token create/sync state on tDVV, current issue authority, reviewed recipient, and bounded issue amount before retrying."
+});
+
 export function livePrerequisiteNextAction(code: ExternalPrerequisiteCode): string {
   return prerequisiteText[code];
+}
+
+function liveCasePrerequisiteNextAction(caseId: string, code: ExternalPrerequisiteCode): string {
+  return casePrerequisiteText[`${caseId}:${code}`] ?? livePrerequisiteNextAction(code);
 }
 
 const publicTransactionReferencePattern = /^(?:[0-9a-f]{64}|tx:[0-9a-f]{64}|https:\/\/(?:aelfscan[.]io|testnet[.]aelfscan[.]io|explorer[.]aelf[.]io)\/tx\/[0-9a-f]{64})$/u;
@@ -1794,7 +1811,7 @@ function projectPublicCase(
       chainId: entry.chainId,
       status: "BLOCKED_EXTERNAL",
       observation: observationFor("BLOCKED_BY_PREREQUISITE", descriptor.budgetClass),
-      prerequisite: prerequisiteText[entry.prerequisiteCode]
+      prerequisite: liveCasePrerequisiteNextAction(entry.caseId, entry.prerequisiteCode)
     };
   }
 

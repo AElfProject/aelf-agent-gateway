@@ -18,6 +18,8 @@ import {
   reserveNormalBudget,
   reserveTokenBudget,
   sanitizeLiveEvidence,
+  type ExternalPrerequisiteCode,
+  type LiveCaseId,
   type PrivateLiveCase,
   type PrivateLiveLedger
 } from "../../src/domain/live-acceptance.js";
@@ -30,6 +32,79 @@ const timestamp = "2030-01-01T00:00:00.000Z";
 const transactionReference = "c".repeat(64);
 
 describe("strict allowlist live evidence sanitizer", () => {
+  it.each([
+    [
+      "AWAKEN-01",
+      "ENDPOINT",
+      "Provide one fresh exact tDVV swap route with the reviewed contracts, bounded liquidity, balance, and exact allowance before retrying."
+    ],
+    [
+      "DAO-02",
+      "ENDPOINT",
+      "Provide one exact active reviewed DAO proposal and current voter authority before retrying."
+    ],
+    [
+      "NFT-01",
+      "ENDPOINT",
+      "Provide one unused uppercase disposable NFT symbol and current creator authority before retrying."
+    ],
+    [
+      "NFT-02",
+      "ENDPOINT",
+      "Provide one currently owned reviewed NFT collection and item with current creator authority before retrying."
+    ],
+    [
+      "NFT-03",
+      "ENDPOINT",
+      "Provide one currently owned reviewed NFT item, the exact reviewed market, and bounded listing terms before retrying."
+    ],
+    [
+      "NFT-04",
+      "ENDPOINT",
+      "Provide one exact active reviewed NFT listing with current buyer funding and the bounded payment allowance before retrying."
+    ],
+    [
+      "NFT-05",
+      "ENDPOINT",
+      "Provide one currently owned reviewed NFT item and one reviewed disposable recipient before retrying."
+    ],
+    [
+      "TOKEN-02",
+      "MAINCHAIN_FUNDING",
+      "Provide current AELF MainChain funding and a separate current run-bound Token cap approval; do not prepare before both are confirmed."
+    ],
+    [
+      "TOKEN-03",
+      "TOKEN_CREATE_SYNC",
+      "Confirm the exact purchased SEED, current creator authority, reviewed Token configuration, and exact contracts; do not prepare before all are confirmed."
+    ],
+    [
+      "TOKEN-04",
+      "TOKEN_CREATE_SYNC",
+      "Confirm the exact Token create/sync state on tDVV, current issue authority, reviewed recipient, and bounded issue amount before retrying."
+    ]
+  ] as const)(
+    "projects the contract-aligned next action for %s blocked by %s",
+    (caseId, prerequisiteCode, expectedAction) => {
+      const evidence = sanitizeLiveEvidence(replaceCase(
+        initialLedger(),
+        caseId,
+        blockedCase(caseId, prerequisiteCode)
+      ));
+      const row = evidence.cases.find((entry) => entry.caseId === caseId);
+
+      expect(row).toMatchObject({
+        caseId,
+        status: "BLOCKED_EXTERNAL",
+        prerequisite: expectedAction
+      });
+      expect(row?.prerequisite?.length).toBeLessThanOrEqual(500);
+      expect(row?.prerequisite).not.toMatch(
+        /(?:https?:\/\/|\/Users\/|\/home\/|file:\/\/|0x[0-9a-f]{40}|provider[ _-]?payload|raw[ _-]?response)/iu
+      );
+    }
+  );
+
   it("projects distinct NFT prerequisites through the stable public evidence entry point", () => {
     const nftListing = initialLedger().cases.find(({ caseId }) => caseId === "NFT-03")!;
     const blocked = {
@@ -616,6 +691,20 @@ function initialLedger(): PrivateLiveLedger {
       ]
     }
   });
+}
+
+function blockedCase(
+  caseId: LiveCaseId,
+  prerequisiteCode: ExternalPrerequisiteCode
+): PrivateLiveCase {
+  const original = initialLedger().cases.find((entry) => entry.caseId === caseId)!;
+  return {
+    ...original,
+    status: "BLOCKED_EXTERNAL",
+    dispatchState: "NOT_STARTED",
+    observationCode: "BLOCKED_BY_PREREQUISITE",
+    prerequisiteCode
+  };
 }
 
 function confirmedCase(caseId: string): PrivateLiveCase {

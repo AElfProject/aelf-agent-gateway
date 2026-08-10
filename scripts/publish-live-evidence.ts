@@ -49,6 +49,8 @@ export interface PublishLiveEvidenceResult {
   readonly markdownBytes: number;
 }
 
+export const LIVE_EVIDENCE_HELP = "Usage: pnpm live:evidence:publish --ledger <ledger-path> --json-output <json-path> --markdown-output <markdown-path>";
+
 export type ArtifactPairRenamePhase =
   | "BACKUP_JSON"
   | "BACKUP_MARKDOWN"
@@ -232,6 +234,10 @@ export async function runPublishLiveEvidenceCli(
   }
 ): Promise<0 | 1> {
   try {
+    if (args.length === 1 && args[0] === "--help") {
+      io.stdout(LIVE_EVIDENCE_HELP);
+      return 0;
+    }
     const parsed = parsePublishLiveEvidenceArgs(args);
     const result = await publishLiveEvidence({ ...parsed, repositoryRoot: io.repositoryRoot });
     io.stdout(`live-evidence: published revision=${result.revision} cases=${result.caseCount}`);

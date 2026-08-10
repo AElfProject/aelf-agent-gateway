@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -20,6 +20,7 @@ import {
 } from "../../scripts/publish-live-evidence.js";
 
 const roots: string[] = [];
+const expectedLiveEvidenceHelp = "Usage: pnpm live:evidence:publish --ledger <ledger-path> --json-output <json-path> --markdown-output <markdown-path>";
 
 interface PublicEvidenceProjection {
   readonly revision: string;
@@ -51,6 +52,39 @@ afterEach(async () => {
 });
 
 describe("live evidence public/private boundary", () => {
+  it("returns safe help without touching the ledger or output paths and fails closed on other argument shapes", async () => {
+    const root = await temporaryRoot();
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+
+    expect(await runPublishLiveEvidenceCli(["--help"], {
+      repositoryRoot: join(root, "unavailable-repository"),
+      stdout: (message) => stdout.push(message),
+      stderr: (message) => stderr.push(message)
+    })).toBe(0);
+    expect(stdout).toEqual([expectedLiveEvidenceHelp]);
+    expect(stdout.join("\n")).toMatch(/usage:.*live:evidence:publish.*--ledger.*--json-output.*--markdown-output/iu);
+    expect(stdout.join("\n")).not.toMatch(/(?:\/Users\/|\/home\/|file:\/\/|Bearer|private[_-]?key)/iu);
+    expect(stderr).toEqual([]);
+
+    for (const args of [
+      ["--help", "--ledger", "ignored"],
+      ["--unknown", "ignored"]
+    ]) {
+      const failedStdout: string[] = [];
+      const failedStderr: string[] = [];
+      expect(await runPublishLiveEvidenceCli(args, {
+        repositoryRoot: join(root, "unavailable-repository"),
+        stdout: (message) => failedStdout.push(message),
+        stderr: (message) => failedStderr.push(message)
+      })).toBe(1);
+      expect(failedStdout).toEqual([]);
+      expect(failedStderr).toHaveLength(1);
+      expect(failedStderr[0]).toMatch(/LIVE_EVIDENCE_ARGUMENT_INVALID/u);
+    }
+    expect(await readdir(root)).toEqual([]);
+  });
+
   it("requires explicit source and both explicit output paths", () => {
     expect(() => parsePublishLiveEvidenceArgs([])).toThrow(/ledger.*JSON.*Markdown/iu);
     expect(() => parsePublishLiveEvidenceArgs(["--ledger", "/tmp/private.json"])).toThrow(/JSON.*Markdown/iu);
@@ -201,18 +235,21 @@ describe("live evidence public/private boundary", () => {
       "—"
     ]);
 
-    for (const [caseId, prerequisiteCode] of [
-      ["DAO-01", "PROPOSER_AUTHORITY"],
-      ["NFT-04", "ACTIVE_LISTING"],
-      ["TOKEN-02", "MAINCHAIN_FUNDING"]
+    for (const [caseId, expectedPrerequisite] of [
+      ["DAO-01", livePrerequisiteNextAction("PROPOSER_AUTHORITY")],
+      ["NFT-04", livePrerequisiteNextAction("ACTIVE_LISTING")],
+      [
+        "TOKEN-02",
+        "Provide current AELF MainChain funding and a separate current run-bound Token cap approval; do not prepare before both are confirmed."
+      ]
     ] as const) {
       const row = publicEvidence.cases.find((entry) => entry.caseId === caseId);
       expect(row).toEqual(expect.objectContaining({
         status: "BLOCKED_EXTERNAL",
-        prerequisite: livePrerequisiteNextAction(prerequisiteCode)
+        prerequisite: expectedPrerequisite
       }));
       expect(markdownRows.find(([rowCaseId]) => rowCaseId === caseId)?.[10]).toBe(
-        livePrerequisiteNextAction(prerequisiteCode)
+        expectedPrerequisite
       );
       expect(row?.prerequisite).not.toMatch(/https?:|(?:wallet|owner|provider)[_-]?id|[1-9A-HJ-NP-Za-km-z]{45,60}/iu);
       expect((row?.prerequisite as string).length).toBeLessThanOrEqual(500);
