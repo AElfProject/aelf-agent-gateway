@@ -53,15 +53,11 @@ owned_files:
 - src/config/env.ts
 - src/config/token-budget-authorization.ts
 - src/domain/nyxid-catalog-contract.ts
-- src/app.ts
-- src/plugins/write-mode.ts
 - tests/contract/approval-provider-contract.test.ts
 - tests/contract/token-lifecycle-openapi.test.ts
 - tests/contract/nyxid-catalog.test.ts
 - tests/integration/token-lifecycle-prepare-send.test.ts
 - tests/integration/token-dispatch-exactly-once.test.ts
-- tests/integration/runtime-composition.test.ts
-- tests/integration/write-mode-completeness.test.ts
 - tests/provider-contract/token-chain-prerequisite-provider.test.ts
 - tests/unit/token-budget-authorization-adapter.test.ts
 role: implementer
@@ -364,3 +360,4 @@ Run it from the repository root in the assigned WP workspace. Produce one implem
 - 2026-08-06T12:47:37Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
 - 2026-08-06T13:09:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Cycle 4 ready at 0384685: canonical AELF owner/issuer comparison, official protobuf Address proxy input, real official provider serialization, and production-composed issue prepare/send revalidation with zero dispatch on owner/address/hash/method/input/drift failures. Focused 221, provider 398, static/build/security/catalog/dependency and fresh PostgreSQL 35 pass; full/coverage retain only four ownership-external stale 65-to-72 fixtures.
 - 2026-08-06T13:10:29Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T13:23:26Z – user – shell_pid=82955 – Review passed: cycle 4 independently verifies canonical base/suffixed AELF owner comparison, official 32-byte Address proxy serialization, production-composed issue prepare/send proxy reads, zero claim/sign/submit on invalid evidence or drift, fresh resolver and NyxID non-fallback regressions, prompt gates, and deletion sensitivity

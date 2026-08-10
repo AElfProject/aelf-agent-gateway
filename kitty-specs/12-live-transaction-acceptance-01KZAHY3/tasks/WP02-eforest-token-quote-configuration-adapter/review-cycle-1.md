@@ -1,7 +1,7 @@
 ---
 affected_files:
-- src/adapters/eforest-adapter.ts
-- tests/provider-contract/token-quote-provider.test.ts
+  - path: src/adapters/eforest-adapter.ts
+  - path: tests/provider-contract/token-quote-provider.test.ts
 cycle_number: 1
 mission_slug: 12-live-transaction-acceptance-01KZAHY3
 reproduction_command: curl -sS 'https://www.eforest.finance/api/app/seed/search-symbol-info?symbol=QZXAABCD&tokenType=FT'
