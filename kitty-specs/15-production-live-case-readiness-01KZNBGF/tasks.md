@@ -57,10 +57,10 @@
 
 **Included Subtasks**:
 
-- [ ] T001 Add RED executable Awaken bundle regression (WP01)
-- [ ] T002 Add selective Node ESM createRequire compatibility (WP01)
-- [ ] T003 Exercise every Mission 15 curated read export in runtime smoke (WP01)
-- [ ] T004 Prove read-only bundle contents and provider runtime gates (WP01)
+- [x] T001 Add RED executable Awaken bundle regression (WP01)
+- [x] T002 Add selective Node ESM createRequire compatibility (WP01)
+- [x] T003 Exercise every Mission 15 curated read export in runtime smoke (WP01)
+- [x] T004 Prove read-only bundle contents and provider runtime gates (WP01)
 
 **Implementation Sketch**:
 
