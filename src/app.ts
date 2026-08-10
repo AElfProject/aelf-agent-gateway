@@ -2,12 +2,19 @@ import { randomUUID } from "node:crypto";
 import fastify, { type FastifyInstance, type FastifyServerOptions } from "fastify";
 import { ContractViewAdapter, type ContractViewProvider } from "./adapters/contract-view-adapter.js";
 import { ContractWriteAdapter, type ContractWriteProvider } from "./adapters/contract-write-adapter.js";
-import { AwakenAdapter, type AwakenNetworkConfig } from "./adapters/awaken-adapter.js";
+import {
+  AwakenAdapter,
+  type AwakenNetworkConfig,
+  type AwakenReadSdk
+} from "./adapters/awaken-adapter.js";
 import { DomainChainReadAdapter } from "./adapters/domain-chain-read-adapter.js";
 import { FileTokenBudgetAuthorizationAdapter } from "./adapters/token-budget-authorization-adapter.js";
 import { EforestAdapter, type EforestReadSdk } from "./adapters/eforest-adapter.js";
 import { EforestRuntimeSdk } from "./adapters/eforest-runtime-sdk.js";
-import { TomorrowDaoAdapter } from "./adapters/tomorrowdao-adapter.js";
+import {
+  TomorrowDaoAdapter,
+  type TomorrowDaoReadSdk
+} from "./adapters/tomorrowdao-adapter.js";
 import {
   createHttpAelfNodeAdapterFromEnv,
   type AelfNodeAdapter,
@@ -212,6 +219,7 @@ import {
 } from "./adapters/nyxid-approval-client.js";
 import { ApprovalDeliveryService } from "./services/approval-delivery-service.js";
 import type { ApprovalCoordinatorOutcome } from "./services/approval-coordinator.js";
+import type { LiveCaseReadinessService } from "./services/live-case-readiness-service.js";
 
 export interface GatewayExtensionSeams {
   portkeyCaAdapter: PortkeyCaAdapter;
@@ -219,6 +227,7 @@ export interface GatewayExtensionSeams {
   contractWriteAdapter: ContractWriteAdapter;
   providerWorkerClient: ProviderWorkerRpc | undefined;
   publicDtoCodec: ProductionClosurePublicMapper;
+  liveCaseReadinessService?: Pick<LiveCaseReadinessService, "evaluate">;
   dispatchReconcilerWorker?: DispatchReconcilerWorker;
   approvalDeliveryWorker?: ApprovalDeliveryWorker;
 }
@@ -266,6 +275,8 @@ export interface BuildAppOptions {
   tokenBudgetAuthorizer?: TokenBudgetAuthorizer;
   tokenLifecycleNow?: () => Date;
   tokenWorkflowIdFactory?: () => string;
+  awakenReadSdk?: AwakenReadSdk;
+  tomorrowDaoReadSdk?: TomorrowDaoReadSdk;
   eforestReadSdk?: EforestReadSdk;
   portfolioProvider?: PortfolioProvider;
   aelfscanAdapter?: AelfScanAdapter;
@@ -298,6 +309,7 @@ export interface BuildAppOptions {
   approvalNow?: () => number;
   approvalProjectorOperations?: readonly string[];
   approvalTraceIdFactory?: () => string;
+  liveCaseReadinessService?: Pick<LiveCaseReadinessService, "evaluate">;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -395,9 +407,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
   const awakenAdapter =
     options.awakenAdapter ??
-    createAwakenAdapter(domainProviderConfig, readProviderEndpointConfig, domainChainReadAdapter);
+    createAwakenAdapter(
+      domainProviderConfig,
+      readProviderEndpointConfig,
+      domainChainReadAdapter,
+      options.awakenReadSdk
+    );
   const tomorrowDaoAdapter =
-    options.tomorrowDaoAdapter ?? createTomorrowDaoAdapter(domainProviderConfig);
+    options.tomorrowDaoAdapter ?? createTomorrowDaoAdapter(domainProviderConfig, options.tomorrowDaoReadSdk);
   const eforestReadSdk =
     options.eforestReadSdk ??
     new EforestRuntimeSdk({
@@ -425,7 +442,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     contractViewAdapter,
     contractWriteAdapter: new ContractWriteAdapter(policy, options.contractWriteProvider),
     providerWorkerClient,
-    publicDtoCodec: new ProductionClosurePublicCodec()
+    publicDtoCodec: new ProductionClosurePublicCodec(),
+    ...(options.liveCaseReadinessService === undefined
+      ? {}
+      : { liveCaseReadinessService: options.liveCaseReadinessService })
   };
   const walletService = new WalletService(walletRepository, eoaAdapter, extensionSeams.portkeyCaAdapter);
   const walletProvisionService = new WalletProvisionService(
@@ -830,7 +850,8 @@ function collectDomainRpcUrls(
 function createAwakenAdapter(
   config: DomainProviderConfig,
   endpoints: ReadProviderEndpointConfig,
-  chainReader: DomainChainReadAdapter
+  chainReader: DomainChainReadAdapter,
+  sdk?: AwakenReadSdk
 ): AwakenAdapter {
   const disabledEndpoint = "http://provider-disabled.invalid/";
   const networks = Object.fromEntries(
@@ -850,6 +871,7 @@ function createAwakenAdapter(
   ) as Record<"AELF" | "tDVV", AwakenNetworkConfig>;
   return new AwakenAdapter({
     networks,
+    ...(sdk === undefined ? {} : { sdk }),
     viewInvoker: chainReader.createAwakenViewInvoker(),
     timeoutMs: config.awaken.timeoutMs,
     circuitFailureThreshold: config.awaken.circuitFailureThreshold,
@@ -857,9 +879,13 @@ function createAwakenAdapter(
   });
 }
 
-function createTomorrowDaoAdapter(config: DomainProviderConfig): TomorrowDaoAdapter {
+function createTomorrowDaoAdapter(
+  config: DomainProviderConfig,
+  sdk?: TomorrowDaoReadSdk
+): TomorrowDaoAdapter {
   return new TomorrowDaoAdapter({
     apiBaseUrl: config.tomorrowDao.apiBaseUrl ?? "http://provider-disabled.invalid/",
+    ...(sdk === undefined ? {} : { sdk }),
     timeoutMs: config.tomorrowDao.timeoutMs,
     circuitFailureThreshold: config.tomorrowDao.circuitFailureThreshold,
     circuitOpenMs: config.tomorrowDao.circuitOpenMs

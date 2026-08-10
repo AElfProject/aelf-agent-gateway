@@ -299,3 +299,32 @@ This section supersedes stale statements above that classified Mobile Push appro
 | Mobile approve/send, deny, duplicate, restart | `BLOCKED_EXTERNAL` | No human Mobile decision completed; no on-chain write success or duplicate/restart evidence exists |
 
 Overall Mission 11 verdict: **`BLOCKED_EXTERNAL`**. Documentation, automated implementation, and the aggregate release gate pass independently, but the mission must not claim controlled Mobile approve/send, deny, duplicate, restart, or post-remediation live projection success while that evidence is blocked or absent. See `docs/nyxid-mobile-approval-acceptance-matrix.json` for the machine-readable criterion map.
+
+## Mission 15 Production Live-Case Readiness Audit
+
+This section supersedes stale blanket statements that Awaken, TomorrowDAO, or eForest production reads are unavailable. It records shipped implementation/readiness behavior only; it does not claim a production preflight or live write `PASS`.
+
+### Implementation and provider closure
+
+- Curated provider validation requires executable bundle smoke, not import-only checks. Built-runtime execution, URL composition, response normalization, and bounded timeout/abort behavior are implementation gates.
+- Provider code defect is not an external prerequisite. Defects are fixed before a typed current-world prerequisite is recorded.
+- The production composition exposes 14 explicit typed gates with zero fallback. Unknown case identity, missing typed facts, or provider failure closes the case rather than inventing `READY`.
+- Current default typed readiness is `READY` for CORE-01, CORE-02, AWAKEN-01, NFT-02, NFT-03, NFT-05, TOKEN-01, and TOKEN-04. `READY` remains automated/readiness evidence, not live `PASS`.
+- Specific current prerequisites are `HARMLESS_CONTRACT` for DAO-01, `ENDPOINT` for DAO-02, `DISPOSABLE_SYMBOL` for NFT-01, `STABLE_QUOTE` for NFT-04, `MAINCHAIN_FUNDING` for TOKEN-02, and `TOKEN_CREATE_SYNC` for TOKEN-03. Exact next actions remain in `docs/live-transaction-acceptance.md`.
+
+### Execution and evidence closure
+
+- Ordinary writes are tDVV-only. Each ordinary case is capped at `0.01 ELF` including fee and the normal aggregate is capped at `2 ELF` including fees.
+- TOKEN-02 and TOKEN-03 MainChain purchase/create are excluded from Mission 15. Their visible blocked gates do not authorize funding, approval, prepare, or send.
+- `--execute --ack-local-owner --ack-no-mobile` is an explicit decision source, but it still creates a durable same-owner `LOCAL` approval record. The invariant is `prepare -> authenticated same-owner LOCAL approval -> send(prepareId) -> reconciliation`.
+- TOKEN-01 verifiedRead is zero-effect evidence: only symbol/status/price fields are public, `effectCount=0`, no transaction reference exists, and Token budget remains `UNAPPROVED`.
+- A read `PASS` requires one matching allowlisted typed observation and zero effects. A write `PASS` requires exactly one confirmed effect plus a confirmed txId or AelfScan reference. NOT_RUN rows contain no false evidence.
+- Public test wallet addresses are allowed only for an existing schema/verification purpose and are otherwise omitted. Public projection forbids credential/private-key/JWT material, unsigned or signed transaction data, provider raw payload, raw node response, wallet repository fields, private ledger/database values, and local/private absolute paths.
+
+### Release gates and closeout
+
+The Mission 15 release boundary requires focused publisher tests, all contract and security tests, full test/typecheck/build, docs API sync, dependency audit, secret scan, diff hygiene, and deletion-sensitive documentation checks. Public JSON and Markdown must preserve the canonical 14-case order and semantic parity while atomic replacement and owner-only external ledger protections remain intact.
+
+Completion also requires the final write-disabled state: `GATEWAY_WRITE_MODE=disabled`, all domain write flags=false, `GATEWAY_APPROVAL_PROVIDER=nyxid`, and every in-flight result reconciled or quarantined. A stopped process alone is not closure.
+
+Mission 15 audit verdict before controlled production evidence: **implementation/docs gates are reviewable; live outcomes remain whatever the separately published sanitized ledger proves**. No `PASS` is inferred here.

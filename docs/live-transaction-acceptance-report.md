@@ -129,9 +129,9 @@ T030 未产生新 effect。它保留 `CORE-01` 的 reviewed durable/public facts
 | Case | Chain | Result | Public observation / 公开观察 |
 | --- | --- | --- | --- |
 | `TOKEN-01` | AELF | `PASS`, read-only | `NYXQA` FT quote `AVAILABLE` at `2 ELF`; effect count 0 |
-| `TOKEN-02` | AELF | `BLOCKED_EXTERNAL` | a separate current MainChain funding snapshot is required |
-| `TOKEN-03` | AELF | `BLOCKED_EXTERNAL` | the exact confirmed SEED prerequisite is required |
-| `TOKEN-04` | tDVV | `BLOCKED_EXTERNAL` | the exact create/sync prerequisite is required |
+| `TOKEN-02` | AELF | `BLOCKED_EXTERNAL` | current MainChain funding and separate current run-bound Token cap approval are required; no prepare before both |
+| `TOKEN-03` | AELF | `BLOCKED_EXTERNAL` | the exact purchased SEED, current creator authority, reviewed Token configuration, and exact contracts are required; no prepare before all |
+| `TOKEN-04` | tDVV | `BLOCKED_EXTERNAL` | exact create/sync state, current issue authority, reviewed recipient, and bounded issue amount are required |
 
 The TOKEN-01 observation granted no spend authority. Token budget remained
 `UNAPPROVED`; Token spend, prepare, signing, and broadcast all remained zero.
@@ -155,6 +155,15 @@ verified read, observation, and prerequisite.
 Reviewed publisher 直接从受控私密状态生成两个 projection。二者具有相同 revision 与精确
 14-case order，并在 case ID、UTC、chain、status、effect count、transaction reference、
 verified read、observation 与 prerequisite 上保持 parity。
+
+Cycle-2 publication reused the unchanged controlled state and did not create a new
+observation window. It preserved every revision, timestamp, status, effect,
+transaction-reference, and verified-read fact while projecting the reviewed
+case-specific next actions for the blocked cases.
+
+Cycle-2 publication 复用未变更的受控状态，未创建新的 observation window。
+它保留了所有 revision、timestamp、status、effect、transaction reference 与
+verified-read 事实，仅为 blocked case 投影 reviewed case-specific next action。
 
 ## 9. Final Safe Posture / 最终安全姿态
 

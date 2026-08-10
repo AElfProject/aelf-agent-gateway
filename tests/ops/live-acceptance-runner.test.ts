@@ -441,6 +441,13 @@ describe("read-only-first one-domain live runner", () => {
     ]) {
       expect(await runLiveAcceptanceCli(args, { stdout: () => undefined, stderr: () => undefined }, composition)).toBe(0);
     }
+    for (const args of [
+      ["--execute", "--ack-local-owner", "--ack-no-mobile"],
+      ["--execute", "--ledger", ledgerPath, "--ack-local-owner", "--ack-no-mobile"],
+      ["--execute", "--case-plan", join(root, "plan.json"), "--ack-local-owner", "--ack-no-mobile"]
+    ]) {
+      expect(await runLiveAcceptanceCli(args, { stdout: () => undefined, stderr: () => undefined }, composition)).toBe(1);
+    }
     expect(composed).toBe(0);
     await expect(lstat(ledgerPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -581,7 +588,7 @@ describe("read-only-first one-domain live runner", () => {
     ], { stdout: () => undefined, stderr: (message) => stderr.push(message) }, composition)).toBe(1);
   });
 
-  it("keeps a complete path-only CLI request read-only without composition", async () => {
+  it("keeps an incomplete path-only CLI request read-only without composition", async () => {
     let composed = 0;
     const composition: LiveCliComposition = {
       repositoryRoot: process.cwd(),
@@ -596,9 +603,7 @@ describe("read-only-first one-domain live runner", () => {
       }
     };
     expect(await runLiveAcceptanceCli([
-      "--ledger", "/tmp/read-only-ledger.json",
-      "--case-plan", "/tmp/read-only-plan.json",
-      "--ack-local-owner", "--ack-no-mobile"
+      "--ledger", "/tmp/read-only-ledger.json"
     ], { stdout: () => undefined, stderr: () => undefined }, composition)).toBe(0);
     expect(composed).toBe(0);
   });
@@ -664,6 +669,114 @@ describe("read-only-first one-domain live runner", () => {
     expect(saved.normalBudget.reservations).toHaveLength(0);
     expect(saved.rollbackVerified).toBe(true);
   });
+
+  it("durably persists the exact reservation before enabling its write domain", async () => {
+    const events: string[] = [];
+    const runtime = fakeRuntime();
+    const originalSetDomain = runtime.setDomain.bind(runtime);
+    runtime.setDomain = async (domain, enabled) => {
+      events.push(`domain:${domain}:${String(enabled)}`);
+      await originalSetDomain(domain, enabled);
+    };
+    const delegate = memoryLedger(liveLedger());
+    const repository: PrivateLedgerRepository = {
+      create: (ledger) => delegate.create(ledger),
+      load: () => delegate.load(),
+      async save(ledger) {
+        if (ledger.normalBudget.reservations.some(({ caseId }) => caseId === "CORE-01")) {
+          events.push("save:reservation-core-01");
+        }
+        await delegate.save(ledger);
+      }
+    };
+
+    const result = await runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime,
+      repository,
+      clock: fixedClock()
+    });
+
+    expect(result.mode).toBe("COMPLETE");
+    expect(events.indexOf("save:reservation-core-01")).toBeGreaterThanOrEqual(0);
+    expect(events.indexOf("save:reservation-core-01")).toBeLessThan(events.indexOf("domain:CORE:true"));
+  });
+
+  it("never enables a write domain when durable reservation persistence fails", async () => {
+    const runtime = fakeRuntime();
+    const delegate = memoryLedger(liveLedger());
+    let reservationFailureInjected = false;
+    const repository: PrivateLedgerRepository = {
+      create: (ledger) => delegate.create(ledger),
+      load: () => delegate.load(),
+      async save(ledger) {
+        if (
+          !reservationFailureInjected &&
+          ledger.normalBudget.reservations.some(({ caseId }) => caseId === "CORE-01")
+        ) {
+          reservationFailureInjected = true;
+          throw new Error("fault: reservation persistence");
+        }
+        await delegate.save(ledger);
+      }
+    };
+
+    const result = await runLiveAcceptance({
+      request: executionRequest([coreTransferCase()]),
+      runtime,
+      repository,
+      clock: fixedClock()
+    });
+
+    expect(reservationFailureInjected).toBe(true);
+    expect(result).toMatchObject({ mode: "STOPPED", exitCode: 1, rollbackVerified: true });
+    expect(runtime.calls.filter((entry) => entry === "setDomain:CORE:true")).toHaveLength(0);
+    expect(runtime.calls).not.toContain("prepare");
+    expect(runtime.calls).not.toContain("requestLocalApproval");
+    expect(runtime.calls.some((entry) => entry.startsWith("sendPrepared:"))).toBe(false);
+  });
+
+  it.each(["activation", "configuration"] as const)(
+    "releases the original reservation when domain %s fails",
+    async (failure) => {
+      const runtime = fakeRuntime();
+      if (failure === "activation") {
+        const originalSetDomain = runtime.setDomain.bind(runtime);
+        runtime.setDomain = async (domain, enabled) => {
+          if (domain === "CORE" && enabled) throw new Error("fault: domain activation");
+          await originalSetDomain(domain, enabled);
+        };
+      } else {
+        const originalReadConfiguration = runtime.readConfiguration.bind(runtime);
+        let injectDrift = false;
+        const originalSetDomain = runtime.setDomain.bind(runtime);
+        runtime.setDomain = async (domain, value) => {
+          await originalSetDomain(domain, value);
+          if (domain === "CORE" && value) injectDrift = true;
+        };
+        runtime.readConfiguration = async () => {
+          const configuration = await originalReadConfiguration();
+          if (!injectDrift) return configuration;
+          injectDrift = false;
+          return { ...configuration, enabledDomains: ["DAO"] };
+        };
+      }
+      const repository = memoryLedger(liveLedger());
+
+      const result = await runLiveAcceptance({
+        request: executionRequest([coreTransferCase()]),
+        runtime,
+        repository,
+        clock: fixedClock()
+      });
+
+      expect(result).toMatchObject({ mode: "STOPPED", exitCode: 1, rollbackVerified: true });
+      expect((await repository.load()).normalBudget.reservations).toHaveLength(0);
+      expect(runtime.calls).not.toContain("prepare");
+      expect(runtime.calls).not.toContain("requestLocalApproval");
+      expect(runtime.calls.some((entry) => entry.startsWith("sendPrepared:"))).toBe(false);
+    }
+  );
 
   it("persists confirmed spend before the next case and disables the prior domain before switching", async () => {
     const runtime = fakeRuntime();
@@ -754,7 +867,7 @@ describe("read-only-first one-domain live runner", () => {
     });
   });
 
-  it("records a fresh typed Token quote as a private verified read while publishing no candidate facts", async () => {
+  it("records a fresh typed Token quote while publishing only allowlisted read facts", async () => {
     const runtime = fakeRuntime();
     const ledger = memoryLedger(liveLedger());
     const result = await runLiveAcceptance({
@@ -783,10 +896,18 @@ describe("read-only-first one-domain live runner", () => {
       dispatchState: "CONFIRMED",
       verifiedRead: { observationDigest: "a".repeat(64) }
     });
-    const publicArtifact = JSON.stringify(sanitizeLiveEvidence(saved));
+    const publicEvidence = sanitizeLiveEvidence(saved);
+    const publicArtifact = JSON.stringify(publicEvidence);
+    expect(publicEvidence.cases.find(({ caseId }) => caseId === "TOKEN-01")).toMatchObject({
+      status: "PASS",
+      effectCount: 0,
+      observation: expect.stringContaining("Verified TOKEN_SEED_QUOTE: ABCDE AVAILABLE at 2 ELF; effect count: 0.")
+    });
     expect(publicArtifact).toContain("Budget class: TOKEN");
-    expect(publicArtifact).not.toContain("ABCDE");
     expect(publicArtifact).not.toContain("200000000");
+    expect(publicArtifact).not.toContain("a".repeat(64));
+    expect(publicArtifact).not.toContain("b".repeat(64));
+    expect(publicArtifact).not.toMatch(/quoteId|quoteDigest|contractSetHash|authorization|provider.?payload|raw.?response/iu);
   });
 
   it("accounts approved Token stages against the Token cap without consuming normal budget", async () => {
@@ -1089,6 +1210,7 @@ describe("read-only-first one-domain live runner", () => {
       observationCode: "BLOCKED_BY_PREREQUISITE",
       prerequisiteCode
     });
+    expect((await ledger.load()).normalBudget.reservations).toHaveLength(0);
   });
 
   it.each(["initial-executing", "restart-settlement", "active-domain", "final-audit"] as const)(
@@ -1870,6 +1992,7 @@ function tokenReadCase(): LiveExecutionCase {
     domain: "TOKEN",
     contract: "AElf.ContractNames.TokenHolder",
     method: "GetSeedQuote",
+    readInput: { symbol: "NYXQA" },
     valueRaw: "0",
     allowanceRaw: "0",
     feeCapRaw: "0",

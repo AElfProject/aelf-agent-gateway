@@ -1,8 +1,8 @@
 ---
 affected_files:
-- src/adapters/eforest-runtime-sdk.ts
-- src/adapters/tomorrowdao-adapter.ts
-- tests/provider-contract/domain-read-providers.test.ts
+  - path: src/adapters/eforest-runtime-sdk.ts
+  - path: src/adapters/tomorrowdao-adapter.ts
+  - path: tests/provider-contract/domain-read-providers.test.ts
 cycle_number: 1
 mission_slug: 15-production-live-case-readiness-01KZNBGF
 reproduction_command: pnpm exec vitest run tests/provider-contract/domain-read-providers.test.ts

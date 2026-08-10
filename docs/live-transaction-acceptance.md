@@ -1,18 +1,18 @@
-# Mission 12 Live Transaction Acceptance / Mission 12 真实交易验收
+# Mission 15 Production Live-Case Acceptance / Mission 15 生产真实 Case 验收
 
 ## 1. Authority and purpose / 权威与目的
 
-This document is the canonical operator-to-reviewer runbook for Mission 12. It is governance and operating guidance, not authorization, a transaction request, or a copy-paste execution script.
+This document is the canonical operator-to-reviewer runbook for Mission 15. It is governance and operating guidance, not authorization, a transaction request, or a source of synthetic live evidence.
 
-本文是 Mission 12 的权威 operator-to-reviewer runbook。它是治理与操作指南，不是授权、交易请求或可直接复制执行的脚本。
+本文是 Mission 15 的权威 operator-to-reviewer runbook。它是治理与操作指南，不是授权、交易请求或合成 live evidence 的来源。
 
 An operator must supply all local configuration, reviewed case input, current external prerequisites, and human decisions through the private operating environment. Nothing in this repository grants access to an account, signer, provider, asset, contract, or budget.
 
 Operator 必须在私有运行环境中提供全部本地配置、已审查的 case input、当前外部前置条件与人工决定。仓库内任何内容都不授予 account、signer、provider、asset、contract 或 budget 的访问权。
 
-Mission 12 documents a controlled exception window. Normal behavior remains read-only with `GATEWAY_WRITE_MODE=disabled`, all domain write flags false, and `GATEWAY_APPROVAL_PROVIDER=nyxid`.
+Mission 15 documents a controlled exception window. Normal behavior remains read-only with `GATEWAY_WRITE_MODE=disabled`, all domain write flags false, and `GATEWAY_APPROVAL_PROVIDER=nyxid`.
 
-Mission 12 记录的是受控例外窗口。正常行为保持 read-only：`GATEWAY_WRITE_MODE=disabled`、所有 domain write flags 为 false、`GATEWAY_APPROVAL_PROVIDER=nyxid`。
+Mission 15 记录的是受控例外窗口。正常行为保持 read-only：`GATEWAY_WRITE_MODE=disabled`、所有 domain write flags 为 false、`GATEWAY_APPROVAL_PROVIDER=nyxid`。
 
 ## 2. Sources of truth / 事实来源
 
@@ -28,11 +28,19 @@ The exact 72-operation catalog and automated gates prove contract availability a
 
 Exact 72-operation catalog 与 automated gate 只证明 contract 可用性与形状。它们不是 live-chain evidence，也不证明 funding、authority、fixture 可用性或花费权限。
 
+Provider code defect is not an external prerequisite. A provider defect fails implementation/readiness review and must be fixed; `BLOCKED_EXTERNAL` is reserved for a typed current-world prerequisite such as authority, balance, fixture, liquidity, or MainChain scope.
+
+Provider code defect 不是 external prerequisite。Provider defect 必须作为实现/readiness 问题修复；`BLOCKED_EXTERNAL` 只用于 authority、balance、fixture、liquidity 或 MainChain scope 等有类型的当前外部前置条件。
+
 ## 3. Non-negotiable safety envelope / 不可协商的安全包络
 
 The normal aggregate maximum-loss cap is **2 ELF including fees / 含手续费**. The aggregate cap never replaces **each smaller per-case cap / 每个更小的单 case cap**.
 
 普通 aggregate maximum-loss cap 是 **2 ELF including fees / 含手续费**。Aggregate cap 绝不替代 **each smaller per-case cap / 每个更小的单 case cap**。
+
+Ordinary writes are tDVV-only. Every ordinary case has a maximum exposure of `0.01 ELF` including fee, while the normal aggregate remains at most `2 ELF` including fees. TOKEN-02 and TOKEN-03 MainChain purchase/create are excluded from Mission 15.
+
+普通 write 仅限 tDVV。每个普通 case 的 exposure 上限为含 fee 的 `0.01 ELF`，normal aggregate 上限仍为含 fee 的 `2 ELF`。Mission 15 排除 TOKEN-02 与 TOKEN-03 的 MainChain purchase/create。
 
 Before every normal write, confirmed exposure plus reserved worst-case value, allowance, and fees must remain at or below both caps. No rounding, provider estimate, or unused balance widens either cap.
 
@@ -58,6 +66,10 @@ Every write requires **same-owner local human approval / 同 owner 本地人工�
 
 每个 write 都要求对 immutable projection 进行 **same-owner local human approval / 同 owner 本地人工审批**。Send 只接受原始 `prepareId`，不得替换 route、amount、recipient、contract、allowance 或 provider payload。
 
+The acknowledged CLI flags `--execute --ack-local-owner --ack-no-mobile` are an explicit decision source, but they still create a durable same-owner `LOCAL` approval record. The invariant remains `prepare -> authenticated same-owner LOCAL approval -> send(prepareId) -> reconciliation`; no flag bypasses approval persistence.
+
+CLI acknowledgement `--execute --ack-local-owner --ack-no-mobile` 是明确 decision source，但仍会创建 durable same-owner `LOCAL` approval record。固定流程仍是 `prepare -> authenticated same-owner LOCAL approval -> send(prepareId) -> reconciliation`；任何 flag 都不能绕过 approval persistence。
+
 **Mobile delivery is not used / 不使用 Mobile delivery** in this acceptance run. Local approval is a narrow controlled channel, not a Mobile fallback, automatic fallback, provider outage workaround, or approval bypass.
 
 本轮 acceptance **Mobile delivery is not used / 不使用 Mobile delivery**。Local approval 是狭窄受控 channel，不是 Mobile fallback、automatic fallback、provider outage workaround 或 approval bypass。
@@ -72,9 +84,9 @@ Public case outcomes are closed to `PASS`, `BLOCKED_EXTERNAL`, and `NOT_RUN`. In
 
 Public case outcome 只允许 `PASS`、`BLOCKED_EXTERNAL`、`NOT_RUN`。`UNKNOWN`、`FAILED`、`PENDING` 等内部 dispatch observation 是 stop/reconciliation state，不是新增 public outcome。
 
-`PASS` means all applicable effects are confirmed publicly. Every write `PASS` requires a confirmed public transaction reference and a positive confirmed effect count.
+`PASS` means all applicable effects are confirmed publicly. A read `PASS` has zero effects and an allowlisted typed observation; write `PASS` requires exactly one confirmed effect plus a confirmed txId or AelfScan reference.
 
-`PASS` 表示所有适用 effect 已被公开确认。每个 write `PASS` 都必须包含 confirmed public transaction reference 与正数 confirmed effect count。
+`PASS` 表示所有适用 effect 已被公开确认。Read `PASS` 必须是零 effect 与 allowlisted typed observation；write `PASS` 必须恰有一个 confirmed effect，并带 confirmed txId 或 AelfScan reference。
 
 Automated evidence cannot establish live `PASS`. Unit, contract, schema, provider-contract, dry-run, mocked, configured-flag, doctor, catalog, OpenAPI, build, or release-gate success remains automated evidence.
 
@@ -102,22 +114,22 @@ The table below contains every `LIVE_CASE_CATALOG` case exactly once. “Approva
 
 下表精确列出 `LIVE_CASE_CATALOG` 的每个 case 一次。“Approval/effects” 描述当前 staged behavior；需要 allowance prerequisite 时数量取决于状态。
 
-| Case | Domain | Chain | Prerequisite / 前置 | Per-case cap / 单 case cap | Approval and effects / 审批与 effect | PASS contract / PASS 契约 | Blocker / 阻塞 | Closeout / 收尾 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| CORE-01 | CORE EOA transfer / EOA 转账 | tDVV | Funded owner-confirmed disposable recipient / 有资金且 owner 确认的 disposable recipient | `0.01 ELF` maximum exposure including fee / 最大 exposure 含 fee | 1 immutable transfer intent, 1 same-owner approval, 1 effect / 一个 intent、一次审批、一个 effect | Confirmed transfer plus public transaction reference / 已确认转账与公开交易引用 | Missing endpoint, balance, funding, or recipient becomes `BLOCKED_EXTERNAL` / 缺失即外部阻塞 | Disable CORE and reconcile; rollback / 回滚 preserves confirmed effect |
-| CORE-02 | CORE curated contract write / 受控合约写 | tDVV | Allowlisted harmless contract and method / allowlisted 无害 contract 与 method | `0.01 ELF` maximum exposure including fee / 最大 exposure 含 fee | 1 immutable contract intent, 1 same-owner approval, 1 effect / 一个 intent、一次审批、一个 effect | Confirmed allowlisted effect plus public transaction reference / 已确认 effect 与公开交易引用 | Missing contract, allowlist, endpoint, or authority becomes `BLOCKED_EXTERNAL` | Disable CORE and reconcile; rollback / 回滚 never substitutes a raw call |
-| AWAKEN-01 | AWAKEN swap / 兑换 | tDVV | Current pair, quote, liquidity, balance, and exact contracts / 当前 pair、quote、liquidity、balance、exact contracts | `0.01 ELF` maximum exposure including fee / 最大 exposure 含 fee | 1 swap approval/effect; insufficient allowance adds an independent approve approval/effect / allowance 不足时独立 staged | Confirmed exact/capped allowance when needed and confirmed swap reference / 必要 allowance 与 swap 均确认 | Missing pair, quote, liquidity, endpoint, balance, or contracts becomes `BLOCKED_EXTERNAL` | Disable AWAKEN; rollback / 回滚 does not repeat confirmed allowance |
-| DAO-01 | DAO proposal / 提案 | tDVV | Verified proposer authority, harmless target allowlist, deposit/fee bound / 已验证 proposer authority 与有界 target | `0.01 ELF` maximum exposure including fee / 最大 exposure 含 fee | 1 proposal intent, 1 same-owner approval, 1 effect / 一个 proposal intent、一次审批、一个 effect | Confirmed proposal transaction and publicly discoverable proposal result / 已确认交易与可公开发现结果 | Missing authority, endpoint, contract, or proposal fixture becomes `BLOCKED_EXTERNAL` | Disable DAO and preserve proposal identity; rollback / 回滚 never creates a substitute proposal |
-| DAO-02 | DAO vote / 投票 | tDVV | Active eligible proposal, verified voter authority, bounded vote amount / active proposal、voter authority、有界 vote | `0.01 ELF` maximum exposure including fee / 最大 exposure 含 fee | 1 vote approval/effect; any bounded prerequisite remains a separate stage / prerequisite 独立 staged | Confirmed vote transaction and public vote effect / 已确认交易与公开 vote effect | Missing active proposal, authority, balance, or endpoint becomes `BLOCKED_EXTERNAL` | Disable DAO and reconcile; rollback / 回滚 never changes proposal or voter |
-| NFT-01 | NFT collection create / 创建 collection | tDVV | Disposable symbol, creator authority, exact contracts, SEED/allowance state / disposable symbol、creator authority 与 exact state | `0.01 ELF` maximum exposure including fee; quantity `1` / 含 fee 且数量 1 | Collection create approval/effect; required allowance is independently approved and confirmed / allowance 独立 | Confirmed collection creation and public transaction reference / 已确认创建与公开交易引用 | Missing symbol, authority, contract, balance, or SEED fixture becomes `BLOCKED_EXTERNAL` | Disable NFT; rollback / 回滚 retains confirmed allowance/collection |
-| NFT-02 | NFT item create / 创建 item | tDVV | Confirmed owned collection, item metadata, recipient, exact contracts / 已确认自有 collection 与 exact input | `0.01 ELF` maximum exposure including fee; quantity `1` | 1 item-create approval and 1 effect / 一次审批与一个 effect | Confirmed item creation and public transaction reference / 已确认创建与公开交易引用 | Missing collection, creator authority, contract, or fixture becomes `BLOCKED_EXTERNAL` | Disable NFT; rollback / 回滚 never recreates a confirmed item |
-| NFT-03 | NFT listing / 挂单 | tDVV | Owned item quantity 1, marketplace contract, bounded listing terms / owned item 与有界 listing | `0.01 ELF` maximum exposure including fee; quantity `1` | Listing approval/effect; required marketplace allowance is an independent stage / allowance 独立 staged | Confirmed listing transaction and publicly active listing / 已确认交易与公开 active listing | Missing ownership, item, market, allowance state, or endpoint becomes `BLOCKED_EXTERNAL` | Disable NFT; rollback / 回滚 preserves confirmed listing state |
-| NFT-04 | NFT purchase / 购买 | tDVV | Active listing, price quote, payment balance, exact/capped allowance / active listing、quote、balance、allowance | `0.01 ELF` maximum exposure including fee; quantity `1` | Purchase approval/effect; payment allowance approval/effect is independent when required | Confirmed purchase transaction and public ownership effect / 已确认交易与公开 ownership effect | Missing listing, liquidity, balance, asset, allowance state, or endpoint becomes `BLOCKED_EXTERNAL` | Disable NFT; rollback / 回滚 never substitutes listing or buyer |
-| NFT-05 | NFT transfer / 转移 | tDVV | Confirmed ownership, recipient fixture, quantity 1, exact contracts / ownership、recipient fixture 与 exact contract | `0.01 ELF` maximum exposure including fee; quantity `1` | 1 transfer approval and 1 effect / 一次审批与一个 effect | Confirmed transfer and public ownership result / 已确认转移与公开 ownership result | Missing ownership, asset, recipient fixture, contract, or endpoint becomes `BLOCKED_EXTERNAL` | Disable NFT; rollback / 回滚 never sends a replacement transfer |
-| TOKEN-01 | TOKEN read-only SEED quote / 只读报价 | AELF | Available uppercase symbol, current endpoint and exact contract set / 可用 symbol、当前 endpoint、exact contract set | Token budget remains `UNAPPROVED`; zero spend / Token budget 未批准且零花费 | 0 approval, 0 effect / 零审批、零 effect | Current bounded quote observation only; never a write `PASS` / 仅当前有界 quote observation | Missing/stale quote, symbol, endpoint, or contract set becomes `BLOCKED_EXTERNAL` | Keep TOKEN writes disabled; rollback / 回滚 invalidates stale quote binding |
-| TOKEN-02 | TOKEN SEED purchase / 购买 SEED | AELF | Current quote, MainChain funding, fee/reserve, exact/capped allowance, new complete cap / current quote 与新 cap | Independent Token budget is `UNAPPROVED` until newly approved; quantity `1` | Allowance prerequisite and purchase are independent intents, approvals, sends, and effects / 独立 staged | Every required effect confirmed plus purchase public transaction reference / 全部 effect 与 purchase 引用已确认 | Missing funding, quote, allowance state, contract, cap, or endpoint becomes `BLOCKED_EXTERNAL` | Disable TOKEN; rollback / 回滚 never repeats confirmed purchase |
-| TOKEN-03 | TOKEN create / 创建 Token | AELF | Confirmed purchased SEED, exact token configuration, creator authority, current contracts / confirmed SEED 与 exact config | Independent Token budget is `UNAPPROVED` until newly approved; quantity `1` | Any create prerequisite and create are independent intents, approvals, sends, and effects | Confirmed create transaction and public token result / 已确认创建与公开 token result | Missing SEED, authority, contract, configuration, synchronization prerequisite, or cap becomes `BLOCKED_EXTERNAL` | Disable TOKEN; rollback / 回滚 never repeats confirmed purchase or create |
-| TOKEN-04 | TOKEN initial issue / 初始发行 | tDVV | Confirmed create/synchronization state, issue authority, amount/recipient, exact contracts / confirmed state 与 issue input | Independent Token budget is `UNAPPROVED` until newly approved; bounded issue quantity | Synchronization when required and issue are independent intents, approvals, sends, and effects | Confirmed issue transaction and public supply/balance effect / 已确认 issue 与公开 effect | Missing synchronization, authority, recipient fixture, contract, balance, or cap becomes `BLOCKED_EXTERNAL` | Disable TOKEN; rollback / 回滚 never repeats confirmed create or synchronization |
+| Case | Domain | Chain | Mission 15 typed gate / exact next action | Prerequisite / 前置 | Per-case cap / 单 case cap | Approval and effects / 审批与 effect | PASS contract / PASS 契约 | Blocker / 阻塞 | Closeout / 收尾 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| CORE-01 | CORE EOA transfer / EOA 转账 | tDVV | `READY`; rerun fresh gate before prepare; readiness is not `PASS` | Funded owner-confirmed disposable recipient / 有资金且 owner 确认的 disposable recipient | `0.01 ELF` maximum exposure including fee / 最大 exposure 含 fee | 1 immutable transfer intent, 1 same-owner approval, 1 effect / 一个 intent、一次审批、一个 effect | Confirmed transfer plus public transaction reference / 已确认转账与公开交易引用 | Missing endpoint, balance, funding, or recipient becomes `BLOCKED_EXTERNAL` / 缺失即外部阻塞 | Disable CORE and reconcile; rollback / 回滚 preserves confirmed effect |
+| CORE-02 | CORE curated contract write / 受控合约写 | tDVV | `READY`; rerun fresh gate before prepare; readiness is not `PASS` | Allowlisted harmless contract and method / allowlisted 无害 contract 与 method | `0.01 ELF` maximum exposure including fee / 最大 exposure 含 fee | 1 immutable contract intent, 1 same-owner approval, 1 effect / 一个 intent、一次审批、一个 effect | Confirmed allowlisted effect plus public transaction reference / 已确认 effect 与公开交易引用 | Missing contract, allowlist, endpoint, or authority becomes `BLOCKED_EXTERNAL` | Disable CORE and reconcile; rollback / 回滚 never substitutes a raw call |
+| AWAKEN-01 | AWAKEN swap / 兑换 | tDVV | `READY`; rerun pair/quote/liquidity gate before prepare; readiness is not `PASS` | Current pair, quote, liquidity, balance, and exact contracts / 当前 pair、quote、liquidity、balance、exact contracts | `0.01 ELF` maximum exposure including fee / 最大 exposure 含 fee | 1 swap approval/effect; insufficient allowance adds an independent approve approval/effect / allowance 不足时独立 staged | Confirmed exact/capped allowance when needed and confirmed swap reference / 必要 allowance 与 swap 均确认 | Missing pair, quote, liquidity, endpoint, balance, or contracts becomes `BLOCKED_EXTERNAL` | Disable AWAKEN; rollback / 回滚 does not repeat confirmed allowance |
+| DAO-01 | DAO proposal / 提案 | tDVV | `HARMLESS_CONTRACT`; configure the reviewed harmless contract and method | Verified proposer authority, harmless target allowlist, deposit/fee bound / 已验证 proposer authority 与有界 target | `0.01 ELF` maximum exposure including fee / 最大 exposure 含 fee | 1 proposal intent, 1 same-owner approval, 1 effect / 一个 proposal intent、一次审批、一个 effect | Confirmed proposal transaction and publicly discoverable proposal result / 已确认交易与可公开发现结果 | Missing authority, endpoint, contract, or proposal fixture becomes `BLOCKED_EXTERNAL` | Disable DAO and preserve proposal identity; rollback / 回滚 never creates a substitute proposal |
+| DAO-02 | DAO vote / 投票 | tDVV | `ENDPOINT`; restore the required bounded public read endpoint | Active eligible proposal, verified voter authority, bounded vote amount / active proposal、voter authority、有界 vote | `0.01 ELF` maximum exposure including fee / 最大 exposure 含 fee | 1 vote approval/effect; any bounded prerequisite remains a separate stage / prerequisite 独立 staged | Confirmed vote transaction and public vote effect / 已确认交易与公开 vote effect | Missing active proposal, authority, balance, or endpoint becomes `BLOCKED_EXTERNAL` | Disable DAO and reconcile; rollback / 回滚 never changes proposal or voter |
+| NFT-01 | NFT collection create / 创建 collection | tDVV | `DISPOSABLE_SYMBOL`; provide one unused uppercase disposable symbol | Disposable symbol, creator authority, exact contracts, SEED/allowance state / disposable symbol、creator authority 与 exact state | `0.01 ELF` maximum exposure including fee; quantity `1` / 含 fee 且数量 1 | Collection create approval/effect; required allowance is independently approved and confirmed / allowance 独立 | Confirmed collection creation and public transaction reference / 已确认创建与公开交易引用 | Missing symbol, authority, contract, balance, or SEED fixture becomes `BLOCKED_EXTERNAL` | Disable NFT; rollback / 回滚 retains confirmed allowance/collection |
+| NFT-02 | NFT item create / 创建 item | tDVV | `READY`; rerun owned-collection gate before prepare; readiness is not `PASS` | Confirmed owned collection, item metadata, recipient, exact contracts / 已确认自有 collection 与 exact input | `0.01 ELF` maximum exposure including fee; quantity `1` | 1 item-create approval and 1 effect / 一次审批与一个 effect | Confirmed item creation and public transaction reference / 已确认创建与公开交易引用 | Missing collection, creator authority, contract, or fixture becomes `BLOCKED_EXTERNAL` | Disable NFT; rollback / 回滚 never recreates a confirmed item |
+| NFT-03 | NFT listing / 挂单 | tDVV | `READY`; rerun owned-item gate before prepare; readiness is not `PASS` | Owned item quantity 1, marketplace contract, bounded listing terms / owned item 与有界 listing | `0.01 ELF` maximum exposure including fee; quantity `1` | Listing approval/effect; required marketplace allowance is an independent stage / allowance 独立 staged | Confirmed listing transaction and publicly active listing / 已确认交易与公开 active listing | Missing ownership, item, market, allowance state, or endpoint becomes `BLOCKED_EXTERNAL` | Disable NFT; rollback / 回滚 preserves confirmed listing state |
+| NFT-04 | NFT purchase / 购买 | tDVV | `STABLE_QUOTE`; refresh one stable current quote for the exact listing | Active listing, price quote, payment balance, exact/capped allowance / active listing、quote、balance、allowance | `0.01 ELF` maximum exposure including fee; quantity `1` | Purchase approval/effect; payment allowance approval/effect is independent when required | Confirmed purchase transaction and public ownership effect / 已确认交易与公开 ownership effect | Missing listing, liquidity, balance, asset, allowance state, or endpoint becomes `BLOCKED_EXTERNAL` | Disable NFT; rollback / 回滚 never substitutes listing or buyer |
+| NFT-05 | NFT transfer / 转移 | tDVV | `READY`; rerun ownership/recipient gate before prepare; readiness is not `PASS` | Confirmed ownership, recipient fixture, quantity 1, exact contracts / ownership、recipient fixture 与 exact contract | `0.01 ELF` maximum exposure including fee; quantity `1` | 1 transfer approval and 1 effect / 一次审批与一个 effect | Confirmed transfer and public ownership result / 已确认转移与公开 ownership result | Missing ownership, asset, recipient fixture, contract, or endpoint becomes `BLOCKED_EXTERNAL` | Disable NFT; rollback / 回滚 never sends a replacement transfer |
+| TOKEN-01 | TOKEN read-only SEED quote / 只读报价 | AELF | `READY`; publish only the fresh typed quote observation with zero effects | Available uppercase symbol, current endpoint and exact contract set / 可用 symbol、当前 endpoint、exact contract set | Token budget remains `UNAPPROVED`; zero spend / Token budget 未批准且零花费 | 0 approval, 0 effect / 零审批、零 effect | Current bounded quote observation only; never a write `PASS` / 仅当前有界 quote observation | Missing/stale quote, symbol, endpoint, or contract set becomes `BLOCKED_EXTERNAL` | Keep TOKEN writes disabled; rollback / 回滚 invalidates stale quote binding |
+| TOKEN-02 | TOKEN SEED purchase / 购买 SEED | AELF | `MAINCHAIN_FUNDING`; excluded, do not fund or prepare in Mission 15 | Current quote, MainChain funding, fee/reserve, exact/capped allowance, new complete cap / current quote 与新 cap | `UNAPPROVED`; no Mission 15 execution | No approval, prepare, send, or effect in Mission 15 | No Mission 15 write `PASS` is permitted | Scope remains `BLOCKED_EXTERNAL`; MainChain purchase is excluded rather than substituted | Keep TOKEN MainChain writes disabled; rollback / 回滚 preserves zero effect |
+| TOKEN-03 | TOKEN create / 创建 Token | AELF | `TOKEN_CREATE_SYNC`; excluded, do not purchase/create or prepare in Mission 15 | Confirmed purchased SEED and create synchronization are outside scope | `UNAPPROVED`; no Mission 15 execution | No approval, prepare, send, or effect in Mission 15 | No Mission 15 write `PASS` is permitted | Scope remains `BLOCKED_EXTERNAL`; MainChain create is excluded rather than substituted | Keep TOKEN MainChain writes disabled; rollback / 回滚 preserves zero effect |
+| TOKEN-04 | TOKEN initial issue / 初始发行 | tDVV | `READY`; rerun create/sync/issue-authority gate before prepare; readiness is not `PASS` | Confirmed create/synchronization state, issue authority, amount/recipient, exact contracts / confirmed state 与 issue input | Independent Token budget is `UNAPPROVED` until newly approved; bounded issue quantity | Synchronization when required and issue are independent intents, approvals, sends, and effects | Confirmed issue transaction and public supply/balance effect / 已确认 issue 与公开 effect | Missing synchronization, authority, recipient fixture, contract, balance, or cap becomes `BLOCKED_EXTERNAL` | Disable TOKEN; rollback / 回滚 never repeats confirmed create or synchronization |
 
 ## 6. Read-only preflight / 只读预检
 
@@ -197,13 +209,17 @@ Disable the active domain before moving to the next domain. Preserve all durable
 
 `TOKEN-01` 是 read-only quote discovery。它记录 quote state，但不能把 Token budget 从 `UNAPPROVED` 改为已批准。
 
-The owner receives one complete cap decision containing current quote price, worst-case prerequisite count, fee estimate, reserve, symbol, expiry, chain, and contract-set digest. Partial, inferred, default, observed, or old caps are invalid.
+TOKEN-01 verifiedRead is zero-effect evidence: it may publish only the allowlisted quote symbol, availability status, price symbol, and price amount. It has `effectCount=0`, no transaction reference, and no approval or budget implication.
+
+TOKEN-01 的 verifiedRead 是零 effect evidence：仅允许发布 quote symbol、availability status、price symbol 与 price amount。它的 `effectCount=0`，没有 transaction reference，也不产生 approval 或 budget 含义。
+
+The owner receives one complete cap decision containing current quote price, worst-case prerequisite count, fee estimate, reserve, symbol, expiry, chain, and contract-set digest. Partial, inferred, default, observed, or old caps are invalid. This contract does not authorize the excluded MainChain cases.
 
 Owner 必须收到包含 current quote price、worst-case prerequisite count、fee estimate、reserve、symbol、expiry、chain、contract-set digest 的完整 cap decision。Partial、inferred、default、observed 或 old cap 均无效。
 
-The current runtime uses staged per-intent approvals. An allowance prerequisite is prepared, approved, sent, and reconciled before the dependent purchase or create prepare. It is not hidden inside one send.
+The runtime supports staged per-intent approvals, but Mission 15 does not execute MainChain purchase or create. TOKEN-02 and TOKEN-03 MainChain purchase/create are excluded from Mission 15. Their gates remain visible and no approval, prepare, send, or effect is created.
 
-当前 runtime 使用 staged per-intent approvals。Allowance prerequisite 在 dependent purchase/create prepare 前独立 prepare、approve、send、reconcile；它不会隐藏在一个 send 中。
+Runtime 支持 staged per-intent approvals，但 Mission 15 不执行 MainChain purchase/create。TOKEN-02 与 TOKEN-03 的 gate 仍可见，但不会创建 approval、prepare、send 或 effect。
 
 Confirmed SEED purchase is durable and is never repeated because Token create later fails. Confirmed Token create is never repeated because synchronization or issue later fails.
 
@@ -213,9 +229,9 @@ Quote or contract drift, stale expiry, changed prerequisite count, unexpected al
 
 Quote/contract drift、stale expiry、prerequisite count 变化、unexpected allowance、MainChain funding 丢失或 unit mismatch 会把授权重置为 `UNAPPROVED` 并关闭 Token write。
 
-Mission 12 does not ship a `BOUNDED_COMPOSITE`, provider-native workflow, or one-approval Manifest for purchase through issue. Future interaction ideas do not authorize current execution.
+Mission 15 does not ship a `BOUNDED_COMPOSITE`, provider-native workflow, or one-approval Manifest for purchase through issue. Future interaction ideas do not authorize current execution.
 
-Mission 12 没有交付用于 purchase 到 issue 的 `BOUNDED_COMPOSITE`、provider-native workflow 或 one-approval Manifest。未来交互设想不授权当前执行。
+Mission 15 没有交付用于 purchase 到 issue 的 `BOUNDED_COMPOSITE`、provider-native workflow 或 one-approval Manifest。未来交互设想不授权当前执行。
 
 ## 9. Private ledger and strict public allowlist / 私有 ledger 与公开 allowlist
 
@@ -227,13 +243,13 @@ Committed evidence is generated only through the strict public allowlist. Allowe
 
 Committed evidence 只能通过 strict public allowlist 生成。允许的 top-level field 是 revision、UTC generation time 与 cases。
 
-Allowed case fields are case ID, UTC execution time, chain, bounded amount or quantity, status, effect count, confirmed public transaction reference when applicable, bounded observation, and bounded prerequisite.
+Allowed case fields are case ID, UTC execution time, chain, bounded amount or quantity, status, effect count, confirmed public transaction reference when applicable, bounded typed verifiedRead, bounded observation, and bounded prerequisite.
 
 允许的 case field 是 case ID、UTC execution time、chain、有界 amount/quantity、status、effect count、适用时的 confirmed public transaction reference、bounded observation 与 bounded prerequisite。
 
-Public output excludes addresses, account identity, wallet IDs, local paths, credentials or authentication material, provider payloads, raw provider or node responses, private database values, and unsigned or signed transaction bytes.
+Public test wallet addresses are allowed by operator policy when an existing schema and verification purpose require one; the current evidence schema does not require an address, so minimization omits it. Public output always excludes private/account identity, wallet repository IDs, local or private absolute paths, credentials, private keys, JWT or authentication material, provider raw payload, raw provider or node responses, private ledger/database values, and unsigned or signed transaction bytes.
 
-Public output 排除 address、account identity、wallet ID、local path、credential/authentication material、provider payload、raw provider/node response、private database value、未签名或已签名 transaction bytes。
+Operator policy 允许在既有 schema 与验证目的确有需要时公开 test wallet address；当前 evidence schema 不需要 address，因此按最小化原则省略。Public output 始终排除 private/account identity、wallet repository ID、本地/private absolute path、credential、private key、JWT/authentication material、provider raw payload、raw provider/node response、private ledger/database value、未签名或已签名 transaction bytes。
 
 Examples use only obvious placeholders. A placeholder never satisfies a prerequisite and never supports `PASS`.
 
@@ -289,15 +305,15 @@ Closure is not complete until the final observed state is write-disabled NyxID a
 
 只有最终观测状态为 write-disabled NyxID approval 时 closure 才完成；仅停止 process 不足以完成收尾。
 
-## 12. WP08 handoff / WP08 交接
+## 12. Controlled-run handoff / 受控运行交接
 
-WP08 consumes this case catalog and may execute only after a separate local operator supplies current prerequisites and explicit approvals. WP07 performs no live write.
+The controlled runner consumes this case catalog and may execute an in-scope case only after the local operator supplies current prerequisites and explicit acknowledgements. Documentation and publication tooling perform no live write.
 
-WP08 使用本 case catalog；只有本地 operator 另行提供 current prerequisite 与 explicit approval 后才可执行。WP07 不执行 live write。
+Controlled runner 使用本 case catalog；只有本地 operator 提供 current prerequisite 与 explicit acknowledgement 后才可执行范围内 case。文档与发布工具不执行 live write。
 
-WP08 must preserve all 14 cases in canonical order. Missing prerequisites stay `BLOCKED_EXTERNAL`; deliberately unattempted cases stay `NOT_RUN` with a reason.
+The runner and publisher preserve all 14 cases in canonical order. Missing prerequisites stay `BLOCKED_EXTERNAL`; deliberately unattempted cases stay `NOT_RUN` with a reason.
 
-WP08 必须按 canonical order 保留全部 14 个 case。缺少 prerequisite 时保持 `BLOCKED_EXTERNAL`；有意未执行时保持带 reason 的 `NOT_RUN`。
+Runner 与 publisher 必须按 canonical order 保留全部 14 个 case。缺少 prerequisite 时保持 `BLOCKED_EXTERNAL`；有意未执行时保持带 reason 的 `NOT_RUN`。
 
 Every write `PASS` must come from confirmed public reconciliation with a confirmed transaction reference and effect count. Automated tests, dry runs, doctors, and catalog checks may never promote a case.
 
@@ -307,9 +323,9 @@ Token purchase is prohibited while the independent Token budget is `UNAPPROVED`,
 
 只要独立 Token budget 仍为 `UNAPPROVED`，就禁止 Token purchase，无论 quote、balance、observed price 或 old approval 状态如何。
 
-WP08 finishes by proving the mandatory closeout state, publishing through the strict allowlist, and retaining blocked cases unchanged.
+The controlled run finishes by proving the mandatory closeout state, publishing through the strict allowlist, and retaining blocked cases unchanged.
 
-WP08 以证明 mandatory closeout state、通过 strict allowlist 发布、保持 blocked case 不变作为结束条件。
+Controlled run 以证明 mandatory closeout state、通过 strict allowlist 发布、保持 blocked case 不变作为结束条件。
 
 ## 13. Reviewer checklist / Reviewer 检查表
 
@@ -331,13 +347,13 @@ WP08 以证明 mandatory closeout state、通过 strict allowlist 发布、保�
 
 ## 14. Publication destinations / 发布目标
 
-The strict sanitizer writes the planned JSON artifact to `docs/output/live-transaction-acceptance.json` and the bilingual Markdown projection to `docs/output/live-transaction-acceptance.md` during WP08.
+The strict sanitizer writes the revision-bound JSON artifact to `docs/live-transaction-evidence.json` and the bilingual Markdown projection to `docs/live-transaction-evidence.md` only after a controlled run supplies a valid private ledger.
 
-Strict sanitizer 将在 WP08 中把计划的 JSON artifact 写入 `docs/output/live-transaction-acceptance.json`，把双语 Markdown projection 写入 `docs/output/live-transaction-acceptance.md`。
+只有 controlled run 提供有效 private ledger 后，strict sanitizer 才把 revision-bound JSON artifact 写入 `docs/live-transaction-evidence.json`，并把双语 Markdown projection 写入 `docs/live-transaction-evidence.md`。
 
-Those destinations are not created by WP07 and their absence is not permission to synthesize evidence. The navigation index may link them as planned outputs.
+The absence of those destinations is not permission to synthesize evidence. The navigation index may link them as planned outputs.
 
-这些 destination 不由 WP07 创建；文件缺失不允许合成 evidence。Navigation index 可以将其链接为 planned output。
+这些 destination 缺失时不允许合成 evidence。Navigation index 可以将其链接为 planned output。
 
 The published pair is revision-bound. Later corrections require regeneration from the preserved private ledger and another privacy review; direct hand-editing cannot establish a new result.
 

@@ -1,12 +1,12 @@
 {
-  "event_count": 0,
-  "last_event_id": null,
-  "materialized_at": "",
-  "mission_number": "",
-  "mission_slug": "",
+  "event_count": 75,
+  "last_event_id": "01KZPSA52PP9JMF6WW69QMFNDG",
+  "materialized_at": "2026-08-10T21:29:58.102993+00:00",
+  "mission_number": "15",
+  "mission_slug": "15-production-live-case-readiness-01KZNBGF",
   "mission_type": "software-dev",
   "summary": {
-    "approved": 0,
+    "approved": 6,
     "blocked": 0,
     "canceled": 0,
     "claimed": 0,
@@ -16,5 +16,48 @@
     "in_review": 0,
     "planned": 0
   },
-  "work_packages": {}
+  "work_packages": {
+    "WP01": {
+      "actor": "user",
+      "force_count": 0,
+      "lane": "approved",
+      "last_event_id": "01KZNH7R9FPHB5MBQA2HVFSXQZ",
+      "last_transition_at": "2026-08-10T09:49:36.431914+00:00"
+    },
+    "WP02": {
+      "actor": "user",
+      "force_count": 1,
+      "lane": "approved",
+      "last_event_id": "01KZNKFT9S6SB1WKQGWT0P601F",
+      "last_transition_at": "2026-08-10T10:28:57.785842+00:00"
+    },
+    "WP03": {
+      "actor": "user",
+      "force_count": 1,
+      "lane": "approved",
+      "last_event_id": "01KZNR48Y96JTNZBPKNHMY6KHE",
+      "last_transition_at": "2026-08-10T11:50:02.441740+00:00"
+    },
+    "WP04": {
+      "actor": "user",
+      "force_count": 2,
+      "lane": "approved",
+      "last_event_id": "01KZPD1V73VGVNWBRZY9WP8HNF",
+      "last_transition_at": "2026-08-10T17:55:42.947594+00:00"
+    },
+    "WP05": {
+      "actor": "user",
+      "force_count": 2,
+      "lane": "approved",
+      "last_event_id": "01KZP98PSFGDA9Y9G9YYBZXYWB",
+      "last_transition_at": "2026-08-10T16:49:33.487649+00:00"
+    },
+    "WP06": {
+      "actor": "user",
+      "force_count": 2,
+      "lane": "approved",
+      "last_event_id": "01KZPSA52PP9JMF6WW69QMFNDG",
+      "last_transition_at": "2026-08-10T21:29:58.102993+00:00"
+    }
+  }
 }

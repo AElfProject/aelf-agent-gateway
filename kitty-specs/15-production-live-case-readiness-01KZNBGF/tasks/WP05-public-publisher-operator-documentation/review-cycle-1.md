@@ -1,3 +1,14 @@
+---
+affected_files: []
+cycle_number: 1
+mission_slug: 15-production-live-case-readiness-01KZNBGF
+reproduction_command:
+reviewed_at: '2026-08-10T15:30:13Z'
+reviewer_agent: unknown
+verdict: rejected
+wp_id: WP05
+---
+
 # WP05 Review Cycle 1
 
 Verdict: **Changes requested**

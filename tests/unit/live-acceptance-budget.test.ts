@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  EXTERNAL_PREREQUISITE_CODES,
   LIVE_CASE_CATALOG,
   LiveAcceptanceError,
   approveTokenBudget,
   confirmNormalReservation,
   createNormalBudget,
   createUnapprovedTokenBudget,
+  livePrerequisiteNextAction,
   normalBudgetSnapshot,
   confirmTokenReservation,
   recordTokenQuoteObservation,
@@ -41,6 +43,18 @@ describe("live acceptance case catalog", () => {
     expect(LIVE_CASE_CATALOG.filter(({ classification }) => classification === "WRITE")).toSatisfy(
       (descriptors: typeof LIVE_CASE_CATALOG) => descriptors.every(({ scenarioCapRaw }) => scenarioCapRaw !== undefined)
     );
+  });
+
+  it("keeps every external prerequisite closed and mapped to bounded public action text", () => {
+    expect(EXTERNAL_PREREQUISITE_CODES).toContain("OWNED_COLLECTION");
+    expect(EXTERNAL_PREREQUISITE_CODES).toContain("MAINCHAIN_FUNDING");
+    expect(EXTERNAL_PREREQUISITE_CODES).toContain("TOKEN_CREATE_SYNC");
+    for (const code of EXTERNAL_PREREQUISITE_CODES) {
+      const nextAction = livePrerequisiteNextAction(code);
+      expect(nextAction.length).toBeGreaterThan(10);
+      expect(nextAction.length).toBeLessThanOrEqual(500);
+      expect(nextAction).not.toMatch(/(?:\/Users\/|\/home\/|file:\/\/|https?:\/\/|0x[0-9a-f]{40})/iu);
+    }
   });
 });
 

@@ -26,7 +26,7 @@
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Restore the required bounded public read endpoint before retrying."
+      "prerequisite": "Provide one fresh exact tDVV swap route with the reviewed contracts, bounded liquidity, balance, and exact allowance before retrying."
     },
     {
       "caseId": "DAO-01",
@@ -42,7 +42,7 @@
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Restore the required bounded public read endpoint before retrying."
+      "prerequisite": "Provide one exact active reviewed DAO proposal and current voter authority before retrying."
     },
     {
       "caseId": "NFT-01",
@@ -50,7 +50,7 @@
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Restore the required bounded public read endpoint before retrying."
+      "prerequisite": "Provide one unused uppercase disposable NFT symbol and current creator authority before retrying."
     },
     {
       "caseId": "NFT-02",
@@ -58,7 +58,7 @@
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Restore the required bounded public read endpoint before retrying."
+      "prerequisite": "Provide one currently owned reviewed NFT collection and item with current creator authority before retrying."
     },
     {
       "caseId": "NFT-03",
@@ -66,7 +66,7 @@
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Restore the required bounded public read endpoint before retrying."
+      "prerequisite": "Provide one currently owned reviewed NFT item, the exact reviewed market, and bounded listing terms before retrying."
     },
     {
       "caseId": "NFT-04",
@@ -74,7 +74,7 @@
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Restore the required bounded public read endpoint before retrying."
+      "prerequisite": "Provide one exact active reviewed NFT listing with current buyer funding and the bounded payment allowance before retrying."
     },
     {
       "caseId": "NFT-05",
@@ -82,7 +82,7 @@
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
-      "prerequisite": "Restore the required bounded public read endpoint before retrying."
+      "prerequisite": "Provide one currently owned reviewed NFT item and one reviewed disposable recipient before retrying."
     },
     {
       "caseId": "TOKEN-01",
@@ -105,7 +105,7 @@
       "chainId": "AELF",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。",
-      "prerequisite": "Provide a separate current AELF MainChain funding snapshot before retrying."
+      "prerequisite": "Provide current AELF MainChain funding and a separate current run-bound Token cap approval; do not prepare before both are confirmed."
     },
     {
       "caseId": "TOKEN-03",
@@ -113,7 +113,7 @@
       "chainId": "AELF",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。",
-      "prerequisite": "Confirm the exact SEED purchase or tDVV create and sync prerequisite before retrying."
+      "prerequisite": "Confirm the exact purchased SEED, current creator authority, reviewed Token configuration, and exact contracts; do not prepare before all are confirmed."
     },
     {
       "caseId": "TOKEN-04",
@@ -121,7 +121,7 @@
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。",
-      "prerequisite": "Confirm the exact SEED purchase or tDVV create and sync prerequisite before retrying."
+      "prerequisite": "Confirm the exact Token create/sync state on tDVV, current issue authority, reviewed recipient, and bounded issue amount before retrying."
     }
   ]
 }

@@ -13,7 +13,8 @@ const pinnedVersions = {
 const bundleContracts = [
   {
     file: "awaken-agent-kit.mjs",
-    exports: ["getAwakenLiquidityPositions", "getAwakenPair", "getAwakenSwapQuote"]
+    exports: ["getAwakenLiquidityPositions", "getAwakenPair", "getAwakenSwapQuote"],
+    runtimeExports: ["getAwakenPair", "getAwakenSwapQuote"]
   },
   {
     file: "tomorrowdao-agent-skills.mjs",
@@ -22,7 +23,8 @@ const bundleContracts = [
       "getTomorrowDaoNetworkProposal",
       "listTomorrowDaoNetworkProposals",
       "listTomorrowDaoProposalDiscussions"
-    ]
+    ],
+    runtimeExports: ["listTomorrowDaoNetworkProposals", "getTomorrowDaoNetworkProposal"]
   },
   {
     file: "eforest-agent-skills.mjs",
@@ -31,9 +33,11 @@ const bundleContracts = [
       "getForestSchema",
       "getReadonlyForestNetworkConfig",
       "validateForestSchema"
-    ]
+    ],
+    runtimeExports: ["getEforestTokenSeedQuote"]
   }
 ] as const;
+const nodeRequireCompatibilityMarker = "__aelfGatewayCreateRequire";
 
 const forbiddenRuntimeSymbols = [
   "executeSwap",
@@ -108,6 +112,37 @@ describe("curated domain provider bundle boundary", () => {
       for (const forbiddenSymbol of forbiddenRuntimeSymbols) {
         expect(bundleSource, `${contract.file} contains ${forbiddenSymbol}`).not.toContain(forbiddenSymbol);
       }
+      expect(bundleSource.includes(nodeRequireCompatibilityMarker)).toBe(
+        contract.file === "awaken-agent-kit.mjs"
+      );
+    }
+
+    expect(readFileSync(resolve("dist/provider-skills/aelf-node-skill.cjs"), "utf8"))
+      .not.toContain(nodeRequireCompatibilityMarker);
+  }, 20_000);
+
+  it("executes every export claimed by the Mission 15 runtime smoke", () => {
+    execFileSync(process.execPath, ["scripts/build-provider-skills.mjs"], {
+      cwd: process.cwd(),
+      stdio: "pipe"
+    });
+    execFileSync(process.execPath, ["node_modules/typescript/bin/tsc", "-p", "tsconfig.json"], {
+      cwd: process.cwd(),
+      stdio: "pipe"
+    });
+    const summary = JSON.parse(execFileSync(process.execPath, ["scripts/provider-sdk-smoke.mjs"], {
+      cwd: process.cwd(),
+      encoding: "utf8"
+    })) as { exports: string[] };
+    const closedRuntimeExports = bundleContracts.flatMap((contract) => [...contract.runtimeExports]);
+
+    expect(summary.exports).toEqual(closedRuntimeExports);
+    expect(new Set(summary.exports).size).toBe(summary.exports.length);
+    for (const exportName of summary.exports) {
+      const exportOwners = bundleContracts.filter((contract) =>
+        contract.exports.some((candidate) => candidate === exportName)
+      );
+      expect(exportOwners).toHaveLength(1);
     }
   }, 20_000);
 });

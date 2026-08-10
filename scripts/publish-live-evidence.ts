@@ -1,6 +1,6 @@
 import { constants as fsConstants } from "node:fs";
-import { lstat, open, rename, rm } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { lstat, open, realpath, rename, rm } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
@@ -8,7 +8,8 @@ import {
   assertPublicArtifactText,
   assertPublicEvidenceBoundary,
   sanitizeLiveEvidence,
-  type PublicLiveEvidence
+  type PublicLiveEvidence,
+  type PublicVerifiedTokenRead
 } from "../src/domain/live-acceptance.js";
 import {
   LiveLedgerError,
@@ -47,6 +48,8 @@ export interface PublishLiveEvidenceResult {
   readonly jsonBytes: number;
   readonly markdownBytes: number;
 }
+
+export const LIVE_EVIDENCE_HELP = "Usage: pnpm live:evidence:publish --ledger <ledger-path> --json-output <json-path> --markdown-output <markdown-path>";
 
 export type ArtifactPairRenamePhase =
   | "BACKUP_JSON"
@@ -120,8 +123,8 @@ export function renderEvidenceMarkdown(evidence: PublicLiveEvidence): string {
     "- BLOCKED_EXTERNAL / 外部阻塞：a required endpoint, asset, authority, balance, fixture, liquidity, stable quote, or current Token approval is unavailable. / 缺少必要的外部前置条件。",
     "- NOT_RUN / 未执行：no live-chain success is claimed. Automated, dry-run, mock, and provider submission results are not PASS. / 不声称 live-chain 成功；自动化、dry-run、mock 与 provider submitted 均不属于 PASS。",
     "",
-    "| Case | Revision | UTC | Chain | Bounded value / quantity | Status | Transaction reference | Observation / 观察 | Prerequisite / 前置条件 |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    "| Case | Revision | UTC | Chain | Bounded value / quantity | Status | Effect count | Transaction reference | Verified read | Observation / 观察 | Prerequisite / 前置条件 |",
+    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ...evidence.cases.map((entry) => [
       entry.caseId,
       evidence.revision,
@@ -129,7 +132,9 @@ export function renderEvidenceMarkdown(evidence: PublicLiveEvidence): string {
       entry.chainId,
       entry.boundedValue ?? "—",
       entry.status,
+      entry.effectCount?.toString() ?? "—",
       entry.transactionReference ?? "—",
+      renderVerifiedRead(entry.verifiedRead),
       entry.observation,
       entry.prerequisite ?? "—"
     ].map(escapeMarkdown).join(" | ")).map((row) => `| ${row} |`),
@@ -140,12 +145,21 @@ export function renderEvidenceMarkdown(evidence: PublicLiveEvidence): string {
   return rendered;
 }
 
+function renderVerifiedRead(read: PublicVerifiedTokenRead | undefined): string {
+  return read === undefined
+    ? "—"
+    : `${read.kind}: ${read.symbol} ${read.status} at ${read.priceAmount} ${read.priceSymbol}`;
+}
+
 export async function publishLiveEvidence(
   options: PublishLiveEvidenceOptions
 ): Promise<PublishLiveEvidenceResult> {
   const ledgerPath = resolve(options.ledgerPath);
-  const jsonOutputPath = resolve(options.jsonOutputPath);
-  const markdownOutputPath = resolve(options.markdownOutputPath);
+  const repositoryRoot = await canonicalRepositoryRoot(options.repositoryRoot);
+  const [jsonOutputPath, markdownOutputPath] = await Promise.all([
+    canonicalPublicOutput(repositoryRoot, options.jsonOutputPath),
+    canonicalPublicOutput(repositoryRoot, options.markdownOutputPath)
+  ]);
   if (
     jsonOutputPath === markdownOutputPath ||
     ledgerPath === jsonOutputPath ||
@@ -158,7 +172,7 @@ export async function publishLiveEvidence(
   }
   const ledger = await createPrivateLedgerRepository({
     ledgerPath,
-    repositoryRoot: resolve(options.repositoryRoot)
+    repositoryRoot
   }).load();
   const evidence = sanitizeLiveEvidence(ledger);
   const json = renderEvidenceJson(evidence);
@@ -173,6 +187,44 @@ export async function publishLiveEvidence(
   };
 }
 
+async function canonicalRepositoryRoot(path: string): Promise<string> {
+  try {
+    return await realpath(resolve(path));
+  } catch {
+    throw new PublicEvidencePublishError(
+      "LIVE_EVIDENCE_OUTPUT_INVALID",
+      "Repository root must be an available canonical directory"
+    );
+  }
+}
+
+async function canonicalPublicOutput(repositoryRoot: string, path: string): Promise<string> {
+  const resolvedPath = resolve(path);
+  let canonicalParent: string;
+  try {
+    canonicalParent = await realpath(dirname(resolvedPath));
+  } catch {
+    throw new PublicEvidencePublishError(
+      "LIVE_EVIDENCE_OUTPUT_INVALID",
+      "Public evidence output parent is unavailable"
+    );
+  }
+  const canonicalTarget = join(canonicalParent, basename(resolvedPath));
+  const relativeTarget = relative(repositoryRoot, canonicalTarget);
+  if (
+    relativeTarget === "" ||
+    relativeTarget === ".." ||
+    relativeTarget.startsWith(`..${sep}`) ||
+    isAbsolute(relativeTarget)
+  ) {
+    throw new PublicEvidencePublishError(
+      "LIVE_EVIDENCE_OUTPUT_INVALID",
+      "Public evidence outputs must remain inside the repository root"
+    );
+  }
+  return canonicalTarget;
+}
+
 export async function runPublishLiveEvidenceCli(
   args: readonly string[],
   io: {
@@ -182,6 +234,10 @@ export async function runPublishLiveEvidenceCli(
   }
 ): Promise<0 | 1> {
   try {
+    if (args.length === 1 && args[0] === "--help") {
+      io.stdout(LIVE_EVIDENCE_HELP);
+      return 0;
+    }
     const parsed = parsePublishLiveEvidenceArgs(args);
     const result = await publishLiveEvidence({ ...parsed, repositoryRoot: io.repositoryRoot });
     io.stdout(`live-evidence: published revision=${result.revision} cases=${result.caseCount}`);
