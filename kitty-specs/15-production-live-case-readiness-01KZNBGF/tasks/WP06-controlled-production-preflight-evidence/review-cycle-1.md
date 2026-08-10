@@ -1,8 +1,8 @@
 ---
 affected_files:
-  - docs/live-transaction-acceptance-report.md
-  - docs/live-transaction-evidence.json
-  - docs/live-transaction-evidence.md
+  - path: docs/live-transaction-acceptance-report.md
+  - path: docs/live-transaction-evidence.json
+  - path: docs/live-transaction-evidence.md
 cycle_number: 1
 mission_slug: 15-production-live-case-readiness-01KZNBGF
 reproduction_command: pnpm live:evidence:publish --help

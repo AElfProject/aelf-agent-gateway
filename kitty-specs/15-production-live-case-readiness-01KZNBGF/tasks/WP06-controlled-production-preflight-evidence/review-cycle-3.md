@@ -1,12 +1,12 @@
 ---
 affected_files:
-  - docs/live-transaction-acceptance-report.md
-  - docs/live-transaction-evidence.json
-  - docs/live-transaction-evidence.md
-  - scripts/publish-live-evidence.ts
-  - src/domain/live-acceptance.ts
-  - tests/security/live-evidence-boundary.test.ts
-  - tests/unit/live-evidence-sanitizer.test.ts
+  - path: docs/live-transaction-acceptance-report.md
+  - path: docs/live-transaction-evidence.json
+  - path: docs/live-transaction-evidence.md
+  - path: scripts/publish-live-evidence.ts
+  - path: src/domain/live-acceptance.ts
+  - path: tests/security/live-evidence-boundary.test.ts
+  - path: tests/unit/live-evidence-sanitizer.test.ts
 cycle_number: 3
 mission_slug: 15-production-live-case-readiness-01KZNBGF
 reproduction_command: pnpm test
