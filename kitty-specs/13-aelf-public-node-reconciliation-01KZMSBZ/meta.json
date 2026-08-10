@@ -1,6 +1,8 @@
 {
+  "accept_commit": "514acbec0f3a7cd1f73fdb9f8b40586ffea122b7",
   "acceptance_history": [
     {
+      "accept_commit": "514acbec0f3a7cd1f73fdb9f8b40586ffea122b7",
       "acceptance_mode": "pr",
       "accepted_at": "2026-08-10T04:42:51.836106+00:00",
       "accepted_by": "richardhuang",
