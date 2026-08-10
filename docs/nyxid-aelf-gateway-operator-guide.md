@@ -1232,6 +1232,6 @@ After every success, block, stop, signal, or failure:
 3. Restore and verify `GATEWAY_APPROVAL_PROVIDER=nyxid`; restart only in read-only posture.
 4. Run `pnpm doctor:domain-providers`, `pnpm doctor:nyxid-approval`, `pnpm verify:catalog`, `pnpm test:contract`, and `pnpm test:security`.
 5. Confirm the final write-disabled state from observed runtime configuration, not merely from a stopped process.
-6. Publish only through `pnpm live:evidence:publish -- --ledger <PRIVATE_LEDGER_ABSOLUTE_PATH> --json-output docs/output/live-transaction-acceptance.json --markdown-output docs/output/live-transaction-acceptance.md`, then manually compare both allowlisted projections before release.
+6. Publish only through `pnpm live:evidence:publish -- --ledger <PRIVATE_LEDGER_ABSOLUTE_PATH> --json-output docs/live-transaction-evidence.json --markdown-output docs/live-transaction-evidence.md`, then manually compare both allowlisted projections before release.
 
 任何退出路径都必须验证 final write-disabled state、全部 domain flag=false 与 NyxID default restored。Unresolved `UNKNOWN` 保持 quarantine；不得猜测成功、替换 intent 或重复已确认 effect。

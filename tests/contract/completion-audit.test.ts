@@ -101,9 +101,9 @@ describe("Mission 12 public documentation completion audit", () => {
     for (const readme of [english, chinese]) {
       expect(readme).toContain("### NyxID Exact Catalog (72)");
       expect(readme).toContain("docs/live-transaction-acceptance.md");
-      expect(readme).toContain("docs/output/live-transaction-acceptance.json");
-      expect(readme).toContain("docs/output/live-transaction-acceptance.md");
     }
+    expect(chinese).toContain("docs/output/live-transaction-acceptance.json");
+    expect(chinese).toContain("docs/output/live-transaction-acceptance.md");
 
     for (const destination of [
       "../../README.md",
@@ -258,13 +258,13 @@ describe("Mission 12 public documentation completion audit", () => {
     }))).toThrow(/confirmed effect/iu);
   });
 
-  it("resolves every local Markdown target with only the two exact WP08 outputs allowlisted", async () => {
+  it("resolves every local Markdown target with only the exact historical WP08 and current WP06 outputs allowlisted", async () => {
     const documents = await readPublishedMarkdownDocuments();
     const audit = await auditLocalMarkdownTargets(documents);
 
     expect(audit.links.length).toBeGreaterThan(0);
     expect(audit.disallowedMissing).toEqual([]);
-    expect(new Set(audit.plannedTargets)).toEqual(plannedWp08EvidenceTargets);
+    expect(new Set(audit.plannedTargets)).toEqual(plannedEvidenceTargets);
 
     const mutated = documents.map((document) => document.path.endsWith("README.md")
       ? {
@@ -283,6 +283,28 @@ describe("Mission 12 public documentation completion audit", () => {
 });
 
 describe("Mission 15 production live-case documentation contract", () => {
+  it("publishes current instructions only to the exact WP06 evidence pair", async () => {
+    const [readme, runbook, operatorGuide] = await Promise.all([
+      readFile(resolve("README.md"), "utf8"),
+      readFile(resolve("docs/live-transaction-acceptance.md"), "utf8"),
+      readFile(resolve("docs/nyxid-aelf-gateway-operator-guide.md"), "utf8")
+    ]);
+    const currentSections = [
+      readme.split("## Mission 15 production live-case readiness")[1]?.split("## Approval and Token Lifecycle")[0],
+      readme.split("## Documentation")[1],
+      runbook.split("## 14. Publication destinations / 发布目标")[1],
+      operatorGuide.split("## 16. Mission 15 Production Live-Case Procedure / Mission 15 生产 Case 流程")[1]
+    ];
+
+    for (const section of currentSections) {
+      expect(section).toBeDefined();
+      expect(section).toContain("docs/live-transaction-evidence.json");
+      expect(section).toContain("docs/live-transaction-evidence.md");
+      expect(section).not.toContain("docs/output/live-transaction-acceptance.json");
+      expect(section).not.toContain("docs/output/live-transaction-acceptance.md");
+    }
+  });
+
   it("locks the exact typed gate matrix and next action for all fourteen cases", async () => {
     const runbook = await readFile(resolve("docs/live-transaction-acceptance.md"), "utf8");
     const caseRows = runbook.split("\n").filter((line) => /^\| (?:CORE|AWAKEN|DAO|NFT|TOKEN)-\d{2} \|/u.test(line));
@@ -365,9 +387,11 @@ const publishedMarkdownPaths = [
   "docs/workflow-interaction-guide.md",
   "docs/output/README.md"
 ] as const;
-const plannedWp08EvidenceTargets = new Set([
+const plannedEvidenceTargets = new Set([
   resolve("docs/output/live-transaction-acceptance.json"),
-  resolve("docs/output/live-transaction-acceptance.md")
+  resolve("docs/output/live-transaction-acceptance.md"),
+  resolve("docs/live-transaction-evidence.json"),
+  resolve("docs/live-transaction-evidence.md")
 ]);
 
 interface MarkdownDocument {
@@ -486,7 +510,7 @@ async function auditLocalMarkdownTargets(documents: readonly MarkdownDocument[])
 }> {
   const links = documents.flatMap(collectLocalMarkdownLinks);
   const plannedTargets = [...new Set(
-    links.map(({ targetPath }) => targetPath).filter((targetPath) => plannedWp08EvidenceTargets.has(targetPath))
+    links.map(({ targetPath }) => targetPath).filter((targetPath) => plannedEvidenceTargets.has(targetPath))
   )].sort();
   const missing = await Promise.all(links.map(async ({ targetPath }) => {
     try {
@@ -498,7 +522,7 @@ async function auditLocalMarkdownTargets(documents: readonly MarkdownDocument[])
   }));
   const disallowedMissing = [...new Set(
     missing.filter((targetPath): targetPath is string =>
-      targetPath !== undefined && !plannedWp08EvidenceTargets.has(targetPath))
+      targetPath !== undefined && !plannedEvidenceTargets.has(targetPath))
   )].sort();
   return { links, plannedTargets, disallowedMissing };
 }

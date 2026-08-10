@@ -135,6 +135,10 @@ describe("Mission 15 README production readiness summary", () => {
     expect(readme).toContain("TOKEN-01 verifiedRead is zero-effect evidence");
     expect(readme).toContain("docs/live-transaction-acceptance.md");
     expect(readme).toContain("docs/nyxid-aelf-gateway-operator-guide.md");
+    expect(readme).toContain("docs/live-transaction-evidence.json");
+    expect(readme).toContain("docs/live-transaction-evidence.md");
+    expect(readme).not.toContain("docs/output/live-transaction-acceptance.json");
+    expect(readme).not.toContain("docs/output/live-transaction-acceptance.md");
     expect(readme).not.toMatch(/Mission 15[^\n]*(?:all cases passed|live writes passed)/iu);
   });
 });

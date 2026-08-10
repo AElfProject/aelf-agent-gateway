@@ -21,6 +21,30 @@ import {
 
 const roots: string[] = [];
 
+interface PublicEvidenceProjection {
+  readonly revision: string;
+  readonly cases: readonly PublicEvidenceProjectionRow[];
+}
+
+interface PublicEvidenceProjectionRow {
+  readonly caseId: string;
+  readonly executedAt: string;
+  readonly chainId: string;
+  readonly boundedValue?: string;
+  readonly status: string;
+  readonly effectCount?: number;
+  readonly transactionReference?: string;
+  readonly verifiedRead?: {
+    readonly kind: string;
+    readonly symbol: string;
+    readonly status: string;
+    readonly priceAmount: string;
+    readonly priceSymbol: string;
+  };
+  readonly observation: string;
+  readonly prerequisite?: string;
+}
+
 afterEach(async () => {
   await Promise.all(roots.splice(0).map(async (root) => rm(root, { recursive: true, force: true })));
 });
@@ -47,16 +71,13 @@ describe("live evidence public/private boundary", () => {
   });
 
   it("publishes deterministic JSON and Markdown without copying the private ledger", async () => {
-    const root = await temporaryRoot();
-    const ledgerPath = join(root, "private-ledger.json");
-    const jsonPath = join(root, "public-evidence.json");
-    const markdownPath = join(root, "public-evidence.md");
-    const repository = createPrivateLedgerRepository({ ledgerPath, repositoryRoot: process.cwd() });
+    const { repositoryRoot, ledgerPath, jsonPath, markdownPath } = await publicationFixture();
+    const repository = createPrivateLedgerRepository({ ledgerPath, repositoryRoot });
     await repository.create(privateLedger());
 
     const first = await publishLiveEvidence({
       ledgerPath,
-      repositoryRoot: process.cwd(),
+      repositoryRoot,
       jsonOutputPath: jsonPath,
       markdownOutputPath: markdownPath
     });
@@ -65,7 +86,7 @@ describe("live evidence public/private boundary", () => {
     const privateJson = await readFile(ledgerPath, "utf8");
     const second = await publishLiveEvidence({
       ledgerPath,
-      repositoryRoot: process.cwd(),
+      repositoryRoot,
       jsonOutputPath: jsonPath,
       markdownOutputPath: markdownPath
     });
@@ -88,7 +109,7 @@ describe("live evidence public/private boundary", () => {
       "--json-output", jsonPath,
       "--markdown-output", markdownPath
     ], {
-      repositoryRoot: process.cwd(),
+      repositoryRoot,
       stdout: (message) => stdout.push(message),
       stderr: (message) => stderr.push(message)
     })).toBe(0);
@@ -97,34 +118,53 @@ describe("live evidence public/private boundary", () => {
   });
 
   it("publishes the complete ordered readiness matrix with JSON and Markdown semantic parity", async () => {
-    const root = await temporaryRoot();
-    const ledgerPath = join(root, "private-ledger.json");
-    const jsonPath = join(root, "public-evidence.json");
-    const markdownPath = join(root, "public-evidence.md");
-    await createPrivateLedgerRepository({ ledgerPath, repositoryRoot: process.cwd() }).create(curatedLedger());
+    const { repositoryRoot, ledgerPath, jsonPath, markdownPath } = await publicationFixture();
+    await createPrivateLedgerRepository({ ledgerPath, repositoryRoot }).create(curatedLedger());
 
     await publishLiveEvidence({
       ledgerPath,
-      repositoryRoot: process.cwd(),
+      repositoryRoot,
       jsonOutputPath: jsonPath,
       markdownOutputPath: markdownPath
     });
 
-    const publicEvidence = JSON.parse(await readFile(jsonPath, "utf8")) as {
-      readonly cases: readonly Record<string, unknown>[];
-    };
+    const publicEvidence = JSON.parse(await readFile(jsonPath, "utf8")) as PublicEvidenceProjection;
     const markdown = await readFile(markdownPath, "utf8");
-    const markdownRows = markdown
-      .split("\n")
-      .filter((line) => /^\| (?:CORE|AWAKEN|DAO|NFT|TOKEN)-\d{2} \|/u.test(line));
+    const markdownRows = parseMarkdownEvidenceRows(markdown);
 
+    expect(markdownRows).toHaveLength(14);
     expect(publicEvidence.cases.map(({ caseId }) => caseId)).toEqual(
       LIVE_CASE_CATALOG.map(({ caseId }) => caseId)
     );
-    expect(markdownRows.map((row) => row.split(" | ")[0]?.slice(2))).toEqual(
+    expect(markdownRows.map(([caseId]) => caseId)).toEqual(
       LIVE_CASE_CATALOG.map(({ caseId }) => caseId)
     );
-    expect(markdown).toContain("| Effect count | Transaction reference | Verified read |");
+    expect(parseMarkdownTableRow(markdown.split("\n").find((line) => line.startsWith("| Case |"))!)).toEqual([
+      "Case",
+      "Revision",
+      "UTC",
+      "Chain",
+      "Bounded value / quantity",
+      "Status",
+      "Effect count",
+      "Transaction reference",
+      "Verified read",
+      "Observation / 观察",
+      "Prerequisite / 前置条件"
+    ]);
+    expect(markdownRows).toEqual(publicEvidence.cases.map((row) => [
+      row.caseId,
+      publicEvidence.revision,
+      row.executedAt,
+      row.chainId,
+      row.boundedValue ?? "—",
+      row.status,
+      row.effectCount?.toString() ?? "—",
+      row.transactionReference ?? "—",
+      renderExpectedVerifiedRead(row.verifiedRead),
+      row.observation,
+      row.prerequisite ?? "—"
+    ]));
 
     const tokenRead = publicEvidence.cases.find(({ caseId }) => caseId === "TOKEN-01");
     expect(tokenRead).toEqual(expect.objectContaining({
@@ -140,9 +180,9 @@ describe("live evidence public/private boundary", () => {
     }));
     expect(tokenRead).not.toHaveProperty("transactionReference");
     expect(tokenRead).not.toHaveProperty("boundedValue");
-    expect(markdownRows.find((row) => row.startsWith("| TOKEN-01 |"))).toContain(
-      "| 0 | — | TOKEN_SEED_QUOTE: TSEED AVAILABLE at 2 ELF |"
-    );
+    expect(markdownRows.find(([caseId]) => caseId === "TOKEN-01")?.slice(6, 9)).toEqual([
+      "0", "—", "TOKEN_SEED_QUOTE: TSEED AVAILABLE at 2 ELF"
+    ]);
 
     const confirmedWrite = publicEvidence.cases.find(({ caseId }) => caseId === "CORE-01");
     expect(confirmedWrite).toEqual(expect.objectContaining({
@@ -151,9 +191,13 @@ describe("live evidence public/private boundary", () => {
       effectCount: 1,
       transactionReference: `https://testnet.aelfscan.io/tx/${"c".repeat(64)}`
     }));
-    expect(markdownRows.find((row) => row.startsWith("| CORE-01 |"))).toContain(
-      `| 0.007 ELF | PASS | 1 | https://testnet.aelfscan.io/tx/${"c".repeat(64)} | — |`
-    );
+    expect(markdownRows.find(([caseId]) => caseId === "CORE-01")?.slice(4, 9)).toEqual([
+      "0.007 ELF",
+      "PASS",
+      "1",
+      `https://testnet.aelfscan.io/tx/${"c".repeat(64)}`,
+      "—"
+    ]);
 
     for (const [caseId, prerequisiteCode] of [
       ["DAO-01", "PROPOSER_AUTHORITY"],
@@ -165,7 +209,7 @@ describe("live evidence public/private boundary", () => {
         status: "BLOCKED_EXTERNAL",
         prerequisite: livePrerequisiteNextAction(prerequisiteCode)
       }));
-      expect(markdownRows.find((entry) => entry.startsWith(`| ${caseId} |`))).toContain(
+      expect(markdownRows.find(([rowCaseId]) => rowCaseId === caseId)?.[10]).toBe(
         livePrerequisiteNextAction(prerequisiteCode)
       );
       expect(row?.prerequisite).not.toMatch(/https?:|(?:wallet|owner|provider)[_-]?id|[1-9A-HJ-NP-Za-km-z]{45,60}/iu);
@@ -181,38 +225,76 @@ describe("live evidence public/private boundary", () => {
   });
 
   it("rejects overlapping and non-regular public targets before replacement", async () => {
-    const root = await temporaryRoot();
-    const ledgerPath = join(root, "private-ledger.json");
-    const directoryTarget = join(root, "directory-target");
-    const symlinkTarget = join(root, "symlink-target.json");
-    const regularTarget = join(root, "regular-target.json");
-    await createPrivateLedgerRepository({ ledgerPath, repositoryRoot: process.cwd() }).create(privateLedger());
+    const { repositoryRoot, ledgerPath, outputRoot } = await publicationFixture();
+    const directoryTarget = join(outputRoot, "directory-target");
+    const symlinkTarget = join(outputRoot, "symlink-target.json");
+    const regularTarget = join(outputRoot, "regular-target.json");
+    await createPrivateLedgerRepository({ ledgerPath, repositoryRoot }).create(privateLedger());
     await mkdir(directoryTarget);
     await writeFile(regularTarget, "old\n", "utf8");
     await symlink(regularTarget, symlinkTarget);
 
     await expect(publishLiveEvidence({
       ledgerPath,
-      repositoryRoot: process.cwd(),
+      repositoryRoot,
       jsonOutputPath: regularTarget,
       markdownOutputPath: regularTarget
     })).rejects.toMatchObject({ code: "LIVE_EVIDENCE_OUTPUT_INVALID" });
     for (const [invalidTarget, suffix] of [[directoryTarget, "dir"], [symlinkTarget, "link"]] as const) {
       await expect(publishLiveEvidence({
         ledgerPath,
-        repositoryRoot: process.cwd(),
+        repositoryRoot,
         jsonOutputPath: invalidTarget,
-        markdownOutputPath: join(root, `other-${suffix}.md`)
+        markdownOutputPath: join(outputRoot, `other-${suffix}.md`)
       })).rejects.toMatchObject({ code: "LIVE_EVIDENCE_OUTPUT_INVALID" });
     }
     expect(await readFile(regularTarget, "utf8")).toBe("old\n");
   });
 
+  it("rejects outside, parent traversal, and symlink-parent escapes without replacing old artifacts", async () => {
+    const { root, repositoryRoot, ledgerPath, jsonPath, markdownPath } = await publicationFixture();
+    await createPrivateLedgerRepository({ ledgerPath, repositoryRoot }).create(privateLedger());
+    await writeFile(jsonPath, "old-json\n", "utf8");
+    await writeFile(markdownPath, "old-markdown\n", "utf8");
+    const outsideJsonPath = join(root, "outside-evidence.json");
+    const outsideMarkdownPath = join(root, "outside-evidence.md");
+    await writeFile(outsideJsonPath, "old-outside-json\n", "utf8");
+    await writeFile(outsideMarkdownPath, "old-outside-markdown\n", "utf8");
+
+    for (const [candidateJson, candidateMarkdown] of [
+      [outsideJsonPath, markdownPath],
+      [`${repositoryRoot}/docs/../../traversal-evidence.json`, markdownPath]
+    ] as const) {
+      await expect(publishLiveEvidence({
+        ledgerPath,
+        repositoryRoot,
+        jsonOutputPath: candidateJson,
+        markdownOutputPath: candidateMarkdown
+      })).rejects.toMatchObject({ code: "LIVE_EVIDENCE_OUTPUT_INVALID" });
+      expect(await readFile(jsonPath, "utf8")).toBe("old-json\n");
+      expect(await readFile(markdownPath, "utf8")).toBe("old-markdown\n");
+      expect(await readFile(outsideJsonPath, "utf8")).toBe("old-outside-json\n");
+    }
+
+    const outsideDirectory = join(root, "outside-directory");
+    const escapeDirectory = join(repositoryRoot, "escape-directory");
+    await mkdir(outsideDirectory);
+    await symlink(outsideDirectory, escapeDirectory);
+    const escapedJsonPath = join(escapeDirectory, "public-evidence.json");
+    await writeFile(escapedJsonPath, "old-escaped-json\n", "utf8");
+    await expect(publishLiveEvidence({
+      ledgerPath,
+      repositoryRoot,
+      jsonOutputPath: escapedJsonPath,
+      markdownOutputPath: markdownPath
+    })).rejects.toMatchObject({ code: "LIVE_EVIDENCE_OUTPUT_INVALID" });
+    expect(await readFile(escapedJsonPath, "utf8")).toBe("old-escaped-json\n");
+    expect(await readFile(markdownPath, "utf8")).toBe("old-markdown\n");
+    expect(await readFile(outsideMarkdownPath, "utf8")).toBe("old-outside-markdown\n");
+  });
+
   it("rejects a permissive ledger and preserves old artifacts on publication failure", async () => {
-    const root = await temporaryRoot();
-    const ledgerPath = join(root, "private-ledger.json");
-    const jsonPath = join(root, "public-evidence.json");
-    const markdownPath = join(root, "public-evidence.md");
+    const { repositoryRoot, ledgerPath, jsonPath, markdownPath } = await publicationFixture();
     await writeFile(ledgerPath, JSON.stringify(privateLedger()), { mode: 0o600 });
     await writeFile(jsonPath, "old-json\n", "utf8");
     await writeFile(markdownPath, "old-markdown\n", "utf8");
@@ -220,7 +302,7 @@ describe("live evidence public/private boundary", () => {
 
     await expect(publishLiveEvidence({
       ledgerPath,
-      repositoryRoot: process.cwd(),
+      repositoryRoot,
       jsonOutputPath: jsonPath,
       markdownOutputPath: markdownPath
     })).rejects.toMatchObject({ code: "LIVE_LEDGER_PERMISSION_INVALID" });
@@ -366,10 +448,7 @@ describe("live evidence public/private boundary", () => {
   });
 
   it("finds zero address, wallet, path, auth, provider, raw-response, or signed-byte sentinels in both formats and diagnostics", async () => {
-    const root = await temporaryRoot();
-    const ledgerPath = join(root, "private-ledger.json");
-    const jsonPath = join(root, "public-evidence.json");
-    const markdownPath = join(root, "public-evidence.md");
+    const { root, repositoryRoot, ledgerPath, jsonPath, markdownPath } = await publicationFixture();
     const sentinel = "wallet-id-private-sentinel";
     const ledger = privateLedger();
     await writeFile(ledgerPath, JSON.stringify({
@@ -384,7 +463,7 @@ describe("live evidence public/private boundary", () => {
       "--json-output", jsonPath,
       "--markdown-output", markdownPath
     ], {
-      repositoryRoot: process.cwd(),
+      repositoryRoot,
       stdout: (message) => stdout.push(message),
       stderr: (message) => stderr.push(message)
     });
@@ -410,10 +489,7 @@ describe("live evidence public/private boundary", () => {
     ] as const;
 
     for (const [field, sentinel] of privateFields) {
-      const root = await temporaryRoot();
-      const ledgerPath = join(root, "private-ledger.json");
-      const jsonPath = join(root, "public-evidence.json");
-      const markdownPath = join(root, "public-evidence.md");
+      const { repositoryRoot, ledgerPath, jsonPath, markdownPath } = await publicationFixture();
       await writeFile(ledgerPath, JSON.stringify({ ...curatedLedger(), [field]: sentinel }), { mode: 0o600 });
       const stdout: string[] = [];
       const stderr: string[] = [];
@@ -423,7 +499,7 @@ describe("live evidence public/private boundary", () => {
         "--json-output", jsonPath,
         "--markdown-output", markdownPath
       ], {
-        repositoryRoot: process.cwd(),
+        repositoryRoot,
         stdout: (message) => stdout.push(message),
         stderr: (message) => stderr.push(message)
       }), field).toBe(1);
@@ -434,17 +510,14 @@ describe("live evidence public/private boundary", () => {
   });
 
   it("does not mutate private case status or write configuration while publishing", async () => {
-    const root = await temporaryRoot();
-    const ledgerPath = join(root, "private-ledger.json");
-    const jsonPath = join(root, "public-evidence.json");
-    const markdownPath = join(root, "public-evidence.md");
-    const repository = createPrivateLedgerRepository({ ledgerPath, repositoryRoot: process.cwd() });
+    const { repositoryRoot, ledgerPath, jsonPath, markdownPath } = await publicationFixture();
+    const repository = createPrivateLedgerRepository({ ledgerPath, repositoryRoot });
     await repository.create(privateLedger());
     const before = await readFile(ledgerPath, "utf8");
 
     await publishLiveEvidence({
       ledgerPath,
-      repositoryRoot: process.cwd(),
+      repositoryRoot,
       jsonOutputPath: jsonPath,
       markdownOutputPath: markdownPath
     });
@@ -573,4 +646,45 @@ async function temporaryRoot(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "aelf-public-evidence-"));
   roots.push(root);
   return root;
+}
+
+async function publicationFixture(): Promise<{
+  readonly root: string;
+  readonly repositoryRoot: string;
+  readonly outputRoot: string;
+  readonly ledgerPath: string;
+  readonly jsonPath: string;
+  readonly markdownPath: string;
+}> {
+  const root = await temporaryRoot();
+  const repositoryRoot = join(root, "repository");
+  const outputRoot = join(repositoryRoot, "docs");
+  await mkdir(outputRoot, { recursive: true });
+  return {
+    root,
+    repositoryRoot,
+    outputRoot,
+    ledgerPath: join(root, "private-ledger.json"),
+    jsonPath: join(outputRoot, "live-transaction-evidence.json"),
+    markdownPath: join(outputRoot, "live-transaction-evidence.md")
+  };
+}
+
+function parseMarkdownEvidenceRows(markdown: string): readonly (readonly string[])[] {
+  return markdown
+    .split("\n")
+    .filter((line) => /^\| (?:CORE|AWAKEN|DAO|NFT|TOKEN)-\d{2} \|/u.test(line))
+    .map(parseMarkdownTableRow);
+}
+
+function parseMarkdownTableRow(row: string): readonly string[] {
+  const cells = row.slice(2, -2).split(" | ");
+  expect(cells).toHaveLength(11);
+  return cells;
+}
+
+function renderExpectedVerifiedRead(read: PublicEvidenceProjectionRow["verifiedRead"]): string {
+  return read === undefined
+    ? "—"
+    : `${read.kind}: ${read.symbol} ${read.status} at ${read.priceAmount} ${read.priceSymbol}`;
 }

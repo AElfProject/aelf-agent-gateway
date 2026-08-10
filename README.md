@@ -56,7 +56,7 @@ Mission 15 defines a narrow controlled exception window, not normal production b
 - `UNKNOWN`, degraded readiness, cap or budget drift, quote/contract drift, unexpected allowance, provider drift, or sanitizer findings close the write window immediately.
 - Closeout restores `GATEWAY_WRITE_MODE=disabled`, all domain write flags to `false`, and `GATEWAY_APPROVAL_PROVIDER=nyxid`, then reruns read-only doctors and preserves durable evidence.
 
-Publication destinations are reserved at [JSON evidence](docs/output/live-transaction-acceptance.json) and [bilingual Markdown evidence](docs/output/live-transaction-acceptance.md). Until the controlled run publishes confirmed public evidence, these links describe destinations rather than live results; no automated result is rewritten as `PASS`.
+Publication destinations are reserved at [JSON evidence](docs/live-transaction-evidence.json) and [bilingual Markdown evidence](docs/live-transaction-evidence.md). Until the controlled run publishes confirmed public evidence, these links describe destinations rather than live results; no automated result is rewritten as `PASS`.
 
 ## Approval and Token Lifecycle
 
@@ -222,8 +222,8 @@ The full release gate may require separately supplied local infrastructure such 
 - [Workflow and Approval Catalog](docs/workflow-approval-catalog.md)
 - [Workflow Interaction Guide](docs/workflow-interaction-guide.md)
 - [Public Output Boundary](docs/output/README.md)
-- [Planned JSON Evidence](docs/output/live-transaction-acceptance.json)
-- [Planned Bilingual Evidence](docs/output/live-transaction-acceptance.md)
+- [Planned JSON Evidence](docs/live-transaction-evidence.json)
+- [Planned Bilingual Evidence](docs/live-transaction-evidence.md)
 - [Historical v0.3.0 Capability Evidence](docs/v0.3.0-agent-capabilities-live-evidence.md)
 - [Historical v0.2.0 Release Evidence](docs/v0.2.0-release-evidence.md)
 - [Security Review](docs/security-review.md)

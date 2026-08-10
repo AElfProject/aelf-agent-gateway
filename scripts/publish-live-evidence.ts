@@ -1,6 +1,6 @@
 import { constants as fsConstants } from "node:fs";
-import { lstat, open, rename, rm } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { lstat, open, realpath, rename, rm } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import {
@@ -153,8 +153,11 @@ export async function publishLiveEvidence(
   options: PublishLiveEvidenceOptions
 ): Promise<PublishLiveEvidenceResult> {
   const ledgerPath = resolve(options.ledgerPath);
-  const jsonOutputPath = resolve(options.jsonOutputPath);
-  const markdownOutputPath = resolve(options.markdownOutputPath);
+  const repositoryRoot = await canonicalRepositoryRoot(options.repositoryRoot);
+  const [jsonOutputPath, markdownOutputPath] = await Promise.all([
+    canonicalPublicOutput(repositoryRoot, options.jsonOutputPath),
+    canonicalPublicOutput(repositoryRoot, options.markdownOutputPath)
+  ]);
   if (
     jsonOutputPath === markdownOutputPath ||
     ledgerPath === jsonOutputPath ||
@@ -167,7 +170,7 @@ export async function publishLiveEvidence(
   }
   const ledger = await createPrivateLedgerRepository({
     ledgerPath,
-    repositoryRoot: resolve(options.repositoryRoot)
+    repositoryRoot
   }).load();
   const evidence = sanitizeLiveEvidence(ledger);
   const json = renderEvidenceJson(evidence);
@@ -180,6 +183,44 @@ export async function publishLiveEvidence(
     jsonBytes: Buffer.byteLength(json, "utf8"),
     markdownBytes: Buffer.byteLength(markdown, "utf8")
   };
+}
+
+async function canonicalRepositoryRoot(path: string): Promise<string> {
+  try {
+    return await realpath(resolve(path));
+  } catch {
+    throw new PublicEvidencePublishError(
+      "LIVE_EVIDENCE_OUTPUT_INVALID",
+      "Repository root must be an available canonical directory"
+    );
+  }
+}
+
+async function canonicalPublicOutput(repositoryRoot: string, path: string): Promise<string> {
+  const resolvedPath = resolve(path);
+  let canonicalParent: string;
+  try {
+    canonicalParent = await realpath(dirname(resolvedPath));
+  } catch {
+    throw new PublicEvidencePublishError(
+      "LIVE_EVIDENCE_OUTPUT_INVALID",
+      "Public evidence output parent is unavailable"
+    );
+  }
+  const canonicalTarget = join(canonicalParent, basename(resolvedPath));
+  const relativeTarget = relative(repositoryRoot, canonicalTarget);
+  if (
+    relativeTarget === "" ||
+    relativeTarget === ".." ||
+    relativeTarget.startsWith(`..${sep}`) ||
+    isAbsolute(relativeTarget)
+  ) {
+    throw new PublicEvidencePublishError(
+      "LIVE_EVIDENCE_OUTPUT_INVALID",
+      "Public evidence outputs must remain inside the repository root"
+    );
+  }
+  return canonicalTarget;
 }
 
 export async function runPublishLiveEvidenceCli(

@@ -347,9 +347,9 @@ Controlled run 以证明 mandatory closeout state、通过 strict allowlist 发�
 
 ## 14. Publication destinations / 发布目标
 
-The strict sanitizer writes the revision-bound JSON artifact to `docs/output/live-transaction-acceptance.json` and the bilingual Markdown projection to `docs/output/live-transaction-acceptance.md` only after a controlled run supplies a valid private ledger.
+The strict sanitizer writes the revision-bound JSON artifact to `docs/live-transaction-evidence.json` and the bilingual Markdown projection to `docs/live-transaction-evidence.md` only after a controlled run supplies a valid private ledger.
 
-只有 controlled run 提供有效 private ledger 后，strict sanitizer 才把 revision-bound JSON artifact 写入 `docs/output/live-transaction-acceptance.json`，并把双语 Markdown projection 写入 `docs/output/live-transaction-acceptance.md`。
+只有 controlled run 提供有效 private ledger 后，strict sanitizer 才把 revision-bound JSON artifact 写入 `docs/live-transaction-evidence.json`，并把双语 Markdown projection 写入 `docs/live-transaction-evidence.md`。
 
 The absence of those destinations is not permission to synthesize evidence. The navigation index may link them as planned outputs.
 
