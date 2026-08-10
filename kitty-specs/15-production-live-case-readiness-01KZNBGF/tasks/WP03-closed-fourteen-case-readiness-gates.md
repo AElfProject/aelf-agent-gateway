@@ -29,9 +29,9 @@ subtasks:
 - T014
 - T015
 - T016
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
-agent_profile: reviewer-renata
+agent_profile: node-norris
 authoritative_surface: src/domain/
 create_intent:
 - src/domain/live-case-readiness.ts
@@ -46,7 +46,7 @@ owned_files:
 - tests/unit/live-case-readiness-service.test.ts
 - tests/unit/live-acceptance-budget.test.ts
 - tests/unit/live-evidence-sanitizer.test.ts
-role: reviewer
+role: implementer
 tags: []
 shell_pid: "36223"
 ---
@@ -322,3 +322,5 @@ Reject if any case is handled by prefix/domain fallback, provider raw objects re
 - 2026-08-10T10:31:06Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=36223 – Assigned agent via action command
 - 2026-08-10T11:06:57Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=36223 – Ready for review: implementation 683489539735dddcd1f4b842930f6ccbadac0909. Behavioral RED: stable sanitizeLiveEvidence rejected OWNED_ITEM; new-module RED also recorded. GREEN: exact frozen 14-case typed registry, bounded explicit readers, public prerequisite projection, TOKEN-01 allowlist evidence/UNAPPROVED binding, TOKEN-02/03 MainChain barriers, no write-capable surface. Mutation evidence: registry deletion failed module completeness; bypassed Awaken/DAO/NFT/TOKEN identity-freshness guards made 4 negative rows fail; merged NFT prerequisite text failed public projection; all restored. Gates: focused 86/86, full 2037/2037, typecheck/lint/build/docs/dependency/diff pass, contract 61/61, architecture 2/2, security 84/84 plus secret health 2/2, secret scan clean. Authorized out-of-map living-test sync is documented in commit body.
 - 2026-08-10T11:08:27Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T11:18:05Z – user – shell_pid=36223 – Moved to planned
+- 2026-08-10T11:20:21Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Started implementation via action command
