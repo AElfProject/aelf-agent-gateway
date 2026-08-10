@@ -754,7 +754,7 @@ describe("read-only-first one-domain live runner", () => {
     });
   });
 
-  it("records a fresh typed Token quote as a private verified read while publishing no candidate facts", async () => {
+  it("records a fresh typed Token quote while publishing only allowlisted read facts", async () => {
     const runtime = fakeRuntime();
     const ledger = memoryLedger(liveLedger());
     const result = await runLiveAcceptance({
@@ -783,10 +783,18 @@ describe("read-only-first one-domain live runner", () => {
       dispatchState: "CONFIRMED",
       verifiedRead: { observationDigest: "a".repeat(64) }
     });
-    const publicArtifact = JSON.stringify(sanitizeLiveEvidence(saved));
+    const publicEvidence = sanitizeLiveEvidence(saved);
+    const publicArtifact = JSON.stringify(publicEvidence);
+    expect(publicEvidence.cases.find(({ caseId }) => caseId === "TOKEN-01")).toMatchObject({
+      status: "PASS",
+      effectCount: 0,
+      observation: expect.stringContaining("Verified TOKEN_SEED_QUOTE: ABCDE AVAILABLE at 2 ELF; effect count: 0.")
+    });
     expect(publicArtifact).toContain("Budget class: TOKEN");
-    expect(publicArtifact).not.toContain("ABCDE");
     expect(publicArtifact).not.toContain("200000000");
+    expect(publicArtifact).not.toContain("a".repeat(64));
+    expect(publicArtifact).not.toContain("b".repeat(64));
+    expect(publicArtifact).not.toMatch(/quoteId|quoteDigest|contractSetHash|authorization|provider.?payload|raw.?response/iu);
   });
 
   it("accounts approved Token stages against the Token cap without consuming normal budget", async () => {

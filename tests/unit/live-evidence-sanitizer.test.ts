@@ -30,6 +30,39 @@ const timestamp = "2030-01-01T00:00:00.000Z";
 const transactionReference = "c".repeat(64);
 
 describe("strict allowlist live evidence sanitizer", () => {
+  it("projects distinct NFT prerequisites through the stable public evidence entry point", () => {
+    const nftListing = initialLedger().cases.find(({ caseId }) => caseId === "NFT-03")!;
+    const blocked = {
+      ...nftListing,
+      status: "BLOCKED_EXTERNAL",
+      dispatchState: "NOT_STARTED",
+      observationCode: "BLOCKED_BY_PREREQUISITE",
+      prerequisiteCode: "OWNED_ITEM"
+    } as unknown as PrivateLiveCase;
+
+    const ownedItemRow = sanitizeLiveEvidence(replaceCase(initialLedger(), "NFT-03", blocked)).cases.find(
+      ({ caseId }) => caseId === "NFT-03"
+    );
+    expect(ownedItemRow).toMatchObject({
+      status: "BLOCKED_EXTERNAL",
+      prerequisite: "Provide one currently owned reviewed NFT item before retrying."
+    });
+
+    const nftTransfer = initialLedger().cases.find(({ caseId }) => caseId === "NFT-05")!;
+    const recipientRow = sanitizeLiveEvidence(replaceCase(initialLedger(), "NFT-05", {
+      ...nftTransfer,
+      status: "BLOCKED_EXTERNAL",
+      dispatchState: "NOT_STARTED",
+      observationCode: "BLOCKED_BY_PREREQUISITE",
+      prerequisiteCode: "RECIPIENT"
+    })).cases.find(({ caseId }) => caseId === "NFT-05");
+    expect(recipientRow).toMatchObject({
+      status: "BLOCKED_EXTERNAL",
+      prerequisite: "Provide one reviewed disposable recipient before retrying."
+    });
+    expect(recipientRow?.prerequisite).not.toBe(ownedItemRow?.prerequisite);
+  });
+
   it("mirrors the shipped closed JSON schema root, row, status, and chain sets exactly", async () => {
     const schema = JSON.parse(
       await readFile(join(process.cwd(), "contracts/live-evidence.schema.json"), "utf8")
@@ -433,18 +466,38 @@ describe("strict allowlist live evidence sanitizer", () => {
   });
 
   it("covers truthful read PASS, failed NOT_RUN, quantity bounds, and rejects inconsistent projections", () => {
+    const initial = initialLedger();
+    const tokenBudget = recordTokenQuoteObservation(createUnapprovedTokenBudget(initial.runId), {
+      runId: initial.runId,
+      quoteDigest: "d".repeat(64),
+      contractSetHash: "b".repeat(64),
+      chainId: "AELF",
+      quoteStatus: "AVAILABLE",
+      quoteSymbol: "NYXQA",
+      quoteObservedAt: timestamp,
+      quoteExpiresAt: "2030-01-01T00:05:00.000Z",
+      priceRaw: "200000000",
+      feeEstimateRaw: "0",
+      reserveRaw: "0",
+      prerequisiteCount: 0,
+      symbol: "ELF",
+      decimals: 8
+    });
     const tokenRead = {
-      ...initialLedger().cases.find(({ caseId }) => caseId === "TOKEN-01")!,
+      ...initial.cases.find(({ caseId }) => caseId === "TOKEN-01")!,
       status: "PASS" as const,
       dispatchState: "CONFIRMED" as const,
       observationCode: "READ_ONLY_CONFIRMED" as const,
       verifiedRead: verifiedRead()
     };
-    expect(sanitizeLiveEvidence(replaceCase(initialLedger(), "TOKEN-01", tokenRead)).cases.find(({ caseId }) => caseId === "TOKEN-01")).toMatchObject({
+    const tokenLedger = replaceCase({ ...initial, tokenBudget }, "TOKEN-01", tokenRead);
+    expect(sanitizeLiveEvidence(tokenLedger).cases.find(({ caseId }) => caseId === "TOKEN-01")).toMatchObject({
       status: "PASS",
-      observation: "Read-only result verified. / 已验证只读结果。 Budget class: TOKEN. / 预算类别：TOKEN。"
+      effectCount: 0,
+      observation: expect.stringContaining("Verified TOKEN_SEED_QUOTE: NYXQA AVAILABLE at 2 ELF; effect count: 0.")
     });
-    expect(() => sanitizeLiveEvidence(replaceCase(initialLedger(), "TOKEN-01", {
+    expect(JSON.stringify(sanitizeLiveEvidence(tokenLedger))).not.toMatch(/authorization|quoteId|contractSetHash|provider/iu);
+    expect(() => sanitizeLiveEvidence(replaceCase({ ...initial, tokenBudget }, "TOKEN-01", {
       ...tokenRead,
       dispatchState: "NOT_STARTED"
     }))).toThrow(/verified read/iu);
