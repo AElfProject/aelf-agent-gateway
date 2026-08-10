@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "mission_slug": "16-truthful-live-blocker-classification-01KZPVDB",
+  "mission_id": "01KZPVDBJWQ1W7N5EKZYC4YX2F",
+  "mission_branch": "kitty/mission-16-truthful-live-blocker-classification-01KZPVDB",
+  "target_branch": "codex/14-aelf-reconciliation-review-closure",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "src/domain/live-case-readiness.ts",
+        "src/services/live-case-readiness-service.ts",
+        "tests/unit/live-case-readiness-service.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "README.md",
+        "docs/completion-audit.md",
+        "docs/live-transaction-acceptance-report.md",
+        "docs/live-transaction-acceptance.md",
+        "docs/live-transaction-evidence.json",
+        "docs/live-transaction-evidence.md",
+        "docs/security-review.md",
+        "docs/v0.3.0-agent-capabilities-live-checklist.md",
+        "scripts/live-acceptance.ts",
+        "scripts/publish-live-evidence.ts",
+        "src/domain/live-acceptance.ts",
+        "tests/contract/completion-audit.test.ts",
+        "tests/contract/live-read-evidence-contract.test.ts",
+        "tests/ops/live-acceptance-production-composition.test.ts",
+        "tests/ops/live-acceptance-runner.test.ts",
+        "tests/security/live-evidence-boundary.test.ts",
+        "tests/security/production-readiness-boundary.test.ts",
+        "tests/unit/live-evidence-sanitizer.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "legacy-cleanup",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    }
+  ],
+  "computed_at": "2026-08-10T22:25:08.268994+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}
