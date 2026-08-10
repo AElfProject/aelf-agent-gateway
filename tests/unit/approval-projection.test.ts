@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { GovernedApprovalOperation, PersistedApprovalContext } from "../../src/domain/approval-provider.js";
+import type { PersistedApprovalContext as ExistingPersistedApprovalContext } from "../../src/domain/approval-provider.js";
 import {
   approvalProjectors,
   createApprovalAuthorizationHash,
@@ -9,11 +9,15 @@ import {
   governedApprovalOperations,
   normalizeApprovalSummary,
   projectionLimits,
-  toolNameByGovernedOperation
+  toolNameByGovernedOperation,
+  type GovernedApprovalOperation
 } from "../../src/domain/approval-projection.js";
 
 const digest = "a".repeat(64);
 const payloadDigest = "b".repeat(64);
+type PersistedApprovalContext = Omit<ExistingPersistedApprovalContext, "operation"> & {
+  readonly operation: GovernedApprovalOperation;
+};
 const evidenceByOperation: Record<GovernedApprovalOperation, Record<string, unknown>> = {
   TRANSFER: { from: "ELF_FROM_AELF", to: "ELF_TO_AELF", symbol: "ELF", humanAmount: "1.25", estimatedFee: "0.01 ELF" },
   CONTRACT_WRITE: { from: "ELF_FROM_AELF", contract: "ELF_CONTRACT_AELF", method: "SetValue", paramsHash: digest },
@@ -30,7 +34,12 @@ const evidenceByOperation: Record<GovernedApprovalOperation, Record<string, unkn
   NFT_LIST: { symbol: "ITEM-1", quantity: "1", price: "1", paymentSymbol: "ELF", seller: "ELF_SELLER_AELF", contract: "ELF_MARKET_AELF", expiry: "2030-01-01T00:00:00.000Z" },
   NFT_BUY_APPROVE: { symbol: "ELF", amount: "1", allowanceTarget: "ELF_MARKET_AELF", expiry: "2030-01-01T00:00:00.000Z" },
   NFT_BUY: { symbol: "ITEM-1", quantity: "1", price: "1", paymentSymbol: "ELF", seller: "ELF_SELLER_AELF", recipient: "ELF_BUYER_AELF", contract: "ELF_MARKET_AELF", expiry: "2030-01-01T00:00:00.000Z" },
-  NFT_TRANSFER: { symbol: "ITEM-1", quantity: "1", recipient: "ELF_TO_AELF", fee: "0.01 ELF", expiry: "2030-01-01T00:00:00.000Z" }
+  NFT_TRANSFER: { symbol: "ITEM-1", quantity: "1", recipient: "ELF_TO_AELF", fee: "0.01 ELF", expiry: "2030-01-01T00:00:00.000Z" },
+  TOKEN_SEED_PAYMENT_APPROVE: { symbol: "ELF", amount: "2", maxPayment: "2", spender: "ELF_SYMBOL_REGISTER_AELF", tokenContract: "ELF_MULTI_TOKEN_AELF", quoteId: "e".repeat(64), quoteExpiresAt: "2030-01-01T00:05:00.000Z", contractSetHash: "d".repeat(64) },
+  TOKEN_SEED_PURCHASE: { symbol: "AGENT", priceSymbol: "ELF", paymentAmount: "2", maxPayment: "2", issueTo: "ELF_ISSUE_TO_AELF", quoteId: "e".repeat(64), quoteExpiresAt: "2030-01-01T00:05:00.000Z", contractSetHash: "d".repeat(64), paymentApprovalPrepareId: "prep_token_seed_payment_approve" },
+  TOKEN_SEED_APPROVE: { seedSymbol: "SEED-321", amount: "1", maxSeedAmount: "1", spender: "ELF_TOKEN_ADAPTER_AELF", tokenContract: "ELF_MULTI_TOKEN_AELF", purchasePrepareId: "prep_token_seed_purchase", contractSetHash: "d".repeat(64) },
+  TOKEN_CREATE: { symbol: "AGENT", tokenName: "Agent Token", seedSymbol: "SEED-321", totalSupply: "1000000000000000000", decimals: 8, owner: "ELF_OWNER_AELF", issuer: "ELF_PROXY_ISSUER_AELF", issueChain: "tDVV", purchasePrepareId: "prep_token_seed_purchase", contractSetHash: "d".repeat(64) },
+  TOKEN_ISSUE: { symbol: "AGENT", amount: "500000000000000000", maxIssueAmount: "500000000000000000", recipient: "ELF_RECIPIENT_tDVV", proxyIssuer: "ELF_PROXY_ISSUER_tDVV", issueChain: "tDVV", createPrepareId: "prep_token_create", contractSetHash: "d".repeat(64) }
 };
 
 function contextFor(operation: GovernedApprovalOperation): PersistedApprovalContext {
@@ -38,7 +47,7 @@ function contextFor(operation: GovernedApprovalOperation): PersistedApprovalCont
     ownerNyxUserId: "nyx_owner",
     approvalId: "approval_001",
     operation,
-    chainId: "AELF",
+    chainId: operation === "TOKEN_ISSUE" ? "tDVV" : "AELF",
     riskLevel: "HIGH",
     expiresAt: "2030-01-01T00:00:00.000Z",
     payloadHash: payloadDigest,
@@ -64,7 +73,7 @@ describe("approval projection registry", () => {
   });
 
   it("has explicit projectors and tool names for every governed operation", () => {
-    expect(governedApprovalOperations).toHaveLength(16);
+    expect(governedApprovalOperations).toHaveLength(21);
     expect(Object.keys(approvalProjectors)).toEqual(governedApprovalOperations);
     for (const operation of governedApprovalOperations) {
       const delivery = createApprovalDeliveryProjection(contextFor(operation));

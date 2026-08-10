@@ -155,6 +155,120 @@ describe("approval provider contract", () => {
     }
   });
 
+  it("projects every Token effect into one bounded immutable human-review request", () => {
+    const tokenCases = [
+      {
+        operation: "TOKEN_SEED_PAYMENT_APPROVE",
+        chainId: "AELF",
+        toolName: "aelf.token.seed.payment.approve",
+        evidence: {
+          symbol: "ELF",
+          amount: "2",
+          maxPayment: "2",
+          spender: "ELF_SYMBOL_REGISTER_AELF",
+          tokenContract: "ELF_MULTI_TOKEN_AELF",
+          quoteId: "c".repeat(64),
+          quoteExpiresAt: "2030-01-01T00:05:00.000Z",
+          contractSetHash: "d".repeat(64)
+        }
+      },
+      {
+        operation: "TOKEN_SEED_PURCHASE",
+        chainId: "AELF",
+        toolName: "aelf.token.seed.purchase",
+        evidence: {
+          symbol: "AGENT",
+          priceSymbol: "ELF",
+          paymentAmount: "2",
+          maxPayment: "2",
+          issueTo: "ELF_ISSUE_TO_AELF",
+          quoteId: "c".repeat(64),
+          quoteExpiresAt: "2030-01-01T00:05:00.000Z",
+          contractSetHash: "d".repeat(64),
+          paymentApprovalPrepareId: "prep_token_seed_payment_approve"
+        }
+      },
+      {
+        operation: "TOKEN_SEED_APPROVE",
+        chainId: "AELF",
+        toolName: "aelf.token.seed.approve",
+        evidence: {
+          seedSymbol: "SEED-321",
+          amount: "1",
+          maxSeedAmount: "1",
+          spender: "ELF_TOKEN_ADAPTER_AELF",
+          tokenContract: "ELF_MULTI_TOKEN_AELF",
+          purchasePrepareId: "prep_token_seed_purchase",
+          contractSetHash: "d".repeat(64)
+        }
+      },
+      {
+        operation: "TOKEN_CREATE",
+        chainId: "AELF",
+        toolName: "aelf.token.create",
+        evidence: {
+          symbol: "AGENT",
+          tokenName: "Agent Token",
+          seedSymbol: "SEED-321",
+          totalSupply: "1000000000000000000",
+          decimals: 8,
+          owner: "ELF_OWNER_AELF",
+          issuer: "ELF_PROXY_ISSUER_AELF",
+          issueChain: "tDVV",
+          purchasePrepareId: "prep_token_seed_purchase",
+          contractSetHash: "d".repeat(64)
+        }
+      },
+      {
+        operation: "TOKEN_ISSUE",
+        chainId: "tDVV",
+        toolName: "aelf.token.issue",
+        evidence: {
+          symbol: "AGENT",
+          amount: "500000000000000000",
+          maxIssueAmount: "500000000000000000",
+          recipient: "ELF_RECIPIENT_tDVV",
+          proxyIssuer: "ELF_PROXY_ISSUER_tDVV",
+          issueChain: "tDVV",
+          createPrepareId: "prep_token_create",
+          contractSetHash: "d".repeat(64)
+        }
+      }
+    ] as const;
+
+    for (const item of tokenCases) {
+      const unsigned = {
+        ...unsignedTxIntentContext,
+        operation: item.operation,
+        chainId: item.chainId,
+        approvalId: `approval_${item.operation.toLowerCase()}`,
+        subject: {
+          ...unsignedTxIntentContext.subject,
+          subjectId: `prepare_${item.operation.toLowerCase()}`,
+          prepareId: `prepare_${item.operation.toLowerCase()}`
+        },
+        projectionEvidence: item.evidence
+      } as unknown as PersistedApprovalContext;
+      const context = {
+        ...unsigned,
+        subject: {
+          ...unsigned.subject,
+          authorizationHash: createApprovalAuthorizationHash(unsigned)
+        }
+      } as PersistedApprovalContext;
+      const delivery = createApprovalDeliveryProjection(context);
+      const projection = JSON.parse(delivery.arguments) as { operation: string; details: unknown };
+
+      expect(delivery).toMatchObject({
+        toolName: item.toolName,
+        toolCallId: context.subject.subjectId,
+        isDestructive: true,
+        approvalMode: "per_request"
+      });
+      expect(projection).toMatchObject({ operation: item.operation, details: item.evidence });
+    }
+  });
+
   it("keeps the exact governed-write and agent catalog inventories", () => {
     expect(governedApprovalOperations).toEqual(txDispatchOperations);
     expect(Object.keys(approvalProjectors)).toEqual(txDispatchOperations);
