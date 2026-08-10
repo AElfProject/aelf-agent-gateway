@@ -13,6 +13,7 @@
   "accepted_at": "2026-08-10T07:03:06.415333+00:00",
   "accepted_by": "richardhuang",
   "accepted_from_commit": "4cf56eb855810b99e33e1b0ed9dec4b83f9fb26c",
+  "baseline_merge_commit": "7b63a1df6c53ade59f0218f5e8406ff3732f37e2",
   "coordination_branch": "kitty/mission-14-aelf-reconciliation-review-closure-01KZN0T7",
   "created_at": "2026-08-10T05:02:35.565962+00:00",
   "flattened": false,
