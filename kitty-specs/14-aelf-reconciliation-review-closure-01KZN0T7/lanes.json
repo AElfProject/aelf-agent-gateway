@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "mission_slug": "14-aelf-reconciliation-review-closure-01KZN0T7",
+  "mission_id": "01KZN0T71DEDBAKQ07TT8RJBZS",
+  "mission_branch": "kitty/mission-14-aelf-reconciliation-review-closure-01KZN0T7",
+  "target_branch": "codex/14-aelf-reconciliation-review-closure",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "src/adapters/aelf-node-adapter.ts",
+        "src/domain/transaction-effect.ts",
+        "tests/integration/public-transaction-effect-route.test.ts",
+        "tests/unit/aelf-node-adapter.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "legacy-cleanup",
+        "workspace"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    }
+  ],
+  "computed_at": "2026-08-10T05:19:48.625448+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}

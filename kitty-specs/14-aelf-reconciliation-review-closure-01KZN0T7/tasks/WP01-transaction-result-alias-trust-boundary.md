@@ -15,7 +15,7 @@ requirement_refs:
 tracker_refs: []
 planning_base_branch: codex/14-aelf-reconciliation-review-closure
 merge_target_branch: codex/14-aelf-reconciliation-review-closure
-branch_strategy: Planning artifacts live on codex/14-aelf-reconciliation-review-closure. Spec Kitty allocates the computed runtime lane; approved changes merge back to codex/14-aelf-reconciliation-review-closure only.
+branch_strategy: Planning artifacts for this mission were generated on codex/14-aelf-reconciliation-review-closure. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into codex/14-aelf-reconciliation-review-closure unless the human explicitly redirects the landing branch.
 subtasks:
 - T001
 - T002
