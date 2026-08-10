@@ -28,9 +28,9 @@ subtasks:
 - T020
 - T021
 - T022
-agent: codex
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: scripts/
 create_intent: []
 execution_mode: code_change
@@ -42,8 +42,9 @@ owned_files:
 - tests/ops/live-acceptance-runner.test.ts
 - tests/integration/runtime-composition.test.ts
 - tests/security/production-readiness-boundary.test.ts
-role: implementer
+role: reviewer
 tags: []
+shell_pid: "36223"
 ---
 
 # WP04: Production composition and no-Mobile LOCAL approval
@@ -287,3 +288,7 @@ pnpm secret:scan
 ## Reviewer Guidance
 
 Reject if tests replace the app/approval service, the CLI writes approval rows directly, acknowledgement is optional, Mobile is contacted, send accepts more than prepareId, the final gate is absent, unknown/pending triggers a replacement, TOKEN-02/03 can prepare, or rollback is not attempted on every fault. Independently run at least one approval-bypass and rollback deletion test and inspect production config after closure.
+
+## Activity Log
+
+- 2026-08-10T11:52:52Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
