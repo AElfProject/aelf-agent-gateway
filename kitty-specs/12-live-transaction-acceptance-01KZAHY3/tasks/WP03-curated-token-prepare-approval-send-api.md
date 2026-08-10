@@ -27,7 +27,7 @@ subtasks:
 - T016
 - T017
 - T018
-agent: codex
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/
@@ -35,22 +35,34 @@ create_intent:
 - src/schemas/token-lifecycle.ts
 - src/routes/token-lifecycle.ts
 - src/services/token-lifecycle-service.ts
+- src/adapters/token-budget-authorization-adapter.ts
+- src/config/token-budget-authorization.ts
 - tests/contract/token-lifecycle-openapi.test.ts
 - tests/integration/token-lifecycle-prepare-send.test.ts
+- tests/integration/token-dispatch-exactly-once.test.ts
+- tests/provider-contract/token-chain-prerequisite-provider.test.ts
+- tests/unit/token-budget-authorization-adapter.test.ts
 execution_mode: code_change
 model: ''
 owned_files:
 - src/schemas/token-lifecycle.ts
 - src/routes/token-lifecycle.ts
 - src/services/token-lifecycle-service.ts
+- src/adapters/domain-chain-read-adapter.ts
+- src/adapters/token-budget-authorization-adapter.ts
+- src/config/env.ts
+- src/config/token-budget-authorization.ts
 - src/domain/nyxid-catalog-contract.ts
-- src/app.ts
+- tests/contract/approval-provider-contract.test.ts
 - tests/contract/token-lifecycle-openapi.test.ts
 - tests/contract/nyxid-catalog.test.ts
 - tests/integration/token-lifecycle-prepare-send.test.ts
-- tests/integration/runtime-composition.test.ts
+- tests/integration/token-dispatch-exactly-once.test.ts
+- tests/provider-contract/token-chain-prerequisite-provider.test.ts
+- tests/unit/token-budget-authorization-adapter.test.ts
 role: implementer
 tags: []
+shell_pid: "82955"
 ---
 
 # Work Package Prompt: WP03 – Curated Token Prepare Approval and Send API
@@ -84,6 +96,10 @@ The quote is read-only and is not a reservation. Purchase preparation binds the 
 Chain boundaries are fixed by the mission: SEED purchase and the explicitly reviewed Token creation prerequisites may use `AELF`; initial issue for this acceptance targets `tDVV`. Do not widen these routes into arbitrary-chain DApp writes. The configured provider/contract registry remains authoritative and must be consumed through WP02's typed adapter, never selected with hard-coded provider-name branches.
 
 The acceptance window may use explicit same-owner local approval, but this WP must preserve the existing provider-neutral approval persistence and must not add local auto-approval, Mobile delivery, or fallback from NyxID failures. Approval changes only the human decision channel; it never bypasses owner binding, immutable projection/hash, expiry, prerequisite confirmation, dispatch claim, signed-journal reuse, or reconciliation.
+
+Cycle-1 architecture correction: the production server path, not only injected tests, must support an explicit owner-controlled Token-cap authorization stored outside the repository with exact `0600` permissions. Absence, expiry, quote drift, owner/wallet mismatch, malformed content, insecure permissions, or a cap below complete exposure must fail closed. No default authorization or public cap-administration route is permitted. The production chain reader must resolve the confirmed SEED from the confirmed AELF purchase transaction and the confirmed create/token/proxy state from typed node and contract-view boundaries; test-only resolvers do not satisfy this package.
+
+This package also owns the authoritative write-mode inventory and its completeness test for the six Token mutation routes. Remove any Token-only second hook from `app.ts`; prepare and send must use the same global write gate, and send must re-check the current domain/provider readiness before dispatch. The exact-catalog approval contract test moves here because WP03 is the package that changes the catalog from 65 to 72 operations. Final doctor and README synchronization remain downstream WP06/WP07 responsibilities.
 
 No private key, mnemonic, keystore, credential, auth token, raw provider request/response, arbitrary contract arguments, unsigned/signed transaction bytes, or worker journal content may enter an agent-facing schema, API response, error, log, audit projection, or Gateway persistence field. Public transaction IDs may appear only in the existing sanitized durable result projection after reconciliation.
 
@@ -160,7 +176,7 @@ Edit only the nine `owned_files` in the frontmatter. Keep routes and `src/app.ts
 
 **Steps**:
 
-1. Add RED integration cases for create and issue preparation, including happy paths and wrong-owner, wrong-chain, wrong-operation, unconfirmed, failed, unknown, stale, and mismatched prerequisite references.
+1. Add a table-driven RED integration matrix through the production repository resolver for purchase -> create and create -> issue, including happy paths plus wrong owner, wallet, workflow, operation kind, `workflowStage`, confirmation status (unconfirmed/failed/unknown), stale evidence, and persisted txId mismatch.
 2. Implement create preparation by loading a confirmed same-owner `TOKEN_SEED_PURCHASE` result through the WP01 repository contract; derive the owned SEED symbol and confirmed evidence rather than trusting caller claims.
 3. Bind create to the purchased symbol, bounded token name, total supply, decimals, issuer, burnability, typed external info, TokenAdapter/Token contracts, target issue chain `tDVV`, and confirmed purchase reference/result.
 4. If SEED allowance is insufficient, prepare exactly one exact `TOKEN_SEED_APPROVE` prerequisite bound to the confirmed SEED, reviewed TokenAdapter spender, same owner, `AELF`, and target create intent. Do not combine approve and create.
@@ -170,6 +186,7 @@ Edit only the nine `owned_files` in the frontmatter. Keep routes and `src/app.ts
 8. Reject caller-selected proxy issuer when the dependency can derive it; reject mismatch rather than accepting a replacement. Never accept arbitrary method/contract/params metadata.
 9. Treat `UNKNOWN` as terminal for automated continuation. Do not create a replacement prepare to guess the outcome, and do not use a later-stage failure to repeat purchase or create.
 10. Assert concurrent retries with the same idempotency evidence converge, while changed material fields conflict instead of mutating the immutable prepared projection.
+11. Rebuild coherent persisted rows for every negative matrix case so failures prove field-specific production authorization rather than only an outer payload-hash mismatch; each case must fail before WP04 claim/sign/submit with deterministic non-retriable prerequisite-integrity errors and zero dispatch effects.
 
 **Files**:
 
@@ -181,6 +198,7 @@ Edit only the nine `owned_files` in the frontmatter. Keep routes and `src/app.ts
 - `pnpm exec vitest run tests/integration/token-lifecycle-prepare-send.test.ts -t "create prepare|issue prepare|prerequisite"`
 - Every create references one confirmed purchase and, when needed, one confirmed exact SEED allowance.
 - Every issue references one confirmed create; wrong-owner, inferred/unknown, or mutable prerequisite evidence fails closed with zero dispatch.
+- The production resolver proves wrong owner, wallet, workflow, kind, stage, status, and txId mismatches for both purchase -> create and create -> issue, with zero claim/sign/submit calls.
 
 ### Subtask T016: Send by reference through one-effect exactly-once dispatch
 
@@ -190,13 +208,13 @@ Edit only the nine `owned_files` in the frontmatter. Keep routes and `src/app.ts
 
 1. Add RED send cases for purchase, create, and issue covering pending/local approval, approved, denied, expired, wrong owner, wrong operation route, missing prerequisite, duplicate send, concurrent send, in-progress, confirmed, failed, unknown, and crash recovery outcomes.
 2. Implement three narrow service methods that accept identity plus `prepareId` only and verify the expected Token operation before any claim. Never reconstruct a transaction from send input.
-3. Load the immutable owner-scoped intent, persisted approval/provider binding, payload/projection hash, expiry, prerequisite evidence, and current durable dispatch result before invoking WP04.
+3. Load the immutable owner-scoped intent, persisted approval/provider binding, payload/projection hash, expiry, prerequisite evidence, and current durable dispatch result before invoking WP04. Re-run the T015 production prerequisite resolver at send so post-prepare row drift cannot cross the claim/signer boundary.
 4. Require a persisted same-owner human approval of the exact immutable projection and separately approved Token cap for SEED purchase. Explicit local mode is allowed for the controlled run; no route may auto-decide or silently fall back from NyxID.
 5. Call only the WP04 typed one-effect dispatch port. One purchase, create, issue, or allowance intent maps to one reviewed contract method, one signing attempt/journal identity, and one broadcastable byte sequence.
 6. Forbid provider high-level lifecycle helpers, transaction arrays, batch/manifest sends, raw provider dispatcher calls, generic contract methods/args, and implicit allowance effects in a target send.
 7. Preserve atomic claim and signed-journal reuse: duplicate/concurrent sends return the same durable result or `SEND_IN_PROGRESS`; retries after a crash reuse the same signed bytes inside the isolated encrypted journal rather than signing a second transaction.
 8. Reconcile through the existing public-node result path. Provider success without public confirmation is not `CONFIRMED`; `UNKNOWN` halts automated continuation and cannot trigger a replacement intent.
-9. Assert all negative cases produce zero claim/sign/submit/broadcast calls as appropriate, and all repeated positive sends produce exactly one on-chain effect.
+9. Assert all negative cases, including post-prepare owner/wallet/workflow/kind/stage/status/txId prerequisite drift, produce zero claim/sign/submit/broadcast calls, and all repeated positive sends produce exactly one on-chain effect.
 10. Assert sanitized results include only durable public fields such as `prepareId`, status, chain, optional public transaction ID/result, and retry timing; no secret, signed bytes, provider payload, raw response, owner identity, or wallet ID is serialized.
 
 **Files**:
@@ -278,6 +296,7 @@ Edit only the nine `owned_files` in the frontmatter. Keep routes and `src/app.ts
 - [ ] No SEED purchase intent can dispatch before same-owner human approval binds the immutable quote, cap, fee/reserve exposure, allowance, recipient, expiry, and contract set.
 - [ ] Exact ELF and SEED allowances are separate intents/effects bound to reviewed spender and amount; target sends never hide an approval transaction.
 - [ ] Create requires a confirmed same-owner purchase and, when applicable, confirmed SEED allowance; issue requires a confirmed same-owner create and targets `tDVV`.
+- [ ] Production prerequisite resolution rejects wrong owner, wallet, workflow, kind, `workflowStage`, confirmation status, and txId for purchase -> create and create -> issue before WP04 claim/sign/submit.
 - [ ] A later-stage failure never repeats a confirmed purchase, allowance, or create; `UNKNOWN` stops automated continuation.
 - [ ] Every purchase, allowance, create, and issue intent maps to at most one signed transaction and one broadcast effect.
 - [ ] All three send schemas and handlers accept only required `prepareId` with no additional properties or mutable transaction fields.
@@ -323,3 +342,22 @@ spec-kitty agent action implement WP03 --agent codex
 ```
 
 Run it from the repository root in the assigned WP workspace. Produce one implementation commit after all validations pass; do not push.
+
+## Activity Log
+
+- 2026-08-06T08:59:59Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Assigned agent via action command
+- 2026-08-06T09:49:05Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Ready for review: commit 0b11a62; 110 focused Token/catalog/runtime tests, typecheck/lint/build/security/provider/catalog and fresh PostgreSQL release gates pass. Full/coverage/docs remain blocked only by ownership-external 65-to-72 catalog and 31-to-37 write-mode fixtures.
+- 2026-08-06T09:51:10Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T10:04:23Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T10:19:32Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T11:20:16Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Cycle 2 closes production Token cap/runtime prerequisite composition, unified 37-route write gating, identity-safe projections, complete idempotency, and real WP04 exactly-once coverage. Focused/static/provider/security/catalog/PostgreSQL gates pass; full/coverage/docs retain only downstream WP06/WP07 stale 65-to-72 fixtures.
+- 2026-08-06T11:21:34Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T11:42:46Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T11:44:55Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T12:30:48Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Cycle 3 ready at 6a851e7: fresh production prerequisite resolution blocks before WP04 claim on absence/error/drift; exact CreateToken/Hash/current-state proofs and real NyxID non-fallback coverage pass. Focused 211, provider 396, static/build/security/catalog and PostgreSQL 35 pass; full retains only the four documented ownership-external stale fixtures.
+- 2026-08-06T12:31:44Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T12:45:16Z – user – shell_pid=82955 – Moved to planned
+- 2026-08-06T12:47:37Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
+- 2026-08-06T13:09:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Cycle 4 ready at 0384685: canonical AELF owner/issuer comparison, official protobuf Address proxy input, real official provider serialization, and production-composed issue prepare/send revalidation with zero dispatch on owner/address/hash/method/input/drift failures. Focused 221, provider 398, static/build/security/catalog/dependency and fresh PostgreSQL 35 pass; full/coverage retain only four ownership-external stale 65-to-72 fixtures.
+- 2026-08-06T13:10:29Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T13:23:26Z – user – shell_pid=82955 – Review passed: cycle 4 independently verifies canonical base/suffixed AELF owner comparison, official 32-byte Address proxy serialization, production-composed issue prepare/send proxy reads, zero claim/sign/submit on invalid evidence or drift, fresh resolver and NyxID non-fallback regressions, prompt gates, and deletion sensitivity

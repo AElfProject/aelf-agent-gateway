@@ -30,7 +30,6 @@ create_intent:
 execution_mode: code_change
 model: ''
 owned_files:
-- src/adapters/eforest-adapter.ts
 - src/adapters/eforest-runtime-sdk.ts
 - src/config/domain-providers.ts
 - src/config/provider-endpoints.ts
@@ -329,7 +328,7 @@ Turn the untrusted provider result into the exact Gateway-owned Token Seed Quote
 1. Add a dedicated `getTokenSeedQuote` operation to `EforestAdapter`.
    - Use the WP01 Token quote type/value object when available.
    - Keep the method separate from NFT `getPriceQuote`; do not overload one operation with incompatible semantics.
-   - Validate input against `^[A-Z][A-Z0-9]{5,15}$` before provider I/O.
+   - Validate input against the provider-verified `^[A-Z]{1,10}$` contract before provider I/O.
 2. Normalize the provider response defensively.
    - Require a record and exact requested symbol.
    - Normalize provider status according to the reviewed `0/1/2/unknown` mapping.
@@ -515,3 +514,4 @@ Reject the WP if the implementation widens provider capability for convenience, 
 - 2026-08-06T07:05:35Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Started implementation via action command
 - 2026-08-06T07:12:15Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=82955 – Cycle 2 ready: aligned eForest FT symbols to ^[A-Z]{1,10}$ with 1/10-letter positive and pre-SDK digit/11-letter negative tests; focused provider/config/security gates pass. Global typecheck/build remains blocked only by WP04-owned dispatch integration errors.
 - 2026-08-06T07:14:06Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=82955 – Started review via action command
+- 2026-08-06T07:28:01Z – user – shell_pid=82955 – Review passed with artifact override: cycle 2 commit fb26ef0 resolves review-cycle-1 by enforcing the live eForest FT symbol contract ^[A-Z]{1,10}$ before SDK access; deletion testing fails on the pre-fix code, focused provider/config/bundle/security gates pass, no Token cap or write capability was added, and the only remaining global compiler diagnostics are the recorded WP04 dispatch dependency

@@ -10,7 +10,7 @@ paths:
         - in: query
           name: symbol
           required: true
-          schema: { type: string, pattern: '^[A-Z][A-Z0-9]{5,15}$' }
+          schema: { type: string, pattern: '^[A-Z]{1,10}$' }
       responses:
         '200':
           description: Read-only, expiring symbol availability and price quote
