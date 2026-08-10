@@ -32,6 +32,7 @@ import {
   parseReviewedCasePlan,
   projectActiveDomainRuntimeConfig,
   runLiveAcceptance,
+  runLiveAcceptanceCli,
   type GatewayLiveCompositionDependencies,
   type LiveExecutionCase,
   type ReviewedLiveCasePlan
@@ -569,6 +570,112 @@ describe("production live acceptance composition", () => {
     } finally {
       await session.close();
     }
+  });
+
+  it("runs the exact fourteen-case typed preflight through the path-only production CLI", async () => {
+    const root = await temporaryRoot();
+    const bundle = await bootstrapRepositoryBundle({ sqlite: { filename: join(root, "cli-preflight.sqlite") } });
+    await seedWallet(bundle);
+    const priorCoreCase = coreCase();
+    await bundle.txIntentRepository.create({
+      id: "prior-confirmed-core-01",
+      ownerNyxUserId: owner,
+      walletId,
+      operation: "TRANSFER",
+      chainId: "tDVV",
+      fromAddress,
+      toAddress: destination,
+      symbol: "ELF",
+      humanAmount: "0.008",
+      rawAmount: priorCoreCase.valueRaw,
+      memo: "nyxid:acceptance",
+      payloadHash: priorCoreCase.payloadHash,
+      idempotencyKey: "live-production-core-01",
+      status: "CONFIRMED",
+      riskLevel: "LOW",
+      estimatedFeeJson: JSON.stringify({ symbol: "ELF", rawAmount: priorCoreCase.feeCapRaw }),
+      expiresAt: priorCoreCase.expiresAt,
+      txId,
+      createdAt: now,
+      updatedAt: now
+    });
+    const worker = createDispatchWorker();
+    const dependencies = productionDependencies(bundle, worker);
+    const plan = reviewedCatalogCliPlanSource();
+    expect(parseReviewedCasePlan(plan).cases.map(({ caseId }) => caseId))
+      .toEqual(LIVE_CASE_CATALOG.map(({ caseId }) => caseId));
+    const planPath = join(root, "reviewed-catalog-plan.json");
+    const ledgerPath = join(root, "private-preflight-ledger.json");
+    const requests: Array<{ readonly method: "GET" | "POST"; readonly url: string }> = [];
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    await writeFile(planPath, JSON.stringify(plan), { mode: 0o600 });
+
+    const exitCode = await runLiveAcceptanceCli([
+      "--ledger", ledgerPath,
+      "--case-plan", planPath
+    ], {
+      stdout: (message) => stdout.push(message),
+      stderr: (message) => stderr.push(message)
+    }, createDefaultLiveCliComposition({
+      ...dependencies,
+      loadConfig: () => defaultCatalogRuntimeConfig(),
+      observeGatewayRequest(request) {
+        requests.push(request);
+      },
+      appOptions: {
+        ...dependencies.appOptions,
+        policy: catalogReadPolicy(),
+        contractViewProvider: catalogContractViewProvider(),
+        awakenReadSdk: catalogAwakenSdk(),
+        tomorrowDaoReadSdk: catalogTomorrowDaoSdk(),
+        eforestReadSdk: catalogEforestSdk()
+      }
+    }));
+
+    expect(exitCode, stderr.join("\n")).toBe(0);
+    expect(stderr).toEqual([]);
+    expect(stdout.join("\n")).toContain("mode=PREFLIGHT");
+    const ledger = await createPrivateLedgerRepository({
+      ledgerPath,
+      repositoryRoot: process.cwd()
+    }).load();
+    expect(ledger.mode).toBe("PREFLIGHT");
+    expect(ledger.cases.map(({ caseId }) => caseId)).toEqual(LIVE_CASE_CATALOG.map(({ caseId }) => caseId));
+    expect(ledger.cases.find(({ caseId }) => caseId === "CORE-01")).toMatchObject({
+      status: "BLOCKED_EXTERNAL",
+      dispatchState: "NOT_STARTED",
+      observationCode: "BLOCKED_BY_PREREQUISITE",
+      prerequisiteCode: "ALREADY_CONFIRMED"
+    });
+    expect(ledger.cases.find(({ caseId }) => caseId === "TOKEN-01")).toMatchObject({
+      status: "PASS",
+      dispatchState: "CONFIRMED",
+      observationCode: "READ_ONLY_CONFIRMED"
+    });
+    expect(ledger.tokenBudget).toMatchObject({ status: "UNAPPROVED" });
+    expect(ledger.cases.map(({ caseId, status, prerequisiteCode }) => ({ caseId, status, prerequisiteCode })))
+      .toEqual([
+        { caseId: "CORE-01", status: "BLOCKED_EXTERNAL", prerequisiteCode: "ALREADY_CONFIRMED" },
+        { caseId: "CORE-02", status: "NOT_RUN", prerequisiteCode: undefined },
+        { caseId: "AWAKEN-01", status: "NOT_RUN", prerequisiteCode: undefined },
+        { caseId: "DAO-01", status: "BLOCKED_EXTERNAL", prerequisiteCode: "HARMLESS_CONTRACT" },
+        { caseId: "DAO-02", status: "BLOCKED_EXTERNAL", prerequisiteCode: "ENDPOINT" },
+        { caseId: "NFT-01", status: "BLOCKED_EXTERNAL", prerequisiteCode: "DISPOSABLE_SYMBOL" },
+        { caseId: "NFT-02", status: "NOT_RUN", prerequisiteCode: undefined },
+        { caseId: "NFT-03", status: "NOT_RUN", prerequisiteCode: undefined },
+        { caseId: "NFT-04", status: "BLOCKED_EXTERNAL", prerequisiteCode: "STABLE_QUOTE" },
+        { caseId: "NFT-05", status: "NOT_RUN", prerequisiteCode: undefined },
+        { caseId: "TOKEN-01", status: "PASS", prerequisiteCode: undefined },
+        { caseId: "TOKEN-02", status: "BLOCKED_EXTERNAL", prerequisiteCode: "MAINCHAIN_FUNDING" },
+        { caseId: "TOKEN-03", status: "BLOCKED_EXTERNAL", prerequisiteCode: "TOKEN_CREATE_SYNC" },
+        { caseId: "TOKEN-04", status: "NOT_RUN", prerequisiteCode: undefined }
+      ]);
+    expect(requests.filter(({ method, url }) => method === "POST" &&
+      (/\/(?:prepare|send)$/u.test(url) || url.startsWith("/approvals/")))).toHaveLength(0);
+    expect(requests.some(({ url }) => /(?:^|\/)(?:mobile|nyxid)(?:\/|$)/iu.test(url))).toBe(false);
+    expect(worker.calls.filter((method) => method === "prepareDispatch" || method === "submitDispatch"))
+      .toHaveLength(0);
   });
 
   it("uses the imported buildApp with persistent repositories and proves typed duplicate effects", async () => {
@@ -1240,6 +1347,27 @@ function reviewedCatalogPlan(): ReviewedLiveCasePlan {
   return {
     ...reviewedPlan(),
     cases: LIVE_CASE_CATALOG.map((descriptor, index) => catalogReviewedCase(descriptor, index))
+  };
+}
+
+function reviewedCatalogCliPlanSource(): unknown {
+  const plan = reviewedCatalogPlan();
+  return {
+    ...plan,
+    cases: plan.cases.map((entry) => entry.caseId === "TOKEN-01" ? {
+      caseId: entry.caseId,
+      chainId: entry.chainId,
+      domain: entry.domain,
+      contract: entry.contract,
+      method: entry.method,
+      readInput: entry.readInput,
+      expiresAt: entry.expiresAt,
+      risk: entry.risk,
+      payloadHash: entry.payloadHash
+    } : {
+      ...entry,
+      prepareBody: entry.prepareBody ?? {}
+    })
   };
 }
 
