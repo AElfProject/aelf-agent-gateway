@@ -18,7 +18,7 @@
   "flattened": false,
   "friendly_name": "15. Production Live Case Readiness",
   "mission_id": "01KZNBGFY7R5PX3EN6Z3SVB984",
-  "mission_number": null,
+  "mission_number": 15,
   "mission_slug": "15-production-live-case-readiness-01KZNBGF",
   "mission_type": "software-dev",
   "purpose_context": "The operator needs the fourteen-case live acceptance catalog to distinguish working public dependencies from Gateway composition defects and genuine wallet or asset prerequisites. This mission restores executable typed read paths, composes safe non-Mobile gates, preserves tDVV and bounded-spend constraints, and keeps MainChain Token writes outside scope until separately funded and authorized.",
