@@ -1,7 +1,7 @@
 ---
 affected_files:
-- src/adapters/eforest-adapter.ts
-- tests/ops/domain-provider-doctor.test.ts
+  - path: src/adapters/eforest-adapter.ts
+  - path: tests/ops/domain-provider-doctor.test.ts
 cycle_number: 4
 mission_slug: 12-live-transaction-acceptance-01KZAHY3
 reproduction_command: "pnpm exec vitest run tests/ops/domain-provider-doctor.test.ts --testNamePattern 'changed exact contracts'"
