@@ -5,13 +5,54 @@ import {
   type AelfNodeReadSdk
 } from "../../src/adapters/aelf-node-adapter.js";
 import { ProviderCircuitBreaker } from "../../src/adapters/provider-circuit-breaker.js";
-import { projectDuplicateTransactionOutcome } from "../../src/domain/transaction-effect.js";
+import {
+  AELF_TRANSACTION_RESULT_ALIAS_REGISTRY,
+  projectAelfConfirmedTransactionEffect,
+  projectDuplicateTransactionOutcome
+} from "../../src/domain/transaction-effect.js";
 
 const aelfTxId = "a".repeat(64);
 const tdvvTxId = "b".repeat(64);
 const core01TxId = "70b663f5f650adf103098e27761d4944" + "9202448e237065ecc8bc885b112fe6a1";
+const expectedAelfTransactionResultAliasRegistry = {
+  resultWrapper: ["Data", "data", "Result", "result"],
+  transactionId: ["txId", "transactionId", "TransactionId"],
+  status: ["status", "Status"],
+  blockHeight: ["blockHeight", "BlockHeight", "blockNumber", "BlockNumber"],
+  transaction: ["Transaction", "transaction"],
+  method: ["MethodName", "methodName"],
+  params: ["Params", "params"],
+  logs: ["Logs", "logs"],
+  eventName: ["Name", "name"],
+  indexed: ["Indexed", "indexed"],
+  nonIndexed: ["NonIndexed", "nonIndexed"]
+} as const;
 
 describe("HttpAelfNodeAdapter strict chain routing", () => {
+  it("mirrors the closed AELF transaction-result alias registry byte for byte", () => {
+    const actual = Buffer.from(JSON.stringify(AELF_TRANSACTION_RESULT_ALIAS_REGISTRY), "utf8");
+    const expected = Buffer.from(JSON.stringify(expectedAelfTransactionResultAliasRegistry), "utf8");
+
+    expect(actual).toEqual(expected);
+  });
+
+  it.each(singleAliasCompatibilityCases())(
+    "supports one provider alias member: %s",
+    async (_label, payload) => {
+      await expect(readConfirmedResult(payload)).resolves.toMatchObject({
+        txId: core01TxId,
+        status: "CONFIRMED",
+        blockHeight: 332246938,
+        transactionEffect: {
+          confirmationId: core01TxId,
+          valueRaw: "100000",
+          allowanceRaw: "0",
+          feeRaw: "317500"
+        }
+      });
+    }
+  );
+
   it("reconciles the production-shaped CORE-01 response across JSON params and event fragments", async () => {
     const sdk: AelfNodeReadSdk = {
       getTransactionResult: vi.fn(async () => ({
@@ -60,6 +101,75 @@ describe("HttpAelfNodeAdapter strict chain routing", () => {
         effectCount: 1,
         symbol: "ELF",
         decimals: 8
+      }
+    });
+  });
+
+  it.each(transactionResultAliasAmbiguityCases())(
+    "rejects ambiguous provider aliases: %s",
+    async (_label, payload) => {
+      await expect(readConfirmedResult(payload)).rejects.toMatchObject({
+        name: "AelfNodeProviderUnavailableError",
+        message: "aelf node provider unavailable",
+        details: { cause: "Error" }
+      });
+    }
+  );
+
+  it("rejects a canonical provider transaction id that differs from the query transaction id", async () => {
+    await expect(readConfirmedResult({
+      ...confirmedTransferResult(),
+      TransactionId: "e".repeat(64)
+    })).rejects.toMatchObject({
+      name: "AelfNodeProviderUnavailableError",
+      message: "aelf node provider unavailable",
+      details: { cause: "Error" }
+    });
+  });
+
+  it("rejects ambiguous Params aliases when the projector is called directly", () => {
+    const payload = confirmedTransferResult({
+      transactionAliases: {
+        params: JSON.stringify({ symbol: "ELF", amount: 99999 })
+      }
+    });
+
+    expect(() => projectAelfConfirmedTransactionEffect(core01TxId, payload)).toThrow(
+      "AELF transaction result params is ambiguous"
+    );
+  });
+
+  it("preserves a fully lowercase single-alias transaction result", async () => {
+    const params = JSON.stringify({ symbol: "ELF", amount: 100000 });
+
+    await expect(readConfirmedResult({
+      data: {
+        transactionId: core01TxId,
+        status: "MINED",
+        blockHeight: "332246938",
+        transaction: { methodName: "Transfer", params },
+        logs: [
+          {
+            name: "Transferred",
+            indexed: [protobuf([protobufStringField(3, "ELF")])],
+            nonIndexed: protobuf([protobufVarintField(4, 100000n)])
+          },
+          {
+            name: "TransactionFeeCharged",
+            indexed: [protobuf([protobufStringField(1, "ELF")])],
+            nonIndexed: protobuf([protobufVarintField(2, 317500n)])
+          }
+        ]
+      }
+    })).resolves.toMatchObject({
+      txId: core01TxId,
+      status: "CONFIRMED",
+      blockHeight: 332246938,
+      transactionEffect: {
+        confirmationId: core01TxId,
+        valueRaw: "100000",
+        allowanceRaw: "0",
+        feeRaw: "317500"
       }
     });
   });
@@ -737,6 +847,7 @@ function confirmedTransferResult(options: {
   readonly methodName?: unknown;
   readonly params?: unknown;
   readonly logs?: unknown;
+  readonly transactionAliases?: Readonly<Record<string, unknown>>;
 } = {}): Record<string, unknown> {
   return {
     TransactionId: core01TxId,
@@ -746,10 +857,225 @@ function confirmedTransferResult(options: {
       MethodName: options.methodName ?? "Transfer",
       Params: Object.prototype.hasOwnProperty.call(options, "params")
         ? options.params
-        : JSON.stringify({ symbol: "ELF", amount: 100000 })
+        : JSON.stringify({ symbol: "ELF", amount: 100000 }),
+      ...options.transactionAliases
     },
     Logs: options.logs ?? productionEventLogs()
   };
+}
+
+function transactionResultAliasAmbiguityCases(): readonly (readonly [string, unknown])[] {
+  const sameParams = JSON.stringify({ symbol: "ELF", amount: 100000 });
+  const differentParams = JSON.stringify({ symbol: "ELF", amount: 99999 });
+  const sameLogs = productionEventLogs();
+  const differentLogs = [transferLog(99999n), feeLog(317500n)];
+
+  return [
+    [
+      "result wrapper Data/data with same value",
+      { Data: confirmedTransferResult(), data: confirmedTransferResult() }
+    ],
+    [
+      "result wrapper Result/result with conflicting values",
+      {
+        Result: confirmedTransferResult(),
+        result: { TransactionId: core01TxId, Status: "PENDING" }
+      }
+    ],
+    [
+      "result wrapper Data/Result with same value",
+      { Data: confirmedTransferResult(), Result: confirmedTransferResult() }
+    ],
+    [
+      "nested result wrapper Data/result with conflicting values",
+      {
+        data: {
+          Data: confirmedTransferResult(),
+          result: { TransactionId: core01TxId, Status: "PENDING" }
+        }
+      }
+    ],
+    [
+      "transaction id TransactionId/transactionId with same value",
+      { ...confirmedTransferResult(), transactionId: core01TxId }
+    ],
+    [
+      "transaction id TransactionId/txId with conflicting values",
+      { ...confirmedTransferResult(), txId: "e".repeat(64) }
+    ],
+    [
+      "status Status/status with same value",
+      { ...confirmedTransferResult(), status: "MINED" }
+    ],
+    [
+      "status Status/status with conflicting values",
+      { ...confirmedTransferResult(), status: "PENDING" }
+    ],
+    [
+      "block height BlockNumber/blockHeight with same value",
+      { ...confirmedTransferResult(), blockHeight: "332246938" }
+    ],
+    [
+      "block height BlockNumber/BlockHeight with conflicting values",
+      { ...confirmedTransferResult(), BlockHeight: "1" }
+    ],
+    [
+      "block height BlockNumber/blockNumber with same value",
+      { ...confirmedTransferResult(), blockNumber: "332246938" }
+    ],
+    [
+      "transaction Transaction/transaction with same value",
+      {
+        ...confirmedTransferResult(),
+        transaction: { MethodName: "Transfer", Params: sameParams }
+      }
+    ],
+    [
+      "transaction Transaction/transaction with conflicting values",
+      {
+        ...confirmedTransferResult(),
+        transaction: { MethodName: "Approve", Params: differentParams }
+      }
+    ],
+    [
+      "method MethodName/methodName with same value",
+      confirmedTransferResult({ methodName: "Transfer", transactionAliases: { methodName: "Transfer" } })
+    ],
+    [
+      "method MethodName/methodName with conflicting values",
+      confirmedTransferResult({ methodName: "Transfer", transactionAliases: { methodName: "Approve" } })
+    ],
+    [
+      "params Params/params with same value",
+      confirmedTransferResult({ params: sameParams, transactionAliases: { params: sameParams } })
+    ],
+    [
+      "params Params/params with conflicting values",
+      confirmedTransferResult({ params: sameParams, transactionAliases: { params: differentParams } })
+    ],
+    [
+      "logs Logs/logs with same value",
+      { ...confirmedTransferResult({ logs: sameLogs }), logs: sameLogs }
+    ],
+    [
+      "logs Logs/logs with conflicting values",
+      { ...confirmedTransferResult({ logs: sameLogs }), logs: differentLogs }
+    ],
+    [
+      "event name Name/name with same value",
+      confirmedTransferResult({ logs: withTransferAliases({ name: "Transferred" }) })
+    ],
+    [
+      "event name Name/name with conflicting values",
+      confirmedTransferResult({ logs: withTransferAliases({ name: "Approved" }) })
+    ],
+    [
+      "indexed fragments Indexed/indexed with same value",
+      confirmedTransferResult({
+        logs: withTransferAliases({
+          indexed: [protobuf([protobufStringField(3, "ELF")])]
+        })
+      })
+    ],
+    [
+      "indexed fragments Indexed/indexed with conflicting values",
+      confirmedTransferResult({ logs: withTransferAliases({ indexed: [] }) })
+    ],
+    [
+      "non-indexed fragment NonIndexed/nonIndexed with same value",
+      confirmedTransferResult({
+        logs: withTransferAliases({
+          nonIndexed: protobuf([protobufVarintField(4, 100000n)])
+        })
+      })
+    ],
+    [
+      "non-indexed fragment NonIndexed/nonIndexed with conflicting values",
+      confirmedTransferResult({
+        logs: withTransferAliases({
+          nonIndexed: protobuf([protobufVarintField(4, 99999n)])
+        })
+      })
+    ]
+  ];
+}
+
+function withTransferAliases(aliases: Record<string, unknown>): readonly Record<string, unknown>[] {
+  return [{ ...transferLog(100000n), ...aliases }, feeLog(317500n)];
+}
+
+type SingleAliasCompatibilityCase = readonly [string, Record<string, unknown>];
+
+function singleAliasCompatibilityCases(): readonly SingleAliasCompatibilityCase[] {
+  const cases: SingleAliasCompatibilityCase[] = [];
+  for (const alias of expectedAelfTransactionResultAliasRegistry.resultWrapper) {
+    cases.push([`result wrapper ${alias}`, { [alias]: confirmedTransferResult() }]);
+  }
+  addRootAliasCases(cases, "transaction id", "TransactionId", "transactionId");
+  addRootAliasCases(cases, "status", "Status", "status");
+  addRootAliasCases(cases, "block height", "BlockNumber", "blockHeight");
+  addRootAliasCases(cases, "transaction", "Transaction", "transaction");
+  addTransactionAliasCases(cases, "method", "MethodName", "method");
+  addTransactionAliasCases(cases, "params", "Params", "params");
+  addRootAliasCases(cases, "logs", "Logs", "logs");
+  addLogAliasCases(cases, "event name", "Name", "eventName");
+  addLogAliasCases(cases, "indexed fragments", "Indexed", "indexed");
+  addLogAliasCases(cases, "non-indexed fragment", "NonIndexed", "nonIndexed");
+  return cases;
+}
+
+function addRootAliasCases(
+  cases: SingleAliasCompatibilityCase[],
+  label: string,
+  canonicalAlias: string,
+  registryGroup: keyof typeof expectedAelfTransactionResultAliasRegistry
+): void {
+  for (const alias of expectedAelfTransactionResultAliasRegistry[registryGroup]) {
+    cases.push([
+      `${label} ${alias}`,
+      replaceRecordAlias(confirmedTransferResult(), canonicalAlias, alias)
+    ]);
+  }
+}
+
+function addTransactionAliasCases(
+  cases: SingleAliasCompatibilityCase[],
+  label: string,
+  canonicalAlias: string,
+  registryGroup: "method" | "params"
+): void {
+  for (const alias of expectedAelfTransactionResultAliasRegistry[registryGroup]) {
+    const payload = confirmedTransferResult();
+    payload.Transaction = replaceRecordAlias(
+      payload.Transaction as Record<string, unknown>,
+      canonicalAlias,
+      alias
+    );
+    cases.push([`${label} ${alias}`, payload]);
+  }
+}
+
+function addLogAliasCases(
+  cases: SingleAliasCompatibilityCase[],
+  label: string,
+  canonicalAlias: string,
+  registryGroup: "eventName" | "indexed" | "nonIndexed"
+): void {
+  for (const alias of expectedAelfTransactionResultAliasRegistry[registryGroup]) {
+    const payload = confirmedTransferResult();
+    const logs = payload.Logs as readonly Record<string, unknown>[];
+    payload.Logs = [replaceRecordAlias(logs[0] ?? {}, canonicalAlias, alias), ...logs.slice(1)];
+    cases.push([`${label} ${alias}`, payload]);
+  }
+}
+
+function replaceRecordAlias(
+  record: Record<string, unknown>,
+  canonicalAlias: string,
+  selectedAlias: string
+): Record<string, unknown> {
+  const { [canonicalAlias]: value, ...remaining } = record;
+  return { ...remaining, [selectedAlias]: value };
 }
 
 function productionEventLogs(): readonly Record<string, unknown>[] {

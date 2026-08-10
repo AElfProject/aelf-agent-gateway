@@ -24,7 +24,7 @@ subtasks:
 - T005
 - T006
 - T007
-agent: codex
+agent: "codex:gpt-5:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/domain/
@@ -38,6 +38,7 @@ owned_files:
 - tests/integration/public-transaction-effect-route.test.ts
 role: implementer
 tags: []
+shell_pid: "36223"
 ---
 
 ## ⚡ Do This First: Load Agent Profile
@@ -253,3 +254,14 @@ pnpm secret:scan
 ## Reviewer Guidance
 
 Reject if any alias row lacks a RED/GREEN case, equal duplicates pass, mismatched txId is returned as success, validation happens only in the route, the projector can be called around the guard, public errors expose evidence, or the closure packet lacks exact provenance. Independently run focused tests, at least one deletion check, full/contract/architectural/security gates, and verify the diff is confined to owned files. Mission 13 artifacts remain orchestrator-owned after approval.
+
+## Activity Log
+
+- 2026-08-10T05:25:12Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
+- 2026-08-10T05:52:25Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Ready for review: 92b26b3; focused 98/98; serial full 1916 passed/19 skipped; all required gates passed; Mission 13 closure evidence prepared in handoff
+- 2026-08-10T05:53:07Z – codex:gpt-5:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T06:08:21Z – user – shell_pid=36223 – Moved to planned
+- 2026-08-10T06:11:16Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Started implementation via action command
+- 2026-08-10T06:30:13Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Cycle 2 ready: 0686d99; 11-group byte mirror; all 27 alias members; blockNumber deletion fails 2/127; focused 127/127; serial full 1945 passed/19 skipped; all gates green
+- 2026-08-10T06:30:59Z – codex:gpt-5:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T06:41:08Z – user – shell_pid=36223 – Review passed: cycle 1 alias-registry mirror remediation, 27-member behavior, deletion sensitivity, scope, sanitization, full gates, and Mission 13 evidence verified

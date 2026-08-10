@@ -1,6 +1,32 @@
 const maxRawAmount = 9_223_372_036_854_775_807n;
 const maxEncodedPayloadBytes = 65_536;
 const maxEventFragments = 64;
+export const AELF_TRANSACTION_RESULT_ALIAS_REGISTRY = Object.freeze({
+  resultWrapper: Object.freeze(["Data", "data", "Result", "result"]),
+  transactionId: Object.freeze(["txId", "transactionId", "TransactionId"]),
+  status: Object.freeze(["status", "Status"]),
+  blockHeight: Object.freeze(["blockHeight", "BlockHeight", "blockNumber", "BlockNumber"]),
+  transaction: Object.freeze(["Transaction", "transaction"]),
+  method: Object.freeze(["MethodName", "methodName"]),
+  params: Object.freeze(["Params", "params"]),
+  logs: Object.freeze(["Logs", "logs"]),
+  eventName: Object.freeze(["Name", "name"]),
+  indexed: Object.freeze(["Indexed", "indexed"]),
+  nonIndexed: Object.freeze(["NonIndexed", "nonIndexed"])
+});
+const {
+  resultWrapper: resultWrapperAliases,
+  transactionId: transactionIdAliases,
+  status: statusAliases,
+  blockHeight: blockHeightAliases,
+  transaction: transactionAliases,
+  method: methodAliases,
+  params: paramsAliases,
+  logs: logsAliases,
+  eventName: eventNameAliases,
+  indexed: indexedAliases,
+  nonIndexed: nonIndexedAliases
+} = AELF_TRANSACTION_RESULT_ALIAS_REGISTRY;
 const canonicalJsonAmount = '(?:"(?:0|[1-9][0-9]*)"|(?:0|[1-9][0-9]*))';
 const canonicalJsonTransferParams = new RegExp(
   `^\\{\\s*(?:"symbol"\\s*:\\s*"ELF"\\s*,\\s*"amount"\\s*:\\s*${canonicalJsonAmount}|` +
@@ -34,14 +60,63 @@ export interface DuplicateTransactionOutcome {
   readonly additionalEffectCount: 0;
 }
 
+export function assertAelfTransactionResultEvidence(
+  transactionReference: string,
+  providerPayload: unknown
+): Record<string, unknown> {
+  if (!isCanonicalTransactionReference(transactionReference)) {
+    throw new Error("AELF transaction result identity is invalid");
+  }
+
+  const result = unwrapProviderRecord(providerPayload);
+  const providerTransactionId = observeAlias(
+    result,
+    transactionIdAliases,
+    "transaction identity"
+  );
+  if (
+    providerTransactionId.present &&
+    (
+      typeof providerTransactionId.value !== "string" ||
+      !isCanonicalTransactionReference(providerTransactionId.value) ||
+      providerTransactionId.value !== transactionReference
+    )
+  ) {
+    throw new Error("AELF transaction result identity is invalid");
+  }
+
+  observeAlias(result, statusAliases, "status");
+  observeAlias(result, blockHeightAliases, "block height");
+  const transaction = observeAlias(result, transactionAliases, "transaction");
+  const transactionRecord = optionalRecord(transaction.value);
+  if (transactionRecord !== undefined) {
+    observeAlias(transactionRecord, methodAliases, "method");
+    observeAlias(transactionRecord, paramsAliases, "params");
+  }
+
+  const logs = observeAlias(result, logsAliases, "logs");
+  if (Array.isArray(logs.value)) {
+    if (logs.value.length > maxEventFragments) {
+      throw new Error("AELF transaction result logs are unavailable");
+    }
+    for (const entry of logs.value) {
+      const log = optionalRecord(entry);
+      if (log !== undefined) {
+        observeAlias(log, eventNameAliases, "event name");
+        observeAlias(log, indexedAliases, "indexed fragments");
+        observeAlias(log, nonIndexedAliases, "non-indexed fragment");
+      }
+    }
+  }
+
+  return result;
+}
+
 export function projectAelfConfirmedTransactionEffect(
   transactionReference: string,
   providerPayload: unknown
 ): ConfirmedTransactionEffect {
-  if (!isCanonicalTransactionReference(transactionReference)) {
-    throw new Error("Confirmed transaction reference is invalid");
-  }
-  const result = unwrapProviderRecord(providerPayload);
+  const result = assertAelfTransactionResultEvidence(transactionReference, providerPayload);
   const transaction = optionalVariantRecord(result, "Transaction", "transaction");
   if (transaction === undefined) {
     throw new Error("Confirmed transaction input is unavailable");
@@ -385,11 +460,36 @@ function readProtoVarint(
 function unwrapProviderRecord(value: unknown): Record<string, unknown> {
   let current = requireRecord(value, "transaction result");
   for (let depth = 0; depth < 3; depth += 1) {
-    const nested = optionalRecord(current.Data ?? current.data ?? current.Result ?? current.result);
+    const wrapper = observeAlias(current, resultWrapperAliases, "wrapper");
+    const nested = optionalRecord(wrapper.value);
     if (nested === undefined) break;
     current = nested;
   }
   return current;
+}
+
+interface ObservedAlias {
+  readonly present: boolean;
+  readonly value: unknown;
+}
+
+function observeAlias(
+  record: Record<string, unknown>,
+  aliases: readonly string[],
+  semanticField: string
+): ObservedAlias {
+  let observedValue: unknown;
+  let observedCount = 0;
+  for (const alias of aliases) {
+    if (Object.prototype.hasOwnProperty.call(record, alias)) {
+      observedCount += 1;
+      observedValue = record[alias];
+    }
+  }
+  if (observedCount > 1) {
+    throw new Error(`AELF transaction result ${semanticField} is ambiguous`);
+  }
+  return { present: observedCount === 1, value: observedValue };
 }
 
 function optionalVariantRecord(

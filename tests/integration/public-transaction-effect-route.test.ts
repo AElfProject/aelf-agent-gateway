@@ -4,6 +4,10 @@ import { buildApp } from "../../src/app.js";
 
 const core01TxId = "70b663f5f650adf103098e27761d4944" + "9202448e237065ecc8bc885b112fe6a1";
 const invalidEvidenceTxId = "d".repeat(64);
+const ambiguousParamsTxId = "e".repeat(64);
+const mismatchedQueryTxId = "f".repeat(64);
+const mismatchedProviderTxId = "0".repeat(64);
+const ambiguousStatusTxId = "1".repeat(64);
 const pendingTxId = "b".repeat(64);
 const failedTxId = "c".repeat(64);
 const providerMarker = "provider-internal-marker";
@@ -35,6 +39,33 @@ describe("public transaction-effect route reconciliation", () => {
         transactionId: invalidEvidenceTxId,
         params: JSON.stringify({ symbol: "ELF", amount: 100000, diagnostic: providerMarker })
       }));
+    }
+    if (transactionId === ambiguousParamsTxId) {
+      const payload = confirmedResult({
+        transactionId: ambiguousParamsTxId,
+        params: JSON.stringify({ symbol: "ELF", amount: 100000 })
+      });
+      const transaction = payload.Transaction as Record<string, unknown>;
+      transaction.params = JSON.stringify({ symbol: "ELF", amount: 99999 });
+      payload.providerMarker = providerMarker;
+      return Response.json(payload);
+    }
+    if (transactionId === mismatchedQueryTxId) {
+      const payload = confirmedResult({
+        transactionId: mismatchedProviderTxId,
+        params: JSON.stringify({ symbol: "ELF", amount: 100000 })
+      });
+      payload.providerMarker = providerMarker;
+      return Response.json(payload);
+    }
+    if (transactionId === ambiguousStatusTxId) {
+      const payload = confirmedResult({
+        transactionId: ambiguousStatusTxId,
+        params: JSON.stringify({ symbol: "ELF", amount: 100000 })
+      });
+      payload.status = "PENDING";
+      payload.providerMarker = providerMarker;
+      return Response.json(payload);
     }
     if (transactionId === pendingTxId) {
       return Response.json({ TransactionId: pendingTxId, Status: "PENDING" });
@@ -129,6 +160,63 @@ describe("public transaction-effect route reconciliation", () => {
     expect(serialized).not.toContain("Params");
     expect(serialized).not.toContain("Indexed");
     expect(serialized).not.toContain("stack");
+  });
+
+  it.each([
+    [
+      "simultaneous valid Params and conflicting params",
+      ambiguousParamsTxId,
+      "trace-alias-conflict",
+      ["100000", "99999"]
+    ],
+    [
+      "provider transaction id different from the route txId",
+      mismatchedQueryTxId,
+      "trace-provider-txid-mismatch",
+      [mismatchedProviderTxId]
+    ],
+    [
+      "conflicting status and Status",
+      ambiguousStatusTxId,
+      "trace-ambiguous-status",
+      ["MINED", "PENDING"]
+    ]
+  ] as const)("returns a redacted provider failure for %s", async (_label, txId, traceId, aliasValues) => {
+    const response = await app.inject({
+      method: "GET",
+      url: `/transactions/${txId}?chainId=tDVV`,
+      headers: { ...authHeaders, "x-trace-id": traceId }
+    });
+    const body = response.json();
+    const serialized = JSON.stringify(body);
+
+    expect(response.statusCode).toBe(503);
+    expect(body).toEqual({
+      ok: false,
+      traceId,
+      error: {
+        code: "AELF_NODE_UNAVAILABLE",
+        message: "aelf node provider unavailable",
+        retriable: true
+      }
+    });
+    for (const sensitiveValue of aliasValues) {
+      expect(serialized).not.toContain(sensitiveValue);
+    }
+    for (const sensitiveValue of [
+      "transactionEffect",
+      "rawDetails",
+      "Params",
+      "params",
+      "Indexed",
+      "NonIndexed",
+      providerMarker,
+      "stack",
+      authHeaders["x-nyxid-user-id"],
+      authHeaders["x-nyxid-agent-id"]
+    ]) {
+      expect(serialized).not.toContain(sensitiveValue);
+    }
   });
 
   it("preserves pending and failed status responses without a partial effect", async () => {

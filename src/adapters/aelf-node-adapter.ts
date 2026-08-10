@@ -1,5 +1,6 @@
 import { redactSecrets } from "../domain/secret-redaction.js";
 import {
+  assertAelfTransactionResultEvidence,
   projectAelfConfirmedTransactionEffect,
   type ConfirmedTransactionEffect
 } from "../domain/transaction-effect.js";
@@ -342,7 +343,7 @@ export function createHttpAelfNodeAdapterFromEnv(
 }
 
 function mapTransactionResult(input: AelfTransactionResultInput, payload: unknown): AelfTransactionResult {
-  const record = toProviderRecord(payload);
+  const record = assertAelfTransactionResultEvidence(input.txId, payload);
   const transaction = readRecord(record, "Transaction", "transaction");
   const txId = readString(record, "txId", "transactionId", "TransactionId") ?? input.txId;
   const status = normalizeTransactionResultStatus(readString(record, "status", "Status"));
