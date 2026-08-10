@@ -57,10 +57,10 @@
 
 **Included Subtasks**:
 
-- [ ] T001 Add RED executable Awaken bundle regression (WP01)
-- [ ] T002 Add selective Node ESM createRequire compatibility (WP01)
-- [ ] T003 Exercise every Mission 15 curated read export in runtime smoke (WP01)
-- [ ] T004 Prove read-only bundle contents and provider runtime gates (WP01)
+- [x] T001 Add RED executable Awaken bundle regression (WP01)
+- [x] T002 Add selective Node ESM createRequire compatibility (WP01)
+- [x] T003 Exercise every Mission 15 curated read export in runtime smoke (WP01)
+- [x] T004 Prove read-only bundle contents and provider runtime gates (WP01)
 
 **Implementation Sketch**:
 
@@ -97,12 +97,12 @@
 
 **Included Subtasks**:
 
-- [ ] T005 Add RED production-shaped TomorrowDAO detail/page regressions (WP02)
-- [ ] T006 Normalize nested TomorrowDAO proposal identity and aliases (WP02)
-- [ ] T007 Add RED eForest URL and missing-scope regressions (WP02)
-- [ ] T008 Normalize canonical eForest resource URLs and fixture inputs (WP02)
-- [ ] T009 Prove malformed, oversized, stale, and identity-drift failures (WP02)
-- [ ] T010 Run provider/read-route compatibility gates (WP02)
+- [x] T005 Add RED production-shaped TomorrowDAO detail/page regressions (WP02)
+- [x] T006 Normalize nested TomorrowDAO proposal identity and aliases (WP02)
+- [x] T007 Add RED eForest URL and missing-scope regressions (WP02)
+- [x] T008 Normalize canonical eForest resource URLs and fixture inputs (WP02)
+- [x] T009 Prove malformed, oversized, stale, and identity-drift failures (WP02)
+- [x] T010 Run provider/read-route compatibility gates (WP02)
 
 **Implementation Sketch**:
 
