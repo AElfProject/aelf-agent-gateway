@@ -34,7 +34,7 @@ subtasks:
 - T030
 - T031
 - T032
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:human-in-charge:human-in-charge"
 history: []
 agent_profile: human-in-charge
 authoritative_surface: docs/
@@ -312,3 +312,5 @@ Reject if the revision changed mid-run, any case is missing, CORE-01 is repeated
 - 2026-08-10T18:02:59Z – codex:gpt-5.6-sol:human-in-charge:human-in-charge – shell_pid=36223 – Started implementation via action command
 - 2026-08-10T20:29:38Z – codex:gpt-5.6-sol:human-in-charge:human-in-charge – shell_pid=36223 – No-write evidence: frozen runtime candidate 626117e5b510a18be3691b4cb2b70235566332ac; exact 14 terminal rows = 1 existing confirmed/non-repeatable CORE-01 + 1 read-only TOKEN-01 PASS (NYXQA AVAILABLE at 2 ELF, effect 0) + 12 BLOCKED_EXTERNAL; normal tDVV WRITE READY = 0, so T029 was a no-op and --execute was omitted; 0 new domain enable, prepare, approval, signing, send, broadcast, Mobile request, transaction, or chain effect; Token budget remained UNAPPROVED and Token spend 0; final posture write-disabled with all domain flags false; focused/full/static/contract/architectural/security/docs/dependency/secret/diff/parity gates PASS; docs commit e6a9a51; no push or merge.
 - 2026-08-10T20:30:25Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T20:43:04Z – user – shell_pid=36223 – Moved to planned
+- 2026-08-10T20:46:17Z – codex:gpt-5.6-sol:human-in-charge:human-in-charge – shell_pid=36223 – Started implementation via action command
