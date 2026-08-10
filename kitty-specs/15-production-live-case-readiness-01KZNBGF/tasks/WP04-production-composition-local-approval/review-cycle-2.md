@@ -1,3 +1,21 @@
+---
+affected_files:
+- scripts/live-acceptance.ts
+- tests/ops/live-acceptance-production-composition.test.ts
+- tests/ops/live-acceptance-runner.test.ts
+cycle_number: 2
+mission_slug: 15-production-live-case-readiness-01KZNBGF
+reproduction_command: pnpm exec vitest run tests/ops/live-acceptance-production-composition.test.ts tests/ops/live-acceptance-runner.test.ts
+reviewed_at: '2026-08-10T17:09:25Z'
+reviewer_agent: reviewer-renata
+verdict: rejected
+wp_id: WP04
+review_artifact_override_at: "2026-08-10T17:55:42Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP04"
+review_artifact_override_reason: "Cycle-3 independent review PASS for bd55e04. Exact path-only CLI loads the canonical reviewed plan, creates/loads an outside-repository 0600 private ledger, composes the real buildApp runtime, persists canonical 14-case typed outcomes, preserves CORE-01 BLOCKED_EXTERNAL/ALREADY_CONFIRMED and TOKEN-01 PASS/READ_ONLY_CONFIRMED with Token budget UNAPPROVED, and makes zero domain-enable/prepare/approval/send/worker-write/Mobile/effect calls. Execute acknowledgement fail-closed and acknowledged execution paths remain covered. Focused: 4 files/176 passed. Independent detached deletion mutation restoring the old !parsed.execute guard made the path-only production test RED; restoring bd55e04 made it GREEN. Full: 130 files passed/3 skipped, 2052 tests passed/19 skipped; typecheck, lint, build, contract 62/62, architecture 2/2, security 84/84 plus secret health 2/2, docs API 72 operations, dependency audit, secret scan, and diff-check all passed. Contract round-trip and canonical closed-set mirror passed. Anti-patterns: dead code PASS; synthetic-fixture PASS; silent-empty-return PASS; FR coverage PASS; frozen surface PASS; locked decision PASS; shared-file ownership PASS; production fragility PASS. Only owned files changed; no live endpoints, chain writes, Mobile approval, push, or merge. Historical review artifacts are superseded by this evidence-backed cycle-3 override."
+---
+
 # WP04 Review Cycle 2
 
 Verdict: **Changes requested after production preflight validation**
