@@ -308,3 +308,5 @@ Reject if the revision changed mid-run, any case is missing, CORE-01 is repeated
 ## Activity Log
 
 - 2026-08-10T16:52:20Z – codex:gpt-5.6-sol:human-in-charge:human-in-charge – shell_pid=36223 – Started implementation via action command
+- 2026-08-10T17:09:13Z – user – shell_pid=36223 – Moved to planned
+- 2026-08-10T18:02:59Z – codex:gpt-5.6-sol:human-in-charge:human-in-charge – shell_pid=36223 – Started implementation via action command
