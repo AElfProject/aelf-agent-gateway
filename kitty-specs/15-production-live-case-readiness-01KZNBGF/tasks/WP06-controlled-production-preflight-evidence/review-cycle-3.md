@@ -29,7 +29,7 @@ wp_id: WP06
 - JSON and Markdown contain the canonical unique fourteen cases with byte-equivalent metadata and row fields: two `PASS`, twelve `BLOCKED_EXTERNAL`, and zero `NOT_RUN`.
 - Frozen revision `626117e5b510a18be3691b4cb2b70235566332ac`, observation timestamps, statuses, effects, transaction identity, and TOKEN-01 facts did not drift.
 - Publisher rendering round-trips both public artifacts exactly, and `pnpm live:evidence:publish --help` exits 0 with safe usage text.
-- Public RPC verifies CORE-01 transaction `70b663f5f650adf103098e27761d49449202448e237065ecc8bc885b112fe6a1` as MINED at block 332246938, with one ELF Transfer of 100000 atomic units, one `Transferred` effect, fee 317500 atomic ELF, and total existing exposure 0.004175 ELF.
+- Public RPC verifies the CORE-01 reference published in `docs/live-transaction-evidence.json` as MINED at block 332246938, with one ELF Transfer of 100000 atomic units, one `Transferred` effect, fee 317500 atomic ELF, and total existing exposure 0.004175 ELF.
 - TOKEN-01 remains read-only (`NYXQA`, `AVAILABLE`, price `2 ELF`, effect count 0). New normal exposure and Token spend are zero; Token budget is `UNAPPROVED`; final write mode is disabled and every domain flag is false.
 - The isolated integration overlay (`5950e423` plus target-branch scanner fix `af53546`) passes focused 66/66, full 2073 passed with 19 skipped, contract 66/66, architecture 2/2, security 91/91, secret-health 2/2, typecheck, build, docs API 72/72, dependency policy, secret/path scans, and diff checks.
 

@@ -212,7 +212,7 @@
       "pass_fail": "pass",
       "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
       "verified_at": "2026-08-10T21:28:56Z",
-      "notes": "CORE-01 tx 70b663f5f650adf103098e27761d49449202448e237065ecc8bc885b112fe6a1 is MINED at block 332246938 with one Transferred effect."
+      "notes": "The CORE-01 public reference in docs/live-transaction-evidence.json is MINED at block 332246938 with one Transferred effect."
     }
   ],
   "negative_invariants": []

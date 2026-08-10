@@ -8,16 +8,16 @@ generated_at: '2026-08-10T09:05:30.005082+00:00'
 analyzer_agent: unknown
 input_artifacts:
   spec.md:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/15-production-live-case-readiness-01KZNBGF/spec.md
+    path: kitty-specs/15-production-live-case-readiness-01KZNBGF/spec.md
     sha256: f530304aeb7b395fede79b64e82f986bf61775e4c60626981a5e3b3c3607d08e
   plan.md:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/15-production-live-case-readiness-01KZNBGF/plan.md
+    path: kitty-specs/15-production-live-case-readiness-01KZNBGF/plan.md
     sha256: 849e6b72533ad890bce3bd9315699c3db3742991d0c35d5de8c64e2227ab3626
   tasks.md:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/15-production-live-case-readiness-01KZNBGF/tasks.md
+    path: kitty-specs/15-production-live-case-readiness-01KZNBGF/tasks.md
     sha256: e19da6247ec5c2cbe73b782d8ee0d8a8e65a5a22180aca71615675e9827daf4d
   charter:
-    path: /Users/richardhuang/workspace/aelf-agent-gateway/.kittify/charter/charter.md
+    path: .kittify/charter/charter.md
     sha256: 76111e5a6c266778ac96ae56b7a21408edaf9e00352f52242463c8b5ec7010e3
 verdict: ready
 issue_counts:
