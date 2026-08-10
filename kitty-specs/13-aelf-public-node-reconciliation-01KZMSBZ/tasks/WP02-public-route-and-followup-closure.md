@@ -18,7 +18,7 @@ subtasks:
 - T008
 - T009
 - T010
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 history: []
 agent_profile: node-norris
 authoritative_surface: src/routes/
@@ -205,3 +205,5 @@ Reject the WP if the test mocks a prebuilt `transactionEffect`, the handler resh
 
 - 2026-08-10T04:14:14Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
 - 2026-08-10T04:21:47Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=36223 – Ready for review: bb44c6f with WP01 2f40e3b/ab6d46e; focused 68/68, full 1886 passed/19 skipped, contract 61/61, security 84/84, docs/dependency/secret green; release validation stopped before stages because GATEWAY_POSTGRES_TEST_DSN is missing; zero chain, wallet, Mobile, or network writes
+- 2026-08-10T04:23:14Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-10T04:27:54Z – user – shell_pid=36223 – Review passed: real black-box route/deletion contract verified; full gates green; aggregate release blocked only by missing GATEWAY_POSTGRES_TEST_DSN before stages
