@@ -22,9 +22,9 @@ subtasks:
 - T008
 - T009
 - T010
-agent: codex
+agent: "codex:gpt-5.6-sol:implementer:implementer"
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: src/adapters/
 create_intent: []
 execution_mode: code_change
@@ -35,8 +35,9 @@ owned_files:
 - src/adapters/eforest-adapter.ts
 - tests/provider-contract/domain-read-providers.test.ts
 - tests/integration/domain-read-routes.test.ts
-role: implementer
+role: reviewer
 tags: []
+shell_pid: "36223"
 ---
 
 # WP02: Provider response and URL normalization
@@ -284,3 +285,7 @@ pnpm secret:scan
 ## Reviewer Guidance
 
 Reject if the adapter maps the envelope root, accepts limit >20, silently selects the first proposal/NFT, duplicates `/api`, requires changing the configured Token quote base, weakens identity validation, adds generic provider query/dispatch, or changes public write behavior. Run focused and deletion tests, inspect actual recorded URLs, and verify the currently working Token quote remains green.
+
+## Activity Log
+
+- 2026-08-10T09:10:00Z – codex:gpt-5.6-sol:implementer:implementer – shell_pid=36223 – Assigned agent via action command

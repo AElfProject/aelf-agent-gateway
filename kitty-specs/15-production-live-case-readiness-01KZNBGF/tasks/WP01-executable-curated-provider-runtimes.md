@@ -19,9 +19,9 @@ subtasks:
 - T002
 - T003
 - T004
-agent: codex
+agent: "codex:gpt-5.6-sol:implementer:implementer"
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: scripts/
 create_intent: []
 execution_mode: code_change
@@ -31,8 +31,9 @@ owned_files:
 - scripts/provider-sdk-smoke.mjs
 - tests/provider-contract/built-runtime-provider-smoke.test.ts
 - tests/provider-contract/domain-provider-bundles.test.ts
-role: implementer
+role: reviewer
 tags: []
+shell_pid: "36223"
 ---
 
 # WP01: Executable curated provider runtimes
@@ -225,3 +226,7 @@ pnpm secret:scan
 
 Reject if the test imports source instead of the built bundle, the fix converts all bundles to CJS, `node_modules` is patched, a real export is not invoked, write/signer exports appear, cleanup is unreliable, or the RED proof is a missing-new-symbol error. Independently run the focused tests and one deletion check, inspect bundle exports/content, and verify the diff is confined to WP01 ownership.
 
+
+## Activity Log
+
+- 2026-08-10T09:09:43Z – codex:gpt-5.6-sol:implementer:implementer – shell_pid=36223 – Assigned agent via action command
