@@ -11,5 +11,6 @@
   "purpose_tldr": "Keep Gateway defects distinct from verified external live-case prerequisites.",
   "slug": "16-truthful-live-blocker-classification-01KZPVDB",
   "target_branch": "codex/14-aelf-reconciliation-review-closure",
-  "topology": "coord"
+  "topology": "coord",
+  "vcs": "git"
 }
