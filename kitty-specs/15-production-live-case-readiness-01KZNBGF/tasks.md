@@ -140,12 +140,12 @@
 
 **Included Subtasks**:
 
-- [ ] T011 Define closed readiness facts, prerequisites, and registry (WP03)
-- [ ] T012 Implement CORE, Awaken, and DAO gates (WP03)
-- [ ] T013 Implement five distinct NFT gates (WP03)
-- [ ] T014 Implement TOKEN-01 through TOKEN-04 boundary gates (WP03)
-- [ ] T015 Enforce 14-case completeness, freshness, and zero-fallback behavior (WP03)
-- [ ] T016 Prove gate deletion sensitivity and public prerequisite projection (WP03)
+- [x] T011 Define closed readiness facts, prerequisites, and registry (WP03)
+- [x] T012 Implement CORE, Awaken, and DAO gates (WP03)
+- [x] T013 Implement five distinct NFT gates (WP03)
+- [x] T014 Implement TOKEN-01 through TOKEN-04 boundary gates (WP03)
+- [x] T015 Enforce 14-case completeness, freshness, and zero-fallback behavior (WP03)
+- [x] T016 Prove gate deletion sensitivity and public prerequisite projection (WP03)
 
 **Implementation Sketch**:
 
