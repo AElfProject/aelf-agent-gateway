@@ -74,7 +74,12 @@ describe("strict allowlist live evidence sanitizer", () => {
           items: {
             additionalProperties: boolean;
             required: string[];
-            properties: Record<string, { enum?: string[] }>;
+            properties: Record<string, {
+              enum?: string[];
+              additionalProperties?: boolean;
+              required?: string[];
+              properties?: Record<string, { const?: string; pattern?: string }>;
+            }>;
           };
         };
       };
@@ -88,10 +93,20 @@ describe("strict allowlist live evidence sanitizer", () => {
     expect(row.required).toEqual(["caseId", "executedAt", "chainId", "status", "observation"]);
     expect(Object.keys(row.properties)).toEqual([
       "caseId", "executedAt", "chainId", "status", "boundedValue", "effectCount",
-      "transactionReference", "observation", "prerequisite"
+      "transactionReference", "observation", "prerequisite", "verifiedRead"
     ]);
     expect(row.properties.status?.enum).toEqual([...PUBLIC_EVIDENCE_STATUSES]);
     expect(row.properties.chainId?.enum).toEqual(["AELF", "tDVV", "n/a"]);
+    expect(row.properties.verifiedRead).toMatchObject({
+      additionalProperties: false,
+      required: ["kind", "symbol", "status", "priceSymbol", "priceAmount"],
+      properties: {
+        kind: { const: "TOKEN_SEED_QUOTE" },
+        symbol: { pattern: "^[A-Z]{1,10}$" },
+        status: { const: "AVAILABLE" },
+        priceSymbol: { const: "ELF" }
+      }
+    });
     expect(LIVE_RUN_MODES).toEqual(["PREFLIGHT", "EXECUTING", "STOPPED", "COMPLETE"]);
     expect(DISPATCH_OBSERVATIONS).toEqual([
       "NOT_STARTED", "PREPARED", "APPROVED", "PENDING", "CONFIRMED", "FAILED", "UNKNOWN"
@@ -494,6 +509,13 @@ describe("strict allowlist live evidence sanitizer", () => {
     expect(sanitizeLiveEvidence(tokenLedger).cases.find(({ caseId }) => caseId === "TOKEN-01")).toMatchObject({
       status: "PASS",
       effectCount: 0,
+      verifiedRead: {
+        kind: "TOKEN_SEED_QUOTE",
+        symbol: "NYXQA",
+        status: "AVAILABLE",
+        priceSymbol: "ELF",
+        priceAmount: "2"
+      },
       observation: expect.stringContaining("Verified TOKEN_SEED_QUOTE: NYXQA AVAILABLE at 2 ELF; effect count: 0.")
     });
     expect(JSON.stringify(sanitizeLiveEvidence(tokenLedger))).not.toMatch(/authorization|quoteId|contractSetHash|provider/iu);

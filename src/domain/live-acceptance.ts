@@ -1581,6 +1581,15 @@ export interface PublicEvidenceRow {
   readonly transactionReference?: string;
   readonly observation: string;
   readonly prerequisite?: string;
+  readonly verifiedRead?: PublicVerifiedTokenRead;
+}
+
+export interface PublicVerifiedTokenRead {
+  readonly kind: "TOKEN_SEED_QUOTE";
+  readonly symbol: string;
+  readonly status: "AVAILABLE";
+  readonly priceSymbol: "ELF";
+  readonly priceAmount: string;
 }
 
 export interface PublicLiveEvidence {
@@ -1677,7 +1686,7 @@ export function assertPublicEvidenceBoundary(value: unknown): asserts value is P
     assertExactKeys(
       row,
       ["caseId", "executedAt", "chainId", "status", "observation"],
-      ["boundedValue", "effectCount", "transactionReference", "prerequisite"]
+      ["boundedValue", "effectCount", "transactionReference", "prerequisite", "verifiedRead"]
     );
     const caseId = requireString(row.caseId, "case ID");
     if (!/^[A-Z]+-[0-9]{2}$/u.test(caseId)) ledgerFormatError("Public case ID is invalid");
@@ -1698,6 +1707,11 @@ export function assertPublicEvidenceBoundary(value: unknown): asserts value is P
     }
     if (row.prerequisite !== undefined) {
       assertBoundedPublicText(requireString(row.prerequisite, "prerequisite"), "prerequisite", 1, 500);
+    }
+    if (row.verifiedRead !== undefined) {
+      assertPublicVerifiedTokenRead(row.verifiedRead, caseId, row.status, row.effectCount);
+    } else if (caseId === "TOKEN-01" && row.status === "PASS") {
+      ledgerFormatError("TOKEN-01 PASS requires a public verified read");
     }
   });
   if (caseIds.size !== rows.length || LIVE_CASE_CATALOG.some(({ caseId }) => !caseIds.has(caseId))) {
@@ -1730,14 +1744,15 @@ function projectPublicCase(
       ) {
         return ledgerFormatError("Read-only PASS requires a verified read observation");
       }
-      const verifiedObservation = publicVerifiedTokenRead(entry.verifiedRead, tokenBudget);
+      const verifiedRead = publicVerifiedTokenRead(entry.verifiedRead, tokenBudget);
       return {
         caseId: entry.caseId,
         executedAt: entry.executedAt,
         chainId: entry.chainId,
         status: "PASS",
         effectCount: 0,
-        observation: `${observationFor("READ_ONLY_CONFIRMED", descriptor.budgetClass)} ${verifiedObservation}`
+        verifiedRead: verifiedRead.value,
+        observation: `${observationFor("READ_ONLY_CONFIRMED", descriptor.budgetClass)} ${verifiedRead.observation}`
       };
     }
     if (
@@ -1803,7 +1818,7 @@ function projectPublicCase(
 function publicVerifiedTokenRead(
   verifiedRead: VerifiedReadObservation,
   tokenBudget: TokenBudgetState
-): string {
+): Readonly<{ value: PublicVerifiedTokenRead; observation: string }> {
   if (
     tokenBudget.status !== "UNAPPROVED" ||
     tokenBudget.quoteObservation === undefined ||
@@ -1813,10 +1828,47 @@ function publicVerifiedTokenRead(
     return ledgerFormatError("TOKEN-01 PASS requires one matching unapproved available quote observation");
   }
   const quote = tokenBudget.quoteObservation;
+  if (!/^[A-Z]{1,10}$/u.test(quote.quoteSymbol) || quote.symbol !== "ELF") {
+    return ledgerFormatError("TOKEN-01 PASS quote has an invalid public symbol binding");
+  }
   const price = formatRawDecimal(quote.priceRaw, quote.decimals);
   const text = `Verified TOKEN_SEED_QUOTE: ${quote.quoteSymbol} AVAILABLE at ${price} ${quote.symbol}; effect count: 0.`;
   assertBoundedPublicText(text, "verified Token read", 1, 200);
-  return text;
+  return {
+    value: {
+      kind: "TOKEN_SEED_QUOTE",
+      symbol: quote.quoteSymbol,
+      status: "AVAILABLE",
+      priceSymbol: "ELF",
+      priceAmount: price
+    },
+    observation: text
+  };
+}
+
+function assertPublicVerifiedTokenRead(
+  value: unknown,
+  caseId: string,
+  status: unknown,
+  effectCount: unknown
+): void {
+  if (caseId !== "TOKEN-01" || status !== "PASS" || effectCount !== 0) {
+    ledgerFormatError("Public verified read is only valid for a zero-effect TOKEN-01 PASS");
+  }
+  const read = requireRecord(value, "public verified read");
+  assertExactKeys(read, ["kind", "symbol", "status", "priceSymbol", "priceAmount"]);
+  requireEnum(read.kind, ["TOKEN_SEED_QUOTE"] as const, "public verified read kind");
+  const symbol = requireString(read.symbol, "public verified read symbol");
+  if (!/^[A-Z]{1,10}$/u.test(symbol)) ledgerFormatError("Public verified read symbol is invalid");
+  requireEnum(read.status, ["AVAILABLE"] as const, "public verified read status");
+  requireEnum(read.priceSymbol, ["ELF"] as const, "public verified read price symbol");
+  const priceAmount = requireString(read.priceAmount, "public verified read price amount");
+  if (
+    priceAmount.length > 64 ||
+    !/^(?:[1-9]\d*(?:[.]\d*[1-9])?|0[.]\d*[1-9])$/u.test(priceAmount)
+  ) {
+    ledgerFormatError("Public verified read price amount is invalid");
+  }
 }
 
 function formatBoundedValue(

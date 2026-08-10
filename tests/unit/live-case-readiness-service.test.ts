@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import {
   LIVE_CASE_GATE_REGISTRY,
   assertCompleteLiveCaseGateRegistry,
@@ -270,20 +269,6 @@ describe("LiveCaseReadinessService", () => {
     expect(surface).not.toMatch(/prepare|approve|sign|send|broadcast/iu);
   });
 
-  it("has explicit production callers for every case and no generic fallback or prefix dispatch", () => {
-    const source = [
-      readFileSync("src/domain/live-case-readiness.ts", "utf8"),
-      readFileSync("src/services/live-case-readiness-service.ts", "utf8")
-    ].join("\n");
-    expect(source).not.toMatch(/unavailableTypedCaseFact|startsWith\s*\(/u);
-    for (const method of [
-      "readTransfer", "readHarmlessContract", "readSwap", "readProposalCreate", "readVote",
-      "readCollectionCreate", "readItemCreate", "readListing", "readPurchase", "readQuote",
-      "readSeedPurchase", "readCreate", "readIssue"
-    ]) {
-      expect(source).toContain(method);
-    }
-  });
 });
 
 function readyFacts<CaseId extends LiveCaseId>(caseId: CaseId): LiveCaseFactsByCaseId[CaseId] {

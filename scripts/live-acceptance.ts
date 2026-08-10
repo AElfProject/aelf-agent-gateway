@@ -20,6 +20,7 @@ import {
   type DuplicateTransactionOutcome
 } from "../src/domain/transaction-effect.js";
 import { createChainQueryService, type ChainQueryService } from "../src/services/chain-query-service.js";
+import type { LiveCaseReadinessService } from "../src/services/live-case-readiness-service.js";
 import {
   LIVE_CASE_CATALOG,
   LIVE_DOMAINS,
@@ -217,6 +218,7 @@ export interface GatewayLiveCompositionDependencies {
   loadConfig(input: NodeJS.ProcessEnv): RuntimeConfig;
   openRepositoryBundle(): Promise<RepositoryBundle>;
   createAelfNodeAdapter(): AelfNodeAdapter;
+  readonly liveCaseReadinessService?: Pick<LiveCaseReadinessService, "evaluate"> | undefined;
   observeGatewayRequest?(request: {
     readonly method: "GET" | "POST";
     readonly url: string;
@@ -646,10 +648,22 @@ async function composeGatewayLiveRuntime(
       if (providerGap !== undefined) {
         return { status: "BLOCKED_EXTERNAL", prerequisiteCode: providerGap };
       }
+      if (dependencies.liveCaseReadinessService !== undefined) {
+        const evaluation = await dependencies.liveCaseReadinessService.evaluate({
+          caseId,
+          evaluatedAt: clock.now().toISOString()
+        });
+        return evaluation.result.status === "READY"
+          ? { status: "READY" }
+          : {
+              status: "BLOCKED_EXTERNAL",
+              prerequisiteCode: evaluation.result.prerequisiteCode
+            };
+      }
       if (executionCase.caseId !== "CORE-01") {
         return {
           status: "BLOCKED_EXTERNAL",
-          prerequisiteCode: unavailableTypedCaseFact(executionCase)
+          prerequisiteCode: "ENDPOINT"
         };
       }
       return await readCoreTransferGate({ executionCase, injectGateway });
