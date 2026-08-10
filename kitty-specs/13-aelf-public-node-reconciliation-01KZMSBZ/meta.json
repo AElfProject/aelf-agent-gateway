@@ -1,4 +1,16 @@
 {
+  "acceptance_history": [
+    {
+      "acceptance_mode": "pr",
+      "accepted_at": "2026-08-10T04:42:51.836106+00:00",
+      "accepted_by": "richardhuang",
+      "accepted_from_commit": "932a3d5102543b2ce19448e45b9fc802aaf399af"
+    }
+  ],
+  "acceptance_mode": "pr",
+  "accepted_at": "2026-08-10T04:42:51.836106+00:00",
+  "accepted_by": "richardhuang",
+  "accepted_from_commit": "932a3d5102543b2ce19448e45b9fc802aaf399af",
   "coordination_branch": "kitty/mission-13-aelf-public-node-reconciliation-01KZMSBZ",
   "created_at": "2026-08-10T02:52:29.136824+00:00",
   "flattened": false,
