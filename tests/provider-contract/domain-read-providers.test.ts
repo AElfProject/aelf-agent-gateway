@@ -238,6 +238,26 @@ describe("curated domain read provider boundaries", () => {
     ).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" });
   });
 
+  it("rejects a second TomorrowDAO proposal candidate below the old scan depth", async () => {
+    const hiddenCandidate = deepProviderObject(6, { proposal: { proposalId: "proposal-1" } });
+    const sdk = tomorrowDaoSdk();
+    sdk.getTomorrowDaoNetworkProposal = vi.fn(async () => ({
+      success: true,
+      data: {
+        proposal: { proposalId: "proposal-1", title: "Reviewed proposal" },
+        organization: { organizationAddress: aelfAddress },
+        bpList: [],
+        parliamentProposerList: [],
+        hiddenCandidate
+      }
+    }));
+    const adapter = new TomorrowDaoAdapter({ apiBaseUrl: "https://dao.test", sdk });
+
+    await expect(
+      adapter.getNetworkProposal({ chainId: "AELF", proposalId: "proposal-1" })
+    ).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" });
+  });
+
   it("normalizes eForest collection, item, market and quote values", async () => {
     const adapter = new EforestAdapter({ apiBaseUrl: "https://eforest.test", sdk: eforestSdk() });
 
@@ -290,6 +310,7 @@ describe("curated domain read provider boundaries", () => {
       },
       {
         data: {
+          totalCount: 1,
           items: [{
             id: "collection-id",
             symbol: "FOREST-0",
@@ -315,6 +336,7 @@ describe("curated domain read provider boundaries", () => {
       },
       {
         data: {
+          totalCount: 1,
           items: [{
             id: "listing-1",
             symbol: "FOREST-1",
@@ -365,7 +387,145 @@ describe("curated domain read provider boundaries", () => {
     expect(urls[2]?.searchParams.get("address")).toBe(tdvvAddress);
     expect(urls[3]?.searchParams.get("chainId")).toBe("tDVV");
     expect(urls[3]?.searchParams.get("symbol")).toBe("FOREST-1");
-    expect(urls[3]?.searchParams.get("maxResultCount")).toBe("1");
+    expect(urls[3]?.searchParams.get("maxResultCount")).toBe("20");
+  });
+
+  it.each([
+    ["secret-bearing", { privateKey: "provider-private-key" }, "SECRET_RESPONSE"],
+    ["oversized", { ignored: "x".repeat(140_000) }, "RESPONSE_TOO_LARGE"],
+    ["deep", { ignored: deepProviderObject(21, "leaf") }, "RESPONSE_TOO_LARGE"],
+    ["array-heavy", { ignored: Array.from({ length: 8_200 }, () => null) }, "RESPONSE_TOO_LARGE"]
+  ])("guards the raw %s eForest HTTP body before collection projection", async (_caseName, extra, code) => {
+    const runtime = new EforestRuntimeSdk({
+      chainReader: {} as DomainChainReadAdapter,
+      fetchFn: async () => new Response(JSON.stringify(eforestCollectionHttpPayload(extra)), { status: 200 })
+    });
+    const adapter = new EforestAdapter({ apiBaseUrl: "https://eforest.test/api", sdk: runtime });
+
+    await expect(adapter.getCollection({
+      chainId: "tDVV", symbol: "FOREST-0", collectionId: "collection-id"
+    })).rejects.toMatchObject({ code });
+  });
+
+  it("projects sparse eForest collection and item responses through the real adapter path", async () => {
+    const urls: URL[] = [];
+    const responses: unknown[] = [
+      {
+        data: {
+          id: "collection-id",
+          symbol: "FOREST-0",
+          name: "Forest",
+          owner: tdvvAddress,
+          issuer: tdvvAddress,
+          totalSupply: "1",
+          itemCount: 1
+        }
+      },
+      {
+        data: {
+          id: "item-id",
+          symbol: "FOREST-1",
+          collectionSymbol: "FOREST-0",
+          name: "Tree",
+          owner: tdvvAddress,
+          issuer: tdvvAddress,
+          supply: "1",
+          burnable: true
+        }
+      }
+    ];
+    const runtime = new EforestRuntimeSdk({
+      chainReader: {} as DomainChainReadAdapter,
+      fetchFn: async (input) => {
+        urls.push(new URL(input));
+        return new Response(JSON.stringify(responses.shift()), { status: 200 });
+      }
+    });
+    const adapter = new EforestAdapter({ apiBaseUrl: "https://eforest.test/api", sdk: runtime });
+
+    await expect(adapter.getCollection({
+      chainId: "tDVV", symbol: "FOREST-0", collectionId: "collection-id"
+    })).resolves.toEqual({
+      chainId: "tDVV",
+      symbol: "FOREST-0",
+      name: "Forest",
+      owner: tdvvAddress,
+      issuer: tdvvAddress,
+      totalSupply: "1",
+      itemCount: 1
+    });
+    await expect(adapter.getItem({
+      chainId: "tDVV", symbol: "FOREST-1", itemId: "item-id", owner: tdvvAddress
+    })).resolves.toEqual({
+      chainId: "tDVV",
+      symbol: "FOREST-1",
+      collectionSymbol: "FOREST-0",
+      name: "Tree",
+      owner: tdvvAddress,
+      issuer: tdvvAddress,
+      supply: "1",
+      burnable: true
+    });
+    expect(urls.map((url) => url.pathname)).toEqual([
+      "/api/app/nft/nft-collection/collection-id",
+      "/api/app/nft/nft-info"
+    ]);
+  });
+
+  it("rejects owner discovery when the bounded page reports more than one match", async () => {
+    let requestedUrl: URL | undefined;
+    const runtime = new EforestRuntimeSdk({
+      chainReader: {} as DomainChainReadAdapter,
+      fetchFn: async (input) => {
+        requestedUrl = new URL(input);
+        return new Response(JSON.stringify({
+          data: {
+            totalCount: 2,
+            items: [eforestCollectionHttpPayload().data]
+          }
+        }), { status: 200 });
+      }
+    });
+    const adapter = new EforestAdapter({ apiBaseUrl: "https://eforest.test/api", sdk: runtime });
+
+    await expect(adapter.getCollection({
+      chainId: "tDVV", symbol: "FOREST-0", owner: tdvvAddress
+    })).rejects.toBeInstanceOf(DomainReadProviderError);
+    expect(requestedUrl?.searchParams.get("maxResultCount")).toBe("20");
+  });
+
+  it("rejects listing lookup when the bounded page reports more than one match", async () => {
+    let requestedUrl: URL | undefined;
+    const runtime = new EforestRuntimeSdk({
+      chainReader: {} as DomainChainReadAdapter,
+      fetchFn: async (input) => {
+        requestedUrl = new URL(input);
+        return new Response(JSON.stringify({
+          data: {
+            totalCount: 2,
+            items: [{
+              id: "listing-1",
+              symbol: "FOREST-1",
+              chainId: "tDVV",
+              owner: tdvvAddress,
+              quantity: "1",
+              purchaseToken: { symbol: "ELF", decimals: 8 },
+              price: "5",
+              publicTime: "2026-08-10T00:00:00.000Z",
+              nftDecimals: 0,
+              expireTime: "2026-08-11T00:00:00.000Z",
+              status: "ACTIVE"
+            }]
+          }
+        }), { status: 200 });
+      }
+    });
+    const adapter = new EforestAdapter({ apiBaseUrl: "https://eforest.test/api", sdk: runtime });
+
+    await expect(adapter.getMarketDetail({
+      chainId: "tDVV", symbol: "FOREST-1"
+    })).rejects.toBeInstanceOf(DomainReadProviderError);
+    expect(requestedUrl?.searchParams.get("maxResultCount")).toBe("20");
   });
 
   it("rejects missing eForest fixture scope before HTTP invocation", async () => {
@@ -905,4 +1065,30 @@ function eforestSdk(): EforestReadSdk {
       expiresAt: "2030-01-01T00:00:00.000Z"
     }))
   };
+}
+
+function eforestCollectionHttpPayload(extra: Record<string, unknown> = {}) {
+  return {
+    data: {
+      id: "collection-id",
+      symbol: "FOREST-0",
+      name: "Forest",
+      description: "Collection",
+      owner: tdvvAddress,
+      issuer: tdvvAddress,
+      totalSupply: "1",
+      itemCount: 1,
+      imageUrl: "https://image.test/collection.png",
+      metadata: { category: "art" },
+      ...extra
+    }
+  };
+}
+
+function deepProviderObject(depth: number, leaf: unknown): unknown {
+  let value = leaf;
+  for (let index = 0; index < depth; index += 1) {
+    value = { nested: value };
+  }
+  return value;
 }

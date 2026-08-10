@@ -7,10 +7,13 @@ import type {
   EforestReadSdk
 } from "./eforest-adapter.js";
 import type { DomainChainReadAdapter } from "./domain-chain-read-adapter.js";
+import { assertSafeProviderPayload, assignDefined } from "./domain-provider-types.js";
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 type TokenQuoteModuleLoader = () => Promise<unknown>;
 type TokenSeedQuoteReader = (apiBaseUrl: string, symbol: string, tokenType: "FT") => Promise<unknown>;
+
+const eforestLookupPageLimit = 20;
 
 export interface EforestRuntimeSdkOptions {
   fetchFn?: FetchLike;
@@ -52,26 +55,27 @@ export class EforestRuntimeSdk implements EforestReadSdk {
           symbol: input.symbol,
           addressList: owner!,
           skipCount: "0",
-          maxResultCount: "1"
+          maxResultCount: String(eforestLookupPageLimit)
         }, (candidate) => collectionMatches(candidate, input, owner))
       : await this.detail(apiBaseUrl, `/app/nft/nft-collection/${encodeURIComponent(collectionId)}`);
     const actualCollectionId = matchingIdentity(item, ["id", "collectionId", "nftCollectionId"], collectionId, "collectionId");
     const symbol = matchingText(item, ["symbol", "tokenSymbol"], input.symbol, "symbol");
     const actualOwner = matchingText(item, ["owner", "creatorAddress", "issuer"], owner, "owner");
     assertOptionalChain(item, input.chainId);
-    return {
+    const result: Record<string, unknown> = {
       chainId: input.chainId,
       collectionId: actualCollectionId,
       symbol,
       name: text(item, "name", "tokenName", "collectionName"),
-      description: optionalText(item, "description"),
       owner: actualOwner,
       issuer: text(item, "issuer", "creatorAddress", "owner"),
       totalSupply: integerText(item, "totalSupply", "supply"),
-      itemCount: integerNumber(item, "itemCount", "itemsCount", "nftCount"),
-      imageUrl: optionalText(item, "imageUrl", "logoImage", "previewImage"),
-      metadata: optionalMetadata(item.metadata)
+      itemCount: integerNumber(item, "itemCount", "itemsCount", "nftCount")
     };
+    assignDefined(result, "description", optionalText(item, "description"));
+    assignDefined(result, "imageUrl", optionalText(item, "imageUrl", "logoImage", "previewImage"));
+    assignDefined(result, "metadata", optionalMetadata(item.metadata));
+    return result;
   }
 
   async getItem(apiBaseUrl: string, input: EforestItemReadInput): Promise<unknown> {
@@ -88,20 +92,21 @@ export class EforestRuntimeSdk implements EforestReadSdk {
     const symbol = matchingText(item, ["symbol", "tokenSymbol"], input.symbol, "symbol");
     const actualOwner = matchingText(item, ["owner", "ownerAddress", "creatorAddress", "issuer"], owner, "owner");
     assertOptionalChain(item, input.chainId);
-    return {
+    const result: Record<string, unknown> = {
       chainId: input.chainId,
       itemId: actualItemId,
       symbol,
       collectionSymbol: text(item, "collectionSymbol"),
       name: text(item, "name", "tokenName", "nftName"),
-      description: optionalText(item, "description"),
       owner: actualOwner,
       issuer: text(item, "issuer", "creatorAddress", "owner"),
       supply: integerText(item, "supply", "totalSupply", "issued"),
-      burnable: booleanValue(item, "burnable", "isBurnable"),
-      imageUrl: optionalText(item, "imageUrl", "previewImage"),
-      metadata: optionalMetadata(item.metadata)
+      burnable: booleanValue(item, "burnable", "isBurnable")
     };
+    assignDefined(result, "description", optionalText(item, "description"));
+    assignDefined(result, "imageUrl", optionalText(item, "imageUrl", "previewImage"));
+    assignDefined(result, "metadata", optionalMetadata(item.metadata));
+    return result;
   }
 
   async getMarketDetail(apiBaseUrl: string, input: { chainId: ChainId; symbol: string }): Promise<unknown> {
@@ -173,7 +178,7 @@ export class EforestRuntimeSdk implements EforestReadSdk {
       chainId: input.chainId,
       symbol: input.symbol,
       skipCount: "0",
-      maxResultCount: "1"
+      maxResultCount: String(eforestLookupPageLimit)
     }, (candidate) => listingMatches(candidate, input));
   }
 
@@ -186,7 +191,14 @@ export class EforestRuntimeSdk implements EforestReadSdk {
     const payload = await this.get(apiBaseUrl, path, query);
     const record = unwrapReviewed(payload);
     const items = record.items ?? record.Items;
-    if (!Array.isArray(items) || items.length !== 1 || !isRecord(items[0]) || !matches(items[0])) {
+    const totalCount = responseTotalCount(record);
+    if (
+      !Array.isArray(items) ||
+      items.length !== 1 ||
+      (totalCount !== undefined && totalCount !== 1) ||
+      !isRecord(items[0]) ||
+      !matches(items[0])
+    ) {
       throw new Error("eForest response must contain exactly one matching item");
     }
     return items[0];
@@ -205,7 +217,9 @@ export class EforestRuntimeSdk implements EforestReadSdk {
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     const response = await this.fetchFn(url, { method: "GET", headers: { accept: "application/json" } });
     if (!response.ok) throw new Error(`eForest HTTP ${response.status}`);
-    return await response.json();
+    const payload: unknown = await response.json();
+    assertSafeProviderPayload("eforest", payload);
+    return payload;
   }
 }
 
@@ -217,7 +231,7 @@ function normalizeListing(
   const symbol = listingSymbol(listing);
   if (symbol !== input.symbol) throw new Error("eForest listing symbol does not match the request");
   assertOptionalChain(listing, input.chainId);
-  return {
+  const result: Record<string, unknown> = {
     chainId: input.chainId,
     symbol,
     listingId: text(listing, "listingId", "id", "whitelistId"),
@@ -228,9 +242,10 @@ function normalizeListing(
     startTime: text(listing, "startTime", "publicTime"),
     nftDecimals: optionalIntegerNumber(listing, "nftDecimals") ?? 0,
     paymentDecimals: optionalIntegerNumber(listing, "paymentDecimals") ?? optionalIntegerNumber(token, "decimals") ?? 8,
-    expiresAt: optionalText(listing, "expiresAt", "expireTime"),
     status: optionalText(listing, "status") ?? "ACTIVE"
   };
+  assignDefined(result, "expiresAt", optionalText(listing, "expiresAt", "expireTime"));
+  return result;
 }
 
 function unwrapReviewed(value: unknown): Record<string, unknown> {
@@ -275,6 +290,16 @@ function optionalIntegerNumber(record: Record<string, unknown>, key: string): nu
   const value = record[key];
   const parsed = typeof value === "string" && /^\d+$/u.test(value) ? Number(value) : value;
   return Number.isSafeInteger(parsed) && (parsed as number) >= 0 ? parsed as number : undefined;
+}
+
+function responseTotalCount(record: Record<string, unknown>): number | undefined {
+  const value = record.totalCount ?? record.TotalCount;
+  if (value === undefined || value === null) return undefined;
+  const parsed = typeof value === "string" && /^\d+$/u.test(value) ? Number(value) : value;
+  if (!Number.isSafeInteger(parsed) || (parsed as number) < 0) {
+    throw new Error("eForest totalCount is not a non-negative integer");
+  }
+  return parsed as number;
 }
 function integerNumber(record: Record<string, unknown>, ...keys: string[]): number {
   for (const key of keys) {

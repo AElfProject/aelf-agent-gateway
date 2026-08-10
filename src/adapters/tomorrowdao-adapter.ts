@@ -316,19 +316,19 @@ function unwrapProposalDetail(value: unknown): Record<string, unknown> {
   return providerRecord("tomorrowdao", envelope.proposal, "proposal detail.proposal");
 }
 
-function countProposalCandidates(value: unknown, depth = 0): number {
-  if (depth > 4 || value === null || typeof value !== "object") {
+function countProposalCandidates(value: unknown): number {
+  if (value === null || typeof value !== "object") {
     return 0;
   }
   if (Array.isArray(value)) {
-    return value.reduce((total, entry) => total + countProposalCandidates(entry, depth + 1), 0);
+    return value.reduce((total, entry) => total + countProposalCandidates(entry), 0);
   }
   let total = 0;
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
     if (key === "proposal") {
       total += 1;
     }
-    total += countProposalCandidates(entry, depth + 1);
+    total += countProposalCandidates(entry);
   }
   return total;
 }
