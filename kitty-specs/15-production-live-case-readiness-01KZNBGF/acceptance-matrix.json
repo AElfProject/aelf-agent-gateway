@@ -1,0 +1,219 @@
+{
+  "mission_slug": "15-production-live-case-readiness-01KZNBGF",
+  "mission_number": "15",
+  "mission_type": "software-dev",
+  "overall_verdict": "pass",
+  "criteria": [
+    {
+      "criterion_id": "FR-001",
+      "description": "Awaken production reads execute the curated runtime and return typed tDVV pair plus 0.001 ELF quote facts for the reviewed ELF/USDT route.",
+      "proof_type": "automated_test",
+      "evidence": "tests/provider-contract/built-runtime-provider-smoke.test.ts and tests/provider-contract/domain-read-providers.test.ts; WP01 implementation/review; cycle-3 overlay gates.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "The built runtime is invoked under the supported Node runtime; import-only behavior is deletion-sensitive."
+    },
+    {
+      "criterion_id": "FR-002",
+      "description": "TomorrowDAO bounded list and nested detail responses normalize to identity-matching typed projections and fail closed on oversize or mismatch.",
+      "proof_type": "automated_test",
+      "evidence": "tests/provider-contract/domain-read-providers.test.ts and tests/security/domain-provider-boundary.test.ts; WP02 implementation/review.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "Provider pages remain bounded to 20 and requested/returned proposal identity drift is rejected."
+    },
+    {
+      "criterion_id": "FR-003",
+      "description": "eForest returns a typed current FT SEED quote with price, symbol, expiry, and exact contract-set binding while excluding raw payloads.",
+      "proof_type": "automated_test",
+      "evidence": "tests/provider-contract/token-quote-provider.test.ts, tests/unit/live-case-readiness-service.test.ts, and TOKEN-01 in docs/live-transaction-evidence.json.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "The frozen observation is NYXQA AVAILABLE at 2 ELF with zero effect and no spend authorization."
+    },
+    {
+      "criterion_id": "FR-004",
+      "description": "eForest NFT URLs and required inputs are composed explicitly, and missing fixtures produce case-specific prerequisites instead of generic endpoint failures.",
+      "proof_type": "automated_test",
+      "evidence": "tests/provider-contract/domain-read-providers.test.ts, tests/unit/live-case-readiness-service.test.ts, and cycle-3 exact prerequisite review.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "NFT-01 through NFT-05 each publish a distinct bounded fixture/authority next action."
+    },
+    {
+      "criterion_id": "FR-005",
+      "description": "Production composition exposes one typed gate for each of the canonical fourteen cases with no generic non-CORE fallback.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/live-case-readiness-service.test.ts, tests/ops/live-acceptance-production-composition.test.ts, and tests/unit/live-evidence-sanitizer.test.ts.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "Public JSON/Markdown contain exactly 14 unique canonical rows: 2 PASS and 12 BLOCKED_EXTERNAL."
+    },
+    {
+      "criterion_id": "FR-006",
+      "description": "TOKEN-01 consumes the typed fresh quote through production composition, records read-only evidence, and leaves Token authorization UNAPPROVED.",
+      "proof_type": "automated_test",
+      "evidence": "tests/ops/live-acceptance-production-composition.test.ts, tests/unit/live-evidence-sanitizer.test.ts, and docs/live-transaction-acceptance-report.md.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "TOKEN-01 effect count is zero; Token spend, prepare, signing, and broadcast remain zero."
+    },
+    {
+      "criterion_id": "FR-007",
+      "description": "Every write-class gate verifies exact chain/contracts, authority, fixtures, balances, allowances, bounded amount or quantity, fee, and one-domain posture before prepare.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/live-case-readiness-service.test.ts, tests/unit/live-acceptance-budget.test.ts, and tests/ops/live-acceptance-runner.test.ts.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "No normal write gate was READY in the frozen run, so no prepare path opened."
+    },
+    {
+      "criterion_id": "FR-008",
+      "description": "A ready normal write is tDVV-only and follows immutable prepare, same-owner LOCAL approval, prepareId-only send, public reconciliation, and zero Mobile delivery.",
+      "proof_type": "automated_test",
+      "evidence": "tests/ops/live-acceptance-production-composition.test.ts, tests/ops/live-acceptance-runner.test.ts, and tests/integration/runtime-composition.test.ts.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "T029 was a deliberate no-op; --execute was omitted and Mobile request count remained zero."
+    },
+    {
+      "criterion_id": "FR-009",
+      "description": "Every blocked case publishes one bounded case-specific prerequisite and creates zero prepare, approval, signing, broadcast, or replacement transaction.",
+      "proof_type": "automated_test",
+      "evidence": "commit b9dffa667ec26e39c129cf8bfed4f9707da4496b; tests/unit/live-evidence-sanitizer.test.ts; tests/security/live-evidence-boundary.test.ts; docs commit 5950e423cba503415ba04d5b880af6471b6f8d6c.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "Ten corrected prerequisite projections match the contract and generic blocker count is zero."
+    },
+    {
+      "criterion_id": "FR-010",
+      "description": "Public evidence preserves case, chain, bounded outcome, status, effect count, confirmed transaction identity, and prerequisite while excluding private/provider material.",
+      "proof_type": "automated_test",
+      "evidence": "docs/live-transaction-evidence.json, docs/live-transaction-evidence.md, tests/security/live-evidence-boundary.test.ts, and pnpm secret:scan.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "JSON/Markdown metadata and all eleven row fields are in exact parity; private/path scans are clean."
+    },
+    {
+      "criterion_id": "FR-011",
+      "description": "TOKEN-02 and TOKEN-03 remain blocked before prepare without a separate current MainChain funding and complete Token-cap decision.",
+      "proof_type": "code_review",
+      "evidence": "contracts/live-case-readiness.md, docs/live-transaction-evidence.json, docs/live-transaction-acceptance-report.md, and cycle-3 review artifact.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "This mission created no MainChain prepare, approval, signing, broadcast, Token authorization, or Token spend."
+    },
+    {
+      "criterion_id": "FR-012",
+      "description": "Operator documentation presents the current case matrix, separates provider defects from external prerequisites, and gives each non-PASS case an exact next action.",
+      "proof_type": "automated_test",
+      "evidence": "docs/live-transaction-acceptance-report.md, docs/live-transaction-evidence.md, tests/contract/completion-audit.test.ts, and pnpm docs:api:check.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "The cycle-2 report sync preserves frozen facts and updates only the corrected Token/prerequisite explanation."
+    },
+    {
+      "criterion_id": "NFR-001",
+      "description": "Every completed run emits exactly one terminal outcome for all fourteen cases with zero generic fallback outcomes.",
+      "proof_type": "automated_test",
+      "evidence": "Independent cycle-3 parser and focused overlay tests: canonical unique 14, 2 PASS, 12 BLOCKED_EXTERNAL, 0 NOT_RUN, and 0 generic prerequisites.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "JSON and Markdown round-trip exactly through the reviewed publisher."
+    },
+    {
+      "criterion_id": "NFR-002",
+      "description": "Curated provider tests invoke every production read export used by FR-001 through FR-004 and detect import-only false positives.",
+      "proof_type": "automated_test",
+      "evidence": "tests/provider-contract/built-runtime-provider-smoke.test.ts and tests/provider-contract/domain-read-providers.test.ts; WP01/WP02 deletion-sensitive review evidence.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "The supported Node runtime calls built Awaken and eForest read surfaces, not only module imports."
+    },
+    {
+      "criterion_id": "NFR-003",
+      "description": "External reads keep page size at most 20, per-call timeout at most 15 seconds, and existing circuit-breaker limits.",
+      "proof_type": "automated_test",
+      "evidence": "tests/provider-contract/domain-read-providers.test.ts, tests/unit/provider-circuit-breaker-edge.test.ts, and WP02 review evidence.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "TomorrowDAO list requests above 20 and overlong/oversized provider responses fail closed."
+    },
+    {
+      "criterion_id": "NFR-004",
+      "description": "Malformed, oversized, drifted, mismatched, stale, or missing-fixture reads fail before prepare with no partial typed effect.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/live-case-readiness-service.test.ts, tests/security/domain-provider-boundary.test.ts, and tests/ops/live-acceptance-production-composition.test.ts.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "Provider/API defects remain internal failures; external prerequisites are typed and case-specific."
+    },
+    {
+      "criterion_id": "NFR-005",
+      "description": "Normal exposure stays within 0.01 ELF per case and 2 ELF aggregate while Token spending remains separately unapproved.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/live-acceptance-budget.test.ts and docs/live-transaction-acceptance-report.md.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "Existing CORE-01 exposure is 0.004175 ELF; new normal exposure and Token spend are both 0 ELF."
+    },
+    {
+      "criterion_id": "NFR-006",
+      "description": "Verification sends zero Mobile requests and closes write-disabled with every domain flag false.",
+      "proof_type": "automated_test",
+      "evidence": "tests/ops/live-acceptance-runner.test.ts, tests/ops/live-acceptance-production-composition.test.ts, and docs/live-transaction-acceptance-report.md.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "No new domain enable, prepare, approval, signing, send, broadcast, Mobile request, or effect occurred."
+    },
+    {
+      "criterion_id": "NFR-007",
+      "description": "Focused, full, contract, architecture, typecheck, build, security, docs, dependency, and secret gates introduce zero failures.",
+      "proof_type": "automated_test",
+      "evidence": "Independent overlay b9dffa6 + af53546 + 5950e42: focused 66/66; full 2073 passed/19 skipped; contract 66/66; architecture 2/2; security 91/91; secret-health 2/2; typecheck/build/docs/dependency/secret/diff all pass.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "The target branch already contains scanner correction af53546; the WP06 docs commit remains three-file-only."
+    },
+    {
+      "criterion_id": "NFR-008",
+      "description": "Tracked implementation, tests, logs, docs, evidence, and mission artifacts contain no forbidden secrets, raw provider data, private ledger path, or personal path.",
+      "proof_type": "automated_test",
+      "evidence": "pnpm secret:scan, tests/security/live-evidence-boundary.test.ts, secret-health checks, and independent three-document private/path scan.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "Test wallet addresses and the confirmed public txId are allowed; keys, JWT, signed bytes, provider payloads, and private paths are absent."
+    },
+    {
+      "criterion_id": "NFR-009",
+      "description": "A confirmed write exposes exactly one expected effect and one public transaction identity, and duplicate handling creates no second signing or broadcast.",
+      "proof_type": "automated_test",
+      "evidence": "Public RPC cycle-3 review plus tests/ops/live-acceptance-runner.test.ts and exactly-once dispatch suites.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-10T21:28:56Z",
+      "notes": "CORE-01 tx 70b663f5f650adf103098e27761d49449202448e237065ecc8bc885b112fe6a1 is MINED at block 332246938 with one Transferred effect."
+    }
+  ],
+  "negative_invariants": []
+}
