@@ -441,6 +441,13 @@ describe("read-only-first one-domain live runner", () => {
     ]) {
       expect(await runLiveAcceptanceCli(args, { stdout: () => undefined, stderr: () => undefined }, composition)).toBe(0);
     }
+    for (const args of [
+      ["--execute", "--ack-local-owner", "--ack-no-mobile"],
+      ["--execute", "--ledger", ledgerPath, "--ack-local-owner", "--ack-no-mobile"],
+      ["--execute", "--case-plan", join(root, "plan.json"), "--ack-local-owner", "--ack-no-mobile"]
+    ]) {
+      expect(await runLiveAcceptanceCli(args, { stdout: () => undefined, stderr: () => undefined }, composition)).toBe(1);
+    }
     expect(composed).toBe(0);
     await expect(lstat(ledgerPath)).rejects.toMatchObject({ code: "ENOENT" });
   });
@@ -581,7 +588,7 @@ describe("read-only-first one-domain live runner", () => {
     ], { stdout: () => undefined, stderr: (message) => stderr.push(message) }, composition)).toBe(1);
   });
 
-  it("keeps a complete path-only CLI request read-only without composition", async () => {
+  it("keeps an incomplete path-only CLI request read-only without composition", async () => {
     let composed = 0;
     const composition: LiveCliComposition = {
       repositoryRoot: process.cwd(),
@@ -596,9 +603,7 @@ describe("read-only-first one-domain live runner", () => {
       }
     };
     expect(await runLiveAcceptanceCli([
-      "--ledger", "/tmp/read-only-ledger.json",
-      "--case-plan", "/tmp/read-only-plan.json",
-      "--ack-local-owner", "--ack-no-mobile"
+      "--ledger", "/tmp/read-only-ledger.json"
     ], { stdout: () => undefined, stderr: () => undefined }, composition)).toBe(0);
     expect(composed).toBe(0);
   });

@@ -1,7 +1,7 @@
 {
-  "event_count": 55,
-  "last_event_id": "01KZP8J22GEJ307NRWVMAVKKR5",
-  "materialized_at": "2026-08-10T16:37:11.377037+00:00",
+  "event_count": 64,
+  "last_event_id": "01KZPC3MKWPEF0CJ5QDG28KAQB",
+  "materialized_at": "2026-08-10T17:39:13.148478+00:00",
   "mission_number": "15",
   "mission_slug": "15-production-live-case-readiness-01KZNBGF",
   "mission_type": "software-dev",
@@ -39,25 +39,25 @@
       "last_transition_at": "2026-08-10T11:50:02.441740+00:00"
     },
     "WP04": {
-      "actor": "user",
-      "force_count": 1,
-      "lane": "approved",
-      "last_event_id": "01KZP19HYBRVAQYMY58K0X7A3B",
-      "last_transition_at": "2026-08-10T14:30:12.683349+00:00"
-    },
-    "WP05": {
       "actor": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
       "force_count": 2,
       "lane": "in_review",
-      "last_event_id": "01KZP8J22GEJ307NRWVMAVKKR5",
-      "last_transition_at": "2026-08-10T16:37:11.377037+00:00"
+      "last_event_id": "01KZPC3MKWPEF0CJ5QDG28KAQB",
+      "last_transition_at": "2026-08-10T17:39:13.148478+00:00"
+    },
+    "WP05": {
+      "actor": "user",
+      "force_count": 2,
+      "lane": "approved",
+      "last_event_id": "01KZP98PSFGDA9Y9G9YYBZXYWB",
+      "last_transition_at": "2026-08-10T16:49:33.487649+00:00"
     },
     "WP06": {
-      "actor": "finalize-tasks",
-      "force_count": 0,
+      "actor": "user",
+      "force_count": 1,
       "lane": "planned",
-      "last_event_id": "01KZNEGZKKE5AW0AFBV1JZZFKW",
-      "last_transition_at": "2026-08-10T09:02:13.107934+00:00"
+      "last_event_id": "01KZPACPG7JG6H45CZQ9T6Y6MB",
+      "last_transition_at": "2026-08-10T17:09:12.839409+00:00"
     }
   }
 }

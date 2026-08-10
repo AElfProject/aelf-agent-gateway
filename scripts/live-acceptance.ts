@@ -354,6 +354,7 @@ export function parseLiveAcceptanceArgs(args: readonly string[]): LiveAcceptance
 export const LIVE_ACCEPTANCE_HELP = [
   "Live acceptance runner",
   "Read-only preflight is the default; it performs zero prepare/send/broadcast calls.",
+  "Typed read-only preflight requires --ledger and --case-plan and omits --execute.",
   "--execute is an explicit write opt-in and still requires all current run acknowledgements/caps.",
   "Execution requires --ledger ABSOLUTE_OUTSIDE_REPO and --case-plan REVIEWED_CLOSED_JSON.",
   "The private ledger must use an absolute path outside the repository with exact Unix mode 0600.",
@@ -371,7 +372,10 @@ const gatewayRoutesByCaseId: Readonly<Record<string, { readonly prepare: string;
   "NFT-02": { prepare: "/nfts/items/prepare", send: "/nfts/items/send" },
   "NFT-03": { prepare: "/nfts/listings/prepare", send: "/nfts/listings/send" },
   "NFT-04": { prepare: "/nfts/purchases/prepare", send: "/nfts/purchases/send" },
-  "NFT-05": { prepare: "/nfts/transfers/prepare", send: "/nfts/transfers/send" }
+  "NFT-05": { prepare: "/nfts/transfers/prepare", send: "/nfts/transfers/send" },
+  "TOKEN-02": { prepare: "/tokens/seeds/purchase/prepare", send: "/tokens/seeds/purchase/send" },
+  "TOKEN-03": { prepare: "/tokens/create/prepare", send: "/tokens/create/send" },
+  "TOKEN-04": { prepare: "/tokens/issues/prepare", send: "/tokens/issues/send" }
 });
 
 const productionGatewayCompositionDependencies: GatewayLiveCompositionDependencies = {
@@ -2054,14 +2058,19 @@ export async function runLiveAcceptanceCli(
     const parsed = parseLiveAcceptanceArgs(args);
     io.stdout(LIVE_ACCEPTANCE_HELP);
     if (
-      !parsed.execute ||
-      !parsed.localHumanAcknowledged ||
-      !parsed.mobileDeliveryUnusedAcknowledged
+      parsed.execute && (
+        !parsed.localHumanAcknowledged ||
+        !parsed.mobileDeliveryUnusedAcknowledged
+      )
     ) {
       io.stdout("PREFLIGHT: missing execution acknowledgement; zero prepare/send/config writes performed.");
       return 0;
     }
     if (parsed.ledgerPath === undefined || parsed.casePlanPath === undefined) {
+      if (!parsed.execute) {
+        io.stdout("PREFLIGHT: explicit ledger and reviewed case-plan paths are required; zero writes performed.");
+        return 0;
+      }
       throw ledgerError(
         "LIVE_LEDGER_FORMAT_INVALID",
         "Execute requires explicit ledger and reviewed case-plan paths",
@@ -2069,6 +2078,13 @@ export async function runLiveAcceptanceCli(
       );
     }
     const plan = await composition.loadCasePlan(parsed.casePlanPath);
+    if (!parsed.execute && !hasCanonicalPreflightCases(plan.cases)) {
+      throw ledgerError(
+        "LIVE_LEDGER_FORMAT_INVALID",
+        "Read-only preflight requires the exact canonical case catalog",
+        "live-cli"
+      );
+    }
     const repository = createPrivateLedgerRepository({
       ledgerPath: parsed.ledgerPath,
       repositoryRoot: composition.repositoryRoot
@@ -2080,14 +2096,14 @@ export async function runLiveAcceptanceCli(
       session = await composition.composeRuntime(plan);
       const result = await runLiveAcceptance({
         request: {
-          execute: true,
+          execute: parsed.execute,
           runId: plan.runId,
           revision: plan.revision,
           targetChain: plan.targetChain,
           rollbackSnapshot: safeRollbackSnapshot(),
           normalCapRaw: plan.normalCapRaw,
-          localHumanAcknowledged: true,
-          mobileDeliveryUnusedAcknowledged: true,
+          localHumanAcknowledged: parsed.localHumanAcknowledged,
+          mobileDeliveryUnusedAcknowledged: parsed.mobileDeliveryUnusedAcknowledged,
           approvalProvider: plan.approvalProvider,
           decisionOwner: plan.decisionOwner,
           intentOwner: plan.intentOwner,
@@ -2139,6 +2155,9 @@ export async function runLiveAcceptance(input: {
 }): Promise<LiveRunnerResult> {
   const { request, runtime, repository } = input;
   const clock = input.clock ?? systemLiveClock;
+  if (repository !== undefined && isCompletePreflightRequest(request)) {
+    return runTypedReadOnlyPreflight({ request, runtime, repository, clock });
+  }
   if (!isCompleteExecutionRequest(request) || repository === undefined) {
     await runtime.readPreflight();
     await runtime.readConfiguration();
@@ -2677,6 +2696,152 @@ export async function runLiveAcceptance(input: {
   }
 }
 
+async function runTypedReadOnlyPreflight(input: {
+  readonly request: LiveAcceptanceRequest & {
+    readonly execute: false;
+    readonly runId: string;
+    readonly revision: string;
+    readonly targetChain: "tDVV";
+    readonly rollbackSnapshot: RollbackSnapshot;
+    readonly normalCapRaw: string;
+    readonly cases: readonly LiveExecutionCase[];
+  };
+  readonly runtime: LiveRuntimeBoundary;
+  readonly repository: PrivateLedgerRepository;
+  readonly clock: LiveClock;
+}): Promise<LiveRunnerResult> {
+  const { request, runtime, repository, clock } = input;
+  const preflight = await runtime.readPreflight();
+  const configuration = await runtime.readConfiguration();
+  if (
+    initialStopReason(preflight, configuration) !== undefined ||
+    configuration.gatewayWriteMode !== "disabled" ||
+    configuration.enabledDomains.length !== 0
+  ) {
+    throw new LiveAcceptanceError(
+      "LIVE_LEDGER_FORMAT_INVALID",
+      "Read-only preflight requires a write-disabled runtime"
+    );
+  }
+
+  let ledger: PrivateLiveLedger;
+  try {
+    ledger = await repository.load();
+  } catch (error) {
+    if (!(error instanceof LiveLedgerError) || error.code !== "LIVE_LEDGER_IO") throw error;
+    ledger = createInitialLiveLedger({
+      runId: request.runId,
+      revision: request.revision,
+      timestamp: trustedTimestamp(clock),
+      normalCapRaw: request.normalCapRaw,
+      rollbackSnapshot: request.rollbackSnapshot,
+      openingConfiguration: configuration
+    });
+    await repository.create(ledger);
+  }
+  if (
+    ledger.runId !== request.runId ||
+    ledger.revision !== request.revision ||
+    ledger.normalBudget.capRaw !== request.normalCapRaw ||
+    ledger.activeDomain !== null ||
+    ledger.cases.some(({ dispatchState }) =>
+      dispatchState === "PREPARED" ||
+      dispatchState === "APPROVED" ||
+      dispatchState === "PENDING" ||
+      dispatchState === "UNKNOWN"
+    )
+  ) {
+    throw new LiveAcceptanceError(
+      "LIVE_LEDGER_FORMAT_INVALID",
+      "Read-only preflight ledger does not match the reviewed run"
+    );
+  }
+
+  for (const executionCase of request.cases) {
+    const descriptor = LIVE_CASE_CATALOG.find(({ caseId }) => caseId === executionCase.caseId);
+    if (descriptor === undefined) {
+      throw new LiveAcceptanceError("LIVE_CASE_UNKNOWN", "Unknown live acceptance case ID");
+    }
+    const existing = ledger.cases.find(({ caseId }) => caseId === executionCase.caseId);
+    const gate = await runtime.readCaseGate(executionCase.caseId);
+    if (gate.status === "BLOCKED_EXTERNAL") {
+      if (existing?.status === "PASS" && gate.prerequisiteCode === "ALREADY_CONFIRMED") continue;
+      ledger = await updateCaseAndPersist(repository, ledger, executionCase.caseId, {
+        status: "BLOCKED_EXTERNAL",
+        dispatchState: "NOT_STARTED",
+        observationCode: "BLOCKED_BY_PREREQUISITE",
+        prerequisiteCode: gate.prerequisiteCode
+      }, clock);
+      continue;
+    }
+    if (descriptor.classification !== "READ") {
+      if (existing?.status === "PASS") continue;
+      ledger = await updateCaseAndPersist(repository, ledger, executionCase.caseId, {
+        status: "NOT_RUN",
+        dispatchState: "NOT_STARTED",
+        observationCode: "NOT_EXECUTED"
+      }, clock);
+      continue;
+    }
+
+    const freshQuote = await runtime.readTokenQuote(executionCase.caseId);
+    const checkedAt = trustedTimestamp(clock);
+    if (
+      freshQuote === undefined ||
+      Date.parse(freshQuote.quoteObservedAt) > Date.parse(checkedAt) ||
+      Date.parse(freshQuote.quoteExpiresAt) <= Date.parse(checkedAt)
+    ) {
+      ledger = await updateCaseAndPersist(repository, ledger, executionCase.caseId, {
+        status: "BLOCKED_EXTERNAL",
+        dispatchState: "NOT_STARTED",
+        observationCode: "BLOCKED_BY_PREREQUISITE",
+        prerequisiteCode: "STABLE_QUOTE"
+      }, clock);
+      continue;
+    }
+    if (ledger.tokenBudget.status !== "UNAPPROVED") {
+      throw new LiveAcceptanceError(
+        "LIVE_TOKEN_APPROVAL_INVALID",
+        "Read-only preflight cannot use an approved Token budget"
+      );
+    }
+    ledger = await persist(repository, {
+      ...ledger,
+      tokenBudget: recordTokenQuoteObservation(ledger.tokenBudget, freshQuote),
+      cases: ledger.cases.map((entry) => entry.caseId === executionCase.caseId ? {
+        ...entry,
+        executedAt: ledgerTimestamp(clock, ledger),
+        status: "PASS" as const,
+        dispatchState: "CONFIRMED" as const,
+        observationCode: "READ_ONLY_CONFIRMED" as const,
+        verifiedRead: {
+          verificationId: `quote-${executionCase.caseId.toLowerCase()}`,
+          observedAt: freshQuote.quoteObservedAt,
+          observationDigest: freshQuote.quoteDigest
+        }
+      } : entry),
+      updatedAt: ledgerTimestamp(clock, ledger)
+    });
+  }
+
+  const finalConfiguration = await runtime.readConfiguration();
+  if (finalConfiguration.gatewayWriteMode !== "disabled" || finalConfiguration.enabledDomains.length !== 0) {
+    throw new LiveAcceptanceError(
+      "LIVE_LEDGER_FORMAT_INVALID",
+      "Read-only preflight did not preserve the write-disabled runtime"
+    );
+  }
+  await persist(repository, {
+    ...ledger,
+    mode: "PREFLIGHT",
+    activeDomain: null,
+    updatedAt: ledgerTimestamp(clock, ledger),
+    degraded: false,
+    rollbackVerified: false
+  });
+  return { mode: "PREFLIGHT", exitCode: 0, rollbackVerified: false };
+}
+
 async function attemptEmergencyRollback(runtime: LiveRuntimeBoundary): Promise<void> {
   try {
     await runtime.rollbackToSafeDefaults();
@@ -3018,6 +3183,35 @@ function isCompleteExecutionRequest(request: LiveAcceptanceRequest): request is 
     request.decisionOwner === request.intentOwner &&
     Array.isArray(request.cases) && request.cases.length > 0 &&
     request.cases.every((entry) => typeof entry.operatorCaseCapRaw === "string");
+}
+
+function isCompletePreflightRequest(request: LiveAcceptanceRequest): request is LiveAcceptanceRequest & {
+  readonly execute: false;
+  readonly runId: string;
+  readonly revision: string;
+  readonly targetChain: "tDVV";
+  readonly rollbackSnapshot: RollbackSnapshot;
+  readonly normalCapRaw: string;
+  readonly cases: readonly LiveExecutionCase[];
+} {
+  return !request.execute &&
+    typeof request.runId === "string" &&
+    typeof request.revision === "string" &&
+    request.targetChain === "tDVV" &&
+    request.rollbackSnapshot !== undefined &&
+    isSafeRollbackSnapshot(request.rollbackSnapshot) &&
+    typeof request.normalCapRaw === "string" &&
+    request.approvalProvider === "LOCAL" &&
+    typeof request.decisionOwner === "string" &&
+    request.decisionOwner.length > 0 &&
+    request.decisionOwner === request.intentOwner &&
+    Array.isArray(request.cases) &&
+    hasCanonicalPreflightCases(request.cases);
+}
+
+function hasCanonicalPreflightCases(cases: readonly LiveExecutionCase[]): boolean {
+  return cases.length === LIVE_CASE_CATALOG.length &&
+    cases.every((entry, index) => entry.caseId === LIVE_CASE_CATALOG[index]?.caseId);
 }
 
 function isSafeRollbackSnapshot(snapshot: RollbackSnapshot): boolean {

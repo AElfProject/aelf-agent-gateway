@@ -34,7 +34,7 @@ subtasks:
 - T030
 - T031
 - T032
-agent: codex
+agent: "codex:gpt-5.6-sol:human-in-charge:human-in-charge"
 history: []
 agent_profile: human-in-charge
 authoritative_surface: docs/
@@ -47,6 +47,7 @@ owned_files:
 - docs/live-transaction-evidence.md
 role: human-in-charge
 tags: []
+shell_pid: "36223"
 ---
 
 # WP06: Controlled production preflight and evidence
@@ -303,3 +304,7 @@ git diff --check
 ## Reviewer Guidance
 
 Reject if the revision changed mid-run, any case is missing, CORE-01 is repeated, a generic blocker hides missing rights, TOKEN-02/03 prepares, a normal cap is exceeded, approval is not durably LOCAL/same-owner, Mobile/UI is used, a duplicate sign/broadcast occurs, a write PASS lacks one effect/tx reference, public evidence contains private/provider data, or final safe posture is unproven. Independently verify public tx references and exact JSON/Markdown parity.
+
+## Activity Log
+
+- 2026-08-10T16:52:20Z – codex:gpt-5.6-sol:human-in-charge:human-in-charge – shell_pid=36223 – Started implementation via action command
