@@ -37,11 +37,11 @@
 
 **Included Subtasks**:
 
-- [ ] T001 Capture all fourteen false blocker paths through stable entry points (WP01)
-- [ ] T002 Define the closed internal DEFECT readiness outcome (WP01)
-- [ ] T003 Convert bounded reader failures to safe defects (WP01)
-- [ ] T004 Preserve typed external prerequisites and timeout limits (WP01)
-- [ ] T005 Prove deletion sensitivity and focused quality gates (WP01)
+- [x] T001 Capture all fourteen false blocker paths through stable entry points (WP01)
+- [x] T002 Define the closed internal DEFECT readiness outcome (WP01)
+- [x] T003 Convert bounded reader failures to safe defects (WP01)
+- [x] T004 Preserve typed external prerequisites and timeout limits (WP01)
+- [x] T005 Prove deletion sensitivity and focused quality gates (WP01)
 
 **Implementation Sketch**:
 
