@@ -30,11 +30,11 @@ mission_exception_present: false
 
 # Mission Review Report: 14-aelf-reconciliation-review-closure-01KZN0T7
 
-**Reviewer**: Codex / `reviewer-renata`  
-**Date**: 2026-08-10  
-**Mission**: `14-aelf-reconciliation-review-closure-01KZN0T7` - 14. AELF Reconciliation Review Closure  
-**Baseline commit**: `7b63a1df6c53ade59f0218f5e8406ff3732f37e2`  
-**HEAD at review**: `5628900d3817f6111e9efb17386dea51f1b356ef`  
+**Reviewer**: Codex / `reviewer-renata`
+**Date**: 2026-08-10
+**Mission**: `14-aelf-reconciliation-review-closure-01KZN0T7` - 14. AELF Reconciliation Review Closure
+**Baseline commit**: `7b63a1df6c53ade59f0218f5e8406ff3732f37e2`
+**HEAD at review**: `5628900d3817f6111e9efb17386dea51f1b356ef`
 **WPs reviewed**: WP01 (1/1 `done`)
 
 ## Gate Results
