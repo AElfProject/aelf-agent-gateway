@@ -1,7 +1,15 @@
-# Workflow Approval Documentation Output / 工作流审批文档输出
+# Public Evidence Navigation / 公开证据导航
 
-Mission 12 publishes its canonical documentation at the stable repository paths below. This directory is the Spec Kitty publication boundary and does not duplicate source content. / Mission 12 的 canonical 文档发布在以下稳定路径；本目录仅作为 Spec Kitty 发布边界，不复制正文。
+This directory is a navigation and publication boundary, not a duplicate operating contract. Safety rules and case definitions remain in the canonical documents below. / 本目录仅是导航与发布边界，不复制 operating contract；安全规则与 case 定义保留在以下权威文档中。
 
-- [Workflow and Approval Catalog / 工作流与审批目录](../workflow-approval-catalog.md)
-- [Workflow Approval Model / 工作流审批模型](../workflow-approval-model.md)
-- [Workflow Interaction Guide / 工作流交互指南](../workflow-interaction-guide.md)
+- [Authoritative English README](../../README.md)
+- [权威简体中文 README](../../README.zh-CN.md)
+- [Mission 12 Live Transaction Acceptance Runbook](../live-transaction-acceptance.md)
+- [NyxID aelf Gateway Operator Guide](../nyxid-aelf-gateway-operator-guide.md)
+- [Workflow and Approval Catalog](../workflow-approval-catalog.md)
+- [Workflow Interaction Guide](../workflow-interaction-guide.md)
+- [WP08 Exact Execution Checklist](../v0.3.0-agent-capabilities-live-checklist.md)
+- [Planned WP08 JSON evidence](live-transaction-acceptance.json)
+- [Planned WP08 bilingual Markdown evidence](live-transaction-acceptance.md)
+
+The two WP08 evidence destinations are intentionally absent until controlled execution and strict sanitization occur. Their links do not assert `PASS`, authorize a write, or permit synthetic evidence. / 两个 WP08 evidence 目标在受控执行与严格脱敏前有意保持不存在；链接不声明 `PASS`、不授权 write，也不允许 synthetic evidence。

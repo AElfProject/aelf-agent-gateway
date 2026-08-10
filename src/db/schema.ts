@@ -15,7 +15,12 @@ export const domainTxOperations = [
   "NFT_LIST",
   "NFT_BUY_APPROVE",
   "NFT_BUY",
-  "NFT_TRANSFER"
+  "NFT_TRANSFER",
+  "TOKEN_SEED_PAYMENT_APPROVE",
+  "TOKEN_SEED_PURCHASE",
+  "TOKEN_SEED_APPROVE",
+  "TOKEN_CREATE",
+  "TOKEN_ISSUE"
 ] as const;
 export const txOperations = [
   "TRANSFER",
@@ -189,13 +194,18 @@ export const txIntents = sqliteTable(
       .where(
         sql`${table.operation} = 'NFT_COLLECTION_CREATE' AND ${table.workflowStage} = 'TARGET' AND ${table.workflowId} IS NOT NULL`
       ),
+    uniqueIndex("tx_intents_token_target_workflow_idx")
+      .on(table.ownerNyxUserId, table.workflowId, table.operation)
+      .where(
+        sql`${table.operation} IN ('TOKEN_SEED_PURCHASE', 'TOKEN_CREATE', 'TOKEN_ISSUE') AND ${table.workflowStage} = 'TARGET' AND ${table.workflowId} IS NOT NULL`
+      ),
     check(
       "tx_intents_operation_check",
-      sql`${table.operation} IN ('TRANSFER', 'CONTRACT_WRITE', 'APPROVE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER')`
+      sql`${table.operation} IN ('TRANSFER', 'CONTRACT_WRITE', 'APPROVE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE')`
     ),
     check(
       "tx_intents_domain_metadata_check",
-      sql`(${table.domainKind} IS NULL AND ${table.workflowId} IS NULL AND ${table.workflowStage} IS NULL AND ${table.domainPayloadJson} IS NULL AND ${table.providerSnapshotJson} IS NULL AND ${table.summaryJson} IS NULL) OR (${table.domainKind} = ${table.operation} AND ${table.domainKind} IN ('AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER') AND ${table.workflowStage} IN ('PREREQUISITE', 'TARGET') AND ${table.domainPayloadJson} IS NOT NULL AND ${table.providerSnapshotJson} IS NOT NULL AND ${table.summaryJson} IS NOT NULL)`
+      sql`(${table.operation} NOT IN ('AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE') AND ${table.domainKind} IS NULL AND ${table.workflowId} IS NULL AND ${table.workflowStage} IS NULL AND ${table.domainPayloadJson} IS NULL AND ${table.providerSnapshotJson} IS NULL AND ${table.summaryJson} IS NULL) OR (${table.domainKind} = ${table.operation} AND ${table.domainKind} IN ('AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE') AND ${table.workflowStage} IN ('PREREQUISITE', 'TARGET') AND ${table.domainPayloadJson} IS NOT NULL AND ${table.providerSnapshotJson} IS NOT NULL AND ${table.summaryJson} IS NOT NULL)`
     ),
     check(
       "tx_intents_prerequisite_workflow_check",
@@ -382,7 +392,7 @@ export const txDispatches = sqliteTable(
     check("tx_dispatches_wallet_type_check", sql`${table.walletType} IN ('EOA', 'CA')`),
     check(
       "tx_dispatches_operation_check",
-      sql`${table.operation} IN ('TRANSFER', 'CONTRACT_WRITE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER')`
+      sql`${table.operation} IN ('TRANSFER', 'CONTRACT_WRITE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE')`
     ),
     check("tx_dispatches_chain_id_check", sql`${table.chainId} IN ('AELF', 'tDVV')`),
     check(
@@ -561,7 +571,7 @@ export const schemaMigrationStatements = [
     id TEXT PRIMARY KEY,
     owner_nyx_user_id TEXT NOT NULL,
     wallet_id TEXT NOT NULL REFERENCES wallet_profiles(id) ON DELETE RESTRICT,
-    operation TEXT NOT NULL CHECK (operation IN ('TRANSFER', 'CONTRACT_WRITE', 'APPROVE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER')),
+    operation TEXT NOT NULL CHECK (operation IN ('TRANSFER', 'CONTRACT_WRITE', 'APPROVE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE')),
     chain_id TEXT NOT NULL CHECK (chain_id IN ('AELF', 'tDVV')),
     from_address TEXT NOT NULL,
     to_address TEXT,
@@ -587,7 +597,7 @@ export const schemaMigrationStatements = [
     error_message TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    CHECK ((domain_kind IS NULL AND workflow_id IS NULL AND workflow_stage IS NULL AND domain_payload_json IS NULL AND provider_snapshot_json IS NULL AND summary_json IS NULL) OR (domain_kind = operation AND domain_kind IN ('AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER') AND workflow_stage IN ('PREREQUISITE', 'TARGET') AND domain_payload_json IS NOT NULL AND provider_snapshot_json IS NOT NULL AND summary_json IS NOT NULL)),
+    CHECK ((operation NOT IN ('AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE') AND domain_kind IS NULL AND workflow_id IS NULL AND workflow_stage IS NULL AND domain_payload_json IS NULL AND provider_snapshot_json IS NULL AND summary_json IS NULL) OR (domain_kind = operation AND domain_kind IN ('AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE') AND workflow_stage IN ('PREREQUISITE', 'TARGET') AND domain_payload_json IS NOT NULL AND provider_snapshot_json IS NOT NULL AND summary_json IS NOT NULL)),
     CHECK (workflow_stage IS NULL OR workflow_stage <> 'PREREQUISITE' OR workflow_id IS NOT NULL)
   )`,
   `CREATE INDEX IF NOT EXISTS tx_intents_owner_idx ON tx_intents(owner_nyx_user_id)`,
@@ -646,7 +656,7 @@ export const schemaMigrationStatements = [
     owner_nyx_user_id TEXT NOT NULL,
     wallet_id TEXT NOT NULL REFERENCES wallet_profiles(id) ON DELETE RESTRICT,
     wallet_type TEXT NOT NULL CHECK (wallet_type IN ('EOA', 'CA')),
-    operation TEXT NOT NULL CHECK (operation IN ('TRANSFER', 'CONTRACT_WRITE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER')),
+    operation TEXT NOT NULL CHECK (operation IN ('TRANSFER', 'CONTRACT_WRITE', 'CA_RECOVER', 'CA_GUARDIAN_MUTATION', 'AWAKEN_SWAP_APPROVE', 'AWAKEN_SWAP', 'DAO_PROPOSAL_CREATE', 'DAO_VOTE', 'NFT_COLLECTION_CREATE_APPROVE', 'NFT_COLLECTION_CREATE', 'NFT_ITEM_CREATE', 'NFT_LIST_APPROVE', 'NFT_LIST', 'NFT_BUY_APPROVE', 'NFT_BUY', 'NFT_TRANSFER', 'TOKEN_SEED_PAYMENT_APPROVE', 'TOKEN_SEED_PURCHASE', 'TOKEN_SEED_APPROVE', 'TOKEN_CREATE', 'TOKEN_ISSUE')),
     chain_id TEXT NOT NULL CHECK (chain_id IN ('AELF', 'tDVV')),
     payload_hash TEXT NOT NULL,
     state TEXT NOT NULL CHECK (state IN ('CLAIMED', 'SIGNED', 'SUBMITTED', 'FAILED', 'UNKNOWN')),
@@ -1001,6 +1011,37 @@ export const postgresV033ApprovalProviderMigrationStatements = [
   `ALTER TABLE approval_events ADD CONSTRAINT approval_events_provider_check CHECK (provider IN ('LOCAL', 'NYXID'))`
 ] as const;
 
+const postgresM12TxOperationValues = txOperations.map((operation) => `'${operation}'`).join(", ");
+const postgresM12DomainOperationValues = domainTxOperations.map((operation) => `'${operation}'`).join(", ");
+const postgresM12DispatchOperationValues = txDispatchOperations.map((operation) => `'${operation}'`).join(", ");
+
+export const postgresV034TokenOperationMigrationStatements = [
+  `ALTER TABLE tx_intents DROP CONSTRAINT IF EXISTS tx_intents_m12_operation_preflight_check`,
+  `ALTER TABLE tx_intents ADD CONSTRAINT tx_intents_m12_operation_preflight_check
+    CHECK (operation IN (${postgresM12TxOperationValues}))`,
+  `ALTER TABLE tx_intents DROP CONSTRAINT IF EXISTS tx_intents_operation_check`,
+  `ALTER TABLE tx_intents ADD CONSTRAINT tx_intents_operation_check
+    CHECK (operation IN (${postgresM12TxOperationValues}))`,
+  `ALTER TABLE tx_intents DROP CONSTRAINT tx_intents_m12_operation_preflight_check`,
+  `ALTER TABLE tx_intents DROP CONSTRAINT IF EXISTS tx_intents_m12_domain_preflight_check`,
+  `ALTER TABLE tx_intents ADD CONSTRAINT tx_intents_m12_domain_preflight_check
+    CHECK ((operation NOT IN (${postgresM12DomainOperationValues}) AND domain_kind IS NULL AND workflow_id IS NULL AND workflow_stage IS NULL AND domain_payload_json IS NULL AND provider_snapshot_json IS NULL AND summary_json IS NULL) OR (domain_kind = operation AND domain_kind IN (${postgresM12DomainOperationValues}) AND workflow_stage IN ('PREREQUISITE', 'TARGET') AND domain_payload_json IS NOT NULL AND provider_snapshot_json IS NOT NULL AND summary_json IS NOT NULL))`,
+  `ALTER TABLE tx_intents DROP CONSTRAINT IF EXISTS tx_intents_domain_metadata_check`,
+  `ALTER TABLE tx_intents ADD CONSTRAINT tx_intents_domain_metadata_check
+    CHECK ((operation NOT IN (${postgresM12DomainOperationValues}) AND domain_kind IS NULL AND workflow_id IS NULL AND workflow_stage IS NULL AND domain_payload_json IS NULL AND provider_snapshot_json IS NULL AND summary_json IS NULL) OR (domain_kind = operation AND domain_kind IN (${postgresM12DomainOperationValues}) AND workflow_stage IN ('PREREQUISITE', 'TARGET') AND domain_payload_json IS NOT NULL AND provider_snapshot_json IS NOT NULL AND summary_json IS NOT NULL))`,
+  `ALTER TABLE tx_intents DROP CONSTRAINT tx_intents_m12_domain_preflight_check`,
+  `ALTER TABLE tx_dispatches DROP CONSTRAINT IF EXISTS tx_dispatches_m12_operation_preflight_check`,
+  `ALTER TABLE tx_dispatches ADD CONSTRAINT tx_dispatches_m12_operation_preflight_check
+    CHECK (operation IN (${postgresM12DispatchOperationValues}))`,
+  `ALTER TABLE tx_dispatches DROP CONSTRAINT IF EXISTS tx_dispatches_operation_check`,
+  `ALTER TABLE tx_dispatches ADD CONSTRAINT tx_dispatches_operation_check
+    CHECK (operation IN (${postgresM12DispatchOperationValues}))`,
+  `ALTER TABLE tx_dispatches DROP CONSTRAINT tx_dispatches_m12_operation_preflight_check`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS tx_intents_token_target_workflow_idx
+    ON tx_intents(owner_nyx_user_id, workflow_id, operation)
+    WHERE operation IN ('TOKEN_SEED_PURCHASE', 'TOKEN_CREATE', 'TOKEN_ISSUE') AND workflow_stage = 'TARGET' AND workflow_id IS NOT NULL`
+] as const;
+
 const postgresV030MigrationLedgerIds = [
   "0001_wp03_persistence_repositories",
   "0002_wp02_atomic_persistence_unit_of_work",
@@ -1014,7 +1055,11 @@ export const postgresSchemaMigrationStatements = [
     (migrationId) => `INSERT INTO schema_migrations (id, applied_at)
     VALUES ('${migrationId}', CURRENT_TIMESTAMP)
     ON CONFLICT (id) DO NOTHING`
-  )
+  ),
+  ...postgresV034TokenOperationMigrationStatements,
+  `INSERT INTO schema_migrations (id, applied_at)
+    VALUES ('0008_m12_token_operation_inventory', CURRENT_TIMESTAMP)
+    ON CONFLICT (id) DO NOTHING`
 ] as const;
 
 export interface DatabaseColumnDefinition {

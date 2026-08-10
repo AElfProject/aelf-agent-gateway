@@ -19,7 +19,14 @@ const catalogBoundarySampleOperationIds = [
   "sendAelfGuardianMutation",
   "prepareAelfAwakenSwap",
   "sendAelfDaoVote",
-  "sendAelfNftPurchase"
+  "sendAelfNftPurchase",
+  "getAelfTokenSeedQuote",
+  "prepareAelfTokenSeedPurchase",
+  "sendAelfTokenSeedPurchase",
+  "prepareAelfTokenCreate",
+  "sendAelfTokenCreate",
+  "prepareAelfTokenIssue",
+  "sendAelfTokenIssue"
 ] as const;
 
 export const catalogVerifierGatewayConfig: GatewayConfig = {
@@ -90,36 +97,82 @@ export function formatValidationFailures(result: ReturnType<typeof validateNyxId
   const lines: string[] = [];
 
   if (result.missingRequiredOperationIds.length > 0) {
-    lines.push(`nyxid-catalog: missing required operationIds: ${result.missingRequiredOperationIds.join(", ")}`);
+    lines.push(
+      `nyxid-catalog: missing required operationIds: count=${result.missingRequiredOperationIds.length}`
+    );
   }
   if (result.unexpectedOperationIds.length > 0) {
-    lines.push(`nyxid-catalog: unexpected operationIds: ${result.unexpectedOperationIds.join(", ")}`);
+    lines.push(
+      `nyxid-catalog: unexpected operationIds: count=${result.unexpectedOperationIds.length}`
+    );
   }
   if (result.unexpectedForbiddenOperationIds.length > 0) {
     lines.push(
-      `nyxid-catalog: forbidden operationIds exposed: ${result.unexpectedForbiddenOperationIds.join(", ")}`
+      `nyxid-catalog: forbidden operationIds exposed: count=${result.unexpectedForbiddenOperationIds.length}`
     );
   }
   if (result.duplicateOperationIds.length > 0) {
-    lines.push(`nyxid-catalog: duplicate operationIds: ${result.duplicateOperationIds.join(", ")}`);
+    lines.push(
+      `nyxid-catalog: duplicate operationIds: count=${result.duplicateOperationIds.length}`
+    );
   }
-  for (const reason of result.unsafeSendAelfTransferReasons) {
-    lines.push(`nyxid-catalog: ${reason}`);
-  }
-  for (const reason of result.unsafeSendAelfContractWriteReasons) {
-    lines.push(`nyxid-catalog: ${reason}`);
-  }
-  for (const reason of result.unsafeSendAelfCaRecoverReasons) {
-    lines.push(`nyxid-catalog: ${reason}`);
-  }
-  for (const reason of result.unsafeSendAelfGuardianMutationReasons) {
-    lines.push(`nyxid-catalog: ${reason}`);
-  }
-  for (const reason of result.unsafeDomainSendReasons) {
-    lines.push(`nyxid-catalog: ${reason}`);
-  }
+  appendUnsafeSchemaSummary(lines, "sendAelfTransfer", result.unsafeSendAelfTransferReasons);
+  appendUnsafeSchemaSummary(
+    lines,
+    "sendAelfContractWrite",
+    result.unsafeSendAelfContractWriteReasons
+  );
+  appendUnsafeSchemaSummary(lines, "sendAelfCaRecover", result.unsafeSendAelfCaRecoverReasons);
+  appendUnsafeSchemaSummary(
+    lines,
+    "sendAelfGuardianMutation",
+    result.unsafeSendAelfGuardianMutationReasons
+  );
+  appendDomainSendSummaries(lines, result.unsafeDomainSendReasons);
 
   return lines;
+}
+
+const boundedDomainSendOperationIds = [
+  "sendAelfAwakenSwap",
+  "sendAelfDaoProposal",
+  "sendAelfDaoVote",
+  "sendAelfNftCollectionCreate",
+  "sendAelfNftItemCreate",
+  "sendAelfNftListing",
+  "sendAelfNftPurchase",
+  "sendAelfNftTransfer",
+  "sendAelfTokenSeedPurchase",
+  "sendAelfTokenCreate",
+  "sendAelfTokenIssue"
+] as const;
+
+function appendUnsafeSchemaSummary(
+  lines: string[],
+  operationId: string,
+  reasons: readonly string[]
+): void {
+  if (reasons.length > 0) {
+    lines.push(
+      `nyxid-catalog: ${operationId} fields or request schema are unsafe; findings=${reasons.length}`
+    );
+  }
+}
+
+function appendDomainSendSummaries(lines: string[], reasons: readonly string[]): void {
+  let matched = 0;
+  for (const operationId of boundedDomainSendOperationIds) {
+    const count = reasons.filter((reason) => reason.startsWith(`${operationId} `)).length;
+    if (count > 0) {
+      matched += count;
+      appendUnsafeSchemaSummary(lines, operationId, Array.from({ length: count }, () => "unsafe"));
+    }
+  }
+  if (matched < reasons.length) {
+    lines.push(
+      `nyxid-catalog: domain send fields or request schema are unsafe; findings=${reasons.length - matched}`
+    );
+  }
 }
 
 async function withTemporaryVerifierEnv<T>(callback: () => Promise<T>): Promise<T> {

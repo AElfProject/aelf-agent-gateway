@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../../src/app.js";
 import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
+import { loadRuntimeConfig } from "../../src/config/env.js";
 import { guardedMutationRouteKeys } from "../../src/plugins/write-mode.js";
 
 const gatewayToken = "write-mode-completeness-token";
@@ -41,7 +42,13 @@ const expectedGuardedMutationRouteKeys = [
   "POST /nfts/purchases/prepare",
   "POST /nfts/purchases/send",
   "POST /nfts/transfers/prepare",
-  "POST /nfts/transfers/send"
+  "POST /nfts/transfers/send",
+  "POST /tokens/seeds/purchase/prepare",
+  "POST /tokens/seeds/purchase/send",
+  "POST /tokens/create/prepare",
+  "POST /tokens/create/send",
+  "POST /tokens/issues/prepare",
+  "POST /tokens/issues/send"
 ] as const;
 
 describe("global write mode completeness", () => {
@@ -59,10 +66,10 @@ describe("global write mode completeness", () => {
     await Promise.all([disabledApp.close(), enabledApp.close()]);
   });
 
-  it("freezes an exact, unique and well-formed inventory of 31 mutation route keys", async () => {
+  it("freezes an exact, unique and well-formed inventory of 37 mutation route keys", async () => {
     expect(guardedMutationRouteKeys).toEqual(expectedGuardedMutationRouteKeys);
-    expect(guardedMutationRouteKeys).toHaveLength(31);
-    expect(new Set(guardedMutationRouteKeys)).toHaveLength(31);
+    expect(guardedMutationRouteKeys).toHaveLength(37);
+    expect(new Set(guardedMutationRouteKeys)).toHaveLength(37);
     expect(Object.isFrozen(guardedMutationRouteKeys)).toBe(true);
 
     for (const routeKey of guardedMutationRouteKeys) {
@@ -133,12 +140,21 @@ describe("global write mode completeness", () => {
     ).toBe(200);
   });
 
-  it("lets representative core and DApp mutations reach normal policy or validation", async () => {
+  it("keeps the default enabled window CORE-only", async () => {
+    const coreResponse = await enabledApp.inject({
+      method: "POST",
+      url: "/wallets",
+      headers: userHeaders,
+      payload: {}
+    });
+    expect(coreResponse.statusCode).not.toBe(423);
+    expect(coreResponse.json().error?.code).not.toBe("WRITES_DISABLED");
+
     for (const url of [
-      "/wallets",
       "/defi/awaken/swaps/prepare",
       "/dao/proposals/prepare",
-      "/nfts/collections/prepare"
+      "/nfts/collections/prepare",
+      "/tokens/create/prepare"
     ]) {
       const response = await enabledApp.inject({
         method: "POST",
@@ -147,8 +163,44 @@ describe("global write mode completeness", () => {
         payload: {}
       });
 
-      expect(response.statusCode, url).not.toBe(423);
-      expect(response.json().error?.code, url).not.toBe("WRITES_DISABLED");
+      expect(response.statusCode, url).toBe(423);
+      expect(response.json().error?.code, url).toBe("WRITES_DISABLED");
+    }
+  });
+
+  it("opens only the selected provider write domain and keeps CORE mutations locked", async () => {
+    const providerConfig = structuredClone(loadDomainProviderConfig({}));
+    providerConfig.awaken.enabled = true;
+    providerConfig.awaken.chains.tDVV.writeEnabled = true;
+    const runtimeConfig = loadRuntimeConfig({
+      NODE_ENV: "test",
+      GATEWAY_BEARER_TOKEN: gatewayToken
+    });
+    runtimeConfig.domainProviders = providerConfig;
+    runtimeConfig.writeMode = "enabled";
+    runtimeConfig.identity = { mode: "trusted_headers", adminSubjectIds: new Set() };
+    const providerApp = await buildApp({ runtimeConfig });
+    await providerApp.ready();
+
+    try {
+      const providerMutation = await providerApp.inject({
+        method: "POST",
+        url: "/defi/awaken/swaps/prepare",
+        headers: userHeaders,
+        payload: {}
+      });
+      const coreMutation = await providerApp.inject({
+        method: "POST",
+        url: "/transfers/prepare",
+        headers: userHeaders,
+        payload: {}
+      });
+
+      expect(providerMutation.statusCode).not.toBe(423);
+      expect(coreMutation.statusCode).toBe(423);
+      expect(coreMutation.json()).toMatchObject({ error: { code: "WRITES_DISABLED" } });
+    } finally {
+      await providerApp.close();
     }
   });
 });

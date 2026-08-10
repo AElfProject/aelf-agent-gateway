@@ -8,24 +8,47 @@ import {
 } from "../../scripts/generate-api-docs.js";
 import { nyxIdV030RequiredCatalogOperations } from "../../src/domain/nyxid-catalog-contract.js";
 
+const authoritativeReadmePaths = ["README.md", "README.zh-CN.md"] as const;
+const mission12TokenOperations = [
+  ["GET", "/tokens/seeds/quote", "getAelfTokenSeedQuote"],
+  ["POST", "/tokens/seeds/purchase/prepare", "prepareAelfTokenSeedPurchase"],
+  ["POST", "/tokens/seeds/purchase/send", "sendAelfTokenSeedPurchase"],
+  ["POST", "/tokens/create/prepare", "prepareAelfTokenCreate"],
+  ["POST", "/tokens/create/send", "sendAelfTokenCreate"],
+  ["POST", "/tokens/issues/prepare", "prepareAelfTokenIssue"],
+  ["POST", "/tokens/issues/send", "sendAelfTokenIssue"]
+] as const;
+
 describe("README runtime API catalog synchronization", () => {
-  it("matches the exact generated 65-operation v0.3 runtime OpenAPI catalog in both languages", async () => {
-    const readmes = await Promise.all([
-      readFile("README.md", "utf8"),
-      readFile("README_EN.md", "utf8")
-    ]);
+  it("matches the exact generated 72-operation v0.3 runtime OpenAPI catalog in both languages", async () => {
+    const readmes = await Promise.all(authoritativeReadmePaths.map((path) => readFile(path, "utf8")));
     const generated = await generateRuntimeApiSection();
 
     for (const readme of readmes) {
       expect(() => assertApiDocsSynchronized(readme, generated)).not.toThrow();
       expect(extractGeneratedApiSection(readme)).toBe(generated);
     }
-    expect(readmes[0]).toContain("[English](README_EN.md)");
-    expect(readmes[1]).toContain("[中文](README.md)");
+    expect(readmes[0]).toContain("[简体中文](README.zh-CN.md)");
+    expect(readmes[0]).not.toContain("[English](README.md)");
+    expect(readmes[1]).toContain("[English](README.md)");
+    expect(readmes[1]).not.toContain("[简体中文](README.zh-CN.md)");
     expect(generated.match(/^\| (?:GET|POST|PUT|PATCH|DELETE) \|/gmu)).toHaveLength(
       nyxIdV030RequiredCatalogOperations.length
     );
-    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(65);
+    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(72);
+    for (const [method, path, operationId] of mission12TokenOperations) {
+      const row = `| ${method} | \`${path}\` | \`${operationId}\` |`;
+      expect(generated.split(row)).toHaveLength(2);
+    }
+  });
+
+  it("keeps README_EN.md as a non-authoritative compatibility link", async () => {
+    const compatibilityReadme = await readFile("README_EN.md", "utf8");
+
+    expect(compatibilityReadme).toContain("[English README](README.md)");
+    expect(compatibilityReadme).toContain("[简体中文](README.zh-CN.md)");
+    expect(compatibilityReadme).toContain("compatibility");
+    expect(compatibilityReadme).not.toContain("<!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->");
   });
 
   it("fails when one documented operationId is mutated", async () => {
@@ -36,20 +59,32 @@ describe("README runtime API catalog synchronization", () => {
     expect(() => assertApiDocsSynchronized(mutated, generated)).toThrow("out of sync");
   });
 
-  it("rejects missing or duplicate markers and replaces exactly one generated section", () => {
+  it("rejects missing, duplicated, or reversed markers and replaces exactly one generated section", () => {
+    const begin = "<!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->";
+    const end = "<!-- END GENERATED:NYXID_OPENAPI_CATALOG -->";
     const generated = [
-      "<!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->",
+      begin,
       "generated",
-      "<!-- END GENERATED:NYXID_OPENAPI_CATALOG -->"
+      end
     ].join("\n");
-    expect(() => extractGeneratedApiSection("no markers")).toThrow("missing");
-    expect(() =>
-      extractGeneratedApiSection("<!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG --> only")
-    ).toThrow("missing");
-    expect(() => extractGeneratedApiSection(`${generated}\n${generated}`)).toThrow("duplicate");
+    expect(() => extractGeneratedApiSection(`missing begin\n${end}`)).toThrow(/exactly one/iu);
+    expect(() => extractGeneratedApiSection(`${begin}\nmissing end`)).toThrow(/exactly one/iu);
+    expect(() => extractGeneratedApiSection(`${begin}\n${begin}\ngenerated\n${end}`)).toThrow(/exactly one/iu);
+    expect(() => extractGeneratedApiSection(`${begin}\ngenerated\n${end}\n${end}`)).toThrow(/exactly one/iu);
+    expect(() => extractGeneratedApiSection(`${end}\ngenerated\n${begin}`)).toThrow(/order/iu);
     expect(replaceGeneratedApiSection(`before\n${generated}\nafter`, generated.replace("generated", "updated"))).toBe(
       `before\n${generated.replace("generated", "updated")}\nafter`
     );
+  });
+
+  it("keeps replacement idempotent in both authoritative READMEs", async () => {
+    const generated = await generateRuntimeApiSection();
+    const readmes = await Promise.all(authoritativeReadmePaths.map((path) => readFile(path, "utf8")));
+
+    for (const readme of readmes) {
+      const once = replaceGeneratedApiSection(readme, generated);
+      expect(replaceGeneratedApiSection(once, generated)).toBe(once);
+    }
   });
 });
 

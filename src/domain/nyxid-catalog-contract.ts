@@ -31,7 +31,7 @@ export interface NyxIdCatalogValidationResult {
 
 const httpMethods = new Set<HttpMethod>(["delete", "get", "patch", "post", "put"]);
 
-export const nyxIdV030RequiredCatalogOperations = [
+export const nyxIdV030RequiredCatalogOperations: readonly NyxIdCatalogOperation[] = [
   { method: "get", path: "/health", operationId: "getAelfGatewayHealth" },
   { method: "get", path: "/chains", operationId: "getAelfChains" },
   { method: "post", path: "/wallets", operationId: "createAelfWallet" },
@@ -108,8 +108,15 @@ export const nyxIdV030RequiredCatalogOperations = [
   { method: "post", path: "/nfts/purchases/prepare", operationId: "prepareAelfNftPurchase" },
   { method: "post", path: "/nfts/purchases/send", operationId: "sendAelfNftPurchase" },
   { method: "post", path: "/nfts/transfers/prepare", operationId: "prepareAelfNftTransfer" },
-  { method: "post", path: "/nfts/transfers/send", operationId: "sendAelfNftTransfer" }
-] as const satisfies readonly NyxIdCatalogOperation[];
+  { method: "post", path: "/nfts/transfers/send", operationId: "sendAelfNftTransfer" },
+  { method: "get", path: "/tokens/seeds/quote", operationId: "getAelfTokenSeedQuote" },
+  { method: "post", path: "/tokens/seeds/purchase/prepare", operationId: "prepareAelfTokenSeedPurchase" },
+  { method: "post", path: "/tokens/seeds/purchase/send", operationId: "sendAelfTokenSeedPurchase" },
+  { method: "post", path: "/tokens/create/prepare", operationId: "prepareAelfTokenCreate" },
+  { method: "post", path: "/tokens/create/send", operationId: "sendAelfTokenCreate" },
+  { method: "post", path: "/tokens/issues/prepare", operationId: "prepareAelfTokenIssue" },
+  { method: "post", path: "/tokens/issues/send", operationId: "sendAelfTokenIssue" }
+] as const;
 
 /** Backward-compatible v0.2 documentation catalog. Runtime validation uses the v0.3 catalog below. */
 export const nyxIdRequiredCatalogOperations = nyxIdV030RequiredCatalogOperations.slice(0, 38);
@@ -170,6 +177,12 @@ export const nyxIdForbiddenOperationIds = [
   "exportPortkeyCaWallet",
   "transferAelfNft",
   "transferAelfToken",
+  "prepareAelfToken",
+  "sendAelfToken",
+  "rawAelfTokenTransaction",
+  "callAelfTokenContract",
+  "executeAelfTokenOperation",
+  "dispatchAelfTokenProvider",
   "swapAelfDex",
   "bridgeAelfCrossChain",
   "createAelfDaoProposal",
@@ -246,7 +259,8 @@ const domainSendOperations = nyxIdV030RequiredCatalogOperations.filter(
     operation.method === "post" &&
     (operation.operationId.startsWith("sendAelfAwaken") ||
       operation.operationId.startsWith("sendAelfDao") ||
-      operation.operationId.startsWith("sendAelfNft"))
+      operation.operationId.startsWith("sendAelfNft") ||
+      operation.operationId.startsWith("sendAelfToken"))
 );
 
 export function extractOpenApiOperationIds(document: unknown): string[] {

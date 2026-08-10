@@ -306,7 +306,12 @@ describe("provider worker RPC contract", () => {
       "NFT_LIST",
       "NFT_BUY_APPROVE",
       "NFT_BUY",
-      "NFT_TRANSFER"
+      "NFT_TRANSFER",
+      "TOKEN_SEED_PAYMENT_APPROVE",
+      "TOKEN_SEED_PURCHASE",
+      "TOKEN_SEED_APPROVE",
+      "TOKEN_CREATE",
+      "TOKEN_ISSUE"
     ]);
   });
 

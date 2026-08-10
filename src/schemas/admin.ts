@@ -99,6 +99,34 @@ const operatorDomainProviderReadinessSchema = {
   additionalProperties: false
 } as const;
 
+const operatorTokenReadinessSchema = {
+  type: "object",
+  required: ["status", "quote", "contracts"],
+  properties: {
+    status: { type: "string", enum: ["ready", "degraded", "disabled"] },
+    quote: {
+      type: "object",
+      required: ["status"],
+      properties: {
+        status: {
+          type: "string",
+          enum: ["missing", "fresh", "stale", "expired", "unknown"]
+        }
+      },
+      additionalProperties: false
+    },
+    contracts: {
+      type: "object",
+      required: ["status"],
+      properties: {
+        status: { type: "string", enum: ["ready", "incomplete"] }
+      },
+      additionalProperties: false
+    }
+  },
+  additionalProperties: false
+} as const;
+
 export const operatorReadinessResponseSchema = {
   type: "object",
   required: [
@@ -120,6 +148,7 @@ export const operatorReadinessResponseSchema = {
     "aelfscan",
     "identity",
     "dispatch",
+    "token",
     "domainProviders"
   ],
   properties: {
@@ -225,6 +254,7 @@ export const operatorReadinessResponseSchema = {
       },
       additionalProperties: false
     },
+    token: operatorTokenReadinessSchema,
     domainProviders: {
       type: "object",
       required: ["awaken", "tomorrowDao", "eforest"],

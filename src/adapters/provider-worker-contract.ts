@@ -2,6 +2,7 @@ import {
   parseCaAuthSessionPublic,
   type CaAuthSessionPublic
 } from "../services/production-closure-types.js";
+import { tokenOperationKinds } from "../domain/token-operation.js";
 
 export const providerWorkerProtocolVersion = 1 as const;
 
@@ -26,6 +27,8 @@ export const workerMethodValues = [
 export type WorkerMethod = (typeof workerMethodValues)[number];
 export type WorkerWalletType = "EOA" | "CA";
 export type WorkerChainId = "AELF" | "tDVV";
+export const tokenWorkerDispatchOperationValues = [...tokenOperationKinds] as const;
+export type TokenWorkerDispatchOperation = (typeof tokenWorkerDispatchOperationValues)[number];
 export const domainWorkerDispatchOperationValues = [
   "AWAKEN_SWAP_APPROVE",
   "AWAKEN_SWAP",
@@ -38,7 +41,8 @@ export const domainWorkerDispatchOperationValues = [
   "NFT_LIST",
   "NFT_BUY_APPROVE",
   "NFT_BUY",
-  "NFT_TRANSFER"
+  "NFT_TRANSFER",
+  ...tokenWorkerDispatchOperationValues
 ] as const;
 export const workerDispatchOperationValues = [
   "TRANSFER",
@@ -158,7 +162,7 @@ const payloadHashPattern = /^[a-f0-9]{64}$/u;
 const hexadecimalDigestPattern = /^[A-Fa-f0-9]{64}$/u;
 const maximumSafeJsonNodes = 4_096;
 const forbiddenSafeJsonFieldPattern =
-  /privatekey|mnemonic|seedphrase|recoveryphrase|keystore|password|secret|signer|signingkey|signature|keymaterial|providertoken|providersecret|authorization|bearertoken|accesstoken|refreshtoken|delegationtoken|apikey|journalkey|managerkey|signedbytes|rawsigned|rawtransaction|rawtx|rawprovider|verificationcode|guardianproof|stack|environment|filesystempath|sdkrawresponse|command/u;
+  /privatekey|mnemonic|seedphrase|recoveryphrase|keystore|password|secret|signer|signingkey|signature|keymaterial|providerpayload|providertoken|providersecret|authorization|bearertoken|accesstoken|refreshtoken|delegationtoken|apikey|journalkey|managerkey|signedbytes|rawsigned|rawtransaction|rawtx|rawprovider|verificationcode|guardianproof|stack|environment|filesystempath|sdkrawresponse|command/u;
 const forbiddenErrorDetailPattern =
   /private.?key|mnemonic|keystore|wallet.?password|provider.?token|authorization\s*[:=]|bearer\s+|raw.?provider|raw.?signed|signed.?bytes|process\.env|\bstack\s*:|\benvironment\s*:|filesystem\s+path|sdk\s+raw\s+response|\bcommand(?:\s+failed|\s*[:=])|exit\s+code|[A-Z][A-Z0-9_]*(?:SECRET|PASSWORD|TOKEN|KEY)\s*=|(?:^|\s)\/(?:[^\s/]+\/)+[^\s]*|[A-Za-z]:\\|(?:bun|node|bash|zsh|sh)\s+(?:run|exec|-[a-z])|\b(?:0x)?[a-f0-9]{64}\b/iu;
 

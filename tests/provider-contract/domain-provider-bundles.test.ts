@@ -26,7 +26,12 @@ const bundleContracts = [
   },
   {
     file: "eforest-agent-skills.mjs",
-    exports: ["getForestSchema", "getReadonlyForestNetworkConfig", "validateForestSchema"]
+    exports: [
+      "getEforestTokenSeedQuote",
+      "getForestSchema",
+      "getReadonlyForestNetworkConfig",
+      "validateForestSchema"
+    ]
   }
 ] as const;
 
@@ -42,7 +47,22 @@ const forbiddenRuntimeSymbols = [
   "privateKey",
   "walletContext",
   "createMcpServer",
-  "startMcpServer"
+  "startMcpServer",
+  "buySeed",
+  "createToken",
+  "issueToken",
+  "fetchAuthToken",
+  "createApiClient",
+  "saveTokenInfos",
+  "syncToken",
+  "getSyncResult",
+  "getTokenExist",
+  "synchronizeLoop",
+  "syncResultExistLoop",
+  "dispatchForestSkill",
+  "callContractSend",
+  "writeWalletContext",
+  "readWalletContext"
 ] as const;
 
 describe("curated domain provider bundle boundary", () => {
@@ -69,6 +89,19 @@ describe("curated domain provider bundle boundary", () => {
       expect(Object.keys(providerModule).sort()).toEqual([...contract.exports].sort());
       for (const exportName of contract.exports) {
         expect(providerModule[exportName]).toBeTypeOf("function");
+      }
+
+      if (contract.file === "eforest-agent-skills.mjs") {
+        const directNodeExports = JSON.parse(execFileSync(
+          process.execPath,
+          [
+            "--input-type=module",
+            "--eval",
+            `const loaded = await import(${JSON.stringify(pathToFileURL(bundlePath).href)}); process.stdout.write(JSON.stringify(Object.keys(loaded).sort()));`
+          ],
+          { cwd: process.cwd(), encoding: "utf8" }
+        )) as string[];
+        expect(directNodeExports).toEqual([...contract.exports].sort());
       }
 
       const bundleSource = readFileSync(bundlePath, "utf8");

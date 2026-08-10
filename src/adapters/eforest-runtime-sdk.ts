@@ -1,14 +1,19 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { ChainId } from "../schemas/common.js";
 import type { EforestReadSdk } from "./eforest-adapter.js";
 import type { DomainChainReadAdapter } from "./domain-chain-read-adapter.js";
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
+type TokenQuoteModuleLoader = () => Promise<unknown>;
+type TokenSeedQuoteReader = (apiBaseUrl: string, symbol: string, tokenType: "FT") => Promise<unknown>;
 
 export interface EforestRuntimeSdkOptions {
   fetchFn?: FetchLike;
   chainReader: DomainChainReadAdapter;
   now?: () => Date;
   quoteTtlMs?: number;
+  tokenQuoteModuleLoader?: TokenQuoteModuleLoader;
 }
 
 /** Curated eForest HTTP/view surface. It deliberately exposes no generic skill dispatcher. */
@@ -16,11 +21,19 @@ export class EforestRuntimeSdk implements EforestReadSdk {
   private readonly fetchFn: FetchLike;
   private readonly now: () => Date;
   private readonly quoteTtlMs: number;
+  private readonly tokenQuoteModuleLoader: TokenQuoteModuleLoader;
+  private tokenQuoteModulePromise?: Promise<TokenSeedQuoteReader>;
 
   constructor(private readonly options: EforestRuntimeSdkOptions) {
     this.fetchFn = options.fetchFn ?? fetch;
     this.now = options.now ?? (() => new Date());
     this.quoteTtlMs = options.quoteTtlMs ?? 60_000;
+    this.tokenQuoteModuleLoader = options.tokenQuoteModuleLoader ?? loadEforestQuoteModule;
+  }
+
+  async getTokenSeedQuote(apiBaseUrl: string, symbol: string, tokenType: "FT"): Promise<unknown> {
+    const reader = await this.loadTokenSeedQuoteReader();
+    return await reader(normalizeQuoteApiBaseUrl(apiBaseUrl), symbol, tokenType);
   }
 
   async getCollection(apiBaseUrl: string, input: { chainId: ChainId; symbol: string }): Promise<unknown> {
@@ -115,6 +128,16 @@ export class EforestRuntimeSdk implements EforestReadSdk {
     input: { chainId: ChainId; buyer: string; paymentSymbol: string }
   ): Promise<unknown> {
     return { ...input, ...await this.options.chainReader.getTotalOfferAmount(input) };
+  }
+
+  private async loadTokenSeedQuoteReader(): Promise<TokenSeedQuoteReader> {
+    this.tokenQuoteModulePromise ??= this.tokenQuoteModuleLoader().then((loaded) => {
+      if (!isRecord(loaded) || typeof loaded.getEforestTokenSeedQuote !== "function") {
+        throw new Error("eForest quote runtime is missing getEforestTokenSeedQuote");
+      }
+      return loaded.getEforestTokenSeedQuote as TokenSeedQuoteReader;
+    });
+    return await this.tokenQuoteModulePromise;
   }
 
   private async getListing(
@@ -236,3 +259,27 @@ function multiplyIntegerText(left: string, right: string): string {
   return (BigInt(left) * BigInt(right)).toString();
 }
 function ensureTrailingSlash(value: string): string { return value.endsWith("/") ? value : `${value}/`; }
+
+function normalizeQuoteApiBaseUrl(value: string): string {
+  const parsed = new URL(value);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("eForest quote endpoint must use HTTP(S)");
+  }
+  if (parsed.username.length > 0 || parsed.password.length > 0 || parsed.search.length > 0 || parsed.hash.length > 0) {
+    throw new Error("eForest quote endpoint is not a safe provider URL");
+  }
+  parsed.pathname = parsed.pathname.replace(/\/+$/u, "");
+  return parsed.href.replace(/\/+$/u, "");
+}
+
+async function loadEforestQuoteModule(): Promise<unknown> {
+  return await import(resolveEforestBundle().href);
+}
+
+function resolveEforestBundle(): URL {
+  const compiled = new URL("../../provider-skills/eforest-agent-skills.mjs", import.meta.url);
+  if (existsSync(fileURLToPath(compiled))) {
+    return compiled;
+  }
+  return new URL("../../dist/provider-skills/eforest-agent-skills.mjs", import.meta.url);
+}

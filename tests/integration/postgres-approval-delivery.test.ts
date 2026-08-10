@@ -909,7 +909,8 @@ describe("Postgres external approval delivery parity", () => {
         "0004_m11_external_approval_delivery",
         "0005_m11_external_approval_poll_fencing",
         "0006_m11_approval_provider_convergence",
-        "0007_m11_external_approval_constraint_convergence"
+        "0007_m11_external_approval_constraint_convergence",
+        "0008_m12_token_operation_inventory"
       ]);
       const columns = await client.query<{ columnName: string }>(
         `SELECT column_name AS "columnName"
@@ -1183,7 +1184,8 @@ describe("SQLite external approval delivery migration parity", () => {
         "0004_m11_external_approval_delivery",
         "0005_m11_external_approval_poll_fencing",
         "0006_m11_approval_provider_convergence",
-        "0007_m11_external_approval_constraint_convergence"
+        "0007_m11_external_approval_constraint_convergence",
+        "0008_m12_token_operation_inventory"
       ]);
       const suffix = crypto.randomUUID().replaceAll("-", "");
       await seedRawSqliteParents(db, suffix);

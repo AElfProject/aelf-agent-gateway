@@ -1,13 +1,24 @@
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+// @ts-expect-error The pinned aelf-sdk runtime does not publish TypeScript declarations.
+import AElf from "aelf-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../../src/app.js";
 import {
   createApprovalDeliveryWorker,
+  type CreateApprovalDeliveryWorkerOptions,
   type ApprovalDeliveryWorker
 } from "../../src/workers/approval-delivery-worker.js";
 import type { ExternalApprovalDeliveryRepository } from "../../src/db/repositories/external-approval-delivery-repository.js";
 import type { ExternalApprovalDelivery } from "../../src/domain/external-approval.js";
 import type { AelfNodeAdapter } from "../../src/adapters/aelf-node-adapter.js";
 import type { AelfScanAdapter } from "../../src/adapters/aelfscan-adapter.js";
+import {
+  OfficialAelfNodeContractViewProvider,
+  type AelfNodeContractViewSdk
+} from "../../src/adapters/contract-view-adapter.js";
+import { EforestAdapter } from "../../src/adapters/eforest-adapter.js";
 import type { NyxApprovalSession } from "../../src/adapters/nyxid-approval-session.js";
 import {
   providerWorkerProtocolVersion,
@@ -37,6 +48,49 @@ const adminHeaders = {
   "x-nyxid-scopes": "gateway:admin",
   "x-nyxid-user-roles": "admin"
 };
+const tokenAddress = (marker: string, chainId: "AELF" | "tDVV") =>
+  `ELF_${marker.repeat(48)}_${chainId}`;
+const tokenOwnerAelf = tokenAddress("A", "AELF");
+const tokenOwnerTdvv = tokenAddress("A", "tDVV");
+const tokenIssueTo = tokenAddress("B", "AELF");
+const tokenMultiTokenAelf = tokenAddress("C", "AELF");
+const tokenSymbolRegister = tokenAddress("D", "AELF");
+const tokenAdapter = tokenAddress("E", "AELF");
+const tokenProxyAelf = tokenAddress("F", "AELF");
+const tokenMultiTokenTdvv = tokenAddress("G", "tDVV");
+const tokenProxyTdvv = tokenAddress("H", "tDVV");
+const runtimeIssueOwnerBase = AElf.utils.encodeAddressRep(Buffer.alloc(32, 11).toString("hex"));
+const runtimeIssueOwnerAelf = `ELF_${runtimeIssueOwnerBase}_AELF`;
+const runtimeIssueOwnerTdvv = `ELF_${runtimeIssueOwnerBase}_tDVV`;
+const runtimeIssueOtherOwnerBase = AElf.utils.encodeAddressRep(
+  Buffer.alloc(32, 12).toString("hex")
+);
+const runtimeIssueProxyBase = AElf.utils.encodeAddressRep(Buffer.alloc(32, 13).toString("hex"));
+const runtimeIssueProxyHash = "3".repeat(64);
+const runtimeIssueCreateTxId = "4".repeat(64);
+const runtimeIssueContractSetHash = "5".repeat(64);
+const runtimeIssueExpiresAt = "2030-01-01T00:05:00.000Z";
+const runtimeIssueNow = new Date("2030-01-01T00:00:00.000Z");
+const runtimeIssueCreateInput = {
+  symbol: "AGENT",
+  tokenName: "Agent Token",
+  seedSymbol: "SEED-321",
+  totalSupply: "1000",
+  decimals: 8,
+  owner: runtimeIssueOwnerAelf,
+  issuer: runtimeIssueOwnerAelf,
+  isBurnable: true,
+  issueChainId: 1_866_392,
+  externalInfo: { value: { website: "https://example.invalid/token" } }
+};
+type RuntimeIssueVariant =
+  | "ok"
+  | "wrong-owner"
+  | "wrong-address"
+  | "wrong-hash"
+  | "wrong-method"
+  | "wrong-input"
+  | "hash-drift";
 
 const apps: Array<Awaited<ReturnType<typeof buildApp>>> = [];
 
@@ -78,6 +132,711 @@ describe("production runtime composition", () => {
         .toThrow(setting);
     }
   });
+
+  it("uses the 0600 external Token cap and concrete node/view prerequisites through buildApp", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "runtime-token-budget-"));
+    const authorizationFile = join(directory, "authorizations.json");
+    const database = await bootstrapDatabase({ filename: ":memory:" });
+    const repositories = createSqliteRepositoryBundle(database);
+    const contractViews: string[] = [];
+    const nodeTransactions: string[] = [];
+    const purchaseTxId = "1".repeat(64);
+    const tokenNow = new Date("2030-01-01T00:00:00.000Z");
+    let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+    try {
+      await writeFile(
+        authorizationFile,
+        JSON.stringify({ schemaVersion: 1, authorizations: [] }),
+        { mode: 0o600 }
+      );
+      await chmod(authorizationFile, 0o600);
+      await repositories.walletRepository.create({
+        id: "runtime-token-wallet",
+        ownerNyxUserId: userHeaders["x-nyxid-user-id"],
+        walletType: "EOA",
+        baseAddress: tokenOwnerAelf,
+        aelfAddress: tokenOwnerAelf,
+        tdvvAddress: tokenOwnerTdvv,
+        storageRef: "runtime-token-wallet-ref",
+        active: true,
+        createdAt: new Date()
+      });
+
+      const runtimeConfig = productionLikeRuntimeConfig();
+      runtimeConfig.domainProviders = runtimeTokenProviderConfig();
+      runtimeConfig.tokenBudgetAuthorization = {
+        filePath: authorizationFile,
+        maxFileBytes: 65_536
+      };
+      const tokenLifecycle = runtimeConfig.domainProviders.eforest.token;
+      if (tokenLifecycle === undefined) throw new Error("Runtime Token config is missing");
+      const tokenQuoteSdk = {
+        async getCollection() { throw new Error("not used"); },
+        async getItem() { throw new Error("not used"); },
+        async getMarketDetail() { throw new Error("not used"); },
+        async getPriceQuote() { throw new Error("not used"); },
+        async getTokenSeedQuote(_baseUrl: string, symbol: string) {
+          return {
+            symbol,
+            tokenType: "FT",
+            status: 0,
+            tokenPrice: { symbol: "ELF", amount: "2" }
+          };
+        }
+      };
+      app = await buildApp({
+        runtimeConfig,
+        database,
+        approvalProviderConfig: { ...nyxApprovalConfig(), provider: "LOCAL" },
+        providerWorkerClient: createHealthyWorker(),
+        eforestAdapter: new EforestAdapter({
+          apiBaseUrl: runtimeConfig.domainProviders.eforest.apiBaseUrl ?? "",
+          sdk: tokenQuoteSdk,
+          tokenLifecycle,
+          timeoutMs: runtimeConfig.domainProviders.eforest.timeoutMs,
+          circuitFailureThreshold:
+            runtimeConfig.domainProviders.eforest.circuitFailureThreshold,
+          circuitOpenMs: runtimeConfig.domainProviders.eforest.circuitOpenMs,
+          now: () => tokenNow
+        }),
+        tokenLifecycleNow: () => tokenNow,
+        contractViewProvider: {
+          async viewContract(input) {
+            contractViews.push(`${input.chainId}:${input.methodName}`);
+            if (input.methodName === "GetAllowance") return { allowance: "200000000" };
+            if (input.methodName === "GetBalance") {
+              return { balance: input.params.symbol === "ELF" ? "200000000" : "1" };
+            }
+            if (input.methodName === "GetTokenInfo") {
+              const symbol = String(input.params.symbol);
+              return symbol === "ELF"
+                ? { symbol, decimals: 8, totalSupply: "1000000000", supply: "1" }
+                : { symbol, decimals: 0, totalSupply: "1", supply: "1" };
+            }
+            throw new Error(`Unexpected Token view ${input.methodName}`);
+          }
+        },
+        aelfNodeAdapter: {
+          async getTransactionResult(input) {
+            nodeTransactions.push(input.txId);
+            return {
+              chainId: "AELF",
+              txId: input.txId,
+              status: "CONFIRMED",
+              from: tokenOwnerAelf,
+              to: tokenSymbolRegister,
+              rawDetails: {
+                Logs: [{
+                  Name: "SeedCreated",
+                  Indexed: [Buffer.from("\u000aSEED-321", "utf8").toString("base64")],
+                  NonIndexed: ""
+                }]
+              }
+            };
+          }
+        }
+      });
+      await app.ready();
+
+      const quoteResponse = await app.inject({
+        method: "GET",
+        url: "/tokens/seeds/quote?symbol=AGENT",
+        headers: userHeaders
+      });
+      expect(quoteResponse.statusCode).toBe(200);
+      const quote = quoteResponse.json<{
+        quoteId: string;
+        contractSetHash: string;
+        expiresAt: string;
+      }>();
+      const repeatedQuote = await app.inject({
+        method: "GET",
+        url: "/tokens/seeds/quote?symbol=AGENT",
+        headers: userHeaders
+      });
+      expect(repeatedQuote.json()).toEqual(quoteResponse.json());
+      await writeFile(
+        authorizationFile,
+        `${JSON.stringify({
+          schemaVersion: 1,
+          authorizations: [{
+            authorizationId: "runtime-token-authorization",
+            ownerNyxUserId: userHeaders["x-nyxid-user-id"],
+            walletId: "runtime-token-wallet",
+            status: "APPROVED",
+            quoteId: quote.quoteId,
+            contractSetHash: quote.contractSetHash,
+            paymentAmount: "2",
+            approvedCap: "3",
+            projectedExposure: "2.3",
+            expectedFee: "0.1",
+            reserve: "0.2",
+            expectedPrerequisiteCount: 1,
+            expiresAt: quote.expiresAt
+          }]
+        })}\n`,
+        { mode: 0o600 }
+      );
+      await chmod(authorizationFile, 0o600);
+
+      const purchaseResponse = await app.inject({
+        method: "POST",
+        url: "/tokens/seeds/purchase/prepare",
+        headers: userHeaders,
+        payload: {
+          walletId: "runtime-token-wallet",
+          chainId: "AELF",
+          symbol: "AGENT",
+          issueTo: tokenIssueTo,
+          quoteId: quote.quoteId,
+          maximumPayment: "2.5",
+          tokenBudget: {
+            authorizationId: "runtime-token-authorization",
+            approvedCap: "3",
+            projectedExposure: "2.3",
+            expectedFee: "0.1",
+            reserve: "0.2",
+            expectedPrerequisiteCount: 1,
+            expiresAt: quote.expiresAt
+          },
+          idempotencyKey: "runtime-token-purchase"
+        }
+      });
+      expect(purchaseResponse.statusCode, purchaseResponse.body).toBe(201);
+      const purchase = purchaseResponse.json<{ prepareId: string; approvalId: string }>();
+      expect(purchaseResponse.json()).not.toHaveProperty("walletId");
+      const purchaseIntent = await repositories.txIntentRepository.getByOwner(
+        userHeaders["x-nyxid-user-id"],
+        purchase.prepareId
+      );
+      if (purchaseIntent === undefined) throw new Error("Runtime Token purchase was not persisted");
+      await repositories.unitOfWork.decideApprovalAndIntent({
+        ownerNyxUserId: userHeaders["x-nyxid-user-id"],
+        approvalId: purchase.approvalId,
+        decision: "APPROVE",
+        decidedAt: new Date()
+      });
+      await repositories.txDispatchRepository.create({
+        prepareId: purchase.prepareId,
+        ownerNyxUserId: userHeaders["x-nyxid-user-id"],
+        walletId: "runtime-token-wallet",
+        walletType: "EOA",
+        operation: "TOKEN_SEED_PURCHASE",
+        chainId: "AELF",
+        payloadHash: purchaseIntent.payloadHash,
+        workerDispatchRef: "runtime_dispatch_ref",
+        claimedAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+      await repositories.txDispatchRepository.transition(
+        userHeaders["x-nyxid-user-id"],
+        purchase.prepareId,
+        {
+          expectedStates: ["CLAIMED"],
+          state: "SIGNED",
+          txId: purchaseTxId,
+          signedDigest: "f".repeat(64),
+          signedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        }
+      );
+      await repositories.txDispatchRepository.transition(
+        userHeaders["x-nyxid-user-id"],
+        purchase.prepareId,
+        {
+          expectedStates: ["SIGNED"],
+          state: "SUBMITTED",
+          submittedAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        }
+      );
+      await repositories.txIntentRepository.updateStatus(
+        userHeaders["x-nyxid-user-id"],
+        purchase.prepareId,
+        { status: "CONFIRMED", txId: purchaseTxId, updatedAt: new Date() }
+      );
+
+      const createResponse = await app.inject({
+        method: "POST",
+        url: "/tokens/create/prepare",
+        headers: userHeaders,
+        payload: {
+          walletId: "runtime-token-wallet",
+          chainId: "AELF",
+          purchasePrepareId: purchase.prepareId,
+          symbol: "AGENT",
+          tokenName: "Agent Token",
+          totalSupply: "1000",
+          decimals: 8,
+          issuer: tokenOwnerTdvv,
+          targetIssueChain: "tDVV",
+          isBurnable: true,
+          externalInformation: { website: "https://example.invalid/token" },
+          idempotencyKey: "runtime-token-create"
+        }
+      });
+      const persistedCreate = await repositories.txIntentRepository.findByIdempotencyKey(
+        userHeaders["x-nyxid-user-id"],
+        "runtime-token-create"
+      );
+      expect(
+        createResponse.statusCode,
+        `${createResponse.body}; persisted=${persistedCreate?.id ?? "none"}; node=${nodeTransactions.join(",")}; views=${contractViews.join(",")}`
+      ).toBe(201);
+      expect(createResponse.json()).toMatchObject({
+        operation: "TOKEN_CREATE",
+        stage: "TARGET"
+      });
+      expect(nodeTransactions).toEqual([purchaseTxId]);
+      expect(contractViews).toEqual(expect.arrayContaining([
+        "AELF:GetAllowance",
+        "AELF:GetTokenInfo",
+        "AELF:GetBalance"
+      ]));
+      expect(contractViews.join(" ")).not.toMatch(/Buy|CreateToken|ForwardCall|Issue|save|sync/iu);
+      const tokenAudits = await repositories.auditEventRepository.listForAdmin({
+        limit: 10
+      });
+      expect(tokenAudits.filter(({ operationId }) => operationId.startsWith("prepareAelfToken")))
+        .toEqual(expect.arrayContaining([
+          expect.objectContaining({ walletId: null, chainId: "AELF", riskLevel: "HIGH" })
+        ]));
+      expect(JSON.stringify(tokenAudits)).not.toMatch(
+        /runtime-token-wallet|ELF_[A-Z]{48}_(?:AELF|tDVV)|proxyAccountHash/iu
+      );
+    } finally {
+      await app?.close();
+      await closeDatabaseClient(database);
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("production-composes issue prepare and send through fresh official create/proxy evidence", async () => {
+    const harness = await openRuntimeIssueHarness();
+    try {
+      const preparedResponse = await prepareRuntimeIssue(harness, "runtime-issue-happy");
+      expect(preparedResponse.statusCode, preparedResponse.body).toBe(201);
+      const prepared = preparedResponse.json<{ prepareId: string; approvalId: string }>();
+      expect(harness.nodeTransactions).toEqual([runtimeIssueCreateTxId]);
+      expect(harness.proxyAddressBytes).toEqual([Buffer.alloc(32, 13)]);
+
+      await harness.repositories.unitOfWork.decideApprovalAndIntent({
+        ownerNyxUserId: userHeaders["x-nyxid-user-id"],
+        approvalId: prepared.approvalId,
+        decision: "APPROVE",
+        decidedAt: runtimeIssueNow
+      });
+      const sent = await harness.app.inject({
+        method: "POST",
+        url: "/tokens/issues/send",
+        headers: userHeaders,
+        payload: { prepareId: prepared.prepareId }
+      });
+
+      expect([200, 202], sent.body).toContain(sent.statusCode);
+      expect(harness.nodeTransactions).toEqual([
+        runtimeIssueCreateTxId,
+        runtimeIssueCreateTxId
+      ]);
+      expect(harness.proxyAddressBytes).toEqual([
+        Buffer.alloc(32, 13),
+        Buffer.alloc(32, 13)
+      ]);
+      expect(harness.workerRequests.filter((method) => method === "prepareDispatch"))
+        .toHaveLength(1);
+      expect(harness.workerRequests.filter((method) => method === "submitDispatch"))
+        .toHaveLength(1);
+      await expect(
+        harness.repositories.txDispatchRepository.getByOwner(
+          userHeaders["x-nyxid-user-id"],
+          prepared.prepareId
+        )
+      ).resolves.toMatchObject({ state: "SUBMITTED", operation: "TOKEN_ISSUE" });
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it.each([
+    "wrong-owner",
+    "wrong-address",
+    "wrong-hash",
+    "wrong-method",
+    "wrong-input"
+  ] as const)(
+    "keeps production-composed issue %s evidence at zero claim/sign/submit",
+    async (variant) => {
+      const harness = await openRuntimeIssueHarness(variant);
+      try {
+        const response = await prepareRuntimeIssue(harness, `runtime-issue-${variant}`);
+
+        expect(response.statusCode, response.body).toBe(503);
+        expect(response.json().error.code).toBe("TOKEN_EXTERNAL_PREREQUISITE_BLOCKED");
+        await expect(
+          harness.repositories.txIntentRepository.findByIdempotencyKey(
+            userHeaders["x-nyxid-user-id"],
+            `runtime-issue-${variant}`
+          )
+        ).resolves.toBeUndefined();
+        expect(harness.workerRequests).not.toContain("prepareDispatch");
+        expect(harness.workerRequests).not.toContain("submitDispatch");
+        expect(await harness.database.get<{ count: number }>(
+          "SELECT COUNT(*) AS count FROM tx_dispatches WHERE operation = 'TOKEN_ISSUE'"
+        )).toEqual({ count: 0 });
+      } finally {
+        await harness.close();
+      }
+    }
+  );
+
+  it("re-resolves production issue evidence immediately before dispatch and blocks drift", async () => {
+    const harness = await openRuntimeIssueHarness();
+    try {
+      const preparedResponse = await prepareRuntimeIssue(harness, "runtime-issue-drift");
+      expect(preparedResponse.statusCode, preparedResponse.body).toBe(201);
+      const prepared = preparedResponse.json<{ prepareId: string; approvalId: string }>();
+      await harness.repositories.unitOfWork.decideApprovalAndIntent({
+        ownerNyxUserId: userHeaders["x-nyxid-user-id"],
+        approvalId: prepared.approvalId,
+        decision: "APPROVE",
+        decidedAt: runtimeIssueNow
+      });
+      harness.state.variant = "hash-drift";
+
+      const sent = await harness.app.inject({
+        method: "POST",
+        url: "/tokens/issues/send",
+        headers: userHeaders,
+        payload: { prepareId: prepared.prepareId }
+      });
+
+      expect(sent.statusCode, sent.body).toBe(409);
+      expect(sent.json().error.code).toBe("TOKEN_PREREQUISITE_INTEGRITY");
+      expect(harness.proxyAddressBytes).toHaveLength(2);
+      expect(harness.workerRequests).not.toContain("prepareDispatch");
+      expect(harness.workerRequests).not.toContain("submitDispatch");
+      await expect(
+        harness.repositories.txDispatchRepository.getByOwner(
+          userHeaders["x-nyxid-user-id"],
+          prepared.prepareId
+        )
+      ).resolves.toBeUndefined();
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it.each(["delivery", "refresh"] as const)(
+    "keeps Token send on NyxID with zero claim/sign/broadcast when real %s fails",
+    async (failurePoint) => {
+      const database = await bootstrapDatabase({ filename: ":memory:" });
+      const repositories = createSqliteRepositoryBundle(database);
+      const ownerNyxUserId = userHeaders["x-nyxid-user-id"];
+      const walletId = `runtime-nyx-token-${failurePoint}`;
+      const expiresAt = "2030-01-01T00:05:00.000Z";
+      const externalExpiresAt = "2030-01-01T00:04:00.000Z";
+      const quoteId = "b".repeat(64);
+      const contractSetHash = "a".repeat(64);
+      const authorizationId = `runtime-nyx-budget-${failurePoint}`;
+      const workerRequests: string[] = [];
+      let approvalRuntime:
+        | Pick<CreateApprovalDeliveryWorkerOptions, "repository" | "service" | "leaseOwner">
+        | undefined;
+      let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+      try {
+        await repositories.walletRepository.create({
+          id: walletId,
+          ownerNyxUserId,
+          walletType: "EOA",
+          baseAddress: tokenOwnerAelf,
+          aelfAddress: tokenOwnerAelf,
+          tdvvAddress: tokenOwnerTdvv,
+          storageRef: `runtime-nyx-wallet-ref-${failurePoint}`,
+          active: true,
+          createdAt: "2030-01-01T00:00:00.000Z"
+        });
+        const nyxProvider: ApprovalProvider = {
+          kind: "NYXID",
+          async prepareDelivery(context) {
+            return createApprovalDeliveryProjection(context);
+          },
+          async refreshDecision() {
+            return { status: "PENDING", channel: "unknown" };
+          },
+          async readReadiness() {
+            return { kind: "NYXID", status: "ready", reasons: [] };
+          }
+        };
+        const prepared = await new DomainIntentService(repositories.unitOfWork, {
+          selectApprovalProvider: () => nyxProvider,
+          now: () => new Date("2030-01-01T00:00:00.000Z")
+        }).prepare({
+          ownerNyxUserId,
+          walletId,
+          chainId: "AELF",
+          fromAddress: tokenOwnerAelf,
+          toAddress: tokenSymbolRegister,
+          kind: "TOKEN_SEED_PURCHASE",
+          idempotencyKey: `runtime-nyx-token-${failurePoint}`,
+          workflowId: `runtime-nyx-workflow-${failurePoint}`,
+          workflowStage: "TARGET",
+          payload: {
+            contract: tokenSymbolRegister,
+            method: "Buy",
+            contractInput: { symbol: "AGENT", issueTo: tokenIssueTo },
+            symbol: "AGENT",
+            priceSymbol: "ELF",
+            paymentAmount: "2",
+            paymentDecimals: 8,
+            maxPayment: "2.5",
+            issueTo: tokenIssueTo,
+            quoteId,
+            quotedAt: "2030-01-01T00:00:00.000Z",
+            quoteExpiresAt: expiresAt,
+            contractSetHash,
+            paymentApprovalPrepareId: null
+          },
+          summary: {
+            action: "TOKEN_SEED_PURCHASE",
+            walletId,
+            workflowId: `runtime-nyx-workflow-${failurePoint}`,
+            symbol: "AGENT",
+            issueTo: tokenIssueTo,
+            paymentAmount: "2",
+            quoteId,
+            contractSetHash,
+            budgetReference: authorizationId,
+            approvedTokenCap: "3",
+            projectedExposure: "2.3",
+            expectedFee: "0.1",
+            reserve: "0.2",
+            expectedPrerequisiteCount: 1,
+            budgetExpiresAt: expiresAt,
+            prerequisitePrepareId: null,
+            deadline: expiresAt
+          },
+          approvalEvidence: {
+            symbol: "AGENT",
+            priceSymbol: "ELF",
+            paymentAmount: "2",
+            maxPayment: "2.5",
+            issueTo: tokenIssueTo,
+            quoteId,
+            quoteExpiresAt: expiresAt,
+            contractSetHash,
+            paymentApprovalPrepareId: "NONE"
+          },
+          providerSnapshot: createProviderSnapshot({
+            provider: "eforest",
+            packageVersion: "0.4.3",
+            chainId: "AELF",
+            contracts: {
+              multiToken: tokenMultiTokenAelf,
+              symbolRegister: tokenSymbolRegister,
+              tokenAdapter
+            },
+            observedAt: "2030-01-01T00:00:00.000Z",
+            expiresAt,
+            quote: {
+              quoteId,
+              contractSetHash,
+              maxPayment: "2.5",
+              symbol: "AGENT",
+              tokenType: "FT",
+              status: "AVAILABLE",
+              priceSymbol: "ELF",
+              priceAmount: "2",
+              quotedAt: "2030-01-01T00:00:00.000Z",
+              expiresAt
+            }
+          }),
+          riskLevel: "HIGH",
+          expiresAt
+        });
+        const queued = await repositories.externalApprovalDeliveryRepository.getByApproval(
+          ownerNyxUserId,
+          prepared.approval.id
+        );
+        if (queued === undefined) throw new Error("Nyx Token delivery was not persisted");
+
+        const approvalSession: NyxApprovalSession = {
+          async load() { throw new Error("not used"); },
+          async refresh() { throw new Error("not used"); },
+          async proveOwner() { throw new Error("not used"); },
+          async readReadiness() {
+            return {
+              status: "ready",
+              push: { required: true, enabled: true, registered: true }
+            };
+          },
+          async createApproval() {
+            throw new Error("private Nyx delivery failure");
+          },
+          async listApprovalRequests() {
+            return { requests: [], total: 0, page: 1, perPage: 10 };
+          },
+          async getApprovalStatus() {
+            throw new Error("private Nyx refresh failure");
+          }
+        };
+        const worker: ProviderWorkerRpc = {
+          async request(request) {
+            workerRequests.push(request.method);
+            if (request.method !== "health") {
+              throw new Error("Token worker must not be reached");
+            }
+            return {
+              version: providerWorkerProtocolVersion,
+              requestId: request.requestId,
+              ok: true,
+              result: {
+                healthy: true,
+                protocolVersion: providerWorkerProtocolVersion,
+                journalReady: true,
+                methods: [...workerMethodValues]
+              }
+            } as never;
+          }
+        };
+        app = await buildApp({
+          config: testGatewayConfig(),
+          identityConfig: { mode: "trusted_headers", adminSubjectIds: new Set<string>() },
+          writeMode: "enabled",
+          database,
+          domainProviderConfig: runtimeTokenProviderConfig(),
+          approvalProviderConfig: nyxApprovalConfig(),
+          approvalSession,
+          approvalNow: () => Date.parse("2030-01-01T00:00:03.000Z"),
+          approvalDeliveryWorkerFactory(options) {
+            approvalRuntime = options;
+            return lifecycleWorker([]);
+          },
+          providerWorkerClient: worker,
+          tokenBudgetAuthorizer: {
+            async getAuthorization(input) {
+              return {
+                authorizationId: input.authorizationId,
+                ownerNyxUserId: input.ownerNyxUserId,
+                walletId: input.walletId,
+                status: "APPROVED",
+                quoteId,
+                contractSetHash,
+                paymentAmount: "2",
+                approvedCap: "3",
+                projectedExposure: "2.3",
+                expectedFee: "0.1",
+                reserve: "0.2",
+                expectedPrerequisiteCount: 1,
+                expiresAt
+              };
+            }
+          },
+          tokenLifecycleChainReader: {
+            async getAllowance() { throw new Error("not used"); },
+            async getBalance() { throw new Error("not used"); },
+            async getTokenInfo() { throw new Error("not used"); }
+          },
+          tokenLifecycleNow: () => new Date("2030-01-01T00:00:03.000Z")
+        });
+        await app.ready();
+        if (approvalRuntime === undefined) throw new Error("Nyx approval runtime was not composed");
+
+        if (failurePoint === "delivery") {
+          const claim = await approvalRuntime.repository.claim({
+            ownerNyxUserId,
+            deliveryId: queued.id,
+            leaseOwner: approvalRuntime.leaseOwner,
+            leaseExpiresAt: "2030-01-01T00:00:30.000Z",
+            now: "2030-01-01T00:00:01.000Z"
+          });
+          if (claim.outcome !== "CLAIMED") throw new Error("Nyx delivery claim did not win");
+          await expect(approvalRuntime.service.processClaimedDelivery(claim.delivery)).resolves
+            .toMatchObject({ outcome: "RETRY_SCHEDULED" });
+        } else {
+          const deliveryClaim = await repositories.externalApprovalDeliveryRepository.claim({
+            ownerNyxUserId,
+            deliveryId: queued.id,
+            leaseOwner: "runtime-nyx-delivery",
+            leaseExpiresAt: "2030-01-01T00:00:30.000Z",
+            now: "2030-01-01T00:00:01.000Z"
+          });
+          if (deliveryClaim.outcome !== "CLAIMED") throw new Error("Nyx delivery claim did not win");
+          await repositories.externalApprovalDeliveryRepository.markDelivered({
+            ownerNyxUserId,
+            deliveryId: queued.id,
+            leaseOwner: "runtime-nyx-delivery",
+            leaseVersion: deliveryClaim.delivery.leaseVersion,
+            nyxRequestId: "runtime-nyx-request",
+            externalExpiresAt,
+            checkedAt: "2030-01-01T00:00:01.000Z"
+          });
+          const decisionClaim = await repositories.externalApprovalDeliveryRepository.claimDecision({
+            ownerNyxUserId,
+            deliveryId: queued.id,
+            leaseOwner: "runtime-nyx-decision",
+            leaseExpiresAt: "2030-01-01T00:00:30.000Z",
+            now: "2030-01-01T00:00:02.000Z"
+          });
+          if (decisionClaim.outcome !== "CLAIMED") throw new Error("Nyx decision claim did not win");
+          await repositories.unitOfWork.applyExternalDecision({
+            ownerNyxUserId,
+            deliveryId: queued.id,
+            decision: "APPROVED",
+            decidedAt: "2030-01-01T00:00:02.000Z",
+            checkedAt: "2030-01-01T00:00:02.000Z",
+            decisionChannel: "mobile",
+            leaseOwner: "runtime-nyx-decision",
+            leaseVersion: decisionClaim.delivery.leaseVersion,
+            nyxRequestId: "runtime-nyx-request",
+            subjectId: queued.subjectId,
+            authorizationHash: queued.authorizationHash,
+            toolName: queued.toolName,
+            toolCallId: queued.toolCallId
+          });
+        }
+
+        const response = await app.inject({
+          method: "POST",
+          url: "/tokens/seeds/purchase/send",
+          headers: userHeaders,
+          payload: { prepareId: prepared.intent.id }
+        });
+        expect(response.statusCode).toBe(failurePoint === "delivery" ? 409 : 503);
+        expect(response.json().error.code).toBe(
+          failurePoint === "delivery"
+            ? "TOKEN_APPROVAL_REQUIRED"
+            : "APPROVAL_PROVIDER_UNAVAILABLE"
+        );
+        expect(response.body).not.toContain("private Nyx");
+        await expect(
+          repositories.txDispatchRepository.getByOwner(ownerNyxUserId, prepared.intent.id)
+        ).resolves.toBeUndefined();
+        const approval = await repositories.approvalEventRepository.getByTxIntentId(
+          prepared.intent.id
+        );
+        expect(approval).toMatchObject({
+          provider: "NYXID",
+          channel: "NYXID",
+          status: failurePoint === "delivery" ? "PENDING" : "APPROVED"
+        });
+        const delivery = await repositories.externalApprovalDeliveryRepository.getByApproval(
+          ownerNyxUserId,
+          prepared.approval.id
+        );
+        expect(delivery).toMatchObject({ provider: "NYXID" });
+        expect(await database.get<{ count: number }>(
+          "SELECT COUNT(*) AS count FROM approval_events WHERE tx_intent_id = ? AND provider = 'LOCAL'",
+          [prepared.intent.id]
+        )).toEqual({ count: 0 });
+        expect(workerRequests).not.toContain("prepareDispatch");
+        expect(workerRequests).not.toContain("submitDispatch");
+      } finally {
+        await app?.close();
+        await closeDatabaseClient(database);
+      }
+    },
+    30_000
+  );
 
   it("starts one Nyx delivery worker after readiness and drains it exactly once on close", async () => {
     const calls: string[] = [];
@@ -611,6 +1370,12 @@ describe("production runtime composition", () => {
       "/ca/recover/send",
       "/ca/guardians/prepare",
       "/ca/guardians/send",
+      "/tokens/seeds/purchase/prepare",
+      "/tokens/seeds/purchase/send",
+      "/tokens/create/prepare",
+      "/tokens/create/send",
+      "/tokens/issues/prepare",
+      "/tokens/issues/send",
       "/approvals/approval-1",
       "/approvals/approval-1/decision"
     ];
@@ -629,6 +1394,12 @@ describe("production runtime composition", () => {
       (await app.inject({ method: "GET", url: "/chains", headers: userHeaders })).statusCode
     ).toBe(200);
     expect((await app.inject({ method: "GET", url: "/openapi.json" })).statusCode).toBe(200);
+    const tokenQuote = await app.inject({
+      method: "GET",
+      url: "/tokens/seeds/quote?symbol=AGENT",
+      headers: userHeaders
+    });
+    expect(tokenQuote.statusCode).not.toBe(423);
     expect(
       (
         await app.inject({
@@ -763,6 +1534,348 @@ describe("production runtime composition", () => {
   });
 });
 
+async function openRuntimeIssueHarness(initialVariant: RuntimeIssueVariant = "ok") {
+  const database = await bootstrapDatabase({ filename: ":memory:" });
+  const repositories = createSqliteRepositoryBundle(database);
+  const state: { variant: RuntimeIssueVariant } = { variant: initialVariant };
+  const workerRequests: string[] = [];
+  const nodeTransactions: string[] = [];
+  const proxyAddressBytes: Buffer[] = [];
+  const ownerNyxUserId = userHeaders["x-nyxid-user-id"];
+  const walletId = "runtime-official-issue-wallet";
+  let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+  try {
+    await repositories.walletRepository.create({
+      id: walletId,
+      ownerNyxUserId,
+      walletType: "EOA",
+      baseAddress: runtimeIssueOwnerBase,
+      aelfAddress: runtimeIssueOwnerAelf,
+      tdvvAddress: runtimeIssueOwnerTdvv,
+      storageRef: "runtime-official-issue-wallet-ref",
+      active: true,
+      createdAt: runtimeIssueNow
+    });
+    await persistConfirmedRuntimeCreate(repositories, ownerNyxUserId, walletId);
+
+    const sdk: AelfNodeContractViewSdk = {
+      async callContractView(input) {
+        if (input.chainId === "tDVV" && input.methodName === "GetTokenInfo") {
+          return runtimeOfficialViewResponse({
+            symbol: "AGENT",
+            tokenName: runtimeIssueCreateInput.tokenName,
+            decimals: runtimeIssueCreateInput.decimals,
+            isBurnable: runtimeIssueCreateInput.isBurnable,
+            externalInfo: runtimeIssueCreateInput.externalInfo,
+            issuer: state.variant === "wrong-address"
+              ? `ELF_${runtimeIssueProxyBase}_AELF`
+              : runtimeIssueProxyBase,
+            owner: state.variant === "wrong-owner"
+              ? runtimeIssueOtherOwnerBase
+              : runtimeIssueOwnerBase,
+            totalSupply: "1000",
+            supply: "100"
+          });
+        }
+        if (input.methodName === "GetProxyAccountByProxyAccountAddress") {
+          const message = runtimeIssueAddressType.fromObject(input.params);
+          const error = runtimeIssueAddressType.verify(message);
+          if (error !== null) throw new Error(error);
+          const encoded = Buffer.from(runtimeIssueAddressType.encode(message).finish());
+          if (encoded.byteLength !== 34) throw new Error("Official Address input encoded empty");
+          const decoded = runtimeIssueAddressType.decode(encoded) as { value: Uint8Array };
+          proxyAddressBytes.push(Buffer.from(decoded.value));
+          const proxyAccountHash = state.variant === "wrong-hash"
+            ? Buffer.alloc(31, 3)
+            : state.variant === "hash-drift"
+              ? Buffer.alloc(32, 14)
+              : Buffer.from(runtimeIssueProxyHash, "hex");
+          return runtimeOfficialViewResponse({ proxyAccountHash: { value: proxyAccountHash } });
+        }
+        throw new Error(`Unexpected runtime issue view ${input.chainId}:${input.methodName}`);
+      }
+    };
+    const runtimeConfig = productionLikeRuntimeConfig();
+    runtimeConfig.domainProviders = runtimeTokenProviderConfig();
+    app = await buildApp({
+      runtimeConfig,
+      database,
+      approvalProviderConfig: { ...nyxApprovalConfig(), provider: "LOCAL" },
+      providerWorkerClient: createRuntimeIssueWorker(workerRequests),
+      tokenLifecycleNow: () => runtimeIssueNow,
+      contractViewProvider: new OfficialAelfNodeContractViewProvider({
+        aelfRpcUrl: "https://aelf-node.example/",
+        tdvvRpcUrl: "https://tdvv-node.example/",
+        sdk
+      }),
+      aelfNodeAdapter: {
+        async getTransactionResult(input) {
+          nodeTransactions.push(input.txId);
+          return {
+            chainId: "AELF",
+            txId: input.txId,
+            status: "CONFIRMED",
+            from: runtimeIssueOwnerBase,
+            to: "E".repeat(48),
+            rawDetails: {
+              Transaction: {
+                MethodName: state.variant === "wrong-method" ? "UnrelatedMethod" : "CreateToken",
+                Params: encodeRuntimeIssueCreateInput(
+                  state.variant === "wrong-input"
+                    ? { ...runtimeIssueCreateInput, tokenName: "Drifted Token" }
+                    : runtimeIssueCreateInput
+                )
+              }
+            }
+          };
+        }
+      }
+    });
+    await app.ready();
+    const runtimeApp = app;
+    return {
+      app: runtimeApp,
+      database,
+      repositories,
+      state,
+      workerRequests,
+      nodeTransactions,
+      proxyAddressBytes,
+      async close() {
+        await runtimeApp.close();
+        await closeDatabaseClient(database);
+      }
+    };
+  } catch (error) {
+    await app?.close();
+    await closeDatabaseClient(database);
+    throw error;
+  }
+}
+
+async function persistConfirmedRuntimeCreate(
+  repositories: ReturnType<typeof createSqliteRepositoryBundle>,
+  ownerNyxUserId: string,
+  walletId: string
+): Promise<void> {
+  const prepareId = "prep_runtime_official_create";
+  const approvalId = "appr_runtime_official_create";
+  const workflowId = "runtime-official-token-workflow";
+  const prepared = await new DomainIntentService(repositories.unitOfWork, {
+    now: () => runtimeIssueNow,
+    createId: (prefix) => prefix === "prep" ? prepareId : approvalId
+  }).prepare({
+    ownerNyxUserId,
+    walletId,
+    chainId: "AELF",
+    fromAddress: runtimeIssueOwnerAelf,
+    toAddress: tokenAdapter,
+    kind: "TOKEN_CREATE",
+    idempotencyKey: "runtime-official-confirmed-create",
+    workflowId,
+    workflowStage: "TARGET",
+    payload: {
+      contract: tokenAdapter,
+      method: "CreateToken",
+      contractInput: runtimeIssueCreateInput,
+      confirmedSeed: {
+        chainId: "AELF",
+        purchasePrepareId: "prep_runtime_seed_purchase",
+        purchaseTxId: "1".repeat(64),
+        seedSymbol: "SEED-321",
+        tokenSymbol: "AGENT"
+      },
+      issueChain: "tDVV",
+      contractSetHash: runtimeIssueContractSetHash
+    },
+    summary: {
+      action: "TOKEN_CREATE",
+      walletId,
+      workflowId,
+      symbol: "AGENT",
+      prerequisitePrepareId: null,
+      deadline: runtimeIssueExpiresAt
+    },
+    providerSnapshot: createProviderSnapshot({
+      provider: "eforest",
+      packageVersion: "0.4.3",
+      chainId: "AELF",
+      contracts: {
+        multiToken: tokenMultiTokenAelf,
+        symbolRegister: tokenSymbolRegister,
+        tokenAdapter
+      },
+      observedAt: runtimeIssueNow.toISOString(),
+      expiresAt: runtimeIssueExpiresAt,
+      simulation: { contractSetHash: runtimeIssueContractSetHash, succeeded: true }
+    }),
+    riskLevel: "HIGH",
+    expiresAt: runtimeIssueExpiresAt
+  });
+  await repositories.unitOfWork.decideApprovalAndIntent({
+    ownerNyxUserId,
+    approvalId,
+    decision: "APPROVE",
+    decidedAt: runtimeIssueNow
+  });
+  await repositories.txDispatchRepository.create({
+    prepareId,
+    ownerNyxUserId,
+    walletId,
+    walletType: "EOA",
+    operation: "TOKEN_CREATE",
+    chainId: "AELF",
+    payloadHash: prepared.intent.payloadHash,
+    workerDispatchRef: "runtime_official_create_dispatch",
+    claimedAt: runtimeIssueNow.toISOString(),
+    updatedAt: runtimeIssueNow.toISOString()
+  });
+  await repositories.txDispatchRepository.transition(ownerNyxUserId, prepareId, {
+    expectedStates: ["CLAIMED"],
+    state: "SIGNED",
+    txId: runtimeIssueCreateTxId,
+    signedDigest: "6".repeat(64),
+    signedAt: runtimeIssueNow.toISOString(),
+    updatedAt: runtimeIssueNow.toISOString()
+  });
+  await repositories.txDispatchRepository.transition(ownerNyxUserId, prepareId, {
+    expectedStates: ["SIGNED"],
+    state: "SUBMITTED",
+    submittedAt: runtimeIssueNow.toISOString(),
+    updatedAt: runtimeIssueNow.toISOString()
+  });
+  await repositories.txIntentRepository.updateStatus(ownerNyxUserId, prepareId, {
+    status: "CONFIRMED",
+    txId: runtimeIssueCreateTxId,
+    updatedAt: runtimeIssueNow
+  });
+}
+
+async function prepareRuntimeIssue(
+  harness: Awaited<ReturnType<typeof openRuntimeIssueHarness>>,
+  idempotencyKey: string
+) {
+  return await harness.app.inject({
+    method: "POST",
+    url: "/tokens/issues/prepare",
+    headers: userHeaders,
+    payload: {
+      walletId: "runtime-official-issue-wallet",
+      chainId: "tDVV",
+      createPrepareId: "prep_runtime_official_create",
+      symbol: "AGENT",
+      amount: "500",
+      recipient: runtimeIssueOwnerTdvv,
+      memo: "Initial bounded issue",
+      idempotencyKey
+    }
+  });
+}
+
+function createRuntimeIssueWorker(requests: string[]): ProviderWorkerRpc {
+  return {
+    async request(request) {
+      requests.push(request.method);
+      if (request.method === "health") {
+        return {
+          version: providerWorkerProtocolVersion,
+          requestId: request.requestId,
+          ok: true,
+          result: {
+            healthy: true,
+            protocolVersion: providerWorkerProtocolVersion,
+            journalReady: true,
+            methods: [...workerMethodValues]
+          }
+        } as never;
+      }
+      if (request.method === "prepareDispatch") {
+        return {
+          version: providerWorkerProtocolVersion,
+          requestId: request.requestId,
+          ok: true,
+          result: {
+            dispatchRef: request.payload.dispatchRef,
+            prepareId: request.payload.prepareId,
+            payloadHash: request.payload.payloadHash,
+            txId: "7".repeat(64),
+            signedDigest: "8".repeat(64),
+            state: "SIGNED"
+          }
+        } as never;
+      }
+      if (request.method === "submitDispatch") {
+        const payload = request.payload as {
+          dispatchRef: string;
+          txId: string;
+          signedDigest: string;
+        };
+        return {
+          version: providerWorkerProtocolVersion,
+          requestId: request.requestId,
+          ok: true,
+          result: {
+            dispatchRef: payload.dispatchRef,
+            txId: payload.txId,
+            signedDigest: payload.signedDigest,
+            state: "SUBMITTED"
+          }
+        } as never;
+      }
+      throw new Error(`Unexpected runtime issue worker method ${request.method}`);
+    }
+  };
+}
+
+function runtimeOfficialViewResponse(data: unknown) {
+  return { ok: true, data, traceId: "runtime-official-token-view" };
+}
+
+function encodeRuntimeIssueCreateInput(input: typeof runtimeIssueCreateInput): string {
+  const addressMessage = (value: string) => ({
+    value: Buffer.from(
+      AElf.utils.decodeAddressRep(value.replace(/^ELF_|_(?:AELF|tDVV)$/gu, "")),
+      "hex"
+    )
+  });
+  const message = runtimeIssueCreateType.fromObject({
+    ...input,
+    owner: addressMessage(input.owner),
+    issuer: addressMessage(input.issuer)
+  });
+  const error = runtimeIssueCreateType.verify(message);
+  if (error !== null) throw new Error(error);
+  return Buffer.from(runtimeIssueCreateType.encode(message).finish()).toString("base64");
+}
+
+const runtimeIssueCodec = AElf.pbjs.Root.fromJSON({
+  nested: {
+    Address: { fields: { value: { type: "bytes", id: 1 } } },
+    ExternalInfos: {
+      fields: { value: { keyType: "string", type: "string", id: 1 } }
+    },
+    ManagerCreateTokenInput: {
+      fields: {
+        symbol: { type: "string", id: 1 },
+        seedSymbol: { type: "string", id: 2 },
+        amount: { type: "int64", id: 3 },
+        memo: { type: "string", id: 4 },
+        tokenName: { type: "string", id: 5 },
+        totalSupply: { type: "int64", id: 6 },
+        decimals: { type: "int32", id: 7 },
+        issuer: { type: "Address", id: 8 },
+        isBurnable: { type: "bool", id: 9 },
+        lockWhiteList: { rule: "repeated", type: "Address", id: 10 },
+        issueChainId: { type: "int32", id: 11 },
+        externalInfo: { type: "ExternalInfos", id: 12 },
+        owner: { type: "Address", id: 13 }
+      }
+    }
+  }
+});
+const runtimeIssueAddressType = runtimeIssueCodec.lookupType("Address");
+const runtimeIssueCreateType = runtimeIssueCodec.lookupType("ManagerCreateTokenInput");
+
 async function buildRuntimeApp(writeMode: "enabled" | "disabled") {
   const app = await buildApp({
     config: {
@@ -850,8 +1963,31 @@ function productionLikeRuntimeConfig(): RuntimeConfig {
     },
     domainProviders: loadDomainProviderConfig({}),
     approval: nyxApprovalConfig(),
+    tokenBudgetAuthorization: {
+      filePath: undefined,
+      maxFileBytes: 65_536
+    },
     writeMode: "enabled"
   };
+}
+
+function runtimeTokenProviderConfig(): RuntimeConfig["domainProviders"] {
+  return loadDomainProviderConfig({
+    EFOREST_PROVIDER_ENABLED: "true",
+    EFOREST_API_BASE_URL: "https://forest.example/api/",
+    EFOREST_TOKEN_QUOTE_ENABLED: "true",
+    EFOREST_TOKEN_WRITE_ENABLED_AELF: "true",
+    EFOREST_TOKEN_WRITE_ENABLED_TDVV: "true",
+    EFOREST_MAX_SUPPLY: "1000",
+    AELF_NODE_AELF_RPC_URL: "https://aelf-node.example/rpc/",
+    AELF_NODE_TDVV_RPC_URL: "https://tdvv-node.example/rpc/",
+    EFOREST_TOKEN_AELF_MULTITOKEN_CONTRACT: tokenMultiTokenAelf,
+    EFOREST_TOKEN_AELF_SYMBOL_REGISTER_CONTRACT: tokenSymbolRegister,
+    EFOREST_TOKEN_AELF_TOKEN_ADAPTER_CONTRACT: tokenAdapter,
+    EFOREST_TOKEN_AELF_PROXY_CONTRACT: tokenProxyAelf,
+    EFOREST_TOKEN_TDVV_MULTITOKEN_CONTRACT: tokenMultiTokenTdvv,
+    EFOREST_TOKEN_TDVV_PROXY_CONTRACT: tokenProxyTdvv
+  });
 }
 
 function testGatewayConfig(): RuntimeConfig["gateway"] {

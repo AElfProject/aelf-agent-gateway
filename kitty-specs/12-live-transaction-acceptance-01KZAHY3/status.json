@@ -1,12 +1,12 @@
 {
-  "event_count": 0,
-  "last_event_id": null,
-  "materialized_at": "",
-  "mission_number": "",
-  "mission_slug": "",
+  "event_count": 139,
+  "last_event_id": "01KZD8B6S8XGHE3W28FD7CJFHS",
+  "materialized_at": "2026-08-07T04:40:16.936966+00:00",
+  "mission_number": "12",
+  "mission_slug": "12-live-transaction-acceptance-01KZAHY3",
   "mission_type": "software-dev",
   "summary": {
-    "approved": 0,
+    "approved": 8,
     "blocked": 0,
     "canceled": 0,
     "claimed": 0,
@@ -16,5 +16,62 @@
     "in_review": 0,
     "planned": 0
   },
-  "work_packages": {}
+  "work_packages": {
+    "WP01": {
+      "actor": "user",
+      "force_count": 2,
+      "lane": "approved",
+      "last_event_id": "01KZATSPAPBZ65SW5BKY70DCR9",
+      "last_transition_at": "2026-08-06T06:05:02.678255+00:00"
+    },
+    "WP02": {
+      "actor": "user",
+      "force_count": 2,
+      "lane": "approved",
+      "last_event_id": "01KZAZHM0XTE11X52JN18TD331",
+      "last_transition_at": "2026-08-06T07:28:01.053927+00:00"
+    },
+    "WP03": {
+      "actor": "user",
+      "force_count": 3,
+      "lane": "approved",
+      "last_event_id": "01KZBKWD8QQD8WV185N12ZGNXT",
+      "last_transition_at": "2026-08-06T13:23:26.103751+00:00"
+    },
+    "WP04": {
+      "actor": "user",
+      "force_count": 3,
+      "lane": "approved",
+      "last_event_id": "01KZB4M6DR76WYYF6EW6SSVKVN",
+      "last_transition_at": "2026-08-06T08:56:48.312299+00:00"
+    },
+    "WP05": {
+      "actor": "user",
+      "force_count": 4,
+      "lane": "approved",
+      "last_event_id": "01KZBVKWPR7ZA85H2Y0MPQWWYP",
+      "last_transition_at": "2026-08-06T15:38:35.608233+00:00"
+    },
+    "WP06": {
+      "actor": "user",
+      "force_count": 3,
+      "lane": "approved",
+      "last_event_id": "01KZC6BSJKT123QEK9F0HRHBPN",
+      "last_transition_at": "2026-08-06T18:46:24.595612+00:00"
+    },
+    "WP07": {
+      "actor": "user",
+      "force_count": 1,
+      "lane": "approved",
+      "last_event_id": "01KZCA8W6H8954W800XR4WR20R",
+      "last_transition_at": "2026-08-06T19:54:43.281538+00:00"
+    },
+    "WP08": {
+      "actor": "user",
+      "force_count": 1,
+      "lane": "approved",
+      "last_event_id": "01KZD8B6S8XGHE3W28FD7CJFHS",
+      "last_transition_at": "2026-08-07T04:40:16.936966+00:00"
+    }
+  }
 }
