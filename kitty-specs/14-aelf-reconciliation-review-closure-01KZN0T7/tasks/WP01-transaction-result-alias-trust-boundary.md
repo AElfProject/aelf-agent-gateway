@@ -10,6 +10,8 @@ requirement_refs:
 - FR-005
 - FR-006
 - FR-007
+- FR-008
+- FR-009
 tracker_refs: []
 planning_base_branch: codex/14-aelf-reconciliation-review-closure
 merge_target_branch: codex/14-aelf-reconciliation-review-closure
@@ -20,6 +22,8 @@ subtasks:
 - T003
 - T004
 - T005
+- T006
+- T007
 agent: codex
 history: []
 agent_profile: node-norris
@@ -46,7 +50,7 @@ Use the `/ad-hoc-profile-load` skill to load the `node-norris` profile before re
 
 ## Objective
 
-Close the AELF transaction-result ambiguity class found by Mission 13's post-merge review. The Gateway must reject simultaneous compatibility aliases and a provider/query txId mismatch before it selects status, identity, transaction input, or event evidence. Preserve the exact public API and all valid Mission 13 semantics.
+Close the AELF transaction-result ambiguity class found by Mission 13's post-merge review. The Gateway must reject simultaneous compatibility aliases and a provider/query txId mismatch before it selects status, identity, transaction input, or event evidence. Preserve the exact public API and valid Mission 13 semantics, then prepare exact reviewed evidence for root-orchestrator artifact closure outside the implementation lane.
 
 The key negative contract is structural: if two members of any contracted alias group appear, reject the whole result even when their values are identical. Do not compare and accept equal duplicates. A present provider transaction id must be unique, canonical, and equal to the query txId.
 
@@ -172,9 +176,9 @@ pnpm typecheck
 pnpm exec vitest run tests/unit/aelf-node-adapter.test.ts tests/integration/public-transaction-effect-route.test.ts tests/integration/transaction-result.test.ts
 ```
 
-## Subtask T005: Run gates and prepare independent review
+## Subtask T005: Run runtime gates
 
-**Purpose**: Establish repository-level safety and traceable evidence for WP02.
+**Purpose**: Establish repository-level runtime safety before any governance artifact can be closed.
 
 **Steps**:
 
@@ -182,8 +186,6 @@ pnpm exec vitest run tests/unit/aelf-node-adapter.test.ts tests/integration/publ
 2. Run the full suite serially; Mission 13 showed one 5-second oversized-input test can exceed a 10-second timeout under heavy parallel gate contention.
 3. Confirm zero network write, wallet action, transaction, or Mobile request occurred.
 4. Inspect `git diff --name-only`; only the four owned files may change.
-5. Create an English git-cz + Emoji implementation commit.
-6. Mark T001-T005 done through Kitty and provide commit/test/deletion evidence in the review handoff.
 
 **Validation**:
 
@@ -199,6 +201,36 @@ pnpm audit:dependencies
 pnpm secret:scan
 ```
 
+## Subtask T006: Prepare Mission 13 closure evidence
+
+**Purpose**: Give the root orchestrator truthful, exact inputs for FR-008 and FR-009 without editing `kitty-specs/` from the lane.
+
+**Steps**:
+
+1. Read Mission 13 current `meta.json`, `acceptance-matrix.json`, `tasks.md`, FAIL report, and the accepted versions at commit `514acbe`.
+2. Record the exact reconciliation fields:
+   - retain current mission number 13 and identity;
+   - restore original accept actor/time/history exactly;
+   - replace eight placeholder criteria with current evidence;
+   - make FR-005 cite the first FAIL review and this WP's approved remediation;
+   - create terminal issue rows for alias ambiguity, missing matrix, squash overwrite, and stale task markers;
+   - check Mission 13 T006-T010.
+3. Record hashes for historical read-only files so the orchestrator can prove they remain unchanged.
+4. Use repository-relative paths and actual local commit/test references only.
+5. Put evidence in the WP completion/review handoff, not in source comments or Mission 13 files.
+
+## Subtask T007: Commit and hand off for review
+
+**Purpose**: Produce one reviewable runtime implementation and a complete evidence packet.
+
+**Steps**:
+
+1. Create an English git-cz + Emoji implementation commit containing only the four owned files.
+2. Mark T001-T007 done through Kitty.
+3. Report exact RED case names, GREEN counts, deletion checks, full gate counts, implementation commit, and Mission 13 closure instructions.
+4. Confirm zero chain transaction, wallet action, Mobile request, network write, or remote push occurred.
+5. Do not edit Mission 13 artifacts; the root orchestrator acts only after independent WP approval.
+
 ## Definition of Done
 
 - Every contracted alias group rejects two or more present members.
@@ -207,6 +239,7 @@ pnpm secret:scan
 - Single uppercase/lowercase, CORE-01, protobuf, pending, and failed behavior remains compatible.
 - Deletion checks prove adapter and projector protections are non-vacuous.
 - All applicable gates pass with zero chain/wallet/Mobile/network write.
+- Review handoff contains exact Mission 13 closure fields, hashes, and evidence refs without lane artifact edits.
 - Only owned files changed and an implementation commit exists.
 
 ## Risks And Mitigations
@@ -219,4 +252,4 @@ pnpm secret:scan
 
 ## Reviewer Guidance
 
-Reject if any alias row lacks a RED/GREEN case, equal duplicates pass, mismatched txId is returned as success, validation happens only in the route, the projector can be called around the guard, or public errors expose evidence. Independently run focused tests, at least one deletion check, full/contract/architectural/security gates, and verify the diff is confined to owned files.
+Reject if any alias row lacks a RED/GREEN case, equal duplicates pass, mismatched txId is returned as success, validation happens only in the route, the projector can be called around the guard, public errors expose evidence, or the closure packet lacks exact provenance. Independently run focused tests, at least one deletion check, full/contract/architectural/security gates, and verify the diff is confined to owned files. Mission 13 artifacts remain orchestrator-owned after approval.
