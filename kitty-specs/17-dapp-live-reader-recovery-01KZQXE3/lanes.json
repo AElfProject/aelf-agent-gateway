@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "mission_slug": "17-dapp-live-reader-recovery-01KZQXE3",
+  "mission_id": "01KZQXE3ZBW442XQ6HBAH70SAP",
+  "mission_branch": "kitty/mission-17-dapp-live-reader-recovery-01KZQXE3",
+  "target_branch": "codex/14-aelf-reconciliation-review-closure",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "scripts/build-provider-skills.mjs",
+        "tests/fixtures/provider-contracts/**",
+        "tests/provider-contract/domain-provider-bundles.test.ts",
+        "tests/provider-contract/provider-contract-provenance.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "src/adapters/awaken-adapter.ts",
+        "src/routes/awaken-read.ts",
+        "src/schemas/awaken-read.ts",
+        "src/services/awaken-read-service.ts",
+        "tests/provider-contract/awaken-live-reader-contract.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "src/adapters/tomorrowdao-adapter.ts",
+        "src/routes/dao-read.ts",
+        "src/schemas/dao-read.ts",
+        "src/services/dao-read-service.ts",
+        "tests/provider-contract/tomorrowdao-live-reader-contract.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "src/adapters/eforest-adapter.ts",
+        "src/adapters/eforest-runtime-sdk.ts",
+        "src/routes/nft-read.ts",
+        "src/schemas/nft-read.ts",
+        "src/services/nft-read-service.ts",
+        "tests/provider-contract/eforest-nft-live-reader-contract.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "src/adapters/domain-chain-read-adapter.ts",
+        "src/domain/live-case-readiness.ts",
+        "src/routes/token-lifecycle.ts",
+        "src/schemas/token-lifecycle.ts",
+        "src/services/token-lifecycle-service.ts",
+        "tests/provider-contract/token-chain-prerequisite-provider.test.ts",
+        "tests/unit/live-case-readiness-service.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-f",
+      "wp_ids": [
+        "WP06"
+      ],
+      "write_scope": [
+        "docs/live-readonly-preflight-evidence.md",
+        "scripts/live-acceptance.ts",
+        "scripts/publish-live-evidence.ts",
+        "tests/ops/live-acceptance-production-composition.test.ts",
+        "tests/unit/live-evidence-sanitizer.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c",
+        "lane-d",
+        "lane-e"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-g",
+      "wp_ids": [
+        "WP07"
+      ],
+      "write_scope": [
+        "README.md",
+        "docs/live-transaction-acceptance-report.md",
+        "docs/live-transaction-evidence.md",
+        "docs/v0.3.0-agent-capabilities-live-checklist.md"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-f"
+      ],
+      "parallel_group": 3
+    }
+  ],
+  "computed_at": "2026-08-11T08:19:12.748291+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}

@@ -1,0 +1,61 @@
+---
+work_package_id: WP04
+title: eForest NFT live reader recovery
+dependencies:
+- WP01
+requirement_refs:
+- FR-004
+- FR-007
+- FR-008
+- NFR-001
+- NFR-002
+- NFR-003
+- C-001
+- C-002
+tracker_refs: []
+planning_base_branch: codex/14-aelf-reconciliation-review-closure
+merge_target_branch: codex/14-aelf-reconciliation-review-closure
+branch_strategy: Planning artifacts for this mission were generated on codex/14-aelf-reconciliation-review-closure. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into codex/14-aelf-reconciliation-review-closure unless the human explicitly redirects the landing branch.
+subtasks:
+- T007
+- T008
+history: []
+agent_profile: node-norris
+execution_mode: code_change
+authoritative_surface: src/adapters/eforest-runtime-sdk.ts
+create_intent:
+- tests/provider-contract/eforest-nft-live-reader-contract.test.ts
+owned_files:
+- src/adapters/eforest-adapter.ts
+- src/adapters/eforest-runtime-sdk.ts
+- src/services/nft-read-service.ts
+- src/routes/nft-read.ts
+- src/schemas/nft-read.ts
+- tests/provider-contract/eforest-nft-live-reader-contract.test.ts
+role: implementer
+tags: []
+---
+
+# WP04: eForest NFT live reader recovery
+
+## Objective
+
+Return strict typed eForest collection, item, listing and quote projections plus chain-backed ownership/allowance facts needed by `NFT-01..05`.
+
+## Tasks
+
+### T007: Repair provider reads
+
+Cover actual collection/item/detail/list wrappers, IDs/symbols, chain, listing status, seller, quantity, price decimals and expiry. Enforce exactly-one matches and bounded responses.
+
+### T008: Bind rights and exposure
+
+Expose enough safe facts for disposable symbol, owned collection/item, active listing, recipient, balance, allowance and current contract set. Keep each case distinct and never replace failed reads with static zeros.
+
+## Verification
+
+Run eForest/NFT provider-contract, route/service, readiness and security tests. Mutate owner/listing ID and delete quote/allowance reads to prove RED.
+
+## Reviewer Guidance
+
+Reject ambiguous fixtures, unchecked owner/seller identity, stale quote acceptance, generic false/zero objects or provider raw payloads.

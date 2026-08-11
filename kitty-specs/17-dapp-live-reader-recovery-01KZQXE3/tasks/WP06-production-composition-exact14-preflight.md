@@ -1,0 +1,76 @@
+---
+work_package_id: WP06
+title: Production composition and exact-14 preflight
+dependencies:
+- WP02
+- WP03
+- WP04
+- WP05
+requirement_refs:
+- FR-007
+- FR-008
+- FR-009
+- FR-012
+- FR-013
+- FR-014
+- NFR-001
+- NFR-002
+- NFR-003
+- NFR-004
+- NFR-007
+- NFR-008
+- NFR-009
+- C-004
+- C-006
+- C-008
+tracker_refs: []
+planning_base_branch: codex/14-aelf-reconciliation-review-closure
+merge_target_branch: codex/14-aelf-reconciliation-review-closure
+branch_strategy: Planning artifacts for this mission were generated on codex/14-aelf-reconciliation-review-closure. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into codex/14-aelf-reconciliation-review-closure unless the human explicitly redirects the landing branch.
+subtasks:
+- T011
+- T012
+- T013
+history: []
+agent_profile: node-norris
+execution_mode: code_change
+authoritative_surface: scripts/live-acceptance.ts
+create_intent:
+- docs/live-readonly-preflight-evidence.md
+owned_files:
+- scripts/live-acceptance.ts
+- scripts/publish-live-evidence.ts
+- tests/ops/live-acceptance-production-composition.test.ts
+- tests/unit/live-evidence-sanitizer.test.ts
+- docs/live-readonly-preflight-evidence.md
+role: implementer
+tags: []
+---
+
+# WP06: Production composition and exact-14 preflight
+
+## Objective
+
+Wire WP02-WP05 through the real authenticated Gateway boundary, prove all fourteen production readers, and publish a fresh zero-write observation with no targeted `GATE_DEFECT`.
+
+## Tasks
+
+### T011: Compose recovered readers
+
+Replace static/incomplete case facts with the reviewed routes and strict typed projections. Preserve Mission 16 DEFECT semantics and one external prerequisite per successful typed evaluation.
+
+### T012: Prove exact-14 behavior
+
+Add black-box request observations and deletion-sensitive tests for every domain path. Assert 14 canonical rows, JSON/Markdown parity, Token `UNAPPROVED`, no Mobile and zero write-capable calls.
+
+### T013: Publish fresh evidence
+
+After all automated gates pass, run the CLI without `--execute`, bind evidence to the tested revision and publish only allowlisted current results. Do not reuse Mission 16 timestamps or conclusions.
+
+## Verification
+
+Run focused ops/runner/evidence tests, full suite, typecheck, build, contract, architecture, security, docs, dependency, secret, parity and diff gates plus the exact-14 preflight.
+
+## Reviewer Guidance
+
+Reject any static targeted fact, missing route/export observation, inferred prerequisite, write/Mobile call, stale evidence or fewer/more than 14 rows.

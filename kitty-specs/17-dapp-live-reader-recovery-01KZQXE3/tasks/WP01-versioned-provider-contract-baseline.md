@@ -1,0 +1,58 @@
+---
+work_package_id: WP01
+title: Versioned provider contract baseline
+dependencies: []
+requirement_refs:
+- FR-001
+- FR-007
+- NFR-002
+- NFR-003
+- NFR-007
+- NFR-008
+- C-002
+- C-003
+tracker_refs: []
+planning_base_branch: codex/14-aelf-reconciliation-review-closure
+merge_target_branch: codex/14-aelf-reconciliation-review-closure
+branch_strategy: Planning artifacts for this mission were generated on codex/14-aelf-reconciliation-review-closure. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into codex/14-aelf-reconciliation-review-closure unless the human explicitly redirects the landing branch.
+subtasks:
+- T001
+- T002
+history: []
+agent_profile: node-norris
+execution_mode: code_change
+authoritative_surface: tests/provider-contract/provider-contract-provenance.test.ts
+create_intent:
+- tests/provider-contract/provider-contract-provenance.test.ts
+owned_files:
+- tests/fixtures/provider-contracts/**
+- tests/provider-contract/domain-provider-bundles.test.ts
+- tests/provider-contract/provider-contract-provenance.test.ts
+- scripts/build-provider-skills.mjs
+role: implementer
+tags: []
+---
+
+# WP01: Versioned provider contract baseline
+
+## Objective
+
+Encode compact, non-secret contract fixtures for the exact-pinned Awaken, TomorrowDAO, eForest and aelf-node reads used by this mission. Prove curated exports and identity invariants are executable in Gateway tests.
+
+## Tasks
+
+### T001: Record provenance
+
+Record provider, exact package version, public source repo, upstream test/tool/function and minimal request/response shape. Do not copy credentials, raw live responses, paths, signed data or write APIs.
+
+### T002: Add deletion-sensitive tests
+
+Assert every mission-required curated read export exists, is callable and is represented by one fixture. Delete/mutate one export and one required fixture invariant to prove RED, then restore.
+
+## Verification
+
+Run provider bundle, provider runtime, provenance, dependency audit and secret scan tests. Commit at least one English git-cz + Emoji implementation commit.
+
+## Reviewer Guidance
+
+Reject if fixtures become runtime defaults, omit version/source traceability, include provider-native secrets, or allow generic dispatch/write/signer exports.
