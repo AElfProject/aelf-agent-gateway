@@ -4,7 +4,7 @@ artifact_type: spec-kitty.analysis-report
 command: /spec-kitty.analyze
 mission_slug: 17-dapp-live-reader-recovery-01KZQXE3
 mission_id: 01KZQXE3ZBW442XQ6HBAH70SAP
-generated_at: '2026-08-11T09:43:02.915458+00:00'
+generated_at: '2026-08-11T10:16:40.613797+00:00'
 analyzer_agent: unknown
 input_artifacts:
   spec.md:
@@ -15,29 +15,29 @@ input_artifacts:
     sha256: ca1e607d08a8551967dd6bf9d63bd19286d5279b52cd929c8d04a6f3598cbf03
   tasks.md:
     path: /Users/richardhuang/workspace/aelf-agent-gateway/kitty-specs/17-dapp-live-reader-recovery-01KZQXE3/tasks.md
-    sha256: 4d09b7e7f6e8ab57c7cdce1595c1d111bca541c15d1407c2579952ff3a99f5d7
+    sha256: a07f6fdfec1d531aaade9d50c744564301311c4cc6aa63e701efd6dfe6e2ad75
   charter:
     path: /Users/richardhuang/workspace/aelf-agent-gateway/.kittify/charter/charter.md
     sha256: 76111e5a6c266778ac96ae56b7a21408edaf9e00352f52242463c8b5ec7010e3
 verdict: ready
 issue_counts:
+  medium: 0
   low: 1
   critical: 0
-  medium: 0
   high: 0
   info: 0
 findings:
 - id: D1
   severity: low
   category: duplication
-  summary: T001 contains a duplicate Spec Kitty completion marker.
+  summary: T001 contains repeated Spec Kitty completion markers.
 ---
 
 ## Specification Analysis Report
 
 | ID | Category | Severity | Location(s) | Summary | Recommendation |
 |----|----------|----------|-------------|---------|----------------|
-| D1 | Duplication | LOW | tasks.md:7 | T001 contains `[D] | [D]` after repeated completion recording. | Normalize to one completion marker during a separate planning-artifact cleanup. |
+| D1 | Duplication | LOW | tasks.md:7 | T001 contains `[D] | [D] | [D]` after repeated completion recording. | Normalize to one completion marker during a separate planning-artifact cleanup. |
 
 ## Coverage Summary
 
