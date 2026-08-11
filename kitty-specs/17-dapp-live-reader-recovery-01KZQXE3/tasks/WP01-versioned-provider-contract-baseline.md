@@ -63,3 +63,6 @@ Reject if fixtures become runtime defaults, omit version/source traceability, in
 
 - 2026-08-11T08:26:44Z – codex – shell_pid=36223 – Assigned agent via action command
 - 2026-08-11T08:38:54Z – codex – shell_pid=36223 – Implementation 0829bce ready: RED 5/5 missing fixtures; mutation caught removed Awaken identity invariant and broken TomorrowDAO export; GREEN focused 8/8, provider-contract 445 pass/1 skip, security 91/91, typecheck, build, dependency audit and secret scan pass. Charter code-review-checklist selector is absent; loaded project charter used for self-review.
+- 2026-08-11T08:40:08Z – codex – shell_pid=36223 – Ready for review: versioned non-secret provider fixtures, callable aelf-node read exports, deletion-sensitive provenance contract
+- 2026-08-11T08:41:33Z – codex – shell_pid=36223 – Started review via action command
+- 2026-08-11T08:51:49Z – codex – shell_pid=36223 – Review cycle 1 rejected: invalid upstream provenance anchors and missing deletion-sensitive request/source-reference assertions; see review-cycle-1.md
