@@ -20,7 +20,7 @@ subtasks:
 - T003
 - T004
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 execution_mode: code_change
 authoritative_surface: src/adapters/awaken-adapter.ts
 create_intent:
@@ -31,7 +31,7 @@ owned_files:
 - src/routes/awaken-read.ts
 - src/schemas/awaken-read.ts
 - tests/provider-contract/awaken-live-reader-contract.test.ts
-role: implementer
+role: reviewer
 tags: []
 agent: "codex:gpt-5:node-norris:implementer"
 shell_pid: "36223"
