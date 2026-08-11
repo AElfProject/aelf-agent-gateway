@@ -84,8 +84,8 @@
 - [x] T008 Continue read-only cases and fail execution closed (WP02)
 - [x] T009 Remove case-derived ENDPOINT reinterpretation (WP02)
 - [x] T010 Prove exact-fourteen parity, privacy, and zero-write behavior (WP02)
-- [ ] T011 Run fresh no-Mobile read-only preflight and publish evidence (WP02)
-- [ ] T012 Synchronize docs and close all repository gates (WP02)
+- [x] T011 Run fresh no-Mobile read-only preflight and publish evidence (WP02)
+- [x] T012 Synchronize docs and close all repository gates (WP02)
 
 **Implementation Sketch**:
 
