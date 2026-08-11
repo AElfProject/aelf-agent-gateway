@@ -1,3 +1,12 @@
+---
+cycle_number: 1
+mission_slug: 16-truthful-live-blocker-classification-01KZPVDB
+reviewed_at: '2026-08-11T03:42:22Z'
+reviewer_agent: codex:gpt-5.6-sol:reviewer-renata:reviewer
+verdict: rejected
+wp_id: WP02
+---
+
 # WP02 Review Cycle 1
 
 **Verdict: REQUEST CHANGES**
