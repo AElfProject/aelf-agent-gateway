@@ -33,6 +33,8 @@ owned_files:
 - tests/provider-contract/awaken-live-reader-contract.test.ts
 role: implementer
 tags: []
+agent: "codex:gpt-5:reviewer-renata:reviewer"
+shell_pid: "36223"
 ---
 
 # WP02: Awaken live reader recovery
@@ -58,3 +60,10 @@ Run Awaken provider-contract, route/service, readiness and security tests. Mutat
 ## Reviewer Guidance
 
 Reject first-item pair selection, implicit 8-decimal assumptions where upstream provides decimals, static router readiness, or any write/signer import.
+
+## Activity Log
+
+- 2026-08-11T10:17:18Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
+- 2026-08-11T10:40:24Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Ready for review at da43b59 (RED contract 295ef7b): reversed tDVV ELF/USDT pair and liquidity normalization; actual 30-bps quote shape with exact amount/route; bounded max-20 positions; configured token/swapHook raw balance and exact allowance exposure; typed empty liquidity/zero allowance; schema/identity/15s fail-closed guards; no raw provider/write/signer surface. RED baseline 5/5 failed; token-direction mutation and removed-quote-call mutation each failed 1/1, then restored. GREEN: focused 117/117; provider-contract 450 pass/1 skip; route/readiness 81/81; security 91/91 plus secret health 2 pass/6 skip; full 2083 pass/19 skip; official built provider runtime, build, lint, typecheck, docs API, dependency policy, secret scan and diff check exit 0. Raw pnpm audit reports the two pre-existing policy-approved transitive advisories; project audit gate passes. ruff diff-scoped: no changed Python files, exit 0. Charter terminology/review selectors are absent; project charter Testing Standards and Quality Gates were applied.
+- 2026-08-11T10:53:29Z – codex:gpt-5:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
+- 2026-08-11T11:04:30Z – user – shell_pid=36223 – Moved to planned

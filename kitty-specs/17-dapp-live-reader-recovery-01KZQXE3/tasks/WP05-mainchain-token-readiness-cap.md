@@ -36,6 +36,8 @@ owned_files:
 - tests/unit/live-case-readiness-service.test.ts
 role: implementer
 tags: []
+agent: "codex:gpt-5:node-norris:implementer"
+shell_pid: "36223"
 ---
 
 # WP05: MainChain Token readiness and cap
@@ -61,3 +63,7 @@ Run Token provider-contract, lifecycle, readiness, policy and security tests. Re
 ## Reviewer Guidance
 
 Reject any `APPROVED` default, ordinary-budget reuse, unlimited allowance, quote-only create readiness or side effect in a read method.
+
+## Activity Log
+
+- 2026-08-11T10:17:40Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
