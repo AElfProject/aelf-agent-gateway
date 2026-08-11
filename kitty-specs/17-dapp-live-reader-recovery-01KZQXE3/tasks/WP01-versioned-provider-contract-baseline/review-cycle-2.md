@@ -9,6 +9,10 @@ reviewed_at: '2026-08-11T09:36:05Z'
 reviewer_agent: codex:gpt-5:reviewer-renata:reviewer
 verdict: rejected
 wp_id: WP01
+review_artifact_override_at: "2026-08-11T10:13:39Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP01"
+review_artifact_override_reason: "Arbiter override: cycle 3 independent review passed after cycles 1-2 feedback was fully remediated; public eForest SHA/tag/12 anchors are clean-fetchable, provider raw versus Gateway-derived fields are separated, offline closed-contract mutations and focused/provider/runtime/security gates pass."
 ---
 
 # WP01 Review Cycle 2
