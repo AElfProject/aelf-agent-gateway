@@ -8,8 +8,8 @@
 | T002 | Add deletion-sensitive curated export and fixture tests | WP01 | No | [D] |
 | T003 | Repair Awaken pair/quote direction and amount normalization | WP02 | Yes | [D] |
 | T004 | Bind Awaken liquidity, wallet balance and exact allowance | WP02 | Yes | [D] |
-| T005 | Repair bounded DAO proposal discovery/detail normalization | WP03 | Yes |
-| T006 | Bind exact active proposal and voter context facts | WP03 | Yes |
+| T005 | Repair bounded DAO proposal discovery/detail normalization | WP03 | Yes | [D] |
+| T006 | Bind exact active proposal and voter context facts | WP03 | Yes | [D] |
 | T007 | Repair eForest collection/item/listing/quote reads | WP04 | Yes | [D] |
 | T008 | Bind NFT ownership, SEED, recipient, balance and allowance facts | WP04 | Yes | [D] |
 | T009 | Define read-only Token cap proposal and closed facts | WP05 | Yes |
