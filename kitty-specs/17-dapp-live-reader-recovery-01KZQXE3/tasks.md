@@ -10,8 +10,8 @@
 | T004 | Bind Awaken liquidity, wallet balance and exact allowance | WP02 | Yes | [D] |
 | T005 | Repair bounded DAO proposal discovery/detail normalization | WP03 | Yes |
 | T006 | Bind exact active proposal and voter context facts | WP03 | Yes |
-| T007 | Repair eForest collection/item/listing/quote reads | WP04 | Yes |
-| T008 | Bind NFT ownership, SEED, recipient, balance and allowance facts | WP04 | Yes |
+| T007 | Repair eForest collection/item/listing/quote reads | WP04 | Yes | [D] |
+| T008 | Bind NFT ownership, SEED, recipient, balance and allowance facts | WP04 | Yes | [D] |
 | T009 | Define read-only Token cap proposal and closed facts | WP05 | Yes |
 | T010 | Read MainChain funding, SEED ownership, authority and create/sync state | WP05 | Yes |
 | T011 | Compose all recovered readers through authenticated Gateway routes | WP06 | No |
