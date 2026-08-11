@@ -12,8 +12,8 @@
 | T006 | Bind exact active proposal and voter context facts | WP03 | Yes | [D] |
 | T007 | Repair eForest collection/item/listing/quote reads | WP04 | Yes | [D] |
 | T008 | Bind NFT ownership, SEED, recipient, balance and allowance facts | WP04 | Yes | [D] |
-| T009 | Define read-only Token cap proposal and closed facts | WP05 | Yes |
-| T010 | Read MainChain funding, SEED ownership, authority and create/sync state | WP05 | Yes |
+| T009 | Define read-only Token cap proposal and closed facts | WP05 | Yes | [D] |
+| T010 | Read MainChain funding, SEED ownership, authority and create/sync state | WP05 | Yes | [D] |
 | T011 | Compose all recovered readers through authenticated Gateway routes | WP06 | No |
 | T012 | Prove deletion-sensitive exact-14 no-write behavior | WP06 | No |
 | T013 | Run fresh read-only preflight and publish truthful evidence | WP06 | No |
