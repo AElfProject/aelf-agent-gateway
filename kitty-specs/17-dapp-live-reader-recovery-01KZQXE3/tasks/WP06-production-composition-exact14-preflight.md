@@ -31,12 +31,13 @@ subtasks:
 - T011
 - T012
 - T013
+shell_pid: "36223"
 history: []
 agent_profile: node-norris
-execution_mode: code_change
 authoritative_surface: scripts/live-acceptance.ts
 create_intent:
 - docs/live-readonly-preflight-evidence.md
+execution_mode: code_change
 owned_files:
 - scripts/live-acceptance.ts
 - scripts/publish-live-evidence.ts
@@ -45,6 +46,7 @@ owned_files:
 - docs/live-readonly-preflight-evidence.md
 role: implementer
 tags: []
+agent: "codex:gpt-5:node-norris:implementer"
 ---
 
 # WP06: Production composition and exact-14 preflight
@@ -74,3 +76,7 @@ Run focused ops/runner/evidence tests, full suite, typecheck, build, contract, a
 ## Reviewer Guidance
 
 Reject any static targeted fact, missing route/export observation, inferred prerequisite, write/Mobile call, stale evidence or fewer/more than 14 rows.
+
+## Activity Log
+
+- 2026-08-11T15:41:33Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Started implementation via action command
