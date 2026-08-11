@@ -79,11 +79,11 @@
 
 **Included Subtasks**:
 
-- [ ] T006 Capture runner and public projection regressions (WP02)
-- [ ] T007 Add the private GATE_DEFECT ledger invariant (WP02)
-- [ ] T008 Continue read-only cases and fail execution closed (WP02)
-- [ ] T009 Remove case-derived ENDPOINT reinterpretation (WP02)
-- [ ] T010 Prove exact-fourteen parity, privacy, and zero-write behavior (WP02)
+- [x] T006 Capture runner and public projection regressions (WP02)
+- [x] T007 Add the private GATE_DEFECT ledger invariant (WP02)
+- [x] T008 Continue read-only cases and fail execution closed (WP02)
+- [x] T009 Remove case-derived ENDPOINT reinterpretation (WP02)
+- [x] T010 Prove exact-fourteen parity, privacy, and zero-write behavior (WP02)
 - [ ] T011 Run fresh no-Mobile read-only preflight and publish evidence (WP02)
 - [ ] T012 Synchronize docs and close all repository gates (WP02)
 
