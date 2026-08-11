@@ -1,0 +1,129 @@
+{
+  "mission_slug": "16-truthful-live-blocker-classification-01KZPVDB",
+  "mission_number": "16",
+  "mission_type": "software-dev",
+  "overall_verdict": "pass",
+  "criteria": [
+    {
+      "criterion_id": "FR-001",
+      "description": "Reader, route, normalization, timeout, and composition failures remain distinguishable from typed external prerequisites.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/live-case-readiness-service.test.ts, tests/ops/live-acceptance-production-composition.test.ts, WP01 implementation acea0f2, WP02 implementation 6ca1835, and WP02 review-cycle-2.md.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "Unavailable trusted facts produce READ_FACT_UNAVAILABLE and never a synthesized BLOCKED_EXTERNAL prerequisite."
+    },
+    {
+      "criterion_id": "FR-002",
+      "description": "A defect terminates only its affected case as bounded NOT_RUN evidence and reaches no write-capable operation.",
+      "proof_type": "automated_test",
+      "evidence": "tests/ops/live-acceptance-runner.test.ts, tests/ops/live-acceptance-production-composition.test.ts, tests/unit/live-evidence-sanitizer.test.ts, and review commit 4466d72.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "Private defects are NOT_RUN/GATE_DEFECT/NOT_STARTED; reservation, domain enable, prepare, approval, sign, send, broadcast, replacement, and effect counters remain zero."
+    },
+    {
+      "criterion_id": "FR-003",
+      "description": "BLOCKED_EXTERNAL is emitted only from successful typed fact evaluation and case identity does not reinterpret ENDPOINT.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/live-case-readiness-service.test.ts and tests/unit/live-evidence-sanitizer.test.ts; restoring an obsolete AWAKEN-01 plus ENDPOINT rewrite caused the expected sanitizer failure.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "TOKEN-02 and TOKEN-03 no longer manufacture MainChain funding, SEED purchase, authority, or Token create prerequisites."
+    },
+    {
+      "criterion_id": "FR-004",
+      "description": "Public JSON and Markdown preserve the private outcome class while exposing only allowlisted bounded information.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/live-evidence-sanitizer.test.ts, tests/security/live-evidence-boundary.test.ts, tests/contract/live-read-evidence-contract.test.ts, docs/live-transaction-evidence.json, and docs/live-transaction-evidence.md.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "Defect rows have no prerequisite, trace identity, raw cause, provider URL, local path, credential, or stack content; JSON and Markdown are in exact parity."
+    },
+    {
+      "criterion_id": "FR-005",
+      "description": "The current no-Mobile read-only preflight publishes one terminal row for each canonical case without a write or MainChain Token authorization.",
+      "proof_type": "automated_test",
+      "evidence": "Fresh evidence commit 487bef8 is bound to revision 6ca18357b65dbb389d36e579f380b2df03f9e7f2 and generated at 2026-08-11T04:01:19.588Z; production composition and runner tests verify exact-14 continuation.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "The canonical result is 1 PASS, 3 BLOCKED_EXTERNAL, and 10 NOT_RUN; Token budget is UNAPPROVED and all write flags are false."
+    },
+    {
+      "criterion_id": "FR-006",
+      "description": "Operator documentation and acceptance evidence distinguish typed external prerequisites from Gateway or provider defects.",
+      "proof_type": "automated_test",
+      "evidence": "README.md, README.zh-CN.md, docs/live-transaction-acceptance.md, docs/live-transaction-acceptance-report.md, docs/completion-audit.md, docs/security-review.md, tests/contract/completion-audit.test.ts, and pnpm docs:api:check.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "Documentation states that no Mobile request, tDVV write, MainChain funding, SEED purchase, Token create, or Token approval occurred."
+    },
+    {
+      "criterion_id": "NFR-001",
+      "description": "Injected reader exceptions across all fourteen case bindings never yield BLOCKED_EXTERNAL and are protected by deletion-sensitive coverage.",
+      "proof_type": "automated_test",
+      "evidence": "tests/unit/live-case-readiness-service.test.ts and the exact runtime-to-contract mirror; WP01 and WP02 review mutations restored the prior catch/rewrite behavior and observed targeted failures.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "All temporary mutations were restored byte-for-byte before approval."
+    },
+    {
+      "criterion_id": "NFR-002",
+      "description": "A completed preflight publishes exactly fourteen unique rows in canonical order with JSON and Markdown metadata and field parity.",
+      "proof_type": "automated_test",
+      "evidence": "tests/ops/live-acceptance-production-composition.test.ts, tests/unit/live-evidence-sanitizer.test.ts, tests/contract/live-read-evidence-contract.test.ts, and fresh evidence commit 487bef8.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "Changing defect continuation from continue to break caused the expected two production-composition failures; restoration returned the targeted suites to 49/49."
+    },
+    {
+      "criterion_id": "NFR-003",
+      "description": "Defect handling preserves bounded provider pagination and timeout plus existing payload, identity, freshness, and contract guards.",
+      "proof_type": "automated_test",
+      "evidence": "Full suite 2099 passed and 19 skipped, including provider contract and security boundary suites; contract 67/67 and security 91/91 passed.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "No provider-boundary limit or validation guard was weakened by the classification changes."
+    },
+    {
+      "criterion_id": "NFR-004",
+      "description": "Full, focused, contract, architecture, typecheck, build, security, docs, dependency, secret, lint, and diff gates introduce zero failures.",
+      "proof_type": "automated_test",
+      "evidence": "WP02 cycle-2 independent review: focused 278/278; full 2099 passed and 19 skipped; contract 67/67; architecture 2/2; security 91/91; typecheck, build, lint, docs API, dependency audit, secret scan, Python changed-file check, and git diff check passed.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "Secret-focused integration checks reported 2 passed and 6 skipped."
+    },
+    {
+      "criterion_id": "NFR-005",
+      "description": "Tracked artifacts contain no credential, raw provider payload, signed transaction, private ledger path, personal path, or stack trace.",
+      "proof_type": "automated_test",
+      "evidence": "tests/security/live-evidence-boundary.test.ts, tests/security/production-readiness-boundary.test.ts, pnpm secret:scan, and independent public artifact privacy/path scans.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "The approved test wallet and public transaction reference remain allowed; private trace and ledger identities remain excluded."
+    },
+    {
+      "criterion_id": "NFR-006",
+      "description": "The evidence run sends zero Mobile requests, creates zero write effects, and closes write-disabled with all domain flags false.",
+      "proof_type": "automated_test",
+      "evidence": "tests/ops/live-acceptance-runner.test.ts, tests/ops/live-acceptance-production-composition.test.ts, docs/live-transaction-acceptance-report.md, and WP02 review-cycle-2.md.",
+      "pass_fail": "pass",
+      "verified_by": "codex:gpt-5.6-sol:reviewer-renata:reviewer",
+      "verified_at": "2026-08-11T04:35:07Z",
+      "notes": "The run omitted --execute and Mobile; final Token budget is UNAPPROVED, rollbackVerified is false, and reservation, confirmation, prepare, approval, sign, send, broadcast, and new effect counts are zero."
+    }
+  ],
+  "negative_invariants": []
+}
