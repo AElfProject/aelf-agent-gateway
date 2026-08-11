@@ -31,6 +31,8 @@ owned_files:
 - scripts/build-provider-skills.mjs
 role: implementer
 tags: []
+agent: "codex"
+shell_pid: "36223"
 ---
 
 # WP01: Versioned provider contract baseline
@@ -56,3 +58,8 @@ Run provider bundle, provider runtime, provenance, dependency audit and secret s
 ## Reviewer Guidance
 
 Reject if fixtures become runtime defaults, omit version/source traceability, include provider-native secrets, or allow generic dispatch/write/signer exports.
+
+## Activity Log
+
+- 2026-08-11T08:26:44Z – codex – shell_pid=36223 – Assigned agent via action command
+- 2026-08-11T08:38:54Z – codex – shell_pid=36223 – Implementation 0829bce ready: RED 5/5 missing fixtures; mutation caught removed Awaken identity invariant and broken TomorrowDAO export; GREEN focused 8/8, provider-contract 445 pass/1 skip, security 91/91, typecheck, build, dependency audit and secret scan pass. Charter code-review-checklist selector is absent; loaded project charter used for self-review.
