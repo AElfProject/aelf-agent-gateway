@@ -21,7 +21,7 @@ subtasks:
 - T005
 - T006
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 execution_mode: code_change
 authoritative_surface: src/adapters/tomorrowdao-adapter.ts
 create_intent:
@@ -32,8 +32,10 @@ owned_files:
 - src/routes/dao-read.ts
 - src/schemas/dao-read.ts
 - tests/provider-contract/tomorrowdao-live-reader-contract.test.ts
-role: implementer
+role: reviewer
 tags: []
+agent: "codex:gpt-5:node-norris:implementer"
+shell_pid: "36223"
 ---
 
 # WP03: TomorrowDAO live reader recovery
@@ -59,3 +61,8 @@ Run DAO provider-contract, route/service, readiness and security tests. Delete d
 ## Reviewer Guidance
 
 Reject arbitrary proposal selection, treating any pending historical proposal as eligible, raw response exposure or inferred voter authority.
+
+## Activity Log
+
+- 2026-08-11T10:17:25Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
+- 2026-08-11T10:56:32Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Implementation c6d9f16 (lane metadata cleanup f5c48cf). Recovered bounded max-20 TomorrowDAO list/detail reads with exact-one proposal selection, ACTIVE status, chain/target/method/future-expiry checks, duplicate and identity-drift rejection, plus strict proposal/DAO/voter identity and required voting-power/balance/allowance context. TDD RED baseline: 18/18 failed before strict methods; GREEN focused 68/68. Deletion/identity mutations proved sensitivity: removed detail call failed 2/18, removed context call failed 9/18, removed proposal identity filter failed 3/18; all restored. Final focused contract/route 24/24. Provider-contract 463 pass/1 skip; readiness 77/77; security 91/91; secret health 2 pass/6 skip; full suite 2098 pass/19 skip. Typecheck, lint, build, docs API, provider runtime smoke, dependency policy, secret scan and diff check pass. Ruff diff-scoped: no changed Python files, exit 0. Full coverage suite passed at 87.23% statements, 82.44% branches, 92.18% functions, 87.82% lines; coverage command exits 1 only on pre-existing scripts/live-acceptance.ts per-file thresholds (94.69% lines below 95%, 85.9% branches below 90%). Raw pnpm audit retains pre-existing Vitest/Vite transitive advisories while project audit:dependencies passes. Small out-of-map route fixture/test change is required to preserve strict context and max-20 boundary regression coverage. Charter terminology/review selectors are absent; project charter Testing Standards and Quality Gates applied.
