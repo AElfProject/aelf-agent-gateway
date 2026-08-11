@@ -4,8 +4,8 @@
 
 | ID | Description | Work Package | Parallel |
 |---|---|---|---|
-| T001 | Record pinned upstream provider-contract provenance | WP01 | No |
-| T002 | Add deletion-sensitive curated export and fixture tests | WP01 | No |
+| T001 | Record pinned upstream provider-contract provenance | WP01 | No | [D] |
+| T002 | Add deletion-sensitive curated export and fixture tests | WP01 | No | [D] |
 | T003 | Repair Awaken pair/quote direction and amount normalization | WP02 | Yes |
 | T004 | Bind Awaken liquidity, wallet balance and exact allowance | WP02 | Yes |
 | T005 | Repair bounded DAO proposal discovery/detail normalization | WP03 | Yes |
