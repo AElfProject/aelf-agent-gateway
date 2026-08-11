@@ -33,7 +33,7 @@ owned_files:
 - tests/provider-contract/awaken-live-reader-contract.test.ts
 role: reviewer
 tags: []
-agent: "codex:gpt-5:node-norris:implementer"
+agent: "codex:gpt-5:reviewer-renata:reviewer"
 shell_pid: "36223"
 ---
 
@@ -73,3 +73,4 @@ Reject first-item pair selection, implicit 8-decimal assumptions where upstream 
 - 2026-08-11T12:06:53Z – user – shell_pid=36223 – Moved to planned
 - 2026-08-11T12:31:14Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Started implementation via action command
 - 2026-08-11T13:07:35Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – 36a174f closes review-cycle-2 Findings 1-3: reviewed per-chain fee/factory config is wired through buildApp; pair scanning requires exact chain-qualified identity; both liquidity endpoints enforce a 131072-byte raw limit, fatal UTF-8 decoding, and the existing secret/depth/node/serialized-size guard before selection or projection. Current focused suite 38/38; full serial 2104 pass/19 skip; provider contract 471 pass/1 skip; readiness/composition 44/44; security 91/91; secret health 2 pass/6 skip. Build, lint, typecheck, official provider runtime smoke, Docs API 72, NyxID catalog 72, dependency policy, secret scan, and diff check exit 0. Coverage: 87.2% statements, 82.41% branches, 92.2% functions, 87.79% lines; coverage command exits 1 only for unchanged scripts/live-acceptance.ts thresholds (94.69% lines <95%, 85.9% branches <90%). Mutations: app factory binding 1/1 RED; chain-qualified matching 1/1 RED; raw structural guard 4/4 RED; raw byte ceiling 2/2 RED; direction normalization 1/1 RED; quote call 1/1 RED; all restored. ruff diff-scoped: no changed Python files, exit 0.
+- 2026-08-11T13:09:02Z – codex:gpt-5:reviewer-renata:reviewer – shell_pid=36223 – Started review via action command
