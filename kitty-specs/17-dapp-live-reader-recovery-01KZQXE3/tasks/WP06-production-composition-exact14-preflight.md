@@ -33,7 +33,7 @@ subtasks:
 - T013
 shell_pid: "36223"
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: scripts/live-acceptance.ts
 create_intent:
 - docs/live-readonly-preflight-evidence.md
@@ -44,9 +44,9 @@ owned_files:
 - tests/ops/live-acceptance-production-composition.test.ts
 - tests/unit/live-evidence-sanitizer.test.ts
 - docs/live-readonly-preflight-evidence.md
-role: implementer
+role: reviewer
 tags: []
-agent: "codex:gpt-5:node-norris:implementer"
+agent: "codex:gpt-5:reviewer-renata:reviewer"
 ---
 
 # WP06: Production composition and exact-14 preflight
