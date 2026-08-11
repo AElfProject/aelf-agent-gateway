@@ -20,7 +20,7 @@ subtasks:
 - T007
 - T008
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 execution_mode: code_change
 authoritative_surface: src/adapters/eforest-runtime-sdk.ts
 create_intent:
@@ -32,8 +32,10 @@ owned_files:
 - src/routes/nft-read.ts
 - src/schemas/nft-read.ts
 - tests/provider-contract/eforest-nft-live-reader-contract.test.ts
-role: implementer
+role: reviewer
 tags: []
+agent: "codex:gpt-5:node-norris:implementer"
+shell_pid: "36223"
 ---
 
 # WP04: eForest NFT live reader recovery
@@ -59,3 +61,7 @@ Run eForest/NFT provider-contract, route/service, readiness and security tests. 
 ## Reviewer Guidance
 
 Reject ambiguous fixtures, unchecked owner/seller identity, stale quote acceptance, generic false/zero objects or provider raw payloads.
+
+## Activity Log
+
+- 2026-08-11T10:17:33Z – codex:gpt-5:node-norris:implementer – shell_pid=36223 – Assigned agent via action command
