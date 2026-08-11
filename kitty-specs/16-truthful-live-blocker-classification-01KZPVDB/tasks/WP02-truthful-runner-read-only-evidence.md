@@ -35,7 +35,7 @@ subtasks:
 - T012
 agent: "codex:gpt-5.6-sol:node-norris:implementer"
 history: []
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: src/domain/live-acceptance.ts
 create_intent: []
 execution_mode: code_change
@@ -59,7 +59,7 @@ owned_files:
 - docs/v0.3.0-agent-capabilities-live-checklist.md
 - docs/completion-audit.md
 - docs/security-review.md
-role: implementer
+role: reviewer
 tags: []
 shell_pid: "36223"
 ---
