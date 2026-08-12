@@ -40,6 +40,9 @@ owned_files:
 - README.md
 role: implementer
 tags: []
+assignee: "codex:gpt-5:node-norris:implementer"
+agent: "codex:gpt-5:node-norris:implementer"
+shell_pid: "495"
 ---
 
 # WP07: Bounded no-Mobile live execution
@@ -69,3 +72,8 @@ Check private ledger invariants, public JSON/Markdown parity, transaction visibi
 ## Reviewer Guidance
 
 Reject any execution without fresh READY, cap violation, Mobile request, duplicate effect, missing public reconciliation, Token write without explicit cap confirmation or enabled final posture.
+
+## Activity Log
+
+- 2026-08-12T10:34:41Z – codex:gpt-5:node-norris:implementer – shell_pid=495 – WP06 approved after current-revision exact-14 read-only preflight. Begin WP07 only with explicit bounded no-Mobile execution planning; preserve Token UNAPPROVED and do not broadcast until prerequisites and budget approval are separately verified.
+- 2026-08-12T10:45:50Z – codex:gpt-5:node-norris:implementer – shell_pid=1484 – Bounded execution attempt stopped fail-closed before prepare/send: current Gateway preview for CORE-01 has dynamic expiresAt, risk LOW, fee 305000 raw (0.00305 ELF), and a runtime payload hash; the reviewed external plan carried stale fee/risk/hash/fixed expiry, so runner returned STOPPED with rollbackVerified=true and PROVIDER_DRIFT/EXCEPTION boundary. Temporary ledger had no prepareId, approval, send, broadcast, or chain effect. No retry performed; Token remains UNAPPROVED. WP07 needs a newly reviewed run-bound plan/expiry binding before any execution.

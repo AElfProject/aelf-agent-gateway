@@ -10,6 +10,10 @@ reviewed_at: '2026-08-12T08:22:00Z'
 reviewer_agent: codex:gpt-5:reviewer-renata:reviewer
 verdict: rejected
 wp_id: WP06
+review_artifact_override_at: "2026-08-12T10:34:23Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP06"
+review_artifact_override_reason: "Review passed after cycle 3 remediation: current-revision exact-14 read-only preflight and revision-bound public evidence verified. 14 rows (PASS=1 TOKEN-01 quote, BLOCKED_EXTERNAL=12, NOT_RUN=1 CORE-01 intentionally preserved); write-disabled opening posture, all domain flags false, Token budget UNAPPROVED, zero prepare/Mobile/approval/sign/send/broadcast/effect counters. Focused evidence/composition tests 45/45, secret scan and diff check pass; no sensitive values in public artifacts. Prior cycle-2 rejection is superseded by this fresh authoritative run."
 ---
 
 # WP06 Review Cycle 2
