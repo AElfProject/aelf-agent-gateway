@@ -15,6 +15,7 @@ import type { RepositoryBundle } from "../src/db/client.js";
 import type { RiskLevel } from "../src/db/schema.js";
 import { findSecretMaterial } from "../src/domain/secret-redaction.js";
 import { canonicalizePublicJson } from "../src/domain/domain-intent.js";
+import { computeTransferPayloadHash } from "../src/domain/approval-state.js";
 import type {
   LiveCaseBinding,
   WalletExposureFacts
@@ -1459,8 +1460,9 @@ async function composeGatewayLiveRuntime(
       const response = await injectJson("POST", executionCase.preparePath, executionCase.prepareBody);
       const prepareId = planIdentifier(response.prepareId, "Gateway prepare ID");
       const approvalId = planIdentifier(response.approvalId, "Gateway approval ID");
+      assertReviewedTransferPayloadHash(response.preview, executionCase, plan.intentOwner);
       const preview = projectGatewayImmutablePreview(response.preview, executionCase);
-      if (!reviewedPreviewAccepts(preview, input)) {
+      if (!reviewedPreviewAccepts(preview, input, clock.now())) {
         throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Gateway immutable preview drifted from reviewed plan");
       }
       preparedCases.set(prepareId, { executionCase, approvalId, preview });
@@ -1716,7 +1718,11 @@ export function projectGatewayImmutablePreview(value: unknown, executionCase: Li
   };
 }
 
-export function reviewedPreviewAccepts(actual: LiveImmutablePreview, reviewed: LiveImmutablePreview): boolean {
+export function reviewedPreviewAccepts(
+  actual: LiveImmutablePreview,
+  reviewed: LiveImmutablePreview,
+  checkedAt: Date = new Date()
+): boolean {
   if (
     actual.caseId !== reviewed.caseId ||
     actual.chainId !== reviewed.chainId ||
@@ -1725,17 +1731,69 @@ export function reviewedPreviewAccepts(actual: LiveImmutablePreview, reviewed: L
     actual.method !== reviewed.method ||
     actual.valueRaw !== reviewed.valueRaw ||
     actual.allowanceRaw !== reviewed.allowanceRaw ||
-    actual.expiresAt !== reviewed.expiresAt ||
     actual.risk !== reviewed.risk ||
-    actual.payloadHash !== reviewed.payloadHash ||
     actual.publicValueCapRaw !== reviewed.publicValueCapRaw ||
     actual.publicValueSymbol !== reviewed.publicValueSymbol ||
     actual.publicValueDecimals !== reviewed.publicValueDecimals
   ) {
     return false;
   }
-  return isRawAmount(actual.feeCapRaw) && isRawAmount(reviewed.feeCapRaw) &&
-    BigInt(actual.feeCapRaw) <= BigInt(reviewed.feeCapRaw);
+  if (
+    !isRawAmount(actual.feeCapRaw) ||
+    !isRawAmount(reviewed.feeCapRaw) ||
+    BigInt(actual.feeCapRaw) > BigInt(reviewed.feeCapRaw) ||
+    !isCanonicalLiveExpiry(actual.expiresAt) ||
+    !isCanonicalLiveExpiry(reviewed.expiresAt) ||
+    Date.parse(actual.expiresAt) > Date.parse(reviewed.expiresAt) ||
+    Date.parse(actual.expiresAt) <= checkedAt.getTime()
+  ) {
+    return false;
+  }
+  return actual.payloadHash === reviewed.payloadHash;
+}
+
+function assertReviewedTransferPayloadHash(
+  value: unknown,
+  executionCase: LiveExecutionCase,
+  ownerNyxUserId: string
+): void {
+  if (executionCase.caseId !== "CORE-01") return;
+  const preview = planRecord(value, "Gateway immutable preview");
+  const summary = planRecord(preview.summary, "Gateway immutable preview summary");
+  const body = planRecord(executionCase.prepareBody, "reviewed transfer prepare body");
+  const walletId = body.fromWalletId;
+  const memoValue = body.memo;
+  if (
+    typeof walletId !== "string" || walletId.length === 0 ||
+    typeof summary.from !== "string" || typeof summary.to !== "string" ||
+    typeof summary.symbol !== "string" || typeof summary.rawAmount !== "string" ||
+    typeof memoValue !== "undefined" && typeof memoValue !== "string"
+  ) {
+    throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Gateway transfer preview lacks a typed payload binding");
+  }
+  const trimmedMemo = typeof memoValue === "string" ? memoValue.trim() : "";
+  const memo = trimmedMemo.startsWith("nyxid:") ? trimmedMemo : `nyxid:${trimmedMemo}`;
+  const payloadHash = computeTransferPayloadHash({
+    ownerNyxUserId,
+    walletId,
+    operation: "TRANSFER",
+    chainId: executionCase.chainId,
+    fromAddress: summary.from,
+    toAddress: summary.to,
+    symbol: summary.symbol,
+    rawAmount: summary.rawAmount,
+    memo
+  });
+  if (payloadHash !== executionCase.payloadHash) {
+    throw new LiveAcceptanceError("LIVE_LEDGER_FORMAT_INVALID", "Reviewed transfer payload hash does not match the Gateway intent");
+  }
+}
+
+function isCanonicalLiveExpiry(value: string): boolean {
+  const parsed = new Date(value);
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[.]\d{3}Z$/u.test(value) &&
+    !Number.isNaN(parsed.getTime()) &&
+    parsed.toISOString() === value;
 }
 
 async function reconcileDurableGatewayObservation(input: {
@@ -2438,8 +2496,14 @@ export async function runLiveAcceptance(input: {
         if (stopReason !== undefined) break;
 
         const preview = immutablePreview(executionCase);
-        const prepared = await runtime.prepare(preview);
-        if (!reviewedPreviewAccepts(prepared.preview, preview) || !isOpaqueRuntimeId(prepared.prepareId)) {
+        let prepared: Awaited<ReturnType<LiveRuntimeBoundary["prepare"]>>;
+        try {
+          prepared = await runtime.prepare(preview);
+        } catch {
+          stopReason = "PROVIDER_DRIFT";
+          break;
+        }
+        if (!reviewedPreviewAccepts(prepared.preview, preview, clock.now()) || !isOpaqueRuntimeId(prepared.prepareId)) {
           stopReason = "PROVIDER_DRIFT";
           break;
         }

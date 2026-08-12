@@ -329,8 +329,10 @@ describe("read-only-first one-domain live runner", () => {
       payloadHash: executionCase.payloadHash
     };
     const preview = projectGatewayImmutablePreview(gatewayPreview, executionCase);
-    expect(reviewedPreviewAccepts(preview, executionCase)).toBe(true);
+    expect(reviewedPreviewAccepts(preview, executionCase, new Date("2030-01-01T00:00:00.000Z"))).toBe(true);
     expect(reviewedPreviewAccepts({ ...preview, feeCapRaw: "100001" }, executionCase)).toBe(false);
+    expect(reviewedPreviewAccepts({ ...preview, expiresAt: "2030-01-01T00:06:00.000Z" }, executionCase, new Date("2030-01-01T00:00:00.000Z"))).toBe(false);
+    expect(reviewedPreviewAccepts({ ...preview, expiresAt: "2030-01-01T00:04:00.000Z" }, executionCase, new Date("2030-01-01T00:00:00.000Z"))).toBe(true);
     expect(() => projectGatewayImmutablePreview({ ...gatewayPreview, operation: "WRITE" }, executionCase)).toThrow(/typed live projection/iu);
     expect(() => projectGatewayImmutablePreview({
       ...gatewayPreview,

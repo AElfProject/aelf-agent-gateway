@@ -327,11 +327,11 @@ describe("production live acceptance composition", () => {
     const bundle = await bootstrapRepositoryBundle({ sqlite: { filename: join(root, "local-approval-negative.sqlite") } });
     await seedWallet(bundle);
     const requests: Array<{ readonly method: "GET" | "POST"; readonly url: string }> = [];
-    const lateNow = new Date("2030-01-01T00:06:00.000Z");
+    let clockNow = new Date("2030-01-01T00:00:00.000Z");
     const session = await createDefaultLiveCliComposition({
       ...productionDependencies(bundle, createDispatchWorker()),
       clock: {
-        now: () => lateNow,
+        now: () => clockNow,
         async sleep() {}
       },
       observeGatewayRequest(request) {
@@ -342,6 +342,7 @@ describe("production live acceptance composition", () => {
     try {
       await session.runtime.setDomain("CORE", true);
       const prepared = await session.runtime.prepare(coreCase());
+      clockNow = new Date("2030-01-01T00:06:00.000Z");
       const acknowledged = {
         prepareId: prepared.prepareId,
         preview: prepared.preview,
