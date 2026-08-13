@@ -28,7 +28,8 @@ subtasks:
 - T004
 - T005
 assignee: ''
-agent: codex
+agent: "codex:gpt-5:node-norris:implementer"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
@@ -151,3 +152,7 @@ Use acceptance-first RED -> GREEN -> REFACTOR. Prefer contract assertions over i
 ## Reviewer Guidance
 
 Reject broad string operations, implicit NFT-as-FT behavior, default-enabled writes, non-atomic amount storage, SQLite/PostgreSQL mismatch, migration data loss, or any provider path capable of signing/broadcasting outside the established dispatch boundary.
+
+## Activity Log
+
+- 2026-08-13T11:09:09Z – codex:gpt-5:node-norris:implementer – shell_pid=92425 – Assigned agent via action command
