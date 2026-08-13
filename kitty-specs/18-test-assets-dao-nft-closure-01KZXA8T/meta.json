@@ -12,5 +12,7 @@
   "purpose_tldr": "Create one bounded test Token, Token-governed DAO, and traded NFT to close the live acceptance fixtures.",
   "slug": "18-test-assets-dao-nft-closure-01KZXA8T",
   "target_branch": "codex/18-test-assets-dao-nft-closure",
-  "topology": "coord"
+  "topology": "coord",
+  "vcs": "git",
+  "vcs_locked_at": "2026-08-13T11:09:05.938256+00:00"
 }

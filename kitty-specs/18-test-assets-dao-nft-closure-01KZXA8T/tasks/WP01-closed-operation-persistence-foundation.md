@@ -28,7 +28,8 @@ subtasks:
 - T004
 - T005
 assignee: ''
-agent: codex
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
@@ -44,12 +45,17 @@ execution_mode: code_change
 owned_files:
 - src/db/schema.ts
 - src/db/migrate.ts
+- src/db/postgres-client.ts
+- src/db/repositories/tx-intent-repository.ts
 - src/domain/approval-provider.ts
 - src/domain/approval-projection.ts
+- src/domain/domain-intent.ts
+- src/domain/token-operation.ts
 - src/services/domain-intent-service.ts
 - src/adapters/provider-worker-contract.ts
 - src/config/domain-providers.ts
 - provider-worker/providers/domain-contract-planner.ts
+- tests/integration/repositories.test.ts
 - tests/unit/fixture-operation-foundation.test.ts
 - tests/integration/fixture-persistence-foundation.test.ts
 - tests/provider-contract/fixture-worker-planner.test.ts
@@ -151,3 +157,14 @@ Use acceptance-first RED -> GREEN -> REFACTOR. Prefer contract assertions over i
 ## Reviewer Guidance
 
 Reject broad string operations, implicit NFT-as-FT behavior, default-enabled writes, non-atomic amount storage, SQLite/PostgreSQL mismatch, migration data loss, or any provider path capable of signing/broadcasting outside the established dispatch boundary.
+
+## Activity Log
+
+- 2026-08-13T11:09:09Z – codex:gpt-5:node-norris:implementer – shell_pid=92425 – Assigned agent via action command
+- 2026-08-13T15:28:19Z – codex:gpt-5:node-norris:implementer – shell_pid=92425 – Implementation complete: closed DAO/NFT SEED foundation, persistence isolation, 89 mission tests, 231 adjacent regressions, 111 security tests, typecheck and lint passed; remote audit unavailable due registry fetch failure.
+- 2026-08-13T15:28:52Z – codex:gpt-5:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-13T15:54:42Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-13T15:56:07Z – codex:gpt-5:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-13T16:48:50Z – codex:gpt-5:node-norris:implementer – shell_pid=59281 – Cycle 2 implementation complete at 000b68cdb89a7785c774e36235b299f530886f02. Reviewer blockers closed: production runtime config and DispatchService wiring, immutable DAO_CREATE/NFT_SEED_PAYMENT_APPROVE send and worker catalogs, scanner-safe synthetic secret tests, and migration ledger 0009 expectations. Focused: 14 files, 307 passed, 11 skipped. Full cycle-2 suite after production changes: 134 files, 2166 passed, 19 skipped. lint, typecheck, secret:scan, git diff --check, worker build, and doctor/build smoke passed. GATEWAY_POSTGRES_TEST_DSN is unavailable; SQLite and memory PostgreSQL contract suites passed. Existing Vitest/Vite postcss/nanoid audit advisories remain outside WP01 dependency scope. No broadcast, push, or merge.
+- 2026-08-13T16:51:02Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-13T17:01:52Z – user – shell_pid=92425 – Moved to planned
