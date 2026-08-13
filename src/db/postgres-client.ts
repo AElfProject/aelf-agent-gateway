@@ -41,6 +41,7 @@ import {
   type CreateTxIntentInput,
   type ListPollableTxIntentsInput,
   type SumTxIntentRawAmountInput,
+  type RuntimeTxIntent,
   type TxIntent,
   type TxIntentRepository,
   type TxIntentTransitionResult,
@@ -289,7 +290,7 @@ function createPostgresTxIntentRepository(client: PostgresQueryClient): TxIntent
       assertCreateTxIntentInput(input, wallet);
       await insertPostgresTxIntent(client, input);
 
-      const created = await this.getByOwner(input.ownerNyxUserId, input.id);
+      const created = await this.getPersistedByOwner(input.ownerNyxUserId, input.id);
       if (created === undefined) {
         throw new Error("Tx intent insert did not return a persisted row");
       }
@@ -304,14 +305,26 @@ function createPostgresTxIntentRepository(client: PostgresQueryClient): TxIntent
       if ((result.rowCount ?? result.rows.length) === 0) {
         return undefined;
       }
-      return await this.getByOwner(input.ownerNyxUserId, input.id);
+      return await this.getPersistedByOwner(input.ownerNyxUserId, input.id);
     },
 
     async getByOwner(ownerNyxUserId, intentId) {
-      return await queryOne<TxIntent>(client, `${txIntentSelectSql()} WHERE owner_nyx_user_id = $1 AND id = $2`, [
-        ownerNyxUserId,
-        intentId
-      ]);
+      return await queryOne<RuntimeTxIntent>(
+        client,
+        `${txIntentSelectSql()}
+          WHERE owner_nyx_user_id = $1
+            AND id = $2
+            AND operation NOT IN ('DAO_CREATE', 'NFT_SEED_PAYMENT_APPROVE')`,
+        [ownerNyxUserId, intentId]
+      );
+    },
+
+    async getPersistedByOwner(ownerNyxUserId, intentId) {
+      return await queryOne<TxIntent>(
+        client,
+        `${txIntentSelectSql()} WHERE owner_nyx_user_id = $1 AND id = $2`,
+        [ownerNyxUserId, intentId]
+      );
     },
 
     async findByIdempotencyKey(ownerNyxUserId, idempotencyKey) {
@@ -330,10 +343,11 @@ function createPostgresTxIntentRepository(client: PostgresQueryClient): TxIntent
         return [];
       }
 
-      const result = await client.query<TxIntent>(
+      const result = await client.query<RuntimeTxIntent>(
         `${txIntentSelectSql()}
           WHERE status = ANY($1::text[])
             AND tx_id IS NOT NULL
+            AND operation NOT IN ('DAO_CREATE', 'NFT_SEED_PAYMENT_APPROVE')
           ORDER BY updated_at ASC, created_at ASC, id ASC
           LIMIT $2`,
         [statuses, limit]
@@ -350,12 +364,12 @@ function createPostgresTxIntentRepository(client: PostgresQueryClient): TxIntent
         [ownerNyxUserId, intentId, approvalId, toIsoString(updatedAt)]
       );
 
-      return await this.getByOwner(ownerNyxUserId, intentId);
+      return await this.getPersistedByOwner(ownerNyxUserId, intentId);
     },
 
     async updateStatus(ownerNyxUserId, intentId, input) {
       await updateTxIntentStatus(client, ownerNyxUserId, intentId, input);
-      return await this.getByOwner(ownerNyxUserId, intentId);
+      return await this.getPersistedByOwner(ownerNyxUserId, intentId);
     },
 
     async updateStatusIfCurrent(ownerNyxUserId, intentId, input) {

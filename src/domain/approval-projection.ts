@@ -11,8 +11,12 @@ import { findSecretMaterial } from "./secret-redaction.js";
 import type { TokenOperationKind } from "./token-operation.js";
 
 export type GovernedApprovalOperation = ExistingGovernedApprovalOperation | TokenOperationKind;
-type PersistedApprovalContext = Omit<ExistingPersistedApprovalContext, "operation"> & {
-  readonly operation: GovernedApprovalOperation;
+export type AllGovernedApprovalOperation =
+  | GovernedApprovalOperation
+  | "DAO_CREATE"
+  | "NFT_SEED_PAYMENT_APPROVE";
+export type AllPersistedApprovalContext = Omit<ExistingPersistedApprovalContext, "operation"> & {
+  readonly operation: AllGovernedApprovalOperation;
 };
 
 export const governedApprovalOperations = [
@@ -39,6 +43,18 @@ export const governedApprovalOperations = [
   "TOKEN_ISSUE"
 ] as const satisfies readonly GovernedApprovalOperation[];
 
+export const allGovernedApprovalOperations = [
+  ...governedApprovalOperations,
+  "DAO_CREATE",
+  "NFT_SEED_PAYMENT_APPROVE"
+] as const satisfies readonly AllGovernedApprovalOperation[];
+
+export function isAllGovernedApprovalOperation(
+  value: string
+): value is AllGovernedApprovalOperation {
+  return allGovernedApprovalOperations.some((operation) => operation === value);
+}
+
 export const toolNameByGovernedOperation: Record<GovernedApprovalOperation, string> = {
   TRANSFER: "aelf.transfer",
   CONTRACT_WRITE: "aelf.contract.write",
@@ -63,6 +79,12 @@ export const toolNameByGovernedOperation: Record<GovernedApprovalOperation, stri
   TOKEN_ISSUE: "aelf.token.issue"
 };
 
+export const allToolNameByGovernedOperation: Record<AllGovernedApprovalOperation, string> = {
+  ...toolNameByGovernedOperation,
+  DAO_CREATE: "aelf.dao.create",
+  NFT_SEED_PAYMENT_APPROVE: "aelf.nft.seed.payment.approve"
+};
+
 export const projectionLimits = {
   maxBytes: 8_192,
   maxDepth: 4,
@@ -75,7 +97,7 @@ export const projectionLimits = {
 export interface ApprovalAuthorizationBinding {
   readonly subjectType: "TX_INTENT" | "WORKFLOW_MANIFEST";
   readonly subjectId: string;
-  readonly operation: GovernedApprovalOperation;
+  readonly operation: AllGovernedApprovalOperation;
   readonly payloadHash: string;
   readonly projectionVersion: 1;
   readonly projectionHash: string;
@@ -84,7 +106,7 @@ export interface ApprovalAuthorizationBinding {
 type ProjectionDetails = Readonly<Record<string, unknown>>;
 export interface ApprovalProjectionV1 {
   readonly version: 1;
-  readonly operation: GovernedApprovalOperation;
+  readonly operation: AllGovernedApprovalOperation;
   readonly chainId: "AELF" | "tDVV";
   readonly riskLevel: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" | "FORBIDDEN";
   readonly expiresAt: string;
@@ -93,7 +115,7 @@ export interface ApprovalProjectionV1 {
   readonly details: ProjectionDetails;
 }
 
-export type ApprovalProjector = (context: PersistedApprovalContext) => ApprovalProjectionV1;
+export type ApprovalProjector = (context: AllPersistedApprovalContext) => ApprovalProjectionV1;
 
 export const approvalProjectors: Record<GovernedApprovalOperation, ApprovalProjector> = {
   TRANSFER: projectTransfer,
@@ -119,6 +141,12 @@ export const approvalProjectors: Record<GovernedApprovalOperation, ApprovalProje
   TOKEN_ISSUE: projectTokenIssue
 };
 
+export const allApprovalProjectors: Record<AllGovernedApprovalOperation, ApprovalProjector> = {
+  ...approvalProjectors,
+  DAO_CREATE: projectDaoCreate,
+  NFT_SEED_PAYMENT_APPROVE: projectNftSeedPaymentApprove
+};
+
 export function createApprovalProjectionRegistry(
   projectors: Readonly<Partial<Record<GovernedApprovalOperation, ApprovalProjector>>>
 ): Readonly<Record<GovernedApprovalOperation, ApprovalProjector>> {
@@ -133,9 +161,23 @@ export function createApprovalProjectionRegistry(
   return projectors as Readonly<Record<GovernedApprovalOperation, ApprovalProjector>>;
 }
 
-const installedApprovalProjectors = createApprovalProjectionRegistry(approvalProjectors);
+export function createAllApprovalProjectionRegistry(
+  projectors: Readonly<Partial<Record<AllGovernedApprovalOperation, ApprovalProjector>>>
+): Readonly<Record<AllGovernedApprovalOperation, ApprovalProjector>> {
+  const keys = Object.keys(projectors);
+  if (
+    keys.length !== allGovernedApprovalOperations.length ||
+    keys.some((key) => !isAllGovernedApprovalOperation(key)) ||
+    allGovernedApprovalOperations.some((operation) => projectors[operation] === undefined)
+  ) {
+    throw new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED");
+  }
+  return projectors as Readonly<Record<AllGovernedApprovalOperation, ApprovalProjector>>;
+}
 
-export function createApprovalDeliveryProjection(context: PersistedApprovalContext): DeliveryProjection {
+const installedApprovalProjectors = createAllApprovalProjectionRegistry(allApprovalProjectors);
+
+export function createApprovalDeliveryProjection(context: AllPersistedApprovalContext): DeliveryProjection {
   const prepared = prepareProjection(context);
   const expectedAuthorizationHash = computeApprovalAuthorizationHash({
     subjectType: context.subject.kind,
@@ -149,7 +191,7 @@ export function createApprovalDeliveryProjection(context: PersistedApprovalConte
   return {
     projectionVersion: 1,
     projectionHash: prepared.projectionHash,
-    toolName: toolNameByGovernedOperation[context.operation],
+    toolName: allToolNameByGovernedOperation[context.operation],
     toolCallId: context.subject.subjectId,
     arguments: prepared.argumentsJson,
     isDestructive: true,
@@ -157,7 +199,7 @@ export function createApprovalDeliveryProjection(context: PersistedApprovalConte
   };
 }
 
-export function createApprovalAuthorizationHash(context: PersistedApprovalContext): string {
+export function createApprovalAuthorizationHash(context: AllPersistedApprovalContext): string {
   const prepared = prepareProjection(context);
   return computeApprovalAuthorizationHash({
     subjectType: context.subject.kind,
@@ -175,7 +217,7 @@ export function computeApprovalAuthorizationHash(binding: ApprovalAuthorizationB
     typeof binding.subjectId !== "string" ||
     binding.subjectId.length === 0 ||
     binding.subjectId.length > projectionLimits.maxStringLength ||
-    !governedApprovalOperations.includes(binding.operation) ||
+    !allGovernedApprovalOperations.includes(binding.operation) ||
     binding.projectionVersion !== 1
   ) {
     throw new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED");
@@ -192,7 +234,7 @@ export function normalizeApprovalSummary(summary: string): string {
   return summary;
 }
 
-function prepareProjection(context: PersistedApprovalContext): Readonly<{
+function prepareProjection(context: AllPersistedApprovalContext): Readonly<{
   argumentsJson: string;
   projectionHash: string;
 }> {
@@ -219,87 +261,164 @@ export function canonicalizeApprovalProjection(value: unknown): string {
   return json;
 }
 
-function projectTransfer(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectTransfer(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["from", "to", "symbol", "humanAmount", "estimatedFee"]);
   return buildProjection(context, "Transfer", { from: text(value.from), to: text(value.to), symbol: text(value.symbol), humanAmount: text(value.humanAmount), estimatedFee: text(value.estimatedFee) });
 }
 
-function projectContractWrite(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectContractWrite(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["from", "contract", "method", "paramsHash"]);
   return buildProjection(context, "Contract write", { from: text(value.from), contract: text(value.contract), method: text(value.method), paramsHash: digest(value.paramsHash) });
 }
 
-function projectCaRecover(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectCaRecover(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["from", "caAddress", "recoverTarget"]);
   return buildProjection(context, "CA recovery", { from: text(value.from), caAddress: text(value.caAddress), recoverTarget: text(value.recoverTarget) });
 }
 
-function projectCaGuardianMutation(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectCaGuardianMutation(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["from", "caAddress", "action", "guardianTarget"]);
   return buildProjection(context, "CA guardian mutation", { from: text(value.from), caAddress: text(value.caAddress), action: text(value.action), guardianTarget: text(value.guardianTarget) });
 }
 
-function projectAwakenSwapApprove(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectAwakenSwapApprove(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["symbol", "amount", "requiredAllowance", "spender", "tokenContract", "deadline"]);
   return buildProjection(context, "Awaken swap approval", { symbol: text(value.symbol), amount: text(value.amount), requiredAllowance: text(value.requiredAllowance), spender: text(value.spender), tokenContract: text(value.tokenContract), deadline: text(value.deadline) });
 }
 
-function projectAwakenSwap(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectAwakenSwap(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["symbolIn", "symbolOut", "amountIn", "minReceive", "slippageBps", "recipient", "path", "deadline"]);
   return buildProjection(context, "Awaken swap", { symbolIn: text(value.symbolIn), symbolOut: text(value.symbolOut), amountIn: text(value.amountIn), minReceive: text(value.minReceive), slippageBps: integer(value.slippageBps), recipient: text(value.recipient), path: textArray(value.path), deadline: text(value.deadline) });
 }
 
-function projectDaoProposalCreate(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectDaoCreate(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
+  assertFixtureProjectionPlacement(context, "tDVV", "TARGET");
+  const value = exactEvidence(context, [
+    "workflowStage",
+    "creator",
+    "daoName",
+    "governanceToken",
+    "governanceMechanism",
+    "voteMechanism",
+    "proposalTokenAmount",
+    "voteTokenAmount",
+    "daoContract",
+    "descriptorHash",
+    "contractSetHash",
+    "expiry"
+  ]);
+  const proposalTokenAmount = positiveAtomic(value.proposalTokenAmount);
+  const voteTokenAmount = positiveAtomic(value.voteTokenAmount);
+  if (value.governanceMechanism !== "REFERENDUM" || value.voteMechanism !== "TOKEN_BALLOT") {
+    throw new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED");
+  }
+  return buildProjection(context, "DAO creation", {
+    workflowStage: "TARGET",
+    creator: text(value.creator),
+    daoName: text(value.daoName),
+    governanceToken: text(value.governanceToken),
+    governanceMechanism: "REFERENDUM",
+    voteMechanism: "TOKEN_BALLOT",
+    proposalTokenAmount,
+    voteTokenAmount,
+    daoContract: text(value.daoContract),
+    descriptorHash: digest(value.descriptorHash),
+    contractSetHash: digest(value.contractSetHash),
+    expiry: text(value.expiry)
+  });
+}
+
+function projectDaoProposalCreate(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["daoId", "proposalType", "target", "method", "titleDigest", "descriptionDigest", "paramsDigest", "expiry"]);
   return buildProjection(context, "DAO proposal", { daoId: text(value.daoId), proposalType: text(value.proposalType), target: text(value.target), method: text(value.method), titleDigest: digest(value.titleDigest), descriptionDigest: digest(value.descriptionDigest), paramsDigest: digest(value.paramsDigest), expiry: text(value.expiry) });
 }
 
-function projectDaoVote(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectDaoVote(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["daoId", "proposalId", "votingItemId", "choice", "amount", "token", "voteContract", "expiry"]);
   return buildProjection(context, "DAO vote", { daoId: text(value.daoId), proposalId: text(value.proposalId), votingItemId: text(value.votingItemId), choice: text(value.choice), amount: text(value.amount), token: text(value.token), voteContract: text(value.voteContract), expiry: text(value.expiry) });
 }
 
-function projectNftCollectionCreateApprove(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectNftCollectionCreateApprove(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["symbol", "amount", "allowanceTarget", "tokenContract", "expiry"]);
   return buildProjection(context, "NFT collection creation approval", { symbol: text(value.symbol), amount: text(value.amount), allowanceTarget: text(value.allowanceTarget), tokenContract: text(value.tokenContract), expiry: text(value.expiry) });
 }
 
-function projectNftCollectionCreate(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectNftCollectionCreate(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["symbol", "totalSupply", "owner", "issuer", "metadataDigest", "fee", "expiry"]);
   return buildProjection(context, "NFT collection creation", { symbol: text(value.symbol), totalSupply: text(value.totalSupply), owner: text(value.owner), issuer: text(value.issuer), metadataDigest: digest(value.metadataDigest), fee: text(value.fee), expiry: text(value.expiry) });
 }
 
-function projectNftItemCreate(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectNftItemCreate(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["symbol", "parentSymbol", "totalSupply", "owner", "metadataDigest", "fee", "expiry"]);
   return buildProjection(context, "NFT item creation", { symbol: text(value.symbol), parentSymbol: text(value.parentSymbol), totalSupply: text(value.totalSupply), owner: text(value.owner), metadataDigest: digest(value.metadataDigest), fee: text(value.fee), expiry: text(value.expiry) });
 }
 
-function projectNftListApprove(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectNftListApprove(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["symbol", "amount", "allowanceTarget", "expiry"]);
   return buildProjection(context, "NFT listing approval", { symbol: text(value.symbol), amount: text(value.amount), allowanceTarget: text(value.allowanceTarget), expiry: text(value.expiry) });
 }
 
-function projectNftList(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectNftList(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["symbol", "quantity", "price", "paymentSymbol", "seller", "contract", "expiry"]);
   return buildProjection(context, "NFT listing", { symbol: text(value.symbol), quantity: text(value.quantity), price: text(value.price), paymentSymbol: text(value.paymentSymbol), seller: text(value.seller), contract: text(value.contract), expiry: text(value.expiry) });
 }
 
-function projectNftBuyApprove(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectNftBuyApprove(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["symbol", "amount", "allowanceTarget", "expiry"]);
   return buildProjection(context, "NFT purchase approval", { symbol: text(value.symbol), amount: text(value.amount), allowanceTarget: text(value.allowanceTarget), expiry: text(value.expiry) });
 }
 
-function projectNftBuy(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectNftBuy(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["symbol", "quantity", "price", "paymentSymbol", "seller", "recipient", "contract", "expiry"]);
   return buildProjection(context, "NFT purchase", { symbol: text(value.symbol), quantity: text(value.quantity), price: text(value.price), paymentSymbol: text(value.paymentSymbol), seller: text(value.seller), recipient: text(value.recipient), contract: text(value.contract), expiry: text(value.expiry) });
 }
 
-function projectNftTransfer(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectNftTransfer(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, ["symbol", "quantity", "recipient", "fee", "expiry"]);
   return buildProjection(context, "NFT transfer", { symbol: text(value.symbol), quantity: text(value.quantity), recipient: text(value.recipient), fee: text(value.fee), expiry: text(value.expiry) });
 }
 
-function projectTokenSeedPaymentApprove(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectNftSeedPaymentApprove(
+  context: AllPersistedApprovalContext
+): ApprovalProjectionV1 {
+  assertFixtureProjectionPlacement(context, "AELF", "PREREQUISITE");
+  const value = exactEvidence(context, [
+    "workflowStage",
+    "assetType",
+    "providerTokenType",
+    "symbol",
+    "priceSymbol",
+    "amountAtomic",
+    "maxAmountAtomic",
+    "spender",
+    "tokenContract",
+    "quoteDigest",
+    "quoteExpiresAt",
+    "contractSetHash"
+  ]);
+  assertNftSeedAssetBinding(value);
+  const amountAtomic = positiveAtomic(value.amountAtomic);
+  const maxAmountAtomic = positiveAtomic(value.maxAmountAtomic);
+  if (amountAtomic !== maxAmountAtomic || value.priceSymbol !== "ELF") {
+    throw new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED");
+  }
+  return buildProjection(context, "NFT collection SEED payment approval", {
+    workflowStage: "PREREQUISITE",
+    assetType: "NFT_COLLECTION",
+    providerTokenType: "NFT",
+    symbol: text(value.symbol),
+    priceSymbol: "ELF",
+    amountAtomic,
+    maxAmountAtomic,
+    spender: text(value.spender),
+    tokenContract: text(value.tokenContract),
+    quoteDigest: digest(value.quoteDigest),
+    quoteExpiresAt: text(value.quoteExpiresAt),
+    contractSetHash: digest(value.contractSetHash)
+  });
+}
+
+function projectTokenSeedPaymentApprove(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, [
     "symbol", "amount", "maxPayment", "spender", "tokenContract", "quoteId", "quoteExpiresAt",
     "contractSetHash"
@@ -316,7 +435,42 @@ function projectTokenSeedPaymentApprove(context: PersistedApprovalContext): Appr
   });
 }
 
-function projectTokenSeedPurchase(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectTokenSeedPurchase(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
+  if (Object.hasOwn(context.projectionEvidence, "assetType")) {
+    assertFixtureProjectionPlacement(context, "AELF", "TARGET");
+    const value = exactEvidence(context, [
+      "workflowStage",
+      "assetType",
+      "providerTokenType",
+      "symbol",
+      "priceSymbol",
+      "priceAtomic",
+      "maxPriceAtomic",
+      "issueTo",
+      "quoteDigest",
+      "quoteExpiresAt",
+      "contractSetHash"
+    ]);
+    assertNftSeedAssetBinding(value);
+    const priceAtomic = positiveAtomic(value.priceAtomic);
+    const maxPriceAtomic = positiveAtomic(value.maxPriceAtomic);
+    if (BigInt(priceAtomic) > BigInt(maxPriceAtomic) || value.priceSymbol !== "ELF") {
+      throw new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED");
+    }
+    return buildProjection(context, "NFT collection SEED purchase", {
+      workflowStage: "TARGET",
+      assetType: "NFT_COLLECTION",
+      providerTokenType: "NFT",
+      symbol: text(value.symbol),
+      priceSymbol: "ELF",
+      priceAtomic,
+      maxPriceAtomic,
+      issueTo: text(value.issueTo),
+      quoteDigest: digest(value.quoteDigest),
+      quoteExpiresAt: text(value.quoteExpiresAt),
+      contractSetHash: digest(value.contractSetHash)
+    });
+  }
   const value = exactEvidence(context, [
     "symbol", "priceSymbol", "paymentAmount", "maxPayment", "issueTo", "quoteId", "quoteExpiresAt",
     "contractSetHash", "paymentApprovalPrepareId"
@@ -334,7 +488,7 @@ function projectTokenSeedPurchase(context: PersistedApprovalContext): ApprovalPr
   });
 }
 
-function projectTokenSeedApprove(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectTokenSeedApprove(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, [
     "seedSymbol", "amount", "maxSeedAmount", "spender", "tokenContract", "purchasePrepareId",
     "contractSetHash"
@@ -350,7 +504,7 @@ function projectTokenSeedApprove(context: PersistedApprovalContext): ApprovalPro
   });
 }
 
-function projectTokenCreate(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectTokenCreate(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, [
     "symbol", "tokenName", "seedSymbol", "totalSupply", "decimals", "owner", "issuer", "issueChain",
     "purchasePrepareId", "contractSetHash"
@@ -369,7 +523,7 @@ function projectTokenCreate(context: PersistedApprovalContext): ApprovalProjecti
   });
 }
 
-function projectTokenIssue(context: PersistedApprovalContext): ApprovalProjectionV1 {
+function projectTokenIssue(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
   const value = exactEvidence(context, [
     "symbol", "amount", "maxIssueAmount", "recipient", "proxyIssuer", "issueChain", "createPrepareId",
     "contractSetHash"
@@ -386,7 +540,7 @@ function projectTokenIssue(context: PersistedApprovalContext): ApprovalProjectio
   });
 }
 
-function buildProjection(context: PersistedApprovalContext, summary: string, details: ProjectionDetails): ApprovalProjectionV1 {
+function buildProjection(context: AllPersistedApprovalContext, summary: string, details: ProjectionDetails): ApprovalProjectionV1 {
   assertTxIntentSubject(context.subject);
   assertLowercaseSha256(context.payloadHash, "payloadHash");
   assertNoSecretMaterial({ payloadHash: context.payloadHash, details });
@@ -402,7 +556,7 @@ function buildProjection(context: PersistedApprovalContext, summary: string, det
   };
 }
 
-function exactEvidence(context: PersistedApprovalContext, expected: readonly string[]): Readonly<Record<string, unknown>> {
+function exactEvidence(context: AllPersistedApprovalContext, expected: readonly string[]): Readonly<Record<string, unknown>> {
   const evidence = context.projectionEvidence;
   if (Object.getPrototypeOf(evidence) !== Object.prototype && Object.getPrototypeOf(evidence) !== null) {
     throw new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED");
@@ -433,6 +587,33 @@ function integer(value: unknown): number {
     throw new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED");
   }
   return value;
+}
+
+function positiveAtomic(value: unknown): string {
+  const result = text(value);
+  if (!/^[1-9][0-9]*$/u.test(result) || BigInt(result) > 9_223_372_036_854_775_807n) {
+    throw new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED");
+  }
+  return result;
+}
+
+function assertFixtureProjectionPlacement(
+  context: AllPersistedApprovalContext,
+  chainId: "AELF" | "tDVV",
+  workflowStage: "PREREQUISITE" | "TARGET"
+): void {
+  if (
+    context.chainId !== chainId ||
+    context.projectionEvidence.workflowStage !== workflowStage
+  ) {
+    throw new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED");
+  }
+}
+
+function assertNftSeedAssetBinding(value: Readonly<Record<string, unknown>>): void {
+  if (value.assetType !== "NFT_COLLECTION" || value.providerTokenType !== "NFT") {
+    throw new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED");
+  }
 }
 
 function textArray(value: unknown): readonly string[] {
@@ -479,10 +660,19 @@ function assertNoSecretMaterial(candidate: unknown): void {
     "details.paramsDigest",
     "details.metadataDigest",
     "details.quoteId",
+    "details.quoteDigest",
+    "details.descriptorHash",
     "details.contractSetHash"
   ]);
   for (const finding of findSecretMaterial(candidate)) {
     const candidateValue = readPath(candidate, finding.path);
+    if (
+      finding.reason === "forbidden key" &&
+      finding.path === "details.providerTokenType" &&
+      candidateValue === "NFT"
+    ) {
+      continue;
+    }
     if (
       finding.reason !== "secret-looking value" ||
       !allowedDigestPaths.has(finding.path) ||
