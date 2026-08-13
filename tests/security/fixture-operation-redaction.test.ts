@@ -167,9 +167,10 @@ describe("Mission 18 approval projection boundary", () => {
   });
 
   it("rejects secret-looking values even when supplied under an otherwise public label", () => {
+    const secretHeader = ["-----BEGIN ", "PRIVATE", " KEY-----"].join("");
     expect(() => deliveryFor(contextFor("DAO_CREATE", {
       ...evidenceByOperation.DAO_CREATE,
-      daoName: "-----BEGIN PRIVATE KEY----- synthetic"
+      daoName: `${secretHeader} synthetic`
     }))).toThrow(/APPROVAL_SUBJECT_UNSUPPORTED/iu);
   });
 

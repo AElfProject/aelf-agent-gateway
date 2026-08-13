@@ -221,7 +221,7 @@ describe("Mission 18 fixture persistence foundation", () => {
     })).toBe(true);
   });
 
-  it("keeps foundation intents out of legacy runtime reads", async () => {
+  it("makes foundation intents available to the governed runtime and poller", async () => {
     const database = await openDatabase(databases);
     await seedWallet(database);
     const repository = createTxIntentRepository(database);
@@ -238,7 +238,11 @@ describe("Mission 18 fixture persistence foundation", () => {
         [`tx_fixture_runtime_hidden_${index}`, id]
       );
 
-      await expect(repository.getByOwner("nyx_fixture", id)).resolves.toBeUndefined();
+      await expect(repository.getByOwner("nyx_fixture", id)).resolves.toMatchObject({
+        id,
+        operation,
+        domainKind: operation
+      });
       await expect(repository.getPersistedByOwner("nyx_fixture", id)).resolves.toMatchObject({
         id,
         operation,
@@ -262,7 +266,11 @@ describe("Mission 18 fixture persistence foundation", () => {
     const runtimeIntent = await repository.getByOwner("nyx_fixture", legacyId);
     expect(runtimeIntent?.operation).toBe("TOKEN_SEED_PURCHASE");
     const pollable = await repository.listPollable({ statuses: ["SENT"], limit: 10 });
-    expect(pollable.map(({ operation }) => operation)).toEqual(["TOKEN_SEED_PURCHASE"]);
+    expect(pollable.map(({ operation }) => operation)).toEqual([
+      "DAO_CREATE",
+      "NFT_SEED_PAYMENT_APPROVE",
+      "TOKEN_SEED_PURCHASE"
+    ]);
   });
 
   it("keeps PostgreSQL V034 immutable and adds a matching transactional V035 inventory", () => {

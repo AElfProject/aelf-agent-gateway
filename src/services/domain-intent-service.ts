@@ -3,7 +3,7 @@ import {
   assertPersistedDomainIntentMetadata,
   buildDomainIntentMetadata,
   isAllDomainIntentKind,
-  type DomainIntentKind,
+  type AllDomainIntentKind,
   type DomainWorkflowStage,
   type ProviderSnapshot,
   type PublicJsonObject
@@ -43,7 +43,7 @@ export interface PrepareDomainIntentInput {
   chainId: ChainId;
   fromAddress: string;
   toAddress: string;
-  kind: DomainIntentKind;
+  kind: AllDomainIntentKind;
   idempotencyKey: string;
   workflowId?: string;
   workflowStage: DomainWorkflowStage;

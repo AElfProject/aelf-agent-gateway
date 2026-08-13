@@ -313,8 +313,7 @@ function createPostgresTxIntentRepository(client: PostgresQueryClient): TxIntent
         client,
         `${txIntentSelectSql()}
           WHERE owner_nyx_user_id = $1
-            AND id = $2
-            AND operation NOT IN ('DAO_CREATE', 'NFT_SEED_PAYMENT_APPROVE')`,
+            AND id = $2`,
         [ownerNyxUserId, intentId]
       );
     },
@@ -347,7 +346,6 @@ function createPostgresTxIntentRepository(client: PostgresQueryClient): TxIntent
         `${txIntentSelectSql()}
           WHERE status = ANY($1::text[])
             AND tx_id IS NOT NULL
-            AND operation NOT IN ('DAO_CREATE', 'NFT_SEED_PAYMENT_APPROVE')
           ORDER BY updated_at ASC, created_at ASC, id ASC
           LIMIT $2`,
         [statuses, limit]

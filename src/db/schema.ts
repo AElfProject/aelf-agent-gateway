@@ -78,12 +78,10 @@ export const txDispatchOperations = [
   "CONTRACT_WRITE",
   "CA_RECOVER",
   "CA_GUARDIAN_MUTATION",
-  ...domainTxOperations
-] as const;
-export const persistedTxDispatchOperations = [
-  ...txDispatchOperations,
+  ...domainTxOperations,
   ...fixtureFoundationTxOperations
 ] as const;
+export const persistedTxDispatchOperations = txDispatchOperations;
 export const domainWorkflowStages = ["PREREQUISITE", "TARGET"] as const;
 export const txDispatchStates = ["CLAIMED", "SIGNED", "SUBMITTED", "FAILED", "UNKNOWN"] as const;
 

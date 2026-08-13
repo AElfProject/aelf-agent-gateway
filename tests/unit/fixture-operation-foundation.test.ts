@@ -1,10 +1,31 @@
-import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+import type { ProviderWorkerRpc } from "../../src/adapters/provider-worker-contract.js";
 import {
   assertFixtureOperationFoundation,
   assetTypeToProviderTokenType,
   fixtureFoundationOperations,
   loadFixtureOperationFoundationConfig
 } from "../../src/config/domain-providers.js";
+import { loadRuntimeConfig } from "../../src/config/env.js";
+import type { ApprovalEventRepository } from "../../src/db/repositories/approval-event-repository.js";
+import type { TxDispatchRepository } from "../../src/db/repositories/tx-dispatch-repository.js";
+import type { TxIntent, TxIntentRepository } from "../../src/db/repositories/tx-intent-repository.js";
+import type { WalletProfileRepository } from "../../src/db/repositories/wallet-profile-repository.js";
+import { txDispatchOperations } from "../../src/db/schema.js";
+import type { GatewayUnitOfWork } from "../../src/db/unit-of-work.js";
+import {
+  assertFixtureDispatchEnabled,
+  buildImmutableDispatchPayload,
+  isDispatchOperation
+} from "../../src/domain/tx-dispatch.js";
+import {
+  buildDomainIntentMetadata,
+  canonicalizePublicJson,
+  createProviderSnapshot,
+  type PublicJsonObject
+} from "../../src/domain/domain-intent.js";
+import { DispatchService } from "../../src/services/dispatch-service.js";
 
 type FixtureOperation = "DAO_CREATE" | "NFT_SEED_PAYMENT_APPROVE" | "TOKEN_SEED_PURCHASE";
 
@@ -171,6 +192,22 @@ describe("Mission 18 fail-closed configuration", () => {
     });
   });
 
+  it("loads the default-disabled fixture policy through the production runtime config", () => {
+    const runtime = loadRuntimeConfig({ NODE_ENV: "test" });
+
+    expect(runtime.fixtureOperations).toEqual({
+      daoCreateWriteEnabled: false,
+      nftSeedQuoteEnabled: false,
+      nftSeedWriteEnabled: false,
+      allowanceMode: "exact",
+      capRawByChain: { AELF: "0", tDVV: "0" }
+    });
+    expect(() => loadRuntimeConfig({
+      NODE_ENV: "test",
+      FIXTURE_DAO_CREATE_WRITE_ENABLED: "true"
+    })).toThrow(/FIXTURE_TDVV_CAP_RAW/iu);
+  });
+
   it("loads only explicit reviewed switches, exact allowance mode, and bounded atomic caps", () => {
     expect(foundation.loadFixtureOperationFoundationConfig({
       FIXTURE_DAO_CREATE_WRITE_ENABLED: "true",
@@ -216,6 +253,228 @@ describe("Mission 18 fail-closed configuration", () => {
     })).toThrow(/cap|FIXTURE_TDVV_CAP_RAW/iu);
   });
 });
+
+describe("Mission 18 immutable dispatch catalog", () => {
+  it("includes both new operations in the production send closed set", () => {
+    expect(txDispatchOperations).toEqual(expect.arrayContaining([
+      "DAO_CREATE",
+      "NFT_SEED_PAYMENT_APPROVE"
+    ]));
+    expect(isDispatchOperation("DAO_CREATE")).toBe(true);
+    expect(isDispatchOperation("NFT_SEED_PAYMENT_APPROVE")).toBe(true);
+  });
+
+  it("reaches the immutable send boundary but remains default-disabled", () => {
+    const intent = daoDispatchIntent();
+    const immutablePayload = buildImmutableDispatchPayload(intent);
+
+    expect(immutablePayload).toMatchObject({
+      domainKind: "DAO_CREATE",
+      chainId: "tDVV",
+      workflowId: "fixture-dao-workflow"
+    });
+    expect(() => assertFixtureDispatchEnabled(intent, immutablePayload)).toThrow(/disabled/iu);
+    expect(() => assertFixtureDispatchEnabled(intent, immutablePayload,
+      loadFixtureOperationFoundationConfig({
+        FIXTURE_DAO_CREATE_WRITE_ENABLED: "true",
+        FIXTURE_TDVV_CAP_RAW: "25000000"
+      })
+    )).not.toThrow();
+    expect(() => assertFixtureDispatchEnabled(intent, immutablePayload, {
+      daoCreateWriteEnabled: true,
+      nftSeedQuoteEnabled: false,
+      nftSeedWriteEnabled: false,
+      allowanceMode: "exact",
+      capRawByChain: { AELF: "0", tDVV: "0" }
+    })).toThrow(/disabled/iu);
+  });
+
+  it("enforces default-disabled policy and durable LOCAL approval through DispatchService", async () => {
+    const intent = daoDispatchIntent();
+    const claimDispatch = vi.fn();
+    const workerRequest = vi.fn();
+    const dependencies = {
+      unitOfWork: { claimDispatch } as unknown as GatewayUnitOfWork,
+      txIntentRepository: {
+        getByOwner: vi.fn(async () => intent)
+      } as unknown as TxIntentRepository,
+      walletRepository: {
+        getByOwner: vi.fn(async () => ({
+          id: intent.walletId,
+          ownerNyxUserId: intent.ownerNyxUserId,
+          walletType: "EOA",
+          label: "Fixture seller",
+          baseAddress: "FIXTURE_OWNER",
+          aelfAddress: "ELF_FIXTURE_OWNER_AELF",
+          tdvvAddress: intent.fromAddress,
+          caHash: null,
+          caAddress: null,
+          storageRef: "fixture_wallet_ref",
+          active: true,
+          createdAt: intent.createdAt,
+          updatedAt: intent.updatedAt
+        }))
+      } as unknown as WalletProfileRepository,
+      txDispatchRepository: {} as TxDispatchRepository,
+      worker: { request: workerRequest } as unknown as ProviderWorkerRpc
+    };
+
+    await expect(new DispatchService(dependencies).dispatch(
+      intent.ownerNyxUserId,
+      intent.id,
+      "DAO_CREATE"
+    )).rejects.toMatchObject({ code: "PAYLOAD_MISMATCH", statusCode: 403 });
+
+    const enabled = loadFixtureOperationFoundationConfig({
+      FIXTURE_DAO_CREATE_WRITE_ENABLED: "true",
+      FIXTURE_TDVV_CAP_RAW: "25000000"
+    });
+    await expect(new DispatchService(dependencies, {
+      fixtureOperationConfig: enabled
+    }).dispatch(intent.ownerNyxUserId, intent.id, "DAO_CREATE")).rejects.toMatchObject({
+      code: "APPROVAL_REQUIRED",
+      statusCode: 409
+    });
+
+    const nyxApprovalRepository = {
+      getById: vi.fn(async () => ({
+        id: intent.approvalId,
+        txIntentId: intent.id,
+        approverNyxUserId: intent.ownerNyxUserId,
+        provider: "NYXID",
+        channel: "NYXID",
+        status: "APPROVED",
+        approvedAt: intent.createdAt,
+        deniedAt: null,
+        expiresAt: intent.expiresAt,
+        createdAt: intent.createdAt
+      }))
+    } as unknown as ApprovalEventRepository;
+    await expect(new DispatchService({
+      ...dependencies,
+      approvalEventRepository: nyxApprovalRepository
+    }, {
+      fixtureOperationConfig: enabled
+    }).dispatch(intent.ownerNyxUserId, intent.id, "DAO_CREATE")).rejects.toMatchObject({
+      code: "APPROVAL_REQUIRED",
+      statusCode: 409
+    });
+    expect(claimDispatch).not.toHaveBeenCalled();
+    expect(workerRequest).not.toHaveBeenCalled();
+  });
+
+  it("enforces exact NFT allowance and the AELF cap at the send boundary", () => {
+    const intent = {
+      id: "prepare-fixture-nft-seed",
+      ownerNyxUserId: "nyx-fixture-owner",
+      walletId: "fixture-wallet",
+      operation: "NFT_SEED_PAYMENT_APPROVE",
+      chainId: "AELF" as const,
+      fromAddress: "ELF_FIXTURE_OWNER_AELF",
+      toAddress: "configured-multi-token-contract",
+      symbol: null,
+      humanAmount: null,
+      rawAmount: null,
+      memo: null,
+      payloadHash: "a".repeat(64),
+      domainKind: "NFT_SEED_PAYMENT_APPROVE" as const,
+      workflowId: "fixture-nft-workflow",
+      workflowStage: "PREREQUISITE" as const
+    };
+    const immutablePayload = {
+      domainPayload: {
+        assetType: "NFT_COLLECTION",
+        providerTokenType: "NFT",
+        amountRaw: "200000000",
+        maxAmountRaw: "200000000"
+      }
+    };
+    const enabled = loadFixtureOperationFoundationConfig({
+      FIXTURE_NFT_SEED_QUOTE_ENABLED: "true",
+      FIXTURE_NFT_SEED_WRITE_ENABLED: "true",
+      FIXTURE_AELF_CAP_RAW: "475000000"
+    });
+
+    expect(() => assertFixtureDispatchEnabled(intent, immutablePayload, enabled)).not.toThrow();
+    expect(() => assertFixtureDispatchEnabled(intent, {
+      domainPayload: { ...immutablePayload.domainPayload, maxAmountRaw: "200000001" }
+    }, enabled)).toThrow(/policy validation/iu);
+    expect(() => assertFixtureDispatchEnabled(intent, immutablePayload, {
+      ...enabled,
+      capRawByChain: { ...enabled.capRawByChain, AELF: "199999999" }
+    })).toThrow(/policy validation/iu);
+  });
+});
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function daoDispatchIntent(): TxIntent {
+  const contractInput: PublicJsonObject = {
+    metadata: { name: "Nyx Governance Test DAO" },
+    governanceToken: "NYXGOV",
+    governanceMechanism: 0,
+    isTreasuryNeeded: false,
+    isNetworkDao: false
+  };
+  const typedRequestDigest = sha256(canonicalizePublicJson(contractInput));
+  const packedInputDigest = sha256("synthetic-packed-dao-input");
+  const metadata = buildDomainIntentMetadata({
+    kind: "DAO_CREATE",
+    chainId: "tDVV",
+    workflowId: "fixture-dao-workflow",
+    workflowStage: "TARGET",
+    payload: {
+      contract: "configured-dao-contract",
+      method: "CreateDAO",
+      contractInput,
+      typedRequestDigest,
+      packedInputDigest
+    },
+    summary: { action: "DAO_CREATE" },
+    providerSnapshot: createProviderSnapshot({
+      provider: "tomorrowdao",
+      packageVersion: "fixture",
+      chainId: "tDVV",
+      contracts: { dao: "configured-dao-contract" },
+      observedAt: "2099-01-01T00:00:00.000Z",
+      expiresAt: "2099-01-01T00:05:00.000Z",
+      simulation: {
+        chainId: "tDVV",
+        contractAddress: "configured-dao-contract",
+        methodName: "CreateDAO",
+        paramsDigest: typedRequestDigest,
+        typedRequestDigest,
+        packedInputDigest
+      }
+    })
+  });
+  return {
+    id: "prepare-fixture-dao",
+    ownerNyxUserId: "nyx-fixture-owner",
+    walletId: "fixture-wallet",
+    operation: "DAO_CREATE",
+    fromAddress: "ELF_FIXTURE_OWNER_tDVV",
+    toAddress: "configured-dao-contract",
+    symbol: null,
+    humanAmount: null,
+    rawAmount: null,
+    memo: null,
+    idempotencyKey: "fixture-dao-idempotency",
+    status: "APPROVED",
+    riskLevel: "HIGH",
+    estimatedFeeJson: null,
+    approvalId: "approval-fixture-dao",
+    expiresAt: "2099-01-01T00:05:00.000Z",
+    txId: null,
+    errorCode: null,
+    errorMessage: null,
+    createdAt: "2099-01-01T00:00:00.000Z",
+    updatedAt: "2099-01-01T00:00:00.000Z",
+    ...metadata
+  };
+}
 
 function validFoundations(): Record<FixtureOperation, Record<string, unknown>> {
   return {

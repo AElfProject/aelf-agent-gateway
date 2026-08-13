@@ -22,6 +22,7 @@ import {
 import type { TokenOperationKind } from "../../src/domain/token-operation.js";
 import {
   domainTxOperations,
+  fixtureFoundationTxOperations,
   postgresV034TokenOperationMigrationStatements,
   txDispatchOperations,
   txOperations
@@ -104,7 +105,8 @@ describe("SQLite repository persistence", () => {
       "CONTRACT_WRITE",
       "CA_RECOVER",
       "CA_GUARDIAN_MUTATION",
-      ...domainOperations
+      ...domainOperations,
+      ...fixtureFoundationTxOperations
     ]);
     const postgresSql = postgresV034TokenOperationMigrationStatements.join("\n");
     for (const operation of txOperations) {

@@ -38,8 +38,7 @@ type DomainIntentColumn =
 
 export type TxIntent = Omit<PersistedTxIntentRow, DomainIntentColumn> &
   Partial<Pick<PersistedTxIntentRow, DomainIntentColumn>>;
-export type RuntimeTxIntent = Omit<TxIntentRow, DomainIntentColumn> &
-  Partial<Pick<TxIntentRow, DomainIntentColumn>>;
+export type RuntimeTxIntent = TxIntent;
 export type TxPollableStatus = Extract<TxIntentStatus, "SENT" | "TX_PENDING">;
 export type TxIntentWalletMetadata = CaWalletOperationMetadataInput;
 
@@ -168,11 +167,10 @@ export function createTxIntentRepository(db: SqliteDatabase): TxIntentRepository
     async getByOwner(ownerNyxUserId, intentId) {
       return await db.orm
         .select()
-        .from(txIntents)
+        .from(persistedTxIntents)
         .where(and(
-          eq(txIntents.ownerNyxUserId, ownerNyxUserId),
-          eq(txIntents.id, intentId),
-          sql`${txIntents.operation} NOT IN ('DAO_CREATE', 'NFT_SEED_PAYMENT_APPROVE')`
+          eq(persistedTxIntents.ownerNyxUserId, ownerNyxUserId),
+          eq(persistedTxIntents.id, intentId)
         ))
         .get();
     },
@@ -222,16 +220,15 @@ export function createTxIntentRepository(db: SqliteDatabase): TxIntentRepository
 
       return await db.orm
         .select()
-        .from(txIntents)
+        .from(persistedTxIntents)
         .where(and(
-          inArray(txIntents.status, statuses),
-          isNotNull(txIntents.txId),
-          sql`${txIntents.operation} NOT IN ('DAO_CREATE', 'NFT_SEED_PAYMENT_APPROVE')`
+          inArray(persistedTxIntents.status, statuses),
+          isNotNull(persistedTxIntents.txId)
         ))
         .orderBy(
-          asc(txIntents.updatedAt),
-          asc(txIntents.createdAt),
-          asc(txIntents.id)
+          asc(persistedTxIntents.updatedAt),
+          asc(persistedTxIntents.createdAt),
+          asc(persistedTxIntents.id)
         )
         .limit(limit)
         .all();

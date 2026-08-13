@@ -10,13 +10,17 @@ import {
 } from "./ca-operation.js";
 import {
   assertPersistedDomainIntentMetadata,
+  allDomainIntentKinds,
   canonicalizePublicJson,
-  domainIntentKinds,
-  type DomainIntentKind,
+  type AllDomainIntentKind,
   type DomainWorkflowStage,
-  type ProviderSnapshot,
   type PublicJsonObject
 } from "./domain-intent.js";
+import {
+  assertFixtureOperationFoundation,
+  loadFixtureOperationFoundationConfig,
+  type FixtureOperationFoundationConfig
+} from "../config/domain-providers.js";
 
 export type DispatchFailpoint =
   | "after-claim"
@@ -38,7 +42,7 @@ export interface DispatchIntentSnapshot {
   rawAmount: string | null;
   memo: string | null;
   payloadHash: string;
-  domainKind?: DomainIntentKind | null;
+  domainKind?: AllDomainIntentKind | null;
   workflowId?: string | null;
   workflowStage?: DomainWorkflowStage | null;
   domainPayloadJson?: string | null;
@@ -157,7 +161,7 @@ export function buildImmutableDispatchPayload(intent: DispatchIntentSnapshot): R
     return payload;
   }
 
-  if (domainIntentKinds.includes(intent.operation as DomainIntentKind)) {
+  if (allDomainIntentKinds.includes(intent.operation as AllDomainIntentKind)) {
     if (
       intent.domainKind !== intent.operation ||
       intent.workflowStage === null ||
@@ -248,7 +252,7 @@ function computeImmutablePayloadHash(operation: string, payload: Readonly<Record
     return computeCaOperationPayloadHash(payload as unknown as CaOperationPublicPayload);
   }
 
-  if (domainIntentKinds.includes(operation as DomainIntentKind)) {
+  if (allDomainIntentKinds.includes(operation as AllDomainIntentKind)) {
     return createHash("sha256")
       .update(canonicalizePublicJson({
         kind: payload.domainKind,
@@ -317,4 +321,68 @@ function isDigest(value: string | null): value is string {
 
 export function isDispatchOperation(value: string): value is TxDispatchOperation {
   return txDispatchOperations.includes(value as TxDispatchOperation);
+}
+
+export function assertFixtureDispatchEnabled(
+  intent: DispatchIntentSnapshot,
+  immutablePayload: Readonly<Record<string, unknown>>,
+  config: FixtureOperationFoundationConfig = loadFixtureOperationFoundationConfig({})
+): void {
+  if (intent.operation !== "DAO_CREATE" && intent.operation !== "NFT_SEED_PAYMENT_APPROVE") {
+    return;
+  }
+  if (intent.operation === "DAO_CREATE") {
+    if (!config.daoCreateWriteEnabled || config.capRawByChain.tDVV === "0") {
+      throw new DispatchIntegrityError("DAO create dispatch is disabled");
+    }
+    assertFixtureFoundation({
+      operation: "DAO_CREATE",
+      chainId: intent.chainId,
+      workflowStage: intent.workflowStage,
+      atomicAmount: "0",
+      decimals: 8,
+      allowanceAmount: "0",
+      maxAmount: "0",
+      capRaw: config.capRawByChain.tDVV
+    });
+    return;
+  }
+  if (
+    !config.nftSeedQuoteEnabled ||
+    !config.nftSeedWriteEnabled ||
+    config.allowanceMode !== "exact"
+  ) {
+    throw new DispatchIntegrityError("NFT SEED payment dispatch is disabled");
+  }
+  const payload = requireImmutableDomainPayload(immutablePayload);
+  assertFixtureFoundation({
+    operation: "NFT_SEED_PAYMENT_APPROVE",
+    assetType: payload.assetType,
+    providerTokenType: payload.providerTokenType,
+    chainId: intent.chainId,
+    workflowStage: intent.workflowStage,
+    atomicAmount: payload.amountRaw,
+    decimals: 8,
+    allowanceAmount: payload.amountRaw,
+    maxAmount: payload.maxAmountRaw,
+    capRaw: config.capRawByChain.AELF
+  });
+}
+
+function assertFixtureFoundation(value: unknown): void {
+  try {
+    assertFixtureOperationFoundation(value);
+  } catch {
+    throw new DispatchIntegrityError("Fixture dispatch policy validation failed");
+  }
+}
+
+function requireImmutableDomainPayload(
+  immutablePayload: Readonly<Record<string, unknown>>
+): Readonly<Record<string, unknown>> {
+  const payload = immutablePayload.domainPayload;
+  if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new DispatchIntegrityError("Fixture dispatch payload is incomplete");
+  }
+  return payload as Readonly<Record<string, unknown>>;
 }

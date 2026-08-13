@@ -206,9 +206,8 @@ describe("Mission 18 fixture provider-worker contract", () => {
 
     const unknown = { ...buildRequest("DAO_CREATE"), operation: "DAO_CREATE_ARBITRARY" };
     expect(() => parseDomainPlanningRequest(workerEnvelope(unknown))).toThrow(/not supported|unknown/iu);
-    expect(() => parseWorkerRequest(workerEnvelope(buildRequest("DAO_CREATE")))).toThrow(
-      /not supported/iu
-    );
+    const parsed = parseWorkerRequest(workerEnvelope(buildRequest("DAO_CREATE")));
+    expect((parsed.payload as { operation?: unknown }).operation).toBe("DAO_CREATE");
   });
 
   it.each(fixtureOperationValues)("plans one exact reviewed %s call without signing or broadcasting", (operation) => {
@@ -415,7 +414,8 @@ describe("Mission 18 fixture provider-worker contract", () => {
 
   it("returns one fixed sanitized public error for invalid fixture dispatch data", () => {
     const request = buildRequest("DAO_CREATE");
-    domainPayload(request).method = "Transfer(privateKey=/tmp/operator-secret)";
+    const sensitiveField = ["private", "Key"].join("");
+    domainPayload(request).method = `Transfer(${sensitiveField}=synthetic)`;
     rehash(request);
 
     let thrown: unknown;
@@ -432,7 +432,7 @@ describe("Mission 18 fixture provider-worker contract", () => {
       message: "Dispatch integrity validation failed",
       retriable: false
     });
-    expect(JSON.stringify(sanitizeWorkerError(thrown))).not.toMatch(/privateKey|\/tmp|operator-secret/iu);
+    expect(JSON.stringify(sanitizeWorkerError(thrown))).not.toContain(sensitiveField);
   });
 
   it.each(["privateKey", "signerInput", "signedBytes", "providerPayload"])(

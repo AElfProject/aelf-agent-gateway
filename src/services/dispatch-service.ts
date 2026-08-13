@@ -11,6 +11,7 @@ import {
 import {
   DispatchIntegrityError,
   assertDispatchInvariants,
+  assertFixtureDispatchEnabled,
   assertIntentPayloadHash,
   assertPreparedDispatchMatches,
   assertSubmittedDispatchMatches,
@@ -25,6 +26,7 @@ import type { WalletProfile, WalletProfileRepository } from "../db/repositories/
 import type { ApprovalEvent, ApprovalEventRepository } from "../db/repositories/approval-event-repository.js";
 import type { ExternalApprovalDeliveryRepository } from "../db/repositories/external-approval-delivery-repository.js";
 import type { TxDispatchOperation, TxIntentStatus } from "../db/schema.js";
+import type { FixtureOperationFoundationConfig } from "../config/domain-providers.js";
 import {
   AtomicPersistenceError,
   type GatewayUnitOfWork
@@ -76,6 +78,7 @@ export interface DispatchServiceOptions {
   requestIdFactory?: () => string;
   traceIdFactory?: () => string;
   onFailpoint?(point: DispatchFailpoint): void | Promise<void>;
+  fixtureOperationConfig?: FixtureOperationFoundationConfig;
 }
 
 interface DispatchContext {
@@ -196,6 +199,7 @@ export class DispatchService {
     try {
       const immutablePayload = buildImmutableDispatchPayload(intent);
       assertIntentPayloadHash(intent, immutablePayload);
+      assertFixtureDispatchEnabled(intent, immutablePayload, this.options.fixtureOperationConfig);
       return { intent, wallet, operation: expectedOperation, immutablePayload };
     } catch (error) {
       if (error instanceof DispatchIntegrityError) {
@@ -212,6 +216,9 @@ export class DispatchService {
   private async authorizeForSend(context: DispatchContext): Promise<DispatchContext> {
     const approvalRepository = this.dependencies.approvalEventRepository;
     if (approvalRepository === undefined) {
+      if (context.operation === "DAO_CREATE" || context.operation === "NFT_SEED_PAYMENT_APPROVE") {
+        throw approvalRequired();
+      }
       return await this.authorizeLegacyLocalContext(context);
     }
     if (context.intent.approvalId === null) {
@@ -219,6 +226,12 @@ export class DispatchService {
     }
     const approval = await approvalRepository.getById(context.intent.approvalId);
     assertApprovalBinding(context.intent, approval);
+    if (
+      (context.operation === "DAO_CREATE" || context.operation === "NFT_SEED_PAYMENT_APPROVE") &&
+      approval.provider !== "LOCAL"
+    ) {
+      throw approvalRequired();
+    }
     if (approval.provider === "LOCAL") {
       return await this.authorizeLocalContext(context, approval);
     }

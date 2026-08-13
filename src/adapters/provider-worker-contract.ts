@@ -59,12 +59,10 @@ export const workerDispatchOperationValues = [
   "CONTRACT_WRITE",
   "CA_RECOVER",
   "CA_GUARDIAN_MUTATION",
-  ...domainWorkerDispatchOperationValues
-] as const;
-export const allWorkerDispatchOperationValues = [
-  ...workerDispatchOperationValues,
+  ...domainWorkerDispatchOperationValues,
   ...fixtureWorkerDispatchOperationValues
 ] as const;
+export const allWorkerDispatchOperationValues = workerDispatchOperationValues;
 export type DomainWorkerDispatchOperation = (typeof domainWorkerDispatchOperationValues)[number];
 export type AllDomainWorkerDispatchOperation =
   (typeof allDomainWorkerDispatchOperationValues)[number];
