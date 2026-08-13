@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "mission_slug": "18-test-assets-dao-nft-closure-01KZXA8T",
+  "mission_id": "01KZXA8TRP8PTWJHRK9T4JYTB9",
+  "mission_branch": "kitty/mission-18-test-assets-dao-nft-closure-01KZXA8T",
+  "target_branch": "codex/18-test-assets-dao-nft-closure",
+  "lanes": [
+    {
+      "lane_id": "lane-a",
+      "wp_ids": [
+        "WP01"
+      ],
+      "write_scope": [
+        "provider-worker/providers/domain-contract-planner.ts",
+        "src/adapters/provider-worker-contract.ts",
+        "src/config/domain-providers.ts",
+        "src/db/migrate.ts",
+        "src/db/schema.ts",
+        "src/domain/approval-projection.ts",
+        "src/domain/approval-provider.ts",
+        "src/services/domain-intent-service.ts",
+        "tests/integration/fixture-persistence-foundation.test.ts",
+        "tests/provider-contract/fixture-worker-planner.test.ts",
+        "tests/security/fixture-operation-redaction.test.ts",
+        "tests/unit/fixture-operation-foundation.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "legacy-cleanup"
+      ],
+      "depends_on_lanes": [],
+      "parallel_group": 0
+    },
+    {
+      "lane_id": "lane-b",
+      "wp_ids": [
+        "WP02"
+      ],
+      "write_scope": [
+        "src/adapters/dao-create-codec.ts",
+        "src/adapters/dao-fixture-reader.ts",
+        "src/domain/dao-operation.ts",
+        "src/routes/dao-write.ts",
+        "src/schemas/dao-write.ts",
+        "src/services/dao-write-service.ts",
+        "tests/failpoint/dao-create-exactly-once.test.ts",
+        "tests/integration/dao-create-prepare-send.test.ts",
+        "tests/provider-contract/dao-create-codec.test.ts",
+        "tests/security/dao-create-redaction.test.ts",
+        "tests/unit/dao-create-policy.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-c",
+      "wp_ids": [
+        "WP03"
+      ],
+      "write_scope": [
+        "src/adapters/eforest-adapter.ts",
+        "src/adapters/eforest-runtime-sdk.ts",
+        "src/adapters/nft-seed-reader.ts",
+        "src/domain/nft-operation.ts",
+        "src/routes/nft-write.ts",
+        "src/schemas/nft-write.ts",
+        "src/services/nft-write-service.ts",
+        "tests/failpoint/nft-seed-exactly-once.test.ts",
+        "tests/integration/nft-seed-purchase.test.ts",
+        "tests/provider-contract/nft-seed-quote-provider.test.ts",
+        "tests/security/nft-seed-redaction.test.ts",
+        "tests/unit/nft-seed-policy.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-d",
+      "wp_ids": [
+        "WP04"
+      ],
+      "write_scope": [
+        "scripts/fixture-closure.ts",
+        "src/adapters/fixture-gateway-client.ts",
+        "src/domain/fixture-closure.ts",
+        "src/services/fixture-readiness-service.ts",
+        "src/services/fixture-runner-service.ts",
+        "tests/failpoint/fixture-runner-crash-matrix.test.ts",
+        "tests/ops/fixture-readiness-runner.test.ts",
+        "tests/security/fixture-ledger-boundary.test.ts",
+        "tests/unit/fixture-closure-state.test.ts",
+        "tests/unit/fixture-exposure-ledger.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-a"
+      ],
+      "parallel_group": 1
+    },
+    {
+      "lane_id": "lane-e",
+      "wp_ids": [
+        "WP05"
+      ],
+      "write_scope": [
+        "README.md",
+        "contracts/fixture-evidence.schema.json",
+        "docs/fixture-closure-operator-guide.md",
+        "docs/nyxid-aelf-gateway-operator-guide.md",
+        "docs/workflow-approval-catalog.md",
+        "package.json",
+        "scripts/domain-provider-doctor.ts",
+        "scripts/fixture-plan-builder.ts",
+        "scripts/generate-api-docs.ts",
+        "scripts/publish-fixture-evidence.ts",
+        "src/app.ts",
+        "src/config/fixture-closure.ts",
+        "tests/contract/fixture-docs-sync.test.ts",
+        "tests/contract/fixture-evidence-contract.test.ts",
+        "tests/integration/fixture-runtime-composition.test.ts",
+        "tests/ops/fixture-candidate-preflight.test.ts",
+        "tests/security/fixture-evidence-boundary.test.ts"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "artifact-rendering",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-b",
+        "lane-c",
+        "lane-d"
+      ],
+      "parallel_group": 2
+    },
+    {
+      "lane_id": "lane-f",
+      "wp_ids": [
+        "WP06"
+      ],
+      "write_scope": [
+        "docs/live-transaction-acceptance-report.md",
+        "docs/live-transaction-evidence.json",
+        "docs/live-transaction-evidence.md",
+        "docs/test-assets-live-acceptance-report.md",
+        "docs/test-assets-live-evidence.json",
+        "docs/test-assets-live-evidence.md"
+      ],
+      "predicted_surfaces": [
+        "api",
+        "tracker-integration"
+      ],
+      "depends_on_lanes": [
+        "lane-e"
+      ],
+      "parallel_group": 3
+    }
+  ],
+  "computed_at": "2026-08-13T11:03:35.678858+00:00",
+  "computed_from": "dependency_graph+ownership",
+  "planning_artifact_wps": []
+}

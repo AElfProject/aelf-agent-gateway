@@ -1,0 +1,16 @@
+{
+  "coordination_branch": "kitty/mission-18-test-assets-dao-nft-closure-01KZXA8T",
+  "created_at": "2026-08-13T10:21:47.159336+00:00",
+  "flattened": false,
+  "friendly_name": "Test Assets DAO NFT Closure",
+  "mission_id": "01KZXA8TRP8PTWJHRK9T4JYTB9",
+  "mission_number": null,
+  "mission_slug": "18-test-assets-dao-nft-closure-01KZXA8T",
+  "mission_type": "software-dev",
+  "pr_bound": true,
+  "purpose_context": "The operator needs a fully controlled live fixture chain: create a 1 billion supply governance Token with 8 decimals, issue 1,000 to the approved test wallet, create a referendum DAO governed one-token-one-vote by that Token, submit and vote on a harmless test proposal, then create, list, purchase, and transfer a disposable NFT between the existing seller and buyer test wallets. Every write remains bounded by the confirmed AELF 4.75 ELF and tDVV 0.25 ELF caps and must use immutable prepare, same-owner LOCAL approval, exactly-once send, public reconciliation, and a final write-disabled posture.",
+  "purpose_tldr": "Create one bounded test Token, Token-governed DAO, and traded NFT to close the live acceptance fixtures.",
+  "slug": "18-test-assets-dao-nft-closure-01KZXA8T",
+  "target_branch": "codex/18-test-assets-dao-nft-closure",
+  "topology": "coord"
+}
