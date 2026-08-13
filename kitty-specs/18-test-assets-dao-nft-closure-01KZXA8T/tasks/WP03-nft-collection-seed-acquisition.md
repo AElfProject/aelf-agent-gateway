@@ -1,0 +1,145 @@
+---
+work_package_id: WP03
+title: NFT collection SEED acquisition
+dependencies:
+- WP01
+requirement_refs:
+- C-003
+- C-006
+- C-007
+- C-009
+- FR-008
+- FR-009
+- FR-010
+- FR-011
+- FR-012
+- FR-013
+- FR-017
+- NFR-001
+- NFR-002
+- NFR-003
+tracker_refs: []
+planning_base_branch: codex/18-test-assets-dao-nft-closure
+merge_target_branch: codex/18-test-assets-dao-nft-closure
+branch_strategy: Planning artifacts for this mission were generated on codex/18-test-assets-dao-nft-closure. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into codex/18-test-assets-dao-nft-closure unless the human explicitly redirects the landing branch.
+subtasks:
+- T011
+- T012
+- T013
+- T014
+- T015
+assignee: ''
+agent: codex
+history:
+- timestamp: '2026-08-13T00:00:00Z'
+  agent: codex
+  action: Prompt generated via Spec Kitty tasks workflow
+agent_profile: node-norris
+authoritative_surface: src/domain/nft-operation.ts
+create_intent:
+- src/adapters/nft-seed-reader.ts
+- tests/unit/nft-seed-policy.test.ts
+- tests/integration/nft-seed-purchase.test.ts
+- tests/provider-contract/nft-seed-quote-provider.test.ts
+- tests/failpoint/nft-seed-exactly-once.test.ts
+- tests/security/nft-seed-redaction.test.ts
+execution_mode: code_change
+owned_files:
+- src/domain/nft-operation.ts
+- src/services/nft-write-service.ts
+- src/routes/nft-write.ts
+- src/schemas/nft-write.ts
+- src/adapters/eforest-adapter.ts
+- src/adapters/eforest-runtime-sdk.ts
+- src/adapters/nft-seed-reader.ts
+- tests/unit/nft-seed-policy.test.ts
+- tests/integration/nft-seed-purchase.test.ts
+- tests/provider-contract/nft-seed-quote-provider.test.ts
+- tests/failpoint/nft-seed-exactly-once.test.ts
+- tests/security/nft-seed-redaction.test.ts
+role: implementer
+tags:
+- nft
+- eforest
+---
+
+# WP03: NFT Collection SEED Acquisition
+
+## ⚡ Do This First: Load Agent Profile
+
+Use `/ad-hoc-profile-load` to load `node-norris` as the implementer. Confirm WP01 is approved and read the Mission 18 API contract plus current eForest adapter/runtime behavior before editing.
+
+## Objective
+
+Add an explicit NFT collection SEED quote and capped purchase prerequisite, prove confirmed SEED ownership, and bind that evidence to the existing TokenAdapter collection create/sync path.
+
+## Non-Negotiable Boundary
+
+- NFT collection quotes use `assetType=NFT_COLLECTION` and provider `tokenType=NFT`.
+- eForest 0.4.3's default/FT quote behavior is not acceptable evidence for an NFT SEED.
+- Symbol fallback is closed to `NYXART-0`, then `NYXARTA-0`.
+- Collection creation remains AELF TokenAdapter `CreateToken`; MultiToken `Create` is forbidden as a shortcut.
+- Any new ELF allowance is exact, never unlimited, and a confirmed allowance is not repeated.
+- This WP must not broadcast to a live chain.
+
+## T011: Capture RED NFT Quote And Purchase Behavior
+
+Add failing tests for:
+
+1. `GET /nfts/collections/seed-quotes/:symbol` returning normalized NFT identity, price, freshness, and contract-set digest.
+2. Rejection of FT/default responses, wrapper ambiguity, wrong symbol, non-ELF price, missing expiry, and stale quote.
+3. NFT SEED purchase prepare/send with `prepareId`-only send.
+4. Exact allowance prerequisite when current allowance is insufficient and no prerequisite when sufficient.
+5. Collection create refusing absent, stale, wrong-owner, wrong-type, or already-consumed SEED evidence.
+
+## T012: Implement Explicit NFT Quote Normalization
+
+- Extend the eForest adapter/runtime through a typed option rather than duplicating transport code.
+- Pass the provider's explicit NFT token type at the production boundary.
+- Normalize only allowlisted fields: symbol, availability, ELF price/raw price, quote/expiry times, and contract-set digest.
+- Reject silent defaulting, unknown wrappers, partial data, and identity mismatch.
+- Bound provider calls to 15 seconds with typed fail-closed results.
+
+## T013: Implement Capped NFT SEED Purchase Workflow
+
+- Authorize seller wallet and AELF placement.
+- Bind selected symbol, exact quote digest, `issueTo` seller, max price, expiry, provider token type, and contract set in immutable prepare.
+- Model exact ELF approval as a prerequisite intent only when required.
+- Require confirmed prerequisite and fresh allowance reread before target prepare.
+- Reuse durable LOCAL approval and exactly-once dispatch; route/service must not sign directly.
+- Decode configured Buy logs and reconcile ownership through public views.
+
+## T014: Bind Confirmed SEED To Collection Create/Sync
+
+- Produce typed `ConfirmedSeedEvidence` only after tx confirmation and owner/balance/view agreement.
+- Bind the actual SEED symbol/token ID, NFT type, owner, purchase tx/effect, and contract-set digest.
+- Require an unconsumed matching evidence record for `NFT_COLLECTION_CREATE`.
+- Preserve supply `1`, decimals `0`, issue chain tDVV, and seller issuer/owner.
+- Continue through the existing AELF TokenAdapter `CreateToken` codec and verify tDVV sync before item creation.
+
+## T015: Prove Identity, Allowance, And Dispatch Gates
+
+Cover quote expiry, price drift, symbol drift, FT/NFT confusion, owner mismatch, SEED reuse, allowance too small/too large, duplicate approval, duplicate send, crash/restart, ambiguous purchase, collection sync race, and provider-only success.
+
+## Test Strategy
+
+Use recorded structural fixtures or fakes with no credentials/raw production payloads. Assert the exact arguments passed to the eForest boundary and the exact operation passed into Gateway dispatch. HTTP tests and failpoint tests must remain network-free. Follow RED -> GREEN -> REFACTOR.
+
+## Definition Of Done
+
+- T011-T015 pass across focused unit, integration, provider-contract, failpoint, and security suites.
+- Existing FT quote/purchase behavior remains compatible and explicitly typed.
+- NFT collection create consumes only matching confirmed NFT SEED evidence.
+- Typecheck/build pass and no live broadcast occurs.
+- At least one implementation commit exists for WP03.
+
+## Risks And Controls
+
+- SDK helpers may hard-code FT: assert outbound provider options at the adapter boundary.
+- Symbol syntax can differ: validate the closed collection format and actual returned identity.
+- SEED purchase may confirm before views converge: report a typed sync blocker, never assume ownership.
+- Existing approval can be mistaken for new exposure: persist observed allowance and reserve only new exact exposure.
+
+## Reviewer Guidance
+
+Reject any FT quote used as NFT proof, implicit provider defaults, unlimited approval, direct official-skill write call, MultiToken collection shortcut, SEED reuse, mutable send parameters, or provider response treated as chain confirmation.

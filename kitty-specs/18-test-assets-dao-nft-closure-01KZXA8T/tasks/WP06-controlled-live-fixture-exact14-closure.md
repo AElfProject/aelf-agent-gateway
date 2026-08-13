@@ -1,0 +1,157 @@
+---
+work_package_id: WP06
+title: Controlled live fixture and exact-14 closure
+dependencies:
+- WP05
+requirement_refs:
+- C-002
+- C-003
+- C-004
+- C-005
+- C-006
+- C-007
+- C-008
+- C-009
+- C-010
+- FR-001
+- FR-003
+- FR-005
+- FR-009
+- FR-010
+- FR-011
+- FR-012
+- FR-013
+- FR-014
+- FR-015
+- FR-016
+- FR-017
+- FR-018
+- NFR-004
+- NFR-005
+- NFR-007
+- NFR-008
+tracker_refs: []
+planning_base_branch: codex/18-test-assets-dao-nft-closure
+merge_target_branch: codex/18-test-assets-dao-nft-closure
+branch_strategy: Planning artifacts for this mission were generated on codex/18-test-assets-dao-nft-closure. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into codex/18-test-assets-dao-nft-closure unless the human explicitly redirects the landing branch.
+subtasks:
+- T028
+- T029
+- T030
+- T031
+assignee: ''
+agent: codex
+history:
+- timestamp: '2026-08-13T00:00:00Z'
+  agent: codex
+  action: Prompt generated via Spec Kitty tasks workflow
+agent_profile: node-norris
+authoritative_surface: docs/test-assets-live-evidence.json
+create_intent:
+- docs/test-assets-live-evidence.json
+- docs/test-assets-live-evidence.md
+- docs/test-assets-live-acceptance-report.md
+execution_mode: code_change
+owned_files:
+- docs/test-assets-live-evidence.json
+- docs/test-assets-live-evidence.md
+- docs/test-assets-live-acceptance-report.md
+- docs/live-transaction-evidence.json
+- docs/live-transaction-evidence.md
+- docs/live-transaction-acceptance-report.md
+role: implementer
+tags:
+- live
+- acceptance
+---
+
+# WP06: Controlled Live Fixture And Exact-14 Closure
+
+## ⚡ Do This First: Load Agent Profile
+
+Use `/ad-hoc-profile-load` to load `node-norris` as the implementer. Confirm WP05 is approved and every automated/release gate is green. Read all implementation/review records and the operator guide before touching a candidate runtime.
+
+## Objective
+
+Run a fresh read-only preflight in an isolated candidate, execute the confirmed fixture graph serially only while every gate remains READY and within the approved caps, rebuild canonical exact-14 evidence from chain truth, and finish with all writes disabled.
+
+## Operator Authorization Already In Scope
+
+The operator approved:
+
+- public seller/buyer test wallet addresses, txIds, AElfScan URLs, public IDs, and effects;
+- `NYXGOV`/fallback FT, `NYXART-0`/fallback NFT, the fixed amounts/supplies, one harmless DAO proposal/vote, listing/buy/return;
+- AELF exposure up to `4.75 ELF` and tDVV exposure up to `0.25 ELF`;
+- durable same-owner LOCAL approval with zero Mobile delivery.
+
+Stop and request a new decision before changing asset scope, wallet roles, either hard cap, symbol fallback lists, proposal effect, irreversible chain semantics, or adding main-chain funding.
+
+## Live Safety Boundary
+
+- Use the existing two disposable EOA profiles without reading, printing, copying, or committing secrets/password sources.
+- Use an isolated port, database/ledger, process, and config. Do not mutate the current Gateway in place.
+- Verify write-disabled/all-domain-false posture before and after every controlled window.
+- Execute at most one current domain step at a time.
+- Never auto-retry pending/ambiguous transactions. Reconcile before any next prepare.
+- A confirmed effect is preserved even if later steps stop.
+- WP06 owns evidence only. A discovered implementation defect returns to the owning WP for a reviewed fix.
+
+## T028: Build Candidate And Run Fresh Read-Only Preflight
+
+At the exact candidate revision:
+
+1. Run complete automated, typecheck, build, docs, dependency, secret, and evidence gates.
+2. Start isolated Gateway with writes disabled and LOCAL/no-Mobile configuration.
+3. Verify seller/buyer owner bindings and distinct public addresses.
+4. Read fresh AELF/tDVV balances, FT/NFT symbol quotes, contract/descriptor hashes, symbol availability, allowances, fee reserves, market state, and required authority.
+5. Compute separate raw ELF exposure ledgers and require projected totals <= `475000000` and <= `25000000`.
+6. Record READY or one truthful typed blocker. Zero prepare/sign/send/broadcast is required on failure.
+
+## T029: Execute Confirmed Fixture Graph Serially
+
+Only if all required gates are READY:
+
+- select the first valid FT fallback and bind it for the entire workflow;
+- buy and reconcile exact FT SEED, create FT on AELF, verify tDVV sync, issue exact 1,000 units;
+- create/read back DAO, create harmless proposal, cast exact 1-token APPROVED vote;
+- select/buy/reconcile independent NFT SEED, create/sync collection, create one item;
+- list at exact `0.001 ELF`, let the distinct buyer buy once, then return quantity one to seller;
+- use exact new allowances only when needed;
+- after each intent, confirm unique effect and fresh state before the next prepare.
+
+On any drift, stop before the next prepare, reconcile all open dispatches, publish the truthful partial state, and restore writes disabled.
+
+## T030: Rebuild Exact-14 And Publish Evidence
+
+- Feed only confirmed fixture identities/effects into a fresh reviewed exact-14 plan.
+- Do not replay prior confirmed writes or CORE-01.
+- Publish 14 unique canonical rows with truthful terminal states.
+- For every confirmed transaction publish public wallet role/address, bounded amount/quantity, txId, AElfScan URL, and exactly one effect.
+- Generate JSON and Markdown from one normalized representation and prove parity.
+- Keep Mobile count zero and forbidden material count zero.
+
+## T031: Verify Safe Shutdown And Actual Terminal State
+
+- Confirm global write mode disabled and every domain flag false.
+- Confirm no unresolved non-quarantined dispatch; pending/unknown remains stopped until reconciled.
+- Record actual per-chain exposure and remaining budget.
+- Run public-node/AElfScan accessibility checks, evidence schema/parity, duplicate-effect, Mobile-zero, and secret scans.
+- Commit evidence/report changes according to Kitty rules. Do not push or cross-land the mission.
+
+## Definition Of Done
+
+- Full fixture chain has confirmed public effects and final public state exactly matching the spec.
+- AELF/tDVV actual exposure stays within approved hard caps.
+- Canonical evidence has exactly 14 rows and no fabricated PASS.
+- Signing, broadcast, and confirmed effect counts are at most one per immutable intent.
+- Public evidence contains no forbidden material.
+- All writes are disabled at completion.
+- At least one implementation/evidence commit exists for WP06 and independent review approves the actual outcome.
+
+## Truthful Stop Conditions
+
+A typed blocker, insufficient balance, cap excess, descriptor/provider drift, authority mismatch, unavailable symbol, stale listing, missing signer, or ambiguous transaction is a safe operational result but does not satisfy full fixture success. Preserve confirmed facts, do not invent replacement effects, and leave the WP unapproved until the mission acceptance boundary is genuinely met or the operator changes scope.
+
+## Reviewer Guidance
+
+Verify every public tx/effect against public-node truth and AElfScan, cap arithmetic from fresh facts, distinct seller/buyer roles, exact allowances, zero Mobile deliveries, no replay, 14-row parity, and final disabled posture. Reject any code workaround added directly in WP06, any PASS based only on provider/readiness output, or any attempt to exceed scope without operator confirmation.

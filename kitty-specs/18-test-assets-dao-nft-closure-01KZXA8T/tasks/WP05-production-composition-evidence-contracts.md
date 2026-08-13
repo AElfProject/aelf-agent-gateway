@@ -1,0 +1,165 @@
+---
+work_package_id: WP05
+title: Production composition and evidence contracts
+dependencies:
+- WP02
+- WP03
+- WP04
+requirement_refs:
+- C-002
+- C-003
+- C-004
+- C-008
+- C-009
+- C-010
+- FR-001
+- FR-014
+- FR-015
+- FR-016
+- FR-017
+- FR-018
+- NFR-004
+- NFR-005
+- NFR-006
+- NFR-007
+- NFR-008
+tracker_refs: []
+planning_base_branch: codex/18-test-assets-dao-nft-closure
+merge_target_branch: codex/18-test-assets-dao-nft-closure
+branch_strategy: Planning artifacts for this mission were generated on codex/18-test-assets-dao-nft-closure. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into codex/18-test-assets-dao-nft-closure unless the human explicitly redirects the landing branch.
+subtasks:
+- T022
+- T023
+- T024
+- T025
+- T026
+- T027
+assignee: ''
+agent: codex
+history:
+- timestamp: '2026-08-13T00:00:00Z'
+  agent: codex
+  action: Prompt generated via Spec Kitty tasks workflow
+agent_profile: node-norris
+authoritative_surface: src/app.ts
+create_intent:
+- src/config/fixture-closure.ts
+- scripts/fixture-plan-builder.ts
+- scripts/publish-fixture-evidence.ts
+- contracts/fixture-evidence.schema.json
+- docs/fixture-closure-operator-guide.md
+- tests/integration/fixture-runtime-composition.test.ts
+- tests/contract/fixture-evidence-contract.test.ts
+- tests/contract/fixture-docs-sync.test.ts
+- tests/ops/fixture-candidate-preflight.test.ts
+- tests/security/fixture-evidence-boundary.test.ts
+execution_mode: code_change
+owned_files:
+- src/app.ts
+- src/config/fixture-closure.ts
+- scripts/fixture-plan-builder.ts
+- scripts/publish-fixture-evidence.ts
+- scripts/domain-provider-doctor.ts
+- scripts/generate-api-docs.ts
+- contracts/fixture-evidence.schema.json
+- package.json
+- README.md
+- docs/nyxid-aelf-gateway-operator-guide.md
+- docs/workflow-approval-catalog.md
+- docs/fixture-closure-operator-guide.md
+- tests/integration/fixture-runtime-composition.test.ts
+- tests/contract/fixture-evidence-contract.test.ts
+- tests/contract/fixture-docs-sync.test.ts
+- tests/ops/fixture-candidate-preflight.test.ts
+- tests/security/fixture-evidence-boundary.test.ts
+role: implementer
+tags:
+- composition
+- evidence
+---
+
+# WP05: Production Composition And Evidence Contracts
+
+## ⚡ Do This First: Load Agent Profile
+
+Use `/ad-hoc-profile-load` to load `node-norris` as the implementer. Confirm WP02, WP03, and WP04 are approved, then read their implementation/review records before integrating.
+
+## Objective
+
+Compose the reviewed DAO, NFT, and fixture capabilities into an isolated production-like candidate; add preflight/config tooling, schema-bound evidence publishing, synchronized docs, and a generated bridge into the unchanged canonical exact-14 runner.
+
+## Integration Boundary
+
+- The normal/current Gateway process is not reconfigured in place.
+- Candidate configuration starts and ends with global writes disabled and every domain flag false.
+- LOCAL is the only approval provider for live fixture execution; Mobile delivery is absent.
+- CLI default is read-only/preflight-only. Live execution requires WP06's explicit run inputs and fresh gates.
+- Exact-14 retains exactly 14 canonical rows and prior confirmed/non-repeatable facts.
+- WP05 must not broadcast.
+
+## T022: Compose Services In The Production App
+
+- Wire typed DAO create, NFT SEED, fixture readiness/runner dependencies through existing configuration and dependency-injection patterns.
+- Validate missing/disabled providers as typed degraded states, not startup crashes for unrelated read routes.
+- Keep external provider endpoints/contracts/flags in config, with no service-name branching or secrets in source.
+- Preserve Trace ID/error handling and existing routes.
+- Prove default-disabled behavior at the black-box app boundary.
+
+## T023: Add Candidate CLI, Plan Builder, And Config Doctor
+
+- Build reviewed fixture plans from explicit public/non-secret inputs; private runtime material remains outside tracked artifacts.
+- Validate seller/buyer role separation, closed symbols, amounts, chains, caps, contract/descriptor inputs, expiries, and LOCAL/no-Mobile posture.
+- Default command performs read-only preflight and prints a sanitized typed report.
+- Require explicit run-bound acknowledgement for execution, but leave actual broadcast to WP06.
+- Extend the provider doctor to check required readers/codecs without signing or sending.
+
+## T024: Add Evidence Schema And Atomic Publisher
+
+- Define a strict JSON schema with positive allowlisted public fields.
+- Validate public wallet addresses, txId, AElfScan URL, chain, symbol/ID, amount/quantity, effect, and terminal status.
+- Publish JSON and Markdown atomically from the same normalized object.
+- Enforce parity, unique effect/tx identity, and no overwrite of incompatible historical evidence.
+- Scan output for keys, credentials, signed bytes, raw provider content, internal IDs, private paths, and stack traces.
+
+## T025: Synchronize OpenAPI, Catalogs, Security, And Docs
+
+- Regenerate API docs using the repository generator where applicable.
+- Document DAO create and NFT SEED routes, approval projection, failure states, config flags, candidate isolation, caps, and safe shutdown.
+- Explain that public test wallet addresses/txIds are allowed while signer/credential material is forbidden.
+- Keep README, operator guide, approval catalog, generated OpenAPI, and runtime behavior consistent.
+
+## T026: Bridge Confirmed Fixtures Into Fresh Exact-14
+
+- Generate a new reviewed exact-14 plan from confirmed fixture public identities/effects; do not mutate the catalog.
+- Preserve CORE-01 non-repeatable history and all existing confirmed facts.
+- Refuse missing/mismatched predecessor evidence.
+- Require exactly 14 unique case rows and Mobile count zero.
+- Do not label a case PASS from readiness/provider output alone.
+
+## T027: Run Automated And Deletion-Sensitive Gates
+
+Run focused tests, complete repository tests, typecheck, build, OpenAPI/docs sync, dependency audit, secret scan, evidence parity, and deletion-sensitive architecture/security gates. Candidate preflight tests must prove prepare/sign/send/broadcast counters remain zero.
+
+## Test Strategy
+
+Use the production composition with fake/inert providers and isolated temporary state. Black-box CLI tests verify read-only default and sanitized output. Schema tests generate both valid and adversarial evidence. No real wallet or chain writes are allowed.
+
+## Definition Of Done
+
+- T022-T027 are implemented and reviewed.
+- Candidate starts successfully with writes disabled and LOCAL/no-Mobile live configuration available only when explicitly selected.
+- Full automated/release gates pass with zero new failures.
+- Exact-14 remains a closed 14-row catalog.
+- No tracked/private secret material is introduced and no broadcast occurs.
+- At least one implementation commit exists for WP05.
+
+## Risks And Controls
+
+- Composition can accidentally affect the running service: use isolated ports, storage, processes, and config.
+- Docs can drift from routes: generate and contract-test schemas/catalogs.
+- Public evidence can overexpose internals: validate a strict positive schema and scan serialized artifacts.
+- A test can accidentally call production: inject inert clients and assert zero dispatch counters.
+
+## Reviewer Guidance
+
+Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for this fixture, direct official write skills, extra exact-14 rows, PASS without confirmed effect, non-atomic evidence publication, schema/docs drift, or any network broadcast in WP05.
