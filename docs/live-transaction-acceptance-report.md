@@ -1,5 +1,38 @@
 # Live Transaction Acceptance Report / Live 交易验收报告
 
+## Mission 17 Current Follow-up / Mission 17 当前跟进
+
+**English**
+
+On 2026-08-13, a fresh exact-14 no-Mobile read-only preflight was run at revision
+`bac7e49a113aec0f95d3e7ed771bfeadcf8ae779` using the verified `local-operator`
+test-wallet profile for the `2i5Sb...` address in the isolated candidate runtime.
+The run produced `PASS=1` (`TOKEN-01`, `NYXQA` quote `AVAILABLE` at `2 ELF`,
+effect count `0`), `NOT_RUN=1` (`CORE-01`, retained because its prior confirmed
+effect is non-repeatable), and `BLOCKED_EXTERNAL=12`. No ordinary tDVV write case
+was `READY`, so no LOCAL approval or write window was opened.
+
+The runtime opened write-disabled with no enabled domains and Token budget
+`UNAPPROVED`. Prepare, approval, signing, send, broadcast, Mobile request, and new
+chain effects were all zero. The fresh run is private operational evidence; the
+public projections in `docs/live-transaction-evidence.json` and
+`docs/live-transaction-evidence.md` contain only the allowlisted exact-14 result.
+
+**中文**
+
+2026-08-13 在 revision
+`bac7e49a113aec0f95d3e7ed771bfeadcf8ae779` 上，使用已核对的 `local-operator`
+测试钱包 profile（`2i5Sb...` 地址）在隔离 candidate runtime 中完成 fresh exact-14
+no-Mobile 只读预检。结果为 `PASS=1`（`TOKEN-01`，`NYXQA` 报价 `AVAILABLE`、`2 ELF`、
+effect count `0`）、`NOT_RUN=1`（`CORE-01`，因既有 confirmed effect 不可重放而保留）以及
+`BLOCKED_EXTERNAL=12`。没有普通 tDVV write case 达到 `READY`，因此没有打开 LOCAL approval
+或 write window。
+
+运行时以 write-disabled、无启用 domain、Token budget `UNAPPROVED` 开始。Prepare、approval、
+signing、send、broadcast、Mobile request 和新的链上 effect 均为零。本轮 fresh run 保持为
+私有运行证据；`docs/live-transaction-evidence.json` 与
+`docs/live-transaction-evidence.md` 只包含 allowlisted exact-14 结果。
+
 ## 1. Decision / 结论
 
 **English**

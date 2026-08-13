@@ -1,17 +1,17 @@
 {
-  "revision": "0a6181a",
-  "generatedAt": "2026-08-12T10:27:27.405Z",
+  "revision": "bac7e49a113aec0f95d3e7ed771bfeadcf8ae779",
+  "generatedAt": "2026-08-13T03:35:14.694Z",
   "cases": [
     {
       "caseId": "CORE-01",
-      "executedAt": "2026-08-12T10:27:07.735Z",
+      "executedAt": "2026-08-13T03:34:55.569Z",
       "chainId": "tDVV",
       "status": "NOT_RUN",
       "observation": "Not run. / 未执行。 Budget class: NORMAL. / 预算类别：NORMAL。"
     },
     {
       "caseId": "CORE-02",
-      "executedAt": "2026-08-12T10:27:08.834Z",
+      "executedAt": "2026-08-13T03:34:57.368Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
@@ -19,7 +19,7 @@
     },
     {
       "caseId": "AWAKEN-01",
-      "executedAt": "2026-08-12T10:27:12.560Z",
+      "executedAt": "2026-08-13T03:35:00.216Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
@@ -27,7 +27,7 @@
     },
     {
       "caseId": "DAO-01",
-      "executedAt": "2026-08-12T10:27:13.768Z",
+      "executedAt": "2026-08-13T03:35:01.310Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
@@ -35,7 +35,7 @@
     },
     {
       "caseId": "DAO-02",
-      "executedAt": "2026-08-12T10:27:16.728Z",
+      "executedAt": "2026-08-13T03:35:03.746Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
@@ -43,7 +43,7 @@
     },
     {
       "caseId": "NFT-01",
-      "executedAt": "2026-08-12T10:27:17.742Z",
+      "executedAt": "2026-08-13T03:35:04.849Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
@@ -51,7 +51,7 @@
     },
     {
       "caseId": "NFT-02",
-      "executedAt": "2026-08-12T10:27:19.159Z",
+      "executedAt": "2026-08-13T03:35:05.873Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
@@ -59,7 +59,7 @@
     },
     {
       "caseId": "NFT-03",
-      "executedAt": "2026-08-12T10:27:20.332Z",
+      "executedAt": "2026-08-13T03:35:06.931Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
@@ -67,7 +67,7 @@
     },
     {
       "caseId": "NFT-04",
-      "executedAt": "2026-08-12T10:27:22.462Z",
+      "executedAt": "2026-08-13T03:35:09.660Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
@@ -75,7 +75,7 @@
     },
     {
       "caseId": "NFT-05",
-      "executedAt": "2026-08-12T10:27:24.264Z",
+      "executedAt": "2026-08-13T03:35:10.755Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: NORMAL. / 预算类别：NORMAL。",
@@ -83,7 +83,7 @@
     },
     {
       "caseId": "TOKEN-01",
-      "executedAt": "2026-08-12T10:27:24.972Z",
+      "executedAt": "2026-08-13T03:35:11.867Z",
       "chainId": "AELF",
       "status": "PASS",
       "effectCount": 0,
@@ -98,7 +98,7 @@
     },
     {
       "caseId": "TOKEN-02",
-      "executedAt": "2026-08-12T10:27:25.275Z",
+      "executedAt": "2026-08-13T03:35:12.833Z",
       "chainId": "AELF",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。",
@@ -106,7 +106,7 @@
     },
     {
       "caseId": "TOKEN-03",
-      "executedAt": "2026-08-12T10:27:25.583Z",
+      "executedAt": "2026-08-13T03:35:13.226Z",
       "chainId": "AELF",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。",
@@ -114,7 +114,7 @@
     },
     {
       "caseId": "TOKEN-04",
-      "executedAt": "2026-08-12T10:27:27.395Z",
+      "executedAt": "2026-08-13T03:35:14.684Z",
       "chainId": "tDVV",
       "status": "BLOCKED_EXTERNAL",
       "observation": "Blocked by an external prerequisite. / 受外部前置条件阻塞。 Budget class: TOKEN. / 预算类别：TOKEN。",
