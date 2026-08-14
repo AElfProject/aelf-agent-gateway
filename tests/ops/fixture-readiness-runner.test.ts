@@ -1,0 +1,765 @@
+import { describe, expect, it, vi } from "vitest";
+import type { FixtureGatewayBoundary } from "../../src/adapters/fixture-gateway-client.js";
+import {
+  FIXTURE_AELF_CAP_RAW,
+  FIXTURE_STEP_CATALOG,
+  FIXTURE_TDVV_CAP_RAW,
+  parseReviewedFixturePlan,
+  type FixtureDomain,
+  type FixturePlanStep,
+  type PrivateFixtureLedger
+} from "../../src/domain/fixture-closure.js";
+import {
+  FixtureReadinessService,
+  type FixtureReadinessBoundary,
+  type FixtureReadinessFacts
+} from "../../src/services/fixture-readiness-service.js";
+import {
+  FixtureRunnerService,
+  type FixtureLedgerRepository
+} from "../../src/services/fixture-runner-service.js";
+
+describe("fixture runner restart boundary", () => {
+  it.each(["PENDING", "UNKNOWN"] as const)(
+    "reconciles a %s immutable intent on restart without replacement prepare or send",
+    async (uncertainStatus) => {
+      const plan = parseReviewedFixturePlan(reviewedPlanSource());
+      let activeDomain: FixtureDomain | null = null;
+      let intentState: "NOT_FOUND" | "PENDING" | "UNKNOWN" = "NOT_FOUND";
+      const prepare = vi.fn(async () => ({
+        prepareId: "prepare-ft-seed-payment",
+        previewDigest: "f".repeat(64),
+        requestDigest: plan.steps[0]!.requestDigest,
+        workflowId: plan.steps[0]!.workflowId,
+        idempotencyKey: plan.steps[0]!.idempotencyKey
+      }));
+      const send = vi.fn(async ({ prepareId }: { readonly prepareId: string }) => {
+        intentState = uncertainStatus;
+        return { prepareId, status: uncertainStatus };
+      });
+      const reconcile = vi.fn(async () => ({
+        status: uncertainStatus,
+        signedCount: 1,
+        broadcastCount: 1,
+        effectCount: 0
+      }));
+      const gateway = {
+        readPosture: vi.fn(async () => ({
+          writeMode: activeDomain === null ? "disabled" as const : "enabled" as const,
+          enabledDomains: activeDomain === null ? [] : [activeDomain],
+          approvalProvider: activeDomain === null ? "NYXID" as const : "LOCAL" as const,
+          mobileDeliveryCount: 0
+        })),
+        setActiveDomain: vi.fn(async (domain: FixtureDomain | null) => {
+          activeDomain = domain;
+        }),
+        findIntent: vi.fn(async () => intentState === "NOT_FOUND"
+          ? { status: "NOT_FOUND" as const }
+          : {
+              status: intentState,
+              operation: plan.steps[0]!.operation,
+              prepareId: "prepare-ft-seed-payment",
+              previewDigest: "f".repeat(64),
+              approvalDigest: "e".repeat(64),
+              requestDigest: plan.steps[0]!.requestDigest,
+              workflowId: plan.steps[0]!.workflowId,
+              idempotencyKey: plan.steps[0]!.idempotencyKey,
+              signedCount: 1,
+              broadcastCount: 1,
+              effectCount: 0
+            }),
+        prepare,
+        approveLocal: vi.fn(async () => ({
+          status: "APPROVED" as const,
+          provider: "LOCAL" as const,
+          durable: true,
+          decisionOwner: plan.wallets.seller.ownerNyxUserId,
+          mobileDeliveryCount: 0,
+          approvalDigest: "e".repeat(64)
+        })),
+        send,
+        reconcile
+      };
+      const readiness = {
+        evaluate: vi.fn(async () => ({
+          status: "READY" as const,
+          checkedAt: "2026-08-14T00:00:00.000Z",
+          expiresAt: "2030-01-01T00:00:00.000Z",
+          walletRole: "seller" as const,
+          walletAddress: plan.wallets.seller.address,
+          ownerNyxUserId: plan.wallets.seller.ownerNyxUserId,
+          chainId: "AELF" as const,
+          domain: "TOKEN" as const,
+          valueRaw: "0",
+          newAllowanceRaw: "0",
+          feeReserveRaw: "1",
+          contractSetHash: plan.contractSetHashes.AELF,
+          descriptorHash: plan.descriptorHashes.TOKEN,
+          predecessorBindings: [],
+          observedStateDigest: "d".repeat(64)
+        }))
+      };
+      const repository = memoryRepository();
+      const runner = new FixtureRunnerService({
+        gateway,
+        readiness,
+        repository,
+        clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+      });
+
+      await expect(runner.run({ plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: `${uncertainStatus}_RECONCILIATION`
+      });
+      await expect(runner.run({ plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: `${uncertainStatus}_RECONCILIATION`
+      });
+
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(
+        { prepareId: "prepare-ft-seed-payment" },
+        { signal: expect.any(AbortSignal) }
+      );
+      expect(reconcile).toHaveBeenCalledTimes(2);
+      expect(activeDomain).toBeNull();
+    }
+  );
+
+  it("stops above the chain cap before prepare and leaves no reservation", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const prepare = vi.fn<FixtureGatewayBoundary["prepare"]>(async () => {
+      throw new Error("must not prepare");
+    });
+    const repository = memoryRepository();
+    const runner = new FixtureRunnerService({
+      gateway: disabledGateway({ prepare }),
+      readiness: {
+        evaluate: vi.fn(async ({ step, checkedAt }: {
+          readonly step: FixturePlanStep;
+          readonly checkedAt: string;
+        }) => ({
+          status: "READY" as const,
+          checkedAt,
+          expiresAt: step.expiresAt,
+          walletRole: step.walletRole,
+          walletAddress: plan.wallets[step.walletRole].address,
+          ownerNyxUserId: plan.wallets[step.walletRole].ownerNyxUserId,
+          chainId: step.chainId,
+          domain: step.domain,
+          valueRaw: (BigInt(FIXTURE_AELF_CAP_RAW) + 1n).toString(),
+          newAllowanceRaw: "0",
+          feeReserveRaw: "0",
+          contractSetHash: plan.contractSetHashes[step.chainId],
+          descriptorHash: plan.descriptorHashes[step.domain],
+          predecessorBindings: [],
+          observedStateDigest: "d".repeat(64)
+        }))
+      },
+      repository,
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "CAP_EXCEEDED"
+    });
+    expect(prepare).not.toHaveBeenCalled();
+    expect((await repository.load())?.exposures.AELF.reservations).toEqual([]);
+  });
+
+  it("rejects when the final disabled-posture ledger snapshot cannot be persisted", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    let ledger: PrivateFixtureLedger | undefined;
+    const repository: FixtureLedgerRepository = {
+      load: async () => ledger,
+      create: async (value) => {
+        ledger = structuredClone(value);
+      },
+      save: async (value) => {
+        if (value.postureChecks.exitDisabled) throw new Error("terminal ledger persistence failed");
+        ledger = structuredClone(value);
+      }
+    };
+    const gateway = {
+      readPosture: vi.fn(async () => ({
+        writeMode: "disabled" as const,
+        enabledDomains: [],
+        approvalProvider: "NYXID" as const,
+        mobileDeliveryCount: 0
+      })),
+      setActiveDomain: vi.fn(async () => undefined),
+      findIntent: vi.fn(async () => ({ status: "NOT_FOUND" as const })),
+      prepare: vi.fn(async () => { throw new Error("not used"); }),
+      approveLocal: vi.fn(async () => { throw new Error("not used"); }),
+      send: vi.fn(async () => { throw new Error("not used"); }),
+      reconcile: vi.fn(async () => ({
+        status: "PENDING" as const,
+        signedCount: 0,
+        broadcastCount: 0,
+        effectCount: 0
+      }))
+    };
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness: { evaluate: vi.fn(async () => ({ status: "BLOCKED" as const, blockerCode: "ENDPOINT" as const })) },
+      repository,
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: false })).rejects.toThrow("terminal ledger persistence failed");
+    expect(gateway.prepare).not.toHaveBeenCalled();
+    expect(gateway.send).not.toHaveBeenCalled();
+  });
+
+  it("stops an expired reviewed step even when runtime facts advertise a later expiry", async () => {
+    const source = reviewedPlanSource();
+    const plan = parseReviewedFixturePlan({
+      ...source,
+      steps: source.steps.map((step, index) => index === 0
+        ? { ...step, expiresAt: "2026-08-14T00:00:00.000Z" }
+        : step)
+    });
+    const prepare = vi.fn<FixtureGatewayBoundary["prepare"]>(async () => {
+      throw new Error("expired plan must not prepare");
+    });
+    const repository = memoryRepository();
+    const runner = new FixtureRunnerService({
+      gateway: disabledGateway({ prepare }),
+      readiness: {
+        evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt, {
+          expiresAt: "2030-01-01T00:00:00.000Z"
+        }))
+      },
+      repository,
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "FRESHNESS_EXPIRED"
+    });
+    expect(prepare).not.toHaveBeenCalled();
+    expect((await repository.load())?.exposures.AELF.reservations).toEqual([]);
+  });
+
+  it("rejects an expiry extension between the two immediate readiness reads", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const prepare = vi.fn<FixtureGatewayBoundary["prepare"]>(async () => {
+      throw new Error("drifting expiry must not prepare");
+    });
+    const gateway = operationalGateway(plan, { prepare });
+    const repository = memoryRepository();
+    let readCount = 0;
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness: {
+        evaluate: vi.fn(async ({ step, checkedAt }) => {
+          readCount += 1;
+          return readyResult(plan, step, checkedAt, {
+            expiresAt: readCount === 1
+              ? "2029-12-31T23:58:00.000Z"
+              : "2029-12-31T23:59:00.000Z"
+          });
+        })
+      },
+      repository,
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "PREDECESSOR_OR_READINESS_DRIFT"
+    });
+    expect(readCount).toBe(2);
+    expect(prepare).not.toHaveBeenCalled();
+    expect(gateway.setActiveDomain).toHaveBeenCalledWith(null, { signal: expect.any(AbortSignal) });
+    expect((await repository.load())?.exposures.AELF.reservations).toEqual([]);
+  });
+});
+
+describe("fixture read-only preflight", () => {
+  it.each([
+    ["quote", "QUOTE_DRIFT"],
+    ["identity", "IDENTITY_DRIFT"],
+    ["descriptor", "DESCRIPTOR_DRIFT"]
+  ] as const)("returns the typed %s blocker with zero write calls", async (_label, blockerCode) => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const gateway = operationalGateway(plan);
+    const repository = memoryRepository();
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness: { evaluate: vi.fn(async () => ({ status: "BLOCKED" as const, blockerCode })) },
+      repository,
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: false })).resolves.toMatchObject({
+      mode: "STOPPED",
+      exitCode: 1,
+      stopCode: blockerCode
+    });
+    assertZeroPreflightWrites(gateway);
+  });
+
+  it("checks projected exposure and stops above cap without any write", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const gateway = operationalGateway(plan);
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness: {
+        evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt, {
+          valueRaw: step.stepId === plan.steps[0]!.stepId
+            ? (BigInt(FIXTURE_AELF_CAP_RAW) + 1n).toString()
+            : "0",
+          feeReserveRaw: "0"
+        }))
+      },
+      repository: memoryRepository(),
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: false })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "CAP_EXCEEDED"
+    });
+    assertZeroPreflightWrites(gateway);
+  });
+
+  it("reports a pending immutable workflow before any write", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const first = plan.steps[0]!;
+    const gateway = operationalGateway(plan, {
+      findIntent: vi.fn(async ({ workflowId }) => workflowId === first.workflowId
+        ? {
+            status: "PENDING" as const,
+            operation: first.operation,
+            prepareId: "prepare-preflight-pending",
+            previewDigest: "f".repeat(64),
+            approvalDigest: "e".repeat(64),
+            requestDigest: first.requestDigest,
+            workflowId: first.workflowId,
+            idempotencyKey: first.idempotencyKey,
+            signedCount: 1,
+            broadcastCount: 1,
+            effectCount: 0
+          }
+        : { status: "NOT_FOUND" as const })
+    });
+    const readiness: FixtureReadinessBoundary = {
+      evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt))
+    };
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness,
+      repository: memoryRepository(),
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: false })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "TRANSACTION_UNCERTAIN"
+    });
+    expect(readiness.evaluate).not.toHaveBeenCalled();
+    assertZeroPreflightWrites(gateway);
+  });
+
+  it("returns READY only after every closed step and both cap ledgers are projected", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const gateway = operationalGateway(plan);
+    const evaluatedChains: FixturePlanStep["chainId"][] = [];
+    const readiness: FixtureReadinessBoundary = {
+      evaluate: vi.fn(async ({ step, checkedAt }) => {
+        evaluatedChains.push(step.chainId);
+        return readyResult(plan, step, checkedAt, {
+          valueRaw: step.chainId === "AELF" ? "1000" : "100",
+          feeReserveRaw: "0"
+        });
+      })
+    };
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness,
+      repository: memoryRepository(),
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: false })).resolves.toMatchObject({
+      mode: "PREFLIGHT",
+      exitCode: 0
+    });
+    expect(readiness.evaluate).toHaveBeenCalledTimes(FIXTURE_STEP_CATALOG.length);
+    expect(gateway.findIntent).toHaveBeenCalledTimes(FIXTURE_STEP_CATALOG.length);
+    expect(new Set(evaluatedChains)).toEqual(new Set(["AELF", "tDVV"]));
+    assertZeroPreflightWrites(gateway);
+  });
+});
+
+describe("fixture Gateway timeout boundary", () => {
+  it.each([
+    ["posture", "GATEWAY_POSTURE_TIMEOUT", "PLANNED"],
+    ["prepare", "GATEWAY_PREPARE_TIMEOUT", "READINESS"],
+    ["send", "GATEWAY_SEND_TIMEOUT", "APPROVED"],
+    ["reconcile", "GATEWAY_RECONCILE_TIMEOUT", "SENT"]
+  ] as const)("bounds %s and preserves the durable hold state", async (boundary, stopCode, expectedState) => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const base = operationalGateway(plan);
+    let postureReads = 0;
+    let sent = false;
+    const gateway = operationalGateway(plan, boundary === "posture"
+      ? {
+          readPosture: vi.fn(async () => {
+            postureReads += 1;
+            if (postureReads === 1) await delay(30);
+            return await base.readPosture();
+          })
+        }
+      : boundary === "prepare"
+        ? { prepare: vi.fn(async (input) => { await delay(30); return await base.prepare(input); }) }
+        : boundary === "send"
+          ? { send: vi.fn(async (input) => { await delay(30); return await base.send(input); }) }
+          : {
+              findIntent: vi.fn(async () => {
+                if (!sent) return { status: "NOT_FOUND" as const };
+                const first = plan.steps[0]!;
+                return {
+                  status: "SENT" as const,
+                  operation: first.operation,
+                  prepareId: "prepare-ft-seed-payment",
+                  previewDigest: "f".repeat(64),
+                  requestDigest: first.requestDigest,
+                  workflowId: first.workflowId,
+                  idempotencyKey: first.idempotencyKey,
+                  signedCount: 1,
+                  broadcastCount: 1,
+                  effectCount: 0
+                };
+              }),
+              send: vi.fn(async (input) => {
+                sent = true;
+                return await base.send(input);
+              }),
+              reconcile: vi.fn(async (input) => { await delay(30); return await base.reconcile(input); })
+            });
+    const repository = memoryRepository();
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness: { evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt)) },
+      repository,
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") },
+      timeoutMs: 5
+    });
+
+    await expect(runner.run({ plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode
+    });
+    expect((await repository.load())?.steps[0]?.state).toBe(expectedState);
+    expect(gateway.send).toHaveBeenCalledTimes(boundary === "send" || boundary === "reconcile" ? 1 : 0);
+  });
+
+  it("bounds shutdown so a non-responsive disable call cannot hang exit", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const base = operationalGateway(plan);
+    const gateway = operationalGateway(plan, {
+      setActiveDomain: vi.fn(async (domain) => {
+        if (domain === null) await delay(30);
+        await base.setActiveDomain(domain);
+      })
+    });
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness: { evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt)) },
+      repository: memoryRepository(),
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") },
+      timeoutMs: 5
+    });
+
+    await expect(runner.run({ plan, execute: false })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "WRITE_SHUTDOWN_TIMEOUT"
+    });
+    assertZeroPreflightWrites(gateway);
+  });
+});
+
+describe("fixture readiness boundary", () => {
+  it("returns one typed role blocker", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const step = plan.steps[0]!;
+    const service = new FixtureReadinessService({
+      read: vi.fn(async () => ({ ...readyFacts(plan, step), walletRole: "buyer" as const }))
+    });
+
+    await expect(service.evaluate({
+      plan,
+      step,
+      checkedAt: "2026-08-14T00:00:00.000Z"
+    })).resolves.toEqual({ status: "BLOCKED", blockerCode: "ROLE_MISMATCH" });
+  });
+
+  it("rejects a missing predecessor binding", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const step = plan.steps[1]!;
+    const service = new FixtureReadinessService({
+      read: vi.fn(async () => ({ ...readyFacts(plan, step), predecessorBindings: [] }))
+    });
+
+    await expect(service.evaluate({
+      plan,
+      step,
+      checkedAt: "2026-08-14T00:00:00.000Z"
+    })).resolves.toEqual({ status: "BLOCKED", blockerCode: "PREDECESSOR_DRIFT" });
+  });
+
+  it("bounds an unavailable reader with an endpoint blocker", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const step = plan.steps[0]!;
+    const service = new FixtureReadinessService({
+      read: vi.fn(async () => await new Promise<FixtureReadinessFacts>(() => undefined))
+    }, { timeoutMs: 1 });
+
+    await expect(service.evaluate({
+      plan,
+      step,
+      checkedAt: "2026-08-14T00:00:00.000Z"
+    })).resolves.toEqual({ status: "BLOCKED", blockerCode: "ENDPOINT" });
+  });
+
+  it("binds runtime freshness to the reviewed step expiry", async () => {
+    const source = reviewedPlanSource();
+    const plan = parseReviewedFixturePlan({
+      ...source,
+      steps: source.steps.map((step, index) => index === 0
+        ? { ...step, expiresAt: "2026-08-14T00:00:00.000Z" }
+        : step)
+    });
+    const step = plan.steps[0]!;
+    const service = new FixtureReadinessService({
+      read: vi.fn(async () => ({
+        ...readyFacts(plan, step),
+        expiresAt: "2030-01-01T00:00:00.000Z"
+      }))
+    });
+
+    await expect(service.evaluate({
+      plan,
+      step,
+      checkedAt: "2026-08-14T00:00:00.000Z"
+    })).resolves.toEqual({ status: "BLOCKED", blockerCode: "FRESHNESS_EXPIRED" });
+  });
+});
+
+function disabledGateway(overrides: {
+  readonly prepare: FixtureGatewayBoundary["prepare"];
+}): FixtureGatewayBoundary {
+  return {
+    readPosture: vi.fn(async () => ({
+      writeMode: "disabled" as const,
+      enabledDomains: [],
+      approvalProvider: "NYXID" as const,
+      mobileDeliveryCount: 0
+    })),
+    setActiveDomain: vi.fn(async () => undefined),
+    findIntent: vi.fn(async () => ({ status: "NOT_FOUND" as const })),
+    prepare: overrides.prepare,
+    approveLocal: vi.fn(async () => { throw new Error("not used"); }),
+    send: vi.fn(async () => { throw new Error("not used"); }),
+    reconcile: vi.fn(async () => ({
+      status: "PENDING" as const,
+      signedCount: 0,
+      broadcastCount: 0,
+      effectCount: 0
+    }))
+  };
+}
+
+function operationalGateway(
+  plan: ReturnType<typeof parseReviewedFixturePlan>,
+  overrides: Partial<FixtureGatewayBoundary> = {}
+): FixtureGatewayBoundary & Record<"readPosture" | "setActiveDomain" | "findIntent" | "prepare" | "approveLocal" | "send" | "reconcile", ReturnType<typeof vi.fn>> {
+  let activeDomain: FixtureDomain | null = null;
+  const base = {
+    readPosture: vi.fn(async () => ({
+      writeMode: activeDomain === null ? "disabled" as const : "enabled" as const,
+      enabledDomains: activeDomain === null ? [] : [activeDomain],
+      approvalProvider: activeDomain === null ? "NYXID" as const : "LOCAL" as const,
+      mobileDeliveryCount: 0
+    })),
+    setActiveDomain: vi.fn(async (domain: FixtureDomain | null) => { activeDomain = domain; }),
+    findIntent: vi.fn(async () => ({ status: "NOT_FOUND" as const })),
+    prepare: vi.fn(async (input) => ({
+      prepareId: `prepare-${input.stepId.toLowerCase()}`,
+      previewDigest: "f".repeat(64),
+      requestDigest: input.requestDigest,
+      workflowId: input.workflowId,
+      idempotencyKey: input.idempotencyKey
+    })),
+    approveLocal: vi.fn(async () => ({
+      status: "APPROVED" as const,
+      provider: "LOCAL" as const,
+      durable: true,
+      decisionOwner: plan.wallets.seller.ownerNyxUserId,
+      mobileDeliveryCount: 0,
+      approvalDigest: "e".repeat(64)
+    })),
+    send: vi.fn(async ({ prepareId }) => ({ prepareId, status: "SENT" as const })),
+    reconcile: vi.fn(async () => ({
+      status: "PENDING" as const,
+      signedCount: 1,
+      broadcastCount: 1,
+      effectCount: 0
+    }))
+  };
+  return Object.assign(base, overrides) as typeof base & FixtureGatewayBoundary;
+}
+
+function assertZeroPreflightWrites(gateway: ReturnType<typeof operationalGateway>): void {
+  expect(gateway.prepare).not.toHaveBeenCalled();
+  expect(gateway.approveLocal).not.toHaveBeenCalled();
+  expect(gateway.send).not.toHaveBeenCalled();
+  expect(gateway.setActiveDomain.mock.calls.filter(([domain]) => domain !== null)).toEqual([]);
+}
+
+function readyResult(
+  plan: ReturnType<typeof parseReviewedFixturePlan>,
+  step: FixturePlanStep,
+  checkedAt: string,
+  overrides: Partial<Extract<Awaited<ReturnType<FixtureReadinessBoundary["evaluate"]>>, { readonly status: "READY" }>> = {}
+) {
+  return {
+    status: "READY" as const,
+    checkedAt,
+    expiresAt: step.expiresAt,
+    walletRole: step.walletRole,
+    walletAddress: plan.wallets[step.walletRole].address,
+    ownerNyxUserId: plan.wallets[step.walletRole].ownerNyxUserId,
+    chainId: step.chainId,
+    domain: step.domain,
+    valueRaw: "0",
+    newAllowanceRaw: "0",
+    feeReserveRaw: "1",
+    contractSetHash: plan.contractSetHashes[step.chainId],
+    descriptorHash: plan.descriptorHashes[step.domain],
+    predecessorBindings: step.predecessorStepIds.map((stepId) => ({
+      stepId,
+      effectDigest: "a".repeat(64),
+      stateDigest: "b".repeat(64)
+    })),
+    observedStateDigest: "c".repeat(64),
+    ...overrides
+  };
+}
+
+async function delay(milliseconds: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, milliseconds));
+}
+
+function readyFacts(
+  plan: ReturnType<typeof parseReviewedFixturePlan>,
+  step: FixturePlanStep
+): FixtureReadinessFacts {
+  const wallet = plan.wallets[step.walletRole];
+  return {
+    stepId: step.stepId,
+    chainId: step.chainId,
+    domain: step.domain,
+    walletRole: step.walletRole,
+    walletAddress: wallet.address,
+    ownerNyxUserId: wallet.ownerNyxUserId,
+    observedAt: "2026-08-14T00:00:00.000Z",
+    expiresAt: step.expiresAt,
+    contractSetHash: plan.contractSetHashes[step.chainId],
+    descriptorHash: plan.descriptorHashes[step.domain],
+    predecessorBindings: step.predecessorStepIds.map((stepId) => ({
+      stepId,
+      effectDigest: "a".repeat(64),
+      stateDigest: "b".repeat(64)
+    })),
+    valueRaw: "0",
+    newAllowanceRaw: "0",
+    feeReserveRaw: "1",
+    endpointReady: true,
+    walletAccessible: true,
+    identityMatches: true,
+    symbolMatches: true,
+    quoteCurrent: true,
+    feeCurrent: true,
+    authorityMatches: true,
+    syncConfirmed: true,
+    allowanceExact: true,
+    listingMatches: true,
+    transactionClear: true,
+    activeWindow: true,
+    balanceSufficient: true,
+    publicNodeConfirmed: true,
+    observedStateDigest: "c".repeat(64)
+  };
+}
+
+function memoryRepository(): FixtureLedgerRepository {
+  let ledger: PrivateFixtureLedger | undefined;
+  return {
+    load: async () => ledger,
+    create: async (value) => {
+      ledger = structuredClone(value);
+    },
+    save: async (value) => {
+      ledger = structuredClone(value);
+    }
+  };
+}
+
+function reviewedPlanSource() {
+  return {
+    schemaVersion: 1,
+    runId: "fixture-run-18",
+    revision: "97eb9a0",
+    approvalProvider: "LOCAL",
+    mobileDeliveryCount: 0,
+    wallets: {
+      seller: {
+        walletId: "fixture-seller-wallet",
+        ownerNyxUserId: "fixture-owner",
+        address: `2${"A".repeat(49)}`
+      },
+      buyer: {
+        walletId: "fixture-buyer-wallet",
+        ownerNyxUserId: "fixture-owner",
+        address: `o${"B".repeat(49)}`
+      }
+    },
+    symbolFallbacks: {
+      ft: ["NYXGOV", "NYXGOVA", "NYXGOVB"],
+      nftCollection: ["NYXART-0", "NYXARTA-0"]
+    },
+    assets: {
+      governanceToken: {
+        name: "Nyx Governance Test Token",
+        decimals: 8,
+        displaySupply: "1000000000",
+        atomicSupply: "100000000000000000",
+        issueDisplayAmount: "1000",
+        issueAtomicAmount: "100000000000"
+      },
+      nft: {
+        collectionSupply: "1",
+        itemQuantity: "1",
+        decimals: 0,
+        priceSymbol: "ELF",
+        priceRaw: "100000"
+      }
+    },
+    caps: { AELF: FIXTURE_AELF_CAP_RAW, tDVV: FIXTURE_TDVV_CAP_RAW },
+    contractSetHashes: { AELF: "a".repeat(64), tDVV: "b".repeat(64) },
+    descriptorHashes: { TOKEN: "c".repeat(64), DAO: "d".repeat(64), NFT: "e".repeat(64) },
+    steps: FIXTURE_STEP_CATALOG.map((descriptor, index) => ({
+      ...descriptor,
+      workflowId: `fixture-workflow-${descriptor.stepId.toLowerCase()}`,
+      idempotencyKey: `fixture-idempotency-${descriptor.stepId.toLowerCase()}`,
+      requestDigest: (index % 16).toString(16).repeat(64),
+      expiresAt: "2030-01-01T00:00:00.000Z"
+    }))
+  } as const;
+}
