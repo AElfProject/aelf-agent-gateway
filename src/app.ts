@@ -11,6 +11,7 @@ import { DomainChainReadAdapter } from "./adapters/domain-chain-read-adapter.js"
 import { FileTokenBudgetAuthorizationAdapter } from "./adapters/token-budget-authorization-adapter.js";
 import { EforestAdapter, type EforestReadSdk } from "./adapters/eforest-adapter.js";
 import { EforestRuntimeSdk } from "./adapters/eforest-runtime-sdk.js";
+import { NftSeedReader } from "./adapters/nft-seed-reader.js";
 import {
   TomorrowDaoAdapter,
   type TomorrowDaoReadSdk
@@ -40,6 +41,7 @@ import type { ProviderWorkerRpc } from "./adapters/provider-worker-contract.js";
 import { loadEoaRuntimeConfig, type EoaRuntimeConfig } from "./config/eoa-runtime.js";
 import {
   loadDomainProviderConfig,
+  loadFixtureOperationFoundationConfig,
   type DomainProviderConfig
 } from "./config/domain-providers.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "./config/env.js";
@@ -328,6 +330,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   }
   const identityService = options.identityService ?? new NyxIdentityService(identityConfig);
   const writeMode = options.writeMode ?? runtimeConfig?.writeMode ?? loadGatewayWriteMode(process.env);
+  const fixtureOperationConfig = runtimeConfig?.fixtureOperations ??
+    loadFixtureOperationFoundationConfig(process.env);
   const approvalProviderConfig = resolveApprovalProviderConfig(options, runtimeConfig, config);
   let repositoryBundle: { bundle: RepositoryBundle; closeWithApp: boolean } | undefined;
   let walletRepository: WalletProfileRepository;
@@ -422,7 +426,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       quoteTtlMs: domainProviderConfig.eforest.quoteTtlMs
     });
   const eforestAdapter =
-    options.eforestAdapter ?? createEforestAdapter(domainProviderConfig, eforestReadSdk);
+    options.eforestAdapter ??
+    createEforestAdapter(domainProviderConfig, eforestReadSdk, fixtureOperationConfig.nftSeedQuoteEnabled);
   const portfolioProvider =
     options.portfolioProvider ??
     (isPortfolioProvider(eoaProvider) ? eoaProvider : createUnavailablePortfolioProvider());
@@ -531,6 +536,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       ...((options.dispatchServiceOptions?.now ?? options.transferNow ?? options.caOperationNow) === undefined
         ? {}
         : { now: options.dispatchServiceOptions?.now ?? options.transferNow ?? options.caOperationNow }),
+      fixtureOperationConfig,
       ...options.dispatchServiceOptions
     }
   );
@@ -561,10 +567,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   const nftReadService = new NftReadService(eforestAdapter);
   const nftWriteService = new NftWriteService({
     config: domainProviderConfig.eforest,
+    fixtureOperationConfig,
     walletRepository,
     txIntentRepository,
     domainIntentService,
     reader: createNftWriteReader(eforestAdapter),
+    seedReader: new NftSeedReader(eforestAdapter, domainChainReadAdapter),
     allowanceReader: domainChainReadAdapter,
     sender: dispatchService
   });
@@ -894,11 +902,13 @@ function createTomorrowDaoAdapter(
 
 function createEforestAdapter(
   config: DomainProviderConfig,
-  sdk: EforestReadSdk
+  sdk: EforestReadSdk,
+  nftSeedQuoteEnabled: boolean
 ): EforestAdapter {
   return new EforestAdapter({
     apiBaseUrl: config.eforest.apiBaseUrl ?? "http://provider-disabled.invalid/",
     sdk,
+    nftSeedQuoteEnabled,
     ...(config.eforest.token === undefined
       ? {}
       : { tokenLifecycle: config.eforest.token }),

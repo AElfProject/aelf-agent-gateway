@@ -143,9 +143,9 @@ describe("OpenAPI contract boundary: operator readiness", () => {
       expect(serializedApprovalSchema).not.toContain(forbidden);
     }
     expect(nyxIdRequiredOperationIds).toContain("getAelfOperatorReadiness");
-    expect(nyxIdRequiredOperationIds).toHaveLength(72);
-    expect(new Set(nyxIdRequiredOperationIds)).toHaveLength(72);
-    expect(catalogResult.generatedOperationIds).toHaveLength(72);
+    expect(nyxIdRequiredOperationIds).toHaveLength(75);
+    expect(new Set(nyxIdRequiredOperationIds)).toHaveLength(75);
+    expect(catalogResult.generatedOperationIds).toHaveLength(75);
     expect(catalogResult).toMatchObject({
       valid: true,
       missingRequiredOperationIds: [],

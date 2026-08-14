@@ -3,6 +3,7 @@ import { chmod, link, lstat, mkdir, open, readFile, readdir, rename, unlink } fr
 import { basename, join } from "node:path";
 import type {
   PreparedDispatchResult,
+  RecoveredDispatchResult,
   WorkerChainId,
   WorkerDispatchOperation
 } from "../src/adapters/provider-worker-contract.js";
@@ -326,11 +327,11 @@ export class EncryptedDispatchJournal {
     });
   }
 
-  async getPublic(dispatchRef: string): Promise<PreparedDispatchResult> {
+  async getPublic(dispatchRef: string): Promise<RecoveredDispatchResult> {
     return await this.withOperation(async () => {
       const record = await this.requireSignedRecord(dispatchRef);
       this.verifySignedRecord(record);
-      return toPublicRecord(record);
+      return toRecoveredPublicRecord(record);
     });
   }
 
@@ -1027,6 +1028,14 @@ function toPublicRecord(record: WorkerDispatchJournalRecord): PreparedDispatchRe
     txId: record.txId,
     signedDigest: record.signedDigest,
     state: record.state
+  };
+}
+
+function toRecoveredPublicRecord(record: WorkerDispatchJournalRecord): RecoveredDispatchResult {
+  return {
+    ...toPublicRecord(record),
+    operation: record.operation,
+    chainId: record.chainId
   };
 }
 

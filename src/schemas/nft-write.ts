@@ -93,6 +93,70 @@ export const nftCollectionPrepareBodySchema = {
     issueChainId: chainIdSchema,
     symbol: collectionSymbolSchema,
     seedSymbol: seedSymbolSchema,
+    purchasePrepareId: identifierSchema,
+    prerequisitePrepareId: identifierSchema
+  },
+  additionalProperties: false
+} as const;
+
+export const nftCollectionSeedQuoteParamsSchema = {
+  type: "object",
+  required: ["symbol"],
+  properties: {
+    symbol: { type: "string", enum: ["NYXART-0", "NYXARTA-0"] }
+  },
+  additionalProperties: false
+} as const;
+
+export const nftCollectionSeedQuoteResponseSchema = {
+  type: "object",
+  required: [
+    "assetType",
+    "providerTokenType",
+    "symbol",
+    "available",
+    "quotedAt",
+    "expiresAt",
+    "contractSetHash",
+    "quoteDigest"
+  ],
+  properties: {
+    assetType: { type: "string", enum: ["NFT_COLLECTION"] },
+    providerTokenType: { type: "string", enum: ["NFT"] },
+    symbol: { type: "string", enum: ["NYXART-0", "NYXARTA-0"] },
+    available: { type: "boolean" },
+    priceSymbol: { type: "string", enum: ["ELF"] },
+    price: positiveDecimalSchema,
+    priceRaw: positiveIntegerStringSchema,
+    quotedAt: { type: "string", format: "date-time" },
+    expiresAt: { type: "string", format: "date-time" },
+    contractSetHash: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    quoteDigest: { type: "string", pattern: "^[a-f0-9]{64}$" }
+  },
+  additionalProperties: false
+} as const;
+
+export const nftSeedPurchasePrepareBodySchema = {
+  type: "object",
+  required: [
+    "walletId",
+    "chainId",
+    "symbol",
+    "assetType",
+    "issueTo",
+    "maxPrice",
+    "quoteDigest",
+    "idempotencyKey"
+  ],
+  properties: {
+    walletId: identifierSchema,
+    chainId: aelfExecutionChainSchema,
+    symbol: { type: "string", enum: ["NYXART-0", "NYXARTA-0"] },
+    assetType: { type: "string", enum: ["NFT_COLLECTION"] },
+    issueTo: { type: "string", minLength: 8, maxLength: 160 },
+    maxPrice: positiveDecimalSchema,
+    quoteDigest: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    idempotencyKey: idempotencyKeySchema,
     prerequisitePrepareId: identifierSchema
   },
   additionalProperties: false
@@ -203,7 +267,9 @@ const nftOperationSchema = {
     "NFT_LIST",
     "NFT_BUY_APPROVE",
     "NFT_BUY",
-    "NFT_TRANSFER"
+    "NFT_TRANSFER",
+    "NFT_SEED_PAYMENT_APPROVE",
+    "TOKEN_SEED_PURCHASE"
   ]
 } as const;
 

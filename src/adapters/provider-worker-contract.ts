@@ -29,6 +29,12 @@ export type WorkerWalletType = "EOA" | "CA";
 export type WorkerChainId = "AELF" | "tDVV";
 export const tokenWorkerDispatchOperationValues = [...tokenOperationKinds] as const;
 export type TokenWorkerDispatchOperation = (typeof tokenWorkerDispatchOperationValues)[number];
+export const fixtureWorkerDispatchOperationValues = [
+  "DAO_CREATE",
+  "NFT_SEED_PAYMENT_APPROVE"
+] as const;
+export type FixtureWorkerDispatchOperation =
+  (typeof fixtureWorkerDispatchOperationValues)[number];
 export const domainWorkerDispatchOperationValues = [
   "AWAKEN_SWAP_APPROVE",
   "AWAKEN_SWAP",
@@ -44,15 +50,24 @@ export const domainWorkerDispatchOperationValues = [
   "NFT_TRANSFER",
   ...tokenWorkerDispatchOperationValues
 ] as const;
+export const allDomainWorkerDispatchOperationValues = [
+  ...domainWorkerDispatchOperationValues,
+  ...fixtureWorkerDispatchOperationValues
+] as const;
 export const workerDispatchOperationValues = [
   "TRANSFER",
   "CONTRACT_WRITE",
   "CA_RECOVER",
   "CA_GUARDIAN_MUTATION",
-  ...domainWorkerDispatchOperationValues
+  ...domainWorkerDispatchOperationValues,
+  ...fixtureWorkerDispatchOperationValues
 ] as const;
+export const allWorkerDispatchOperationValues = workerDispatchOperationValues;
 export type DomainWorkerDispatchOperation = (typeof domainWorkerDispatchOperationValues)[number];
+export type AllDomainWorkerDispatchOperation =
+  (typeof allDomainWorkerDispatchOperationValues)[number];
 export type WorkerDispatchOperation = (typeof workerDispatchOperationValues)[number];
+export type AllWorkerDispatchOperation = (typeof allWorkerDispatchOperationValues)[number];
 
 export interface WorkerRequest<T = unknown> {
   version: typeof providerWorkerProtocolVersion;
@@ -88,17 +103,28 @@ export interface ProviderWorkerRpc {
   request<M extends WorkerMethod>(request: WorkerRequestFor<M>): Promise<WorkerResponseFor<M>>;
 }
 
-export interface PrepareDispatchRequest {
+export interface PrepareDispatchRequest<
+  Operation extends AllWorkerDispatchOperation = WorkerDispatchOperation
+> {
   dispatchRef: string;
   prepareId: string;
   payloadHash: string;
   walletType: WorkerWalletType;
   walletRef: string;
-  operation: WorkerDispatchOperation;
+  operation: Operation;
   chainId: WorkerChainId;
   immutablePayload: Readonly<Record<string, unknown>>;
   caSessionRef?: string;
 }
+
+export type DomainPlanningRequest = PrepareDispatchRequest<AllDomainWorkerDispatchOperation>;
+export type DomainPlanningWorkerRequest = Readonly<{
+  version: typeof providerWorkerProtocolVersion;
+  requestId: string;
+  traceId: string;
+  method: "prepareDispatch";
+  payload: DomainPlanningRequest;
+}>;
 
 export interface PreparedDispatchResult {
   dispatchRef: string;
@@ -107,6 +133,11 @@ export interface PreparedDispatchResult {
   txId: string;
   signedDigest: string;
   state: "SIGNED" | "SUBMITTED";
+}
+
+export interface RecoveredDispatchResult extends PreparedDispatchResult {
+  operation: WorkerDispatchOperation;
+  chainId: WorkerChainId;
 }
 
 export interface SubmitDispatchRequest {
@@ -141,7 +172,7 @@ export interface WorkerContractTypes {
   getCaAuthorization: { payload: WorkerObject; result: CaAuthSessionPublic };
   prepareDispatch: { payload: PrepareDispatchRequest; result: PreparedDispatchResult };
   submitDispatch: { payload: SubmitDispatchRequest; result: SubmittedDispatchResult };
-  getDispatch: { payload: WorkerObject; result: PreparedDispatchResult };
+  getDispatch: { payload: WorkerObject; result: RecoveredDispatchResult };
 }
 
 export type WorkerPayloadFor<M extends WorkerMethod> = WorkerContractTypes[M]["payload"];
@@ -411,7 +442,7 @@ const workerContractRegistry = {
     parsePayload: createObjectParser("getDispatch payload", {
       required: { dispatchRef: parseIdentifierField }
     }),
-    parseResult: parsePreparedDispatchResult
+    parseResult: parseRecoveredDispatchResult
   }
 } satisfies Record<WorkerMethod, WorkerMethodContract>;
 
@@ -420,6 +451,38 @@ function isWorkerMethod(value: unknown): value is WorkerMethod {
 }
 
 export function parseWorkerRequest(value: unknown): WorkerRequestFor<WorkerMethod> {
+  const envelope = parseWorkerRequestEnvelope(value);
+  const payload = workerContractRegistry[envelope.method].parsePayload(envelope.payload);
+
+  return {
+    version: providerWorkerProtocolVersion,
+    requestId: envelope.requestId,
+    traceId: envelope.traceId,
+    method: envelope.method,
+    payload
+  } as WorkerRequestFor<WorkerMethod>;
+}
+
+export function parseDomainPlanningRequest(value: unknown): DomainPlanningWorkerRequest {
+  const envelope = parseWorkerRequestEnvelope(value);
+  if (envelope.method !== "prepareDispatch") {
+    throw new Error("Invalid domain planning request: method must be prepareDispatch");
+  }
+  return {
+    version: providerWorkerProtocolVersion,
+    requestId: envelope.requestId,
+    traceId: envelope.traceId,
+    method: "prepareDispatch",
+    payload: parseDomainPlanningPayload(envelope.payload)
+  };
+}
+
+function parseWorkerRequestEnvelope(value: unknown): Readonly<{
+  requestId: string;
+  traceId: string;
+  method: WorkerMethod;
+  payload: unknown;
+}> {
   const record = readRecord(value, "worker request");
   assertExactFields(record, "worker request", [
     "version",
@@ -429,23 +492,15 @@ export function parseWorkerRequest(value: unknown): WorkerRequestFor<WorkerMetho
     "payload"
   ]);
   assertProtocolVersion(record.version, "worker request");
-
-  const requestId = readIdentifier(record, "requestId", "worker request");
-  const traceId = readIdentifier(record, "traceId", "worker request");
   if (!isWorkerMethod(record.method)) {
     throw new Error("Invalid worker request: unknown worker method");
   }
-
-  const method = record.method;
-  const payload = workerContractRegistry[method].parsePayload(record.payload);
-
   return {
-    version: providerWorkerProtocolVersion,
-    requestId,
-    traceId,
-    method,
-    payload
-  } as WorkerRequestFor<WorkerMethod>;
+    requestId: readIdentifier(record, "requestId", "worker request"),
+    traceId: readIdentifier(record, "traceId", "worker request"),
+    method: record.method,
+    payload: record.payload
+  };
 }
 
 export function parseWorkerResponse<M extends WorkerMethod>(
@@ -500,6 +555,17 @@ export function parseWorkerResponse<M extends WorkerMethod>(
 }
 
 function parsePrepareDispatchRequest(value: unknown): PrepareDispatchRequest {
+  return parseDispatchPreparation(value, readDispatchOperation);
+}
+
+function parseDomainPlanningPayload(value: unknown): DomainPlanningRequest {
+  return parseDispatchPreparation(value, readDomainPlanningOperation);
+}
+
+function parseDispatchPreparation<Operation extends AllWorkerDispatchOperation>(
+  value: unknown,
+  parseOperation: (value: unknown) => Operation
+): PrepareDispatchRequest<Operation> {
   const record = readRecord(value, "PrepareDispatchRequest");
   assertExactFields(record, "PrepareDispatchRequest", [
     "dispatchRef",
@@ -514,9 +580,9 @@ function parsePrepareDispatchRequest(value: unknown): PrepareDispatchRequest {
   ]);
 
   const walletType = readWorkerWalletType(record.walletType, "PrepareDispatchRequest");
-  const operation = readDispatchOperation(record.operation);
+  const operation = parseOperation(record.operation);
   const chainId = readWorkerChainId(record.chainId, "PrepareDispatchRequest");
-  const result: PrepareDispatchRequest = {
+  const result: PrepareDispatchRequest<Operation> = {
     dispatchRef: readIdentifier(record, "dispatchRef", "PrepareDispatchRequest"),
     prepareId: readIdentifier(record, "prepareId", "PrepareDispatchRequest"),
     payloadHash: readPayloadHash(record, "payloadHash", "PrepareDispatchRequest"),
@@ -558,6 +624,33 @@ function parsePreparedDispatchResult(value: unknown): PreparedDispatchResult {
     txId: readHexadecimalDigest(record, "txId", "PreparedDispatchResult"),
     signedDigest: readHexadecimalDigest(record, "signedDigest", "PreparedDispatchResult"),
     state: record.state
+  };
+}
+
+function parseRecoveredDispatchResult(value: unknown): RecoveredDispatchResult {
+  const record = readRecord(value, "RecoveredDispatchResult");
+  assertExactFields(record, "RecoveredDispatchResult", [
+    "dispatchRef",
+    "prepareId",
+    "payloadHash",
+    "operation",
+    "chainId",
+    "txId",
+    "signedDigest",
+    "state"
+  ]);
+  const prepared = parsePreparedDispatchResult({
+    dispatchRef: record.dispatchRef,
+    prepareId: record.prepareId,
+    payloadHash: record.payloadHash,
+    txId: record.txId,
+    signedDigest: record.signedDigest,
+    state: record.state
+  });
+  return {
+    ...prepared,
+    operation: readDispatchOperation(record.operation),
+    chainId: readWorkerChainId(record.chainId, "RecoveredDispatchResult")
   };
 }
 
@@ -950,6 +1043,9 @@ function parseSafeJsonField(
 
 function isForbiddenSafeJsonField(field: string): boolean {
   const normalized = field.normalize("NFKC").toLowerCase().replace(/[^a-z0-9]/gu, "");
+  if (normalized === "providertokentype") {
+    return false;
+  }
   return forbiddenSafeJsonFieldPattern.test(normalized);
 }
 
@@ -1028,8 +1124,27 @@ function readWorkerChainId(value: unknown, context: string): WorkerChainId {
 }
 
 function readDispatchOperation(value: unknown): WorkerDispatchOperation {
-  if (!workerDispatchOperationValues.includes(value as WorkerDispatchOperation)) {
+  if (!isWorkerDispatchOperation(value)) {
     throw new Error("Invalid PrepareDispatchRequest: operation is not supported");
   }
-  return value as WorkerDispatchOperation;
+  return value;
+}
+
+function readDomainPlanningOperation(value: unknown): AllDomainWorkerDispatchOperation {
+  if (!isAllDomainWorkerDispatchOperation(value)) {
+    throw new Error("Invalid domain planning request: operation is not supported");
+  }
+  return value;
+}
+
+function isWorkerDispatchOperation(value: unknown): value is WorkerDispatchOperation {
+  return typeof value === "string" &&
+    workerDispatchOperationValues.some((operation) => operation === value);
+}
+
+function isAllDomainWorkerDispatchOperation(
+  value: unknown
+): value is AllDomainWorkerDispatchOperation {
+  return typeof value === "string" &&
+    allDomainWorkerDispatchOperationValues.some((operation) => operation === value);
 }

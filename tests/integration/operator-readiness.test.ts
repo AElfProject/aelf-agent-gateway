@@ -150,9 +150,9 @@ describe("HTTP integration boundary: operator readiness", () => {
       },
       catalog: {
         status: "ready",
-        requiredOperationIds: 72,
+        requiredOperationIds: 75,
         forbiddenOperationIdsPresent: 0,
-        requiredOperationCount: 72,
+        requiredOperationCount: 75,
         operatorOperationIds: ["getAelfOperatorReadiness"],
         operatorOperationsInRequiredCatalog: ["getAelfOperatorReadiness"]
       },

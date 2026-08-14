@@ -9,6 +9,7 @@ import {
   type PrepareDispatchRequest,
   type PreparedDispatchResult,
   type ProviderWorkerRpc,
+  type RecoveredDispatchResult,
   type SubmitDispatchRequest,
   type WorkerMethod,
   type WorkerRequestFor,
@@ -528,7 +529,7 @@ class DurableDispatchWorkerFake {
   prepareCount = 0;
   submitCount = 0;
   requestCount = 0;
-  private readonly records = new Map<string, PreparedDispatchResult>();
+  private readonly records = new Map<string, RecoveredDispatchResult>();
   private prepareStarted: (() => void) | undefined;
   private prepareStartedPromise: Promise<void> = Promise.resolve();
   private prepareRelease: (() => void) | undefined;
@@ -639,10 +640,12 @@ class DurableDispatchWorkerFake {
     }
 
     this.prepareCount += 1;
-    const prepared: PreparedDispatchResult = {
+    const prepared: RecoveredDispatchResult = {
       dispatchRef: input.dispatchRef,
       prepareId: input.prepareId,
       payloadHash: input.payloadHash,
+      operation: input.operation,
+      chainId: input.chainId,
       txId: this.txIdFor(input.prepareId),
       signedDigest: this.digestFor(input.prepareId),
       state: "SIGNED"
