@@ -77,7 +77,7 @@ describe("provider worker RPC routing", () => {
       methods: [...workerMethodValues],
       dispatchOperations: [...workerDispatchOperationValues]
     });
-    expect(workerDispatchOperationValues.slice(-tokenOperationKinds.length)).toEqual(tokenOperationKinds);
+    expect(workerDispatchOperationValues).toEqual(expect.arrayContaining([...tokenOperationKinds]));
     expect(workerMethodValues).not.toEqual(
       expect.arrayContaining([
         "executeProvider",

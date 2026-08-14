@@ -9,6 +9,13 @@ import {
   type WorkerResponseFor
 } from "../../src/adapters/provider-worker-contract.js";
 import { createWorkerDispatchRef } from "../../src/domain/tx-dispatch.js";
+import {
+  buildDomainIntentMetadata,
+  canonicalizePublicJson,
+  createProviderSnapshot,
+  type PublicJsonObject
+} from "../../src/domain/domain-intent.js";
+import type { ApprovalEventRepository } from "../../src/db/repositories/approval-event-repository.js";
 import type { TxDispatch, TxDispatchRepository } from "../../src/db/repositories/tx-dispatch-repository.js";
 import type { TxIntent, TxIntentRepository } from "../../src/db/repositories/tx-intent-repository.js";
 import type { WalletProfile, WalletProfileRepository } from "../../src/db/repositories/wallet-profile-repository.js";
@@ -279,6 +286,294 @@ describe("dispatch service boundary coverage", () => {
     expect(fixture.mocks.transition).not.toHaveBeenCalled();
   });
 
+  describe.each(["DAO_CREATE", "NFT_SEED_PAYMENT_APPROVE"] as const)(
+    "%s fixture reconciliation-only recovery",
+    (operation) => {
+      it("keeps fresh sends disabled before claim or worker access", async () => {
+        const intent = fixtureIntent(operation);
+        const fixture = createFixture({
+          intent,
+          wallet: fixtureWallet(intent),
+          dependencies: { approvalEventRepository: fixtureApprovalRepository(intent) }
+        });
+
+        await expect(fixture.service.dispatch(intent.ownerNyxUserId, intent.id, operation)).rejects.toMatchObject({
+          code: "PAYLOAD_MISMATCH",
+          statusCode: 403
+        });
+        expect(fixture.mocks.claimDispatch).not.toHaveBeenCalled();
+        expect(fixture.mocks.workerRequest).not.toHaveBeenCalled();
+      });
+
+      it("converges a submitted dispatch while writes are disabled without replay", async () => {
+        const approved = fixtureIntent(operation);
+        const sent = { ...approved, status: "SENT" as const, txId };
+        const submitted = fixtureDispatch(approved, {
+          state: "SUBMITTED",
+          txId,
+          signedDigest,
+          signedAt: now.toISOString(),
+          submittedAt: now.toISOString()
+        });
+        const fixture = createFixture({
+          intent: approved,
+          wallet: fixtureWallet(approved),
+          dependencies: {
+            txIntentRepository: sequenceIntentRepository(approved, sent),
+            approvalEventRepository: fixtureApprovalRepository(approved)
+          }
+        });
+
+        await expect(fixture.service.reconcile(submitted)).resolves.toMatchObject({
+          prepareId: approved.id,
+          status: "SENT",
+          txId
+        });
+        assertNoFixtureReplay(fixture);
+        expect(fixture.mocks.workerRequest).not.toHaveBeenCalled();
+      });
+
+      it.each(["CLAIMED", "SIGNED"] as const)(
+        "recovers an existing worker SUBMITTED journal from DB %s without replay",
+        async (state) => {
+          const approved = fixtureIntent(operation);
+          const dispatch = fixtureDispatch(approved, state === "SIGNED" ? {
+            state,
+            txId,
+            signedDigest,
+            signedAt: now.toISOString()
+          } : { state });
+          const submitted = fixtureDispatch(approved, {
+            state: "SUBMITTED",
+            txId,
+            signedDigest,
+            signedAt: now.toISOString(),
+            submittedAt: now.toISOString()
+          });
+          const sent = { ...approved, status: "SENT" as const, txId };
+          const fixture = createFixture({
+            intent: approved,
+            wallet: fixtureWallet(approved),
+            worker: fixtureJournalWorker(submitted, "SUBMITTED"),
+            claim: { outcome: "EXISTING", dispatch },
+            dependencies: {
+              txIntentRepository: sequenceIntentRepository(approved, sent, sent),
+              approvalEventRepository: fixtureApprovalRepository(approved)
+            }
+          });
+
+          await expect(fixture.service.reconcile(dispatch)).resolves.toEqual({
+            prepareId: approved.id,
+            chainId: approved.chainId,
+            status: "SENT",
+            txId
+          });
+          await expect(fixture.service.reconcile(submitted)).resolves.toEqual({
+            prepareId: approved.id,
+            chainId: approved.chainId,
+            status: "SENT",
+            txId
+          });
+          expect(fixture.mocks.recoverSubmittedDispatch).toHaveBeenCalledTimes(1);
+          expect(fixture.mocks.recoverSubmittedDispatch).toHaveBeenCalledWith({
+            ownerNyxUserId: approved.ownerNyxUserId,
+            prepareId: approved.id,
+            operation,
+            chainId: approved.chainId,
+            payloadHash: approved.payloadHash,
+            workerDispatchRef: dispatch.workerDispatchRef,
+            txId,
+            signedDigest,
+            intentStatus: "SENT"
+          });
+          assertNoFixtureReplay(fixture);
+          expect(fixture.mocks.workerRequest).toHaveBeenCalledTimes(1);
+          expect(fixture.mocks.workerRequest?.mock.calls[0]?.[0]).toMatchObject({ method: "getDispatch" });
+        }
+      );
+
+      it.each([
+        ["missing operation", { operation: undefined }],
+        ["operation drift", { operation: "TRANSFER" }],
+        ["missing chain", { chainId: undefined }],
+        ["chain drift", { chainId: operation === "DAO_CREATE" ? "AELF" : "tDVV" }],
+        ["payload drift", { payloadHash: "c".repeat(64) }],
+        ["txId drift", { txId: "b".repeat(64) }],
+        ["signed digest drift", { signedDigest: "c".repeat(64) }]
+      ] as const)("quarantines a worker SUBMITTED journal with %s", async (_label, journalOverride) => {
+        const intent = fixtureIntent(operation);
+        const dispatch = fixtureDispatch(intent, {
+          state: "SIGNED",
+          txId,
+          signedDigest,
+          signedAt: now.toISOString()
+        });
+        const worker = successWorker((request) => request.method === "getDispatch"
+          ? successResponse(request, {
+              ...fixtureJournalResult(dispatch, "SUBMITTED"),
+              ...journalOverride
+            })
+          : undefined);
+        const fixture = createFixture({
+          intent,
+          wallet: fixtureWallet(intent),
+          worker,
+          dependencies: { approvalEventRepository: fixtureApprovalRepository(intent) }
+        });
+
+        await expect(fixture.service.reconcile(dispatch)).rejects.toMatchObject({
+          code: "DISPATCH_INTEGRITY_ERROR",
+          retriable: false
+        });
+        expect(fixture.mocks.recoverSubmittedDispatch).not.toHaveBeenCalled();
+        assertNoFixtureReplay(fixture);
+        expect(fixture.mocks.transition).toHaveBeenCalledWith(
+          dispatch.ownerNyxUserId,
+          dispatch.prepareId,
+          expect.objectContaining({ expectedStates: ["SIGNED"], state: "UNKNOWN" })
+        );
+      });
+
+      it.each(["CLAIMED", "SIGNED"] as const)(
+        "holds an existing %s journal without claim, signing, or broadcast",
+        async (state) => {
+          const intent = fixtureIntent(operation);
+          const dispatch = fixtureDispatch(intent, state === "SIGNED" ? {
+            state,
+            txId,
+            signedDigest,
+            signedAt: now.toISOString()
+          } : { state });
+          const fixture = createFixture({
+            intent,
+            wallet: fixtureWallet(intent),
+            worker: fixtureJournalWorker(dispatch),
+            dependencies: { approvalEventRepository: fixtureApprovalRepository(intent) }
+          });
+
+          await expect(fixture.service.reconcile(dispatch)).resolves.toEqual({
+            prepareId: intent.id,
+            chainId: intent.chainId,
+            status: "SEND_IN_PROGRESS",
+            retryAfterSeconds: 1
+          });
+          assertNoFixtureReplay(fixture);
+          expect(fixture.mocks.workerRequest).toHaveBeenCalledTimes(1);
+          expect(fixture.mocks.workerRequest?.mock.calls[0]?.[0]).toMatchObject({ method: "getDispatch" });
+        }
+      );
+
+      it.each(["FAILED", "UNKNOWN"] as const)("blocks %s without journal or retry access", async (state) => {
+        const intent = fixtureIntent(operation);
+        const dispatch = fixtureDispatch(intent, { state, lastErrorCode: "DISPATCH_INTEGRITY_ERROR" });
+        const fixture = createFixture({
+          intent,
+          wallet: fixtureWallet(intent),
+          dependencies: { approvalEventRepository: fixtureApprovalRepository(intent) }
+        });
+
+        await expect(fixture.service.reconcile(dispatch)).rejects.toMatchObject({
+          code: "DISPATCH_INTEGRITY_ERROR",
+          retriable: false
+        });
+        assertNoFixtureReplay(fixture);
+        expect(fixture.mocks.transition).not.toHaveBeenCalled();
+        expect(fixture.mocks.workerRequest).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["walletId", "wallet_other"],
+        ["walletType", "CA"],
+        ["chainId", operation === "DAO_CREATE" ? "AELF" : "tDVV"],
+        ["payloadHash", "e".repeat(64)],
+        ["workerDispatchRef", "dispatch_other"]
+      ] as const)("rejects immutable dispatch %s drift before journal access", async (field, value) => {
+        const intent = fixtureIntent(operation);
+        const dispatch = fixtureDispatch(intent, { [field]: value });
+        const fixture = createFixture({
+          intent,
+          wallet: fixtureWallet(intent),
+          dependencies: { approvalEventRepository: fixtureApprovalRepository(intent) }
+        });
+
+        await expect(fixture.service.reconcile(dispatch)).rejects.toMatchObject({
+          code: "DISPATCH_INTEGRITY_ERROR",
+          retriable: false
+        });
+        assertNoFixtureReplay(fixture);
+        expect(fixture.mocks.workerRequest).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ["owner", { approverNyxUserId: "nyx_other" }],
+        ["intent", { txIntentId: "prepare_other" }],
+        ["provider", { provider: "NYXID", channel: "NYXID" }],
+        ["status", { status: "PENDING", approvedAt: null }]
+      ] as const)("rejects LOCAL approval %s drift before journal access", async (_label, approvalOverride) => {
+        const intent = fixtureIntent(operation);
+        const dispatch = fixtureDispatch(intent);
+        const fixture = createFixture({
+          intent,
+          wallet: fixtureWallet(intent),
+          dependencies: {
+            approvalEventRepository: fixtureApprovalRepository(intent, approvalOverride)
+          }
+        });
+
+        await expect(fixture.service.reconcile(dispatch)).rejects.toMatchObject({
+          code: "DISPATCH_INTEGRITY_ERROR",
+          retriable: false
+        });
+        assertNoFixtureReplay(fixture);
+        expect(fixture.mocks.workerRequest).not.toHaveBeenCalled();
+      });
+
+      it.each(["missing", "conflicting"] as const)(
+        "quarantines a %s signed journal without replacement or submit",
+        async (journal) => {
+          const intent = fixtureIntent(operation);
+          const dispatch = fixtureDispatch(intent, {
+            state: "SIGNED",
+            txId,
+            signedDigest,
+            signedAt: now.toISOString()
+          });
+          const worker = journal === "missing"
+            ? failureWorker("DISPATCH_NOT_FOUND", false)
+            : successWorker((request) => request.method === "getDispatch"
+              ? successResponse(request, {
+                  dispatchRef: dispatch.workerDispatchRef,
+                  prepareId: dispatch.prepareId,
+                  payloadHash: "c".repeat(64),
+                  txId,
+                  signedDigest,
+                  state: "SIGNED"
+                })
+              : undefined);
+          const fixture = createFixture({
+            intent,
+            wallet: fixtureWallet(intent),
+            worker,
+            dependencies: { approvalEventRepository: fixtureApprovalRepository(intent) }
+          });
+
+          await expect(fixture.service.reconcile(dispatch)).rejects.toMatchObject({
+            code: "DISPATCH_INTEGRITY_ERROR",
+            retriable: false
+          });
+          assertNoFixtureReplay(fixture);
+          expect(fixture.mocks.transition).toHaveBeenCalledWith(
+            dispatch.ownerNyxUserId,
+            dispatch.prepareId,
+            expect.objectContaining({ expectedStates: ["SIGNED"], state: "UNKNOWN" })
+          );
+          expect(fixture.mocks.workerRequest).toHaveBeenCalledTimes(1);
+          expect(fixture.mocks.workerRequest?.mock.calls[0]?.[0]).toMatchObject({ method: "getDispatch" });
+        }
+      );
+    }
+  );
+
   it("marks a claimed dispatch UNKNOWN when final persistence returns a non-terminal intent", async () => {
     const fixture = createFixture();
     fixture.mocks.markDispatchSubmitted.mockResolvedValue({
@@ -427,6 +722,25 @@ function createFixture(overrides: FixtureOverrides = {}) {
     }),
     intent: baseIntent({ status: "SENT", txId })
   }));
+  const recoverSubmittedDispatch = vi.fn(async (input: {
+    txId: string;
+    signedDigest: string;
+    intentStatus: "SENT" | "TX_PENDING";
+  }) => ({
+    dispatch: {
+      ...claim.dispatch,
+      state: "SUBMITTED" as const,
+      txId: input.txId,
+      signedDigest: input.signedDigest,
+      signedAt: now.toISOString(),
+      submittedAt: now.toISOString()
+    },
+    intent: {
+      ...(intent ?? baseIntent()),
+      status: input.intentStatus,
+      txId: input.txId
+    }
+  }));
   const transition = vi.fn(async () => ({
     outcome: "UPDATED" as const,
     dispatch: baseDispatch({ state: "UNKNOWN", lastErrorCode: "DISPATCH_INTEGRITY_ERROR" })
@@ -436,7 +750,8 @@ function createFixture(overrides: FixtureOverrides = {}) {
     decideApprovalAndIntent,
     consumeCaSessionAndClaimDispatch,
     markDispatchSigned,
-    markDispatchSubmitted
+    markDispatchSubmitted,
+    recoverSubmittedDispatch
   } as unknown as GatewayUnitOfWork;
   const txIntentRepository = {
     getByOwner: getIntent
@@ -465,9 +780,23 @@ function createFixture(overrides: FixtureOverrides = {}) {
       consumeCaSessionAndClaimDispatch,
       markDispatchSigned,
       markDispatchSubmitted,
-      transition
+      recoverSubmittedDispatch,
+      transition,
+      workerRequest: worker?.request as ReturnType<typeof vi.fn> | undefined
     }
   };
+}
+
+function assertNoFixtureReplay(fixture: ReturnType<typeof createFixture>): void {
+  expect(fixture.mocks.claimDispatch).not.toHaveBeenCalled();
+  expect(fixture.mocks.consumeCaSessionAndClaimDispatch).not.toHaveBeenCalled();
+  expect(fixture.mocks.markDispatchSigned).not.toHaveBeenCalled();
+  expect(fixture.mocks.markDispatchSubmitted).not.toHaveBeenCalled();
+  const workerMethods = fixture.mocks.workerRequest?.mock.calls.map(([request]) =>
+    (request as WorkerRequestFor<WorkerMethod>).method
+  ) ?? [];
+  expect(workerMethods).not.toContain("prepareDispatch");
+  expect(workerMethods).not.toContain("submitDispatch");
 }
 
 function baseIntent(overrides: Partial<TxIntent> = {}): TxIntent {
@@ -561,6 +890,187 @@ function baseDispatch(overrides: Partial<TxDispatch> = {}): TxDispatch {
     updatedAt: now.toISOString(),
     ...overrides
   };
+}
+
+function fixtureIntent(operation: "DAO_CREATE" | "NFT_SEED_PAYMENT_APPROVE"): TxIntent {
+  const isDao = operation === "DAO_CREATE";
+  const chainId = isDao ? "tDVV" : "AELF";
+  const workflowStage = isDao ? "TARGET" : "PREREQUISITE";
+  const contractInput: PublicJsonObject = isDao ? {
+    metadata: { name: "Nyx Recovery Fixture DAO" },
+    governanceToken: "NYXGOV",
+    governanceMechanism: 0,
+    isTreasuryNeeded: false,
+    isNetworkDao: false
+  } : {
+    symbol: "ELF",
+    spender: "ELF_SYMBOL_REGISTER_AELF",
+    amount: "200000000"
+  };
+  const typedRequestDigest = hashPublic(contractInput);
+  const domainPayload: PublicJsonObject = isDao ? {
+    contract: "ELF_DAO_tDVV",
+    method: "CreateDAO",
+    contractInput,
+    typedRequestDigest,
+    packedInputDigest: hashText("synthetic-packed-dao-input")
+  } : {
+    assetType: "NFT_COLLECTION",
+    providerTokenType: "NFT",
+    contract: "ELF_MULTI_TOKEN_AELF",
+    method: "Approve",
+    contractInput,
+    symbol: "ELF",
+    spender: "ELF_SYMBOL_REGISTER_AELF",
+    amountRaw: "200000000",
+    maxAmountRaw: "200000000"
+  };
+  const providerSnapshot = isDao
+    ? createProviderSnapshot({
+        provider: "tomorrowdao",
+        packageVersion: "fixture",
+        chainId,
+        contracts: { dao: "ELF_DAO_tDVV" },
+        observedAt: now.toISOString(),
+        expiresAt: "2031-01-01T00:00:00.000Z",
+        simulation: {
+          chainId,
+          contractAddress: "ELF_DAO_tDVV",
+          methodName: "CreateDAO",
+          paramsDigest: typedRequestDigest,
+          typedRequestDigest,
+          packedInputDigest: domainPayload.packedInputDigest
+        }
+      })
+    : createProviderSnapshot({
+        provider: "eforest",
+        packageVersion: "fixture",
+        chainId,
+        contracts: {
+          multiToken: "ELF_MULTI_TOKEN_AELF",
+          symbolRegister: "ELF_SYMBOL_REGISTER_AELF",
+          tokenAdapter: "ELF_TOKEN_ADAPTER_AELF"
+        },
+        observedAt: now.toISOString(),
+        expiresAt: "2031-01-01T00:00:00.000Z",
+        quote: {
+          assetType: "NFT_COLLECTION",
+          providerTokenType: "NFT",
+          symbol: "NYXART-0",
+          available: true,
+          priceSymbol: "ELF",
+          priceRaw: "200000000",
+          quotedAt: now.toISOString(),
+          expiresAt: "2031-01-01T00:00:00.000Z",
+          contractSetHash: "d".repeat(64)
+        },
+        simulation: {
+          chainId,
+          contractAddress: "ELF_MULTI_TOKEN_AELF",
+          methodName: "Approve",
+          paramsDigest: typedRequestDigest
+        }
+      });
+  const metadata = buildDomainIntentMetadata({
+    kind: operation,
+    chainId,
+    workflowId: `workflow_${operation.toLowerCase()}`,
+    workflowStage,
+    payload: domainPayload,
+    summary: { action: operation },
+    providerSnapshot
+  });
+  return {
+    ...baseIntent(),
+    id: `prepare_${operation.toLowerCase()}`,
+    ownerNyxUserId: "nyx_fixture_recovery",
+    walletId: "wallet_fixture_recovery",
+    operation,
+    fromAddress: isDao ? "ELF_FIXTURE_RECOVERY_tDVV" : "ELF_FIXTURE_RECOVERY_AELF",
+    toAddress: isDao ? "ELF_DAO_tDVV" : "ELF_MULTI_TOKEN_AELF",
+    symbol: isDao ? null : "ELF",
+    humanAmount: null,
+    rawAmount: null,
+    idempotencyKey: `fixture-recovery-${operation.toLowerCase()}`,
+    riskLevel: "HIGH",
+    approvalId: `approval_${operation.toLowerCase()}`,
+    ...metadata
+  };
+}
+
+function fixtureWallet(intent: TxIntent): WalletProfile {
+  return baseWallet({
+    id: intent.walletId,
+    ownerNyxUserId: intent.ownerNyxUserId,
+    baseAddress: "FIXTURE_RECOVERY",
+    aelfAddress: "ELF_FIXTURE_RECOVERY_AELF",
+    tdvvAddress: "ELF_FIXTURE_RECOVERY_tDVV",
+    storageRef: "fixture_recovery_wallet_ref"
+  });
+}
+
+function fixtureDispatch(intent: TxIntent, overrides: Partial<TxDispatch> = {}): TxDispatch {
+  return baseDispatch({
+    prepareId: intent.id,
+    ownerNyxUserId: intent.ownerNyxUserId,
+    walletId: intent.walletId,
+    operation: intent.operation as TxDispatch["operation"],
+    chainId: intent.chainId,
+    payloadHash: intent.payloadHash,
+    workerDispatchRef: createWorkerDispatchRef(intent.ownerNyxUserId, intent.id),
+    ...overrides
+  });
+}
+
+function fixtureApprovalRepository(
+  intent: TxIntent,
+  overrides: Record<string, unknown> = {}
+): ApprovalEventRepository {
+  return {
+    getById: vi.fn(async () => ({
+      id: intent.approvalId,
+      txIntentId: intent.id,
+      approverNyxUserId: intent.ownerNyxUserId,
+      provider: "LOCAL",
+      channel: "LOCAL",
+      status: "APPROVED",
+      approvedAt: now.toISOString(),
+      deniedAt: null,
+      expiresAt: intent.expiresAt,
+      createdAt: now.toISOString(),
+      ...overrides
+    }))
+  } as unknown as ApprovalEventRepository;
+}
+
+function fixtureJournalWorker(
+  dispatch: TxDispatch,
+  state: "SIGNED" | "SUBMITTED" = "SIGNED"
+): ProviderWorkerRpc {
+  return successWorker((request) => request.method === "getDispatch"
+    ? successResponse(request, fixtureJournalResult(dispatch, state))
+    : undefined);
+}
+
+function fixtureJournalResult(dispatch: TxDispatch, state: "SIGNED" | "SUBMITTED") {
+  return {
+    dispatchRef: dispatch.workerDispatchRef,
+    prepareId: dispatch.prepareId,
+    payloadHash: dispatch.payloadHash,
+    operation: dispatch.operation,
+    chainId: dispatch.chainId,
+    txId,
+    signedDigest,
+    state
+  };
+}
+
+function hashPublic(value: PublicJsonObject): string {
+  return hashText(canonicalizePublicJson(value));
+}
+
+function hashText(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
 }
 
 function sequenceIntentRepository(...values: Array<TxIntent | undefined>): TxIntentRepository {

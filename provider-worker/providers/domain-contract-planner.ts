@@ -1,19 +1,22 @@
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import type {
-  DomainWorkerDispatchOperation,
+  AllDomainWorkerDispatchOperation,
+  DomainPlanningRequest,
   PrepareDispatchRequest,
   TokenWorkerDispatchOperation
 } from "../../src/adapters/provider-worker-contract.js";
 import {
-  domainWorkerDispatchOperationValues,
+  allDomainWorkerDispatchOperationValues,
   tokenWorkerDispatchOperationValues
 } from "../../src/adapters/provider-worker-contract.js";
 import {
+  allDomainIntentKinds,
   assertPersistedDomainIntentMetadata,
   canonicalizePublicJson,
-  domainIntentKinds,
-  type DomainIntentKind,
+  parseProviderSnapshot,
+  type AllDomainIntentMetadata,
+  type AllDomainIntentKind,
   type DomainWorkflowStage,
   type ProviderSnapshot,
   type PublicJsonObject
@@ -27,7 +30,7 @@ export interface DomainContractOperation {
 }
 
 interface ImmutableDomainDispatchPayload {
-  domainKind: DomainIntentKind;
+  domainKind: AllDomainIntentKind;
   chainId: "AELF" | "tDVV";
   workflowId: string | null;
   workflowStage: DomainWorkflowStage;
@@ -84,7 +87,7 @@ let daoPlannerProtobufTypes: DaoPlannerProtobufTypes | undefined;
 let tokenIssueInputType: PlannerProtobufType | undefined;
 
 export function planDomainContractOperation(
-  request: PrepareDispatchRequest
+  request: PrepareDispatchRequest | DomainPlanningRequest
 ): DomainContractOperation {
   if (!isDomainOperation(request.operation)) {
     throw new WorkerRpcError("METHOD_NOT_SUPPORTED", false);
@@ -101,11 +104,169 @@ export function planDomainContractOperation(
   }
 }
 
-export function isDomainOperation(value: string): value is DomainWorkerDispatchOperation {
-  return domainWorkerDispatchOperationValues.includes(value as DomainWorkerDispatchOperation);
+export function isDomainOperation(value: string): value is AllDomainWorkerDispatchOperation {
+  return allDomainWorkerDispatchOperationValues.some((operation) => operation === value);
 }
 
-function parseImmutablePayload(request: PrepareDispatchRequest): ImmutableDomainDispatchPayload {
+function planFixtureExactOperation(
+  input: ImmutableDomainDispatchPayload
+): DomainContractOperation {
+  if (input.domainKind === "DAO_CREATE") {
+    return planDaoCreateFixture(input);
+  }
+  return planNftSeedPaymentApproveFixture(input);
+}
+
+function planDaoCreateFixture(
+  input: ImmutableDomainDispatchPayload
+): DomainContractOperation {
+  assertFixtureContext(input, "tDVV", "TARGET");
+  const payload = input.domainPayload;
+  assertExactKeys(payload, [
+    "contract",
+    "method",
+    "contractInput",
+    "typedRequestDigest",
+    "packedInputDigest"
+  ]);
+  const contracts = input.providerSnapshot.contracts;
+  assertExactContractKeys(contracts, ["dao"]);
+  const daoContract = requireText(contracts.dao);
+  requireEqual(payload.contract, daoContract);
+  requireEqual(payload.method, "CreateDAO");
+  const params = requireNonEmptyPublicObject(payload.contractInput, "DAO CreateDAO input");
+  const typedRequestDigest = requireHash(
+    payload.typedRequestDigest,
+    "DAO typed request digest"
+  );
+  requireEqual(typedRequestDigest, hashPublic(params));
+  const packedInputDigest = requireHash(payload.packedInputDigest, "DAO packed input digest");
+  assertFixtureSimulation(input.providerSnapshot.simulation, {
+    chainId: "tDVV",
+    contractAddress: daoContract,
+    methodName: "CreateDAO",
+    params,
+    extraDigests: { typedRequestDigest, packedInputDigest }
+  });
+  return operation(daoContract, "CreateDAO", params);
+}
+
+function planNftSeedPaymentApproveFixture(
+  input: ImmutableDomainDispatchPayload
+): DomainContractOperation {
+  const payload = input.domainPayload;
+  assertFixtureContext(input, "AELF", "PREREQUISITE");
+  requireEqual(payload.assetType, "NFT_COLLECTION");
+  requireEqual(payload.providerTokenType, "NFT");
+  const contracts = input.providerSnapshot.contracts;
+  assertExactContractKeys(contracts, ["multiToken", "symbolRegister"]);
+  const quote = assertFixtureNftQuote(input.providerSnapshot.quote, input.providerSnapshot);
+
+  assertExactKeys(payload, [
+    "assetType",
+    "providerTokenType",
+    "contract",
+    "method",
+    "symbol",
+    "spender",
+    "amountRaw",
+    "maxAmountRaw",
+    "contractInput"
+  ]);
+  const multiToken = requireText(contracts.multiToken);
+  const symbolRegister = requireText(contracts.symbolRegister);
+  requireEqual(payload.contract, multiToken);
+  requireEqual(payload.method, "Approve");
+  requireEqual(payload.symbol, "ELF");
+  requireEqual(payload.spender, symbolRegister);
+  const amountRaw = requirePositiveInt64(payload.amountRaw, "NFT payment amount");
+  const maxAmountRaw = requirePositiveInt64(payload.maxAmountRaw, "NFT payment allowance cap");
+  if (amountRaw !== maxAmountRaw) {
+    throw new Error("NFT payment allowance must equal its reviewed cap");
+  }
+  requireEqual(payload.amountRaw, quote.priceRaw);
+  const params = requirePublicObject(payload.contractInput, "NFT payment Approve input");
+  assertExactKeys(params, ["symbol", "spender", "amount"]);
+  requireEqual(params.symbol, "ELF");
+  requireEqual(params.spender, symbolRegister);
+  requireEqual(params.amount, payload.amountRaw);
+  assertFixtureSimulation(input.providerSnapshot.simulation, {
+    chainId: "AELF",
+    contractAddress: multiToken,
+    methodName: "Approve",
+    params
+  });
+  return operation(multiToken, "Approve", params);
+}
+
+function assertFixtureContext(
+  input: ImmutableDomainDispatchPayload,
+  chainId: "AELF" | "tDVV",
+  workflowStage: "PREREQUISITE" | "TARGET"
+): void {
+  requireEqual(input.chainId, chainId);
+  requireEqual(input.workflowStage, workflowStage);
+}
+
+function assertFixtureNftQuote(
+  value: PublicJsonObject | undefined,
+  snapshot: ProviderSnapshot
+): PublicJsonObject {
+  const quote = requirePublicObject(value, "Fixture NFT quote");
+  assertExactKeys(quote, [
+    "assetType",
+    "providerTokenType",
+    "symbol",
+    "available",
+    "priceSymbol",
+    "priceRaw",
+    "quotedAt",
+    "expiresAt",
+    "contractSetHash"
+  ]);
+  requireEqual(quote.assetType, "NFT_COLLECTION");
+  requireEqual(quote.providerTokenType, "NFT");
+  requireBoundedText(quote.symbol, 64, "NFT quote symbol");
+  requireEqual(quote.available, true);
+  requireEqual(quote.priceSymbol, "ELF");
+  requirePositiveInt64(quote.priceRaw, "NFT quote price");
+  requireEqual(quote.quotedAt, snapshot.observedAt);
+  requireEqual(quote.expiresAt, snapshot.expiresAt);
+  requireHash(quote.contractSetHash, "NFT quote contract set hash");
+  return quote;
+}
+
+function assertFixtureSimulation(
+  value: PublicJsonObject | undefined,
+  expected: {
+    chainId: "AELF" | "tDVV";
+    contractAddress: string;
+    methodName: "CreateDAO" | "Approve" | "Buy";
+    params: PublicJsonObject;
+    extraDigests?: Readonly<Record<string, string>>;
+  }
+): void {
+  const simulation = requirePublicObject(value, "Fixture simulation");
+  const digestKeys = Object.keys(expected.extraDigests ?? {});
+  assertExactKeys(simulation, [
+    "chainId",
+    "contractAddress",
+    "methodName",
+    "paramsDigest",
+    ...digestKeys
+  ]);
+  requireEqual(simulation.chainId, expected.chainId);
+  requireEqual(simulation.contractAddress, expected.contractAddress);
+  requireEqual(simulation.methodName, expected.methodName);
+  requireEqual(simulation.paramsDigest, hashPublic(expected.params));
+  for (const [field, digest] of Object.entries(expected.extraDigests ?? {})) {
+    requireEqual(simulation[field], digest);
+  }
+}
+
+function parseImmutablePayload(
+  request: PrepareDispatchRequest | DomainPlanningRequest
+): ImmutableDomainDispatchPayload {
   const record = requireRecord(request.immutablePayload, "immutable domain dispatch payload");
   assertExactKeys(record, [
     "domainKind",
@@ -116,46 +277,58 @@ function parseImmutablePayload(request: PrepareDispatchRequest): ImmutableDomain
     "providerSnapshot",
     "summary"
   ]);
+  const workflowId = record.workflowId;
+  const workflowStage = record.workflowStage;
   if (
-    !domainIntentKinds.includes(record.domainKind as DomainIntentKind) ||
+    !isAllDomainIntentKind(record.domainKind) ||
     record.domainKind !== request.operation ||
     record.chainId !== request.chainId ||
-    (record.workflowId !== null && !isBoundedText(record.workflowId, 128)) ||
-    (record.workflowStage !== "PREREQUISITE" && record.workflowStage !== "TARGET")
+    (workflowId !== null && !isBoundedText(workflowId, 128)) ||
+    (workflowStage !== "PREREQUISITE" && workflowStage !== "TARGET")
   ) {
     throw new Error("Domain dispatch identity mismatch");
   }
   const domainPayload = requirePublicObject(record.domainPayload, "domainPayload");
-  const providerSnapshot = requirePublicObject(
-    record.providerSnapshot,
-    "providerSnapshot"
-  ) as unknown as ProviderSnapshot;
   const summary = requirePublicObject(record.summary, "summary");
-  const metadata = {
-    domainKind: record.domainKind as DomainIntentKind,
+  const providerSnapshot = parseProviderSnapshot(record.providerSnapshot);
+  const metadata: AllDomainIntentMetadata = {
+    domainKind: record.domainKind,
     chainId: request.chainId,
-    workflowId: record.workflowId as string | null,
-    workflowStage: record.workflowStage as DomainWorkflowStage,
+    workflowId,
+    workflowStage,
     domainPayloadJson: canonicalizePublicJson(domainPayload),
     providerSnapshotJson: canonicalizePublicJson(providerSnapshot),
     summaryJson: canonicalizePublicJson(summary),
     payloadHash: request.payloadHash
   };
-  assertPersistedDomainIntentMetadata(metadata);
+  const validated = assertPersistedDomainIntentMetadata(metadata);
 
   return {
-    domainKind: metadata.domainKind,
-    chainId: metadata.chainId,
-    workflowId: metadata.workflowId,
-    workflowStage: metadata.workflowStage,
+    domainKind: validated.domainKind,
+    chainId: validated.chainId,
+    workflowId: validated.workflowId,
+    workflowStage: validated.workflowStage,
     domainPayload,
     providerSnapshot,
     summary
   };
 }
 
+function isAllDomainIntentKind(value: unknown): value is AllDomainIntentKind {
+  return (
+    typeof value === "string" &&
+    allDomainIntentKinds.some((kind) => kind === value)
+  );
+}
+
 function planExactOperation(input: ImmutableDomainDispatchPayload): DomainContractOperation {
   const contracts = input.providerSnapshot.contracts;
+  if (
+    input.domainKind === "DAO_CREATE" ||
+    input.domainKind === "NFT_SEED_PAYMENT_APPROVE"
+  ) {
+    return planFixtureExactOperation(input);
+  }
   if (input.domainKind === "AWAKEN_SWAP_APPROVE") {
     assertAwakenContracts(contracts);
     requireEqual(input.domainPayload.tokenContract, contracts.token);
@@ -235,9 +408,7 @@ function planExactOperation(input: ImmutableDomainDispatchPayload): DomainContra
   }
 
   if (isTokenOperation(input.domainKind)) {
-    return planTokenExactCall(input as ImmutableDomainDispatchPayload & {
-      domainKind: TokenWorkerDispatchOperation;
-    });
+    return planTokenExactCall(input, input.domainKind);
   }
 
   assertExactContractKeys(contracts, ["collection", "market", "multiToken"]);
@@ -285,14 +456,22 @@ function planExactOperation(input: ImmutableDomainDispatchPayload): DomainContra
 }
 
 function planTokenExactCall(
-  input: ImmutableDomainDispatchPayload & { domainKind: TokenWorkerDispatchOperation }
+  input: ImmutableDomainDispatchPayload,
+  operationKind: TokenWorkerDispatchOperation
 ): DomainContractOperation {
   const payload = input.domainPayload;
   const contracts = input.providerSnapshot.contracts;
   requireBoundedText(input.workflowId, 128, "Token workflowId");
   assertTokenSnapshotCurrent(input.providerSnapshot);
 
-  if (input.domainKind === "TOKEN_ISSUE") {
+  if (
+    operationKind === "TOKEN_SEED_PURCHASE" &&
+    isNftSeedPurchaseVariant(payload)
+  ) {
+    return planNftSeedPurchase(input);
+  }
+
+  if (operationKind === "TOKEN_ISSUE") {
     assertTokenContext(input, "tDVV", "TARGET");
     assertExactContractKeys(contracts, ["multiToken", "proxyAccount"]);
     requireEqual(payload.contract, contracts.proxyAccount);
@@ -319,7 +498,7 @@ function planTokenExactCall(
   }
 
   assertExactContractKeys(contracts, ["multiToken", "symbolRegister", "tokenAdapter"]);
-  if (input.domainKind === "TOKEN_SEED_PAYMENT_APPROVE") {
+  if (operationKind === "TOKEN_SEED_PAYMENT_APPROVE") {
     assertTokenContext(input, "AELF", "PREREQUISITE");
     requireEqual(payload.contract, contracts.multiToken);
     requireEqual(payload.method, "Approve");
@@ -331,7 +510,7 @@ function planTokenExactCall(
     requireEqual(params.amount, payload.rawAmount);
     return operation(contracts.multiToken, "Approve", params);
   }
-  if (input.domainKind === "TOKEN_SEED_PURCHASE") {
+  if (operationKind === "TOKEN_SEED_PURCHASE") {
     assertTokenContext(input, "AELF", "TARGET");
     requireEqual(payload.contract, contracts.symbolRegister);
     requireEqual(payload.method, "Buy");
@@ -349,7 +528,7 @@ function planTokenExactCall(
     requireEqual(params.issueTo, payload.issueTo);
     return operation(contracts.symbolRegister, "Buy", params);
   }
-  if (input.domainKind === "TOKEN_SEED_APPROVE") {
+  if (operationKind === "TOKEN_SEED_APPROVE") {
     assertTokenContext(input, "AELF", "PREREQUISITE");
     requireEqual(payload.contract, contracts.multiToken);
     requireEqual(payload.method, "Approve");
@@ -368,7 +547,7 @@ function planTokenExactCall(
     return operation(contracts.multiToken, "Approve", params);
   }
 
-  if (input.domainKind !== "TOKEN_CREATE") {
+  if (operationKind !== "TOKEN_CREATE") {
     throw new Error("Unsupported Token worker operation");
   }
   assertTokenContext(input, "AELF", "TARGET");
@@ -384,6 +563,69 @@ function planTokenExactCall(
   requireEqual(params.symbol, confirmedSeed.tokenSymbol);
   requireEqual(params.seedSymbol, confirmedSeed.seedSymbol);
   return operation(contracts.tokenAdapter, "CreateToken", params);
+}
+
+function planNftSeedPurchase(
+  input: ImmutableDomainDispatchPayload
+): DomainContractOperation {
+  assertTokenContext(input, "AELF", "TARGET");
+  const payload = input.domainPayload;
+  assertExactKeys(payload, [
+    "assetType",
+    "providerTokenType",
+    "contract",
+    "method",
+    "symbol",
+    "issueTo",
+    "priceRaw",
+    "maxPriceRaw",
+    "paymentApprovalPrepareId",
+    "contractInput"
+  ]);
+  requireEqual(payload.assetType, "NFT_COLLECTION");
+  requireEqual(payload.providerTokenType, "NFT");
+
+  const contracts = input.providerSnapshot.contracts;
+  assertExactContractKeys(contracts, ["multiToken", "symbolRegister"]);
+  const symbolRegister = requireText(contracts.symbolRegister);
+  requireEqual(payload.contract, symbolRegister);
+  requireEqual(payload.method, "Buy");
+  requireBoundedText(payload.symbol, 64, "NFT collection symbol");
+  requireBoundedText(payload.issueTo, 512, "NFT SEED issueTo");
+  const priceRaw = requirePositiveInt64(payload.priceRaw, "NFT SEED price");
+  const maxPriceRaw = requirePositiveInt64(payload.maxPriceRaw, "NFT SEED price cap");
+  if (priceRaw > maxPriceRaw) {
+    throw new Error("NFT SEED price exceeds reviewed cap");
+  }
+  if (payload.paymentApprovalPrepareId !== null) {
+    requireBoundedText(
+      payload.paymentApprovalPrepareId,
+      128,
+      "NFT payment approval binding"
+    );
+  }
+
+  const quote = assertFixtureNftQuote(
+    input.providerSnapshot.quote,
+    input.providerSnapshot
+  );
+  requireEqual(payload.symbol, quote.symbol);
+  requireEqual(payload.priceRaw, quote.priceRaw);
+  const params = requirePublicObject(payload.contractInput, "NFT SEED Buy input");
+  assertExactKeys(params, ["symbol", "issueTo"]);
+  requireEqual(params.symbol, payload.symbol);
+  requireEqual(params.issueTo, payload.issueTo);
+  assertFixtureSimulation(input.providerSnapshot.simulation, {
+    chainId: "AELF",
+    contractAddress: symbolRegister,
+    methodName: "Buy",
+    params
+  });
+  return operation(symbolRegister, "Buy", params);
+}
+
+function isNftSeedPurchaseVariant(payload: PublicJsonObject): boolean {
+  return Object.hasOwn(payload, "assetType") || Object.hasOwn(payload, "providerTokenType");
 }
 
 function assertTokenContext(
@@ -466,13 +708,13 @@ function requirePlannerAelfSdk(): PlannerAelfSdk {
   return sdk;
 }
 
-function isTokenOperation(value: DomainIntentKind): value is TokenWorkerDispatchOperation {
-  return tokenWorkerDispatchOperationValues.includes(value as TokenWorkerDispatchOperation);
+function isTokenOperation(value: AllDomainIntentKind): value is TokenWorkerDispatchOperation {
+  return tokenWorkerDispatchOperationValues.some((operation) => operation === value);
 }
 
 function planNftExactCall(
   kind: Extract<
-    DomainIntentKind,
+    AllDomainIntentKind,
     "NFT_LIST_APPROVE" | "NFT_LIST" | "NFT_BUY_APPROVE" | "NFT_BUY" | "NFT_TRANSFER"
   >,
   payload: PublicJsonObject,
@@ -1095,6 +1337,14 @@ function requirePublicObject(value: unknown, field: string): PublicJsonObject {
   const record = requireRecord(value, field);
   canonicalizePublicJson(record);
   return record as PublicJsonObject;
+}
+
+function requireNonEmptyPublicObject(value: unknown, field: string): PublicJsonObject {
+  const record = requirePublicObject(value, field);
+  if (Object.keys(record).length === 0) {
+    throw new Error(`${field} must not be empty`);
+  }
+  return record;
 }
 
 function requireRecord(value: unknown, field: string): Record<string, unknown> {

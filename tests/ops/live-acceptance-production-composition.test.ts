@@ -12,7 +12,10 @@ import {
   type ProviderWorkerRpc,
   type WorkerMethod
 } from "../../src/adapters/provider-worker-contract.js";
-import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
+import {
+  loadDomainProviderConfig,
+  loadFixtureOperationFoundationConfig
+} from "../../src/config/domain-providers.js";
 import type { RuntimeConfig } from "../../src/config/env.js";
 import { resolveGatewayWriteDomain } from "../../src/config/write-mode.js";
 import type { RepositoryBundle } from "../../src/db/client.js";
@@ -1031,6 +1034,7 @@ function runtimeConfig(): RuntimeConfig {
       requestTimeoutMs: 1_000
     },
     domainProviders: loadDomainProviderConfig({}),
+    fixtureOperations: loadFixtureOperationFoundationConfig({}),
     approval: {
       provider: "NYXID",
       profileDir: "/tmp/live-production-nyx-profile",
