@@ -35,7 +35,8 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: codex
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
@@ -163,3 +164,22 @@ Use the production composition with fake/inert providers and isolated temporary 
 ## Reviewer Guidance
 
 Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for this fixture, direct official write skills, extra exact-14 rows, PASS without confirmed effect, non-atomic evidence publication, schema/docs drift, or any network broadcast in WP05.
+
+## Activity Log
+
+- 2026-08-14T07:29:47Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T08:18:29Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Ready for review: fail-closed production candidate composition, deterministic preflight/plan tooling, strict JSON/Markdown evidence contracts, exact-14 bridge, and exact-77 docs/catalog sync. Full code gates passed before handoff; pnpm verify:release remains environment-blocked only because GATEWAY_POSTGRES_TEST_DSN is unavailable. diff-scoped ruff: not applicable (no Python files changed).
+- 2026-08-14T08:20:54Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T08:32:57Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T08:37:06Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T09:04:11Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 2 ready for review: shipped pnpm fixture:closure now runs isolated read-only production preflight through buildApp fixtureCandidate readiness (18 checks; ENDPOINT blocked; prepare/sign/send/broadcast all zero); canonical exact-14 predecessor evidence is parsed and fail-closed; scanner deletion caused 6 required failures and schema drift caused 1 required failure before restoration. Focused 21/21, broader fixture 30/30, full 2444 passed/19 skipped, typecheck/lint/build/worker/docs/catalog/completion/security/dependency gates passed. Residual: coverage tests all pass but existing thresholds remain dispatch-service lines 94.79% and live-acceptance lines 94.70%/branches 85.88%; verify:release cannot satisfy real Postgres gate because GATEWAY_POSTGRES_TEST_DSN is unavailable. ruff diff-scoped: not applicable (no Python).
+- 2026-08-14T09:05:50Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T09:21:42Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T09:23:36Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T09:31:45Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 3 ready for review: source, JSON renderer output, and Markdown renderer output scanner contracts are independent. Deleting only JSON scanner caused exactly JSON test failure (1 failed/5 passed); deleting only Markdown scanner caused exactly Markdown test failure (1 failed/5 passed); both calls restored. Focused contract/security 19/19 passed; full 2446 passed/19 skipped after one unrelated aelf-node timeout passed targeted and clean full rerun; typecheck/lint/build/worker/docs77/catalog77/completion/dependency/secret/approval-architecture/diff gates passed. No live call/sign/send/broadcast. Existing coverage threshold and missing GATEWAY_POSTGRES_TEST_DSN residuals unchanged from cycle 2. ruff diff-scoped: not applicable (no Python).
+- 2026-08-14T09:34:05Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T09:42:07Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T09:43:42Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T09:57:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 4 ready for review: removed exported deletion test seam and unchecked cast; public renderers always parse before production serializer/table-builder output and independent scanners. RED 2/4; JSON deletion 1/5; Markdown deletion 1/5; restored focused 19/19 and full 2446/19 skipped; static gates passed; no live call/sign/send/broadcast; ruff diff-scoped not applicable (no Python).
+- 2026-08-14T09:58:32Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T10:05:32Z – user – shell_pid=92425 – Cycle 4 reviewer override of review-cycle-3.md: commit 342e1a1 removes the exported deletion-test seam and unchecked cast. Public renderers always parse before the production-used serializer/table-builder and output scanner. Independent mutations: JSON scanner deletion failed only JSON test (1 failed/5 passed); Markdown deletion failed only Markdown test (1 failed/5 passed); restored contract/security 19/19 and focused 28/28. Full 2446 passed/19 skipped; typecheck, lint, build, worker, security, secret, dependency, docs exact-77, catalog, completion, approval architecture, and exact-14/77 gates passed. No live call, signing, send, broadcast, or implementation mutation by review.

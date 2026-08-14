@@ -43,7 +43,8 @@ subtasks:
 - T020
 - T021
 assignee: ''
-agent: codex
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
@@ -73,7 +74,7 @@ owned_files:
 - tests/ops/fixture-readiness-runner.test.ts
 - tests/failpoint/fixture-runner-crash-matrix.test.ts
 - tests/security/fixture-ledger-boundary.test.ts
-role: implementer
+role: reviewer
 tags:
 - orchestration
 - exactly-once
@@ -168,3 +169,23 @@ Use deterministic in-memory/fake Gateway interfaces plus filesystem temp directo
 ## Reviewer Guidance
 
 Reject catalog changes to exact-14, direct signer/skill calls, a single combined cap, self-buy fallback, replay on pending/unknown, negative-list redaction, non-atomic ledger writes, permissive file modes, or any test/live path capable of broadcasting in this WP.
+
+## Activity Log
+
+- 2026-08-14T03:49:29Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Assigned agent via action command
+- 2026-08-14T04:43:02Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Implemented bounded 18-step fixture runner with independent AELF/tDVV caps, Gateway-only LOCAL approval/send boundary, durable 0600 private ledger, positive public projection, pending/unknown reconciliation, and 13-point crash recovery; zero live Gateway/network/signer/broadcast calls. Gates: focused 30/30; exact14/live adjacent 201/201; timeout cases single-worker 120/120; full controlled-workers 2250 passed/19 skipped; typecheck, lint, build, secret scan, diff check all exit 0; canonical live catalog diff empty.
+- 2026-08-14T04:44:22Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T04:57:39Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T05:01:18Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T05:34:51Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Cycle 2 hardens reviewed expiry, global effect uniqueness, reconciliation-only recovery, read-only preflight, and bounded abort-aware Gateway calls. Commit 8e33864; focused 48/48, full 2268 passed/19 skipped, exact-14 adjacent 150/150, all static/build/security gates green.
+- 2026-08-14T05:39:06Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T05:52:10Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T05:55:35Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T05:57:02Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Assigned agent via action command
+- 2026-08-14T06:27:46Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Cycle 3 implementation complete: reconciliation side-effect detection now covers signed/broadcast/effect counters for PENDING and UNKNOWN, authoritative reread after reconcile return/throw/timeout, and canonical transaction/effect identity with chain-bound AElfScan URLs. Focused 67/67; exact-14 adjacent 150/150; full 2287 passed, 19 skipped; all static/build/security gates green.
+- 2026-08-14T06:48:37Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T06:57:35Z – user – shell_pid=92425 – Cycle 3 rejected: fresh-send PENDING/UNKNOWN reconciliation bypasses the authoritative reread and three-counter zero-growth check; see review-cycle-3.md.
+- 2026-08-14T06:59:04Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T07:13:18Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Cycle 4 closes fresh-path reconciliation side-effect detection with immutable pre/post findIntent baselines, authoritative rereads after return/throw/timeout, and typed RECONCILIATION_SIDE_EFFECT stops. Verification: WP04 focused 75/75, exact-14 adjacent 150/150, full suite 2295 passed/19 skipped; typecheck, lint, build, worker:build, secret:scan, audit:dependencies, verify:catalog, and git diff --check passed. Commit 51a9a55.
+- 2026-08-14T07:14:09Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T07:23:50Z – user – shell_pid=92425 – Cycle 4 review passed: fresh and restart reconciliation capture authoritative pre/post baselines for signed, broadcast, and effect counters; all eight deletion-sensitive fresh-path cases, transaction normalization, chain-bound AElfScan validation, focused, exact-14, full, and static gates passed.
