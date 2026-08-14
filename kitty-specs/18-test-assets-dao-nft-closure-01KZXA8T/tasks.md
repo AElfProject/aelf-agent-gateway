@@ -73,11 +73,11 @@ Risks: legacy CHECK constraints, enum drift across dispatch tables, broad approv
 **Independent test**: An authenticated seller can prepare one descriptor-bound tDVV `DAO_CREATE`, receive a safe immutable preview, approve/send by prepareId only, and reconcile a DAO whose Token/mechanism/thresholds exactly match; arbitrary/unsafe inputs fail before persistence.
 **Estimated prompt size**: 300-420 lines
 
-- [ ] T006 Capture RED DAO create route and policy behavior (WP02)
-- [ ] T007 Implement descriptor-bound CreateDAO codec and reader (WP02)
-- [ ] T008 Implement governed DAO create prepare/send routes (WP02)
-- [ ] T009 Bind DAO postconditions to harmless proposal and vote (WP02)
-- [ ] T010 Prove DAO fail-closed and exactly-once gates (WP02)
+- [x] T006 Capture RED DAO create route and policy behavior (WP02)
+- [x] T007 Implement descriptor-bound CreateDAO codec and reader (WP02)
+- [x] T008 Implement governed DAO create prepare/send routes (WP02)
+- [x] T009 Bind DAO postconditions to harmless proposal and vote (WP02)
+- [x] T010 Prove DAO fail-closed and exactly-once gates (WP02)
 
 Implementation sketch: model stable `ONE_TOKEN_TEST` policy, map it through current descriptors, encode/decode before persistence, add prepare/send, reconcile daoId/readback, and constrain the follow-on proposal to the new DAO `UpdateMetadata` path.
 
@@ -113,12 +113,12 @@ Risks: eForest 0.4.3 defaults to FT, NFT symbol format differences, stale quote,
 **Independent test**: A synthetic two-wallet fixture plan executes through published Gateway seams with separate AELF/tDVV reservations, immutable predecessors, durable LOCAL approval, restart reconciliation, zero duplicate send, and allowlisted public output.
 **Estimated prompt size**: 360-480 lines
 
-- [ ] T016 Capture RED fixture ledger, cap, and restart behavior (WP04)
-- [ ] T017 Implement closed fixture plan, states, and exposure ledgers (WP04)
-- [ ] T018 Implement readiness and predecessor revalidation (WP04)
-- [ ] T019 Implement serialized LOCAL approval runner protocol (WP04)
-- [ ] T020 Implement positive public fixture evidence projection (WP04)
-- [ ] T021 Prove crash, duplicate, cap, and secret invariants (WP04)
+- [x] T016 Capture RED fixture ledger, cap, and restart behavior (WP04)
+- [x] T017 Implement closed fixture plan, states, and exposure ledgers (WP04)
+- [x] T018 Implement readiness and predecessor revalidation (WP04)
+- [x] T019 Implement serialized LOCAL approval runner protocol (WP04)
+- [x] T020 Implement positive public fixture evidence projection (WP04)
+- [x] T021 Prove crash, duplicate, cap, and secret invariants (WP04)
 
 Implementation sketch: build a sibling domain to exact-14, not catalog extensions. Parse a closed plan, persist a private `0600` ledger, reserve per-chain exposure, drive only injected Gateway interfaces, reconcile before progress, and project only public facts.
 
