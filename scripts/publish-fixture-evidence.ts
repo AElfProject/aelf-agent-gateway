@@ -23,6 +23,10 @@ import {
   type ArtifactPairWriteHooks
 } from "./publish-live-evidence.js";
 import { createFixtureLedgerRepository } from "./fixture-closure.js";
+import {
+  buildFixtureEvidenceMarkdown,
+  serializeFixtureEvidenceJson
+} from "./fixture-evidence-rendering.js";
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url));
 
@@ -138,66 +142,17 @@ function stripSha256Prefix(value: unknown): unknown {
 }
 
 export function renderFixtureEvidenceJson(evidence: PublicFixtureEvidence): string {
-  return renderFixtureEvidenceJsonBoundary(evidence, parsePublicFixtureEvidence);
-}
-
-function renderFixtureEvidenceJsonBoundary(
-  evidence: PublicFixtureEvidence,
-  normalize: (value: unknown) => PublicFixtureEvidence
-): string {
-  const normalized = normalize(evidence);
-  const rendered = `${JSON.stringify(normalized, null, 2)}\n`;
+  const normalized = parsePublicFixtureEvidence(evidence);
+  const rendered = serializeFixtureEvidenceJson(normalized);
   assertNoForbiddenFixtureContent(rendered);
   return rendered;
 }
 
 export function renderFixtureEvidenceMarkdown(evidence: PublicFixtureEvidence): string {
-  return renderFixtureEvidenceMarkdownBoundary(evidence, parsePublicFixtureEvidence);
-}
-
-function renderFixtureEvidenceMarkdownBoundary(
-  evidence: PublicFixtureEvidence,
-  normalize: (value: unknown) => PublicFixtureEvidence
-): string {
-  const normalized = normalize(evidence);
-  const lines = [
-    "# Fixture Closure Evidence / Fixture 关闭证据",
-    "",
-    `Run / 运行：\`${escapeMarkdown(normalized.runId)}\``,
-    "",
-    `Revision / 修订：\`${escapeMarkdown(normalized.revision)}\``,
-    "",
-    `Generated at / 生成时间：\`${escapeMarkdown(normalized.generatedAt)}\``,
-    "",
-    `Terminal status / 终态：\`${normalized.terminalStatus}\``,
-    "",
-    "| Step | Operation | Chain | Role | Public address | Symbol / ID | Amount / quantity | txId | AElfScan | Effect | Status |",
-    "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-    ...normalized.steps.map((step) => `| ${[
-      step.stepId, step.operation, step.chainId, step.walletRole, step.address,
-      [step.symbol, step.publicId].filter(Boolean).join(" / ") || "-",
-      [step.amountRaw, step.quantity].filter(Boolean).join(" / ") || "-",
-      step.transactionId, step.aelfScanUrl, `${step.effect.kind} ${step.effect.digest}`,
-      step.terminalStatus
-    ].map(escapeMarkdown).join(" | ")} |`),
-    ""
-  ];
-  const rendered = lines.join("\n");
+  const normalized = parsePublicFixtureEvidence(evidence);
+  const rendered = buildFixtureEvidenceMarkdown(normalized);
   assertNoForbiddenFixtureContent(rendered);
   return rendered;
-}
-
-export const fixtureEvidenceRendererDeletionTestSeam = Object.freeze({
-  renderJson(normalized: PublicFixtureEvidence): string {
-    return renderFixtureEvidenceJsonBoundary(normalized, acceptNormalizedFixtureEvidenceForDeletionTest);
-  },
-  renderMarkdown(normalized: PublicFixtureEvidence): string {
-    return renderFixtureEvidenceMarkdownBoundary(normalized, acceptNormalizedFixtureEvidenceForDeletionTest);
-  }
-});
-
-function acceptNormalizedFixtureEvidenceForDeletionTest(value: unknown): PublicFixtureEvidence {
-  return value as PublicFixtureEvidence;
 }
 
 export async function writeFixtureEvidenceArtifacts(input: {
@@ -558,10 +513,6 @@ function utc(value: unknown, label: string): string {
     invalid(`Fixture evidence ${label} is invalid`);
   }
   return result;
-}
-
-function escapeMarkdown(value: unknown): string {
-  return String(value).replaceAll("|", "\\|").replaceAll("\n", " ");
 }
 
 function invalid(message: string): never {

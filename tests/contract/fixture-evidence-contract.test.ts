@@ -1,18 +1,40 @@
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { FIXTURE_STEP_CATALOG, type PublicFixtureEvidence } from "../../src/domain/fixture-closure.js";
 import {
-  fixtureEvidenceRendererDeletionTestSeam,
   parsePublicFixtureEvidence,
   renderFixtureEvidenceJson,
   renderFixtureEvidenceMarkdown,
   writeFixtureEvidenceArtifacts
 } from "../../scripts/publish-fixture-evidence.js";
 
+const rendererOutputOverrides = vi.hoisted((): {
+  json?: string;
+  markdown?: string;
+} => ({}));
+
+vi.mock("../../scripts/fixture-evidence-rendering.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../scripts/fixture-evidence-rendering.js")>();
+  return {
+    ...actual,
+    serializeFixtureEvidenceJson(evidence: PublicFixtureEvidence): string {
+      return rendererOutputOverrides.json ?? actual.serializeFixtureEvidenceJson(evidence);
+    },
+    buildFixtureEvidenceMarkdown(evidence: PublicFixtureEvidence): string {
+      return rendererOutputOverrides.markdown ?? actual.buildFixtureEvidenceMarkdown(evidence);
+    }
+  };
+});
+
 describe("fixture evidence contract", () => {
+  afterEach(() => {
+    delete rendererOutputOverrides.json;
+    delete rendererOutputOverrides.markdown;
+  });
+
   it("keeps JSON and Markdown projections in parity under a strict positive allowlist", () => {
     const evidence = fixtureEvidence();
     const normalized = parsePublicFixtureEvidence(evidence);
@@ -89,14 +111,14 @@ describe("fixture evidence contract", () => {
   });
 
   it("scans the serialized JSON renderer output independently of source parsing", () => {
-    const normalized = { ...fixtureEvidence(), runId: "credential-secret" };
-    expect(() => fixtureEvidenceRendererDeletionTestSeam.renderJson(normalized))
+    rendererOutputOverrides.json = "{\"runId\":\"credential-secret\"}\n";
+    expect(() => renderFixtureEvidenceJson(fixtureEvidence()))
       .toThrow(/positive public allowlist/iu);
   });
 
   it("scans the serialized Markdown renderer output independently of source parsing", () => {
-    const normalized = { ...fixtureEvidence(), runId: "credential-secret" };
-    expect(() => fixtureEvidenceRendererDeletionTestSeam.renderMarkdown(normalized))
+    rendererOutputOverrides.markdown = "# Fixture Evidence\n\ncredential-secret\n";
+    expect(() => renderFixtureEvidenceMarkdown(fixtureEvidence()))
       .toThrow(/positive public allowlist/iu);
   });
 });
