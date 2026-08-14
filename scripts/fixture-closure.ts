@@ -1,0 +1,371 @@
+import { constants as fsConstants } from "node:fs";
+import { lstat, open, readFile, realpath, rename, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  parsePrivateFixtureLedger,
+  parseReviewedFixturePlan,
+  type PrivateFixtureLedger,
+  type ReviewedFixturePlan
+} from "../src/domain/fixture-closure.js";
+import {
+  FixtureRunnerService,
+  type FixtureLedgerRepository,
+  type FixtureRunnerResult
+} from "../src/services/fixture-runner-service.js";
+
+const privateLedgerMode = 0o600;
+const maximumLedgerBytes = 1_048_576;
+const maximumLedgerDepth = 24;
+
+export type FixtureLedgerFileErrorCode =
+  | "FIXTURE_LEDGER_PATH_INVALID"
+  | "FIXTURE_LEDGER_PERMISSION_INVALID"
+  | "FIXTURE_LEDGER_TYPE_INVALID"
+  | "FIXTURE_LEDGER_FORMAT_INVALID"
+  | "FIXTURE_LEDGER_IO";
+
+export class FixtureLedgerFileError extends Error {
+  constructor(
+    readonly code: FixtureLedgerFileErrorCode,
+    message: string,
+    readonly traceId = `fixture-ledger-${randomUUID()}`
+  ) {
+    super(message);
+    this.name = "FixtureLedgerFileError";
+  }
+}
+
+export function createFixtureLedgerRepository(options: {
+  readonly ledgerPath: string;
+  readonly repositoryRoot: string;
+  readonly traceId?: string;
+}): FixtureLedgerRepository {
+  const traceId = options.traceId ?? `fixture-ledger-${randomUUID()}`;
+  if (!isAbsolute(options.ledgerPath) || !isAbsolute(options.repositoryRoot)) {
+    throw fileError("FIXTURE_LEDGER_PATH_INVALID", "Fixture ledger requires absolute paths", traceId);
+  }
+  const ledgerPath = resolve(options.ledgerPath);
+  const repositoryRoot = resolve(options.repositoryRoot);
+  if (isWithin(repositoryRoot, ledgerPath)) {
+    throw fileError("FIXTURE_LEDGER_PATH_INVALID", "Fixture ledger must be outside the repository", traceId);
+  }
+  const repository: FixtureLedgerRepository = {
+    async load() {
+      await assertCanonicalOutsidePath(ledgerPath, repositoryRoot, traceId);
+      try {
+        await lstat(ledgerPath);
+      } catch (error) {
+        if (isNodeError(error) && error.code === "ENOENT") return undefined;
+        throw ioError(error, traceId);
+      }
+      return await readLedger(ledgerPath, traceId);
+    },
+    async create(ledger) {
+      await assertCanonicalOutsidePath(ledgerPath, repositoryRoot, traceId);
+      try {
+        await lstat(ledgerPath);
+        throw fileError("FIXTURE_LEDGER_TYPE_INVALID", "Fixture ledger target already exists", traceId);
+      } catch (error) {
+        if (error instanceof FixtureLedgerFileError) throw error;
+        if (!isNodeError(error) || error.code !== "ENOENT") throw ioError(error, traceId);
+      }
+      await atomicPersist(ledgerPath, parsePrivateFixtureLedger(ledger), traceId);
+      await assertSecureRegularFile(ledgerPath, traceId);
+    },
+    async save(ledger) {
+      await assertCanonicalOutsidePath(ledgerPath, repositoryRoot, traceId);
+      await assertSecureRegularFile(ledgerPath, traceId);
+      await atomicPersist(ledgerPath, parsePrivateFixtureLedger(ledger), traceId);
+      await assertSecureRegularFile(ledgerPath, traceId);
+    }
+  };
+  return Object.freeze(repository);
+}
+
+export async function loadReviewedFixturePlan(path: string): Promise<ReviewedFixturePlan> {
+  if (!isAbsolute(path)) {
+    throw fileError("FIXTURE_LEDGER_PATH_INVALID", "Reviewed fixture plan path must be absolute", "fixture-plan");
+  }
+  const metadata = await lstat(path).catch(() => undefined);
+  if (
+    metadata === undefined || !metadata.isFile() || metadata.isSymbolicLink() ||
+    metadata.size > maximumLedgerBytes
+  ) {
+    throw fileError("FIXTURE_LEDGER_TYPE_INVALID", "Reviewed fixture plan must be a bounded regular file", "fixture-plan");
+  }
+  try {
+    return parseReviewedFixturePlan(JSON.parse(await readFile(path, "utf8")) as unknown);
+  } catch (error) {
+    if (error instanceof FixtureLedgerFileError) throw error;
+    throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", "Reviewed fixture plan failed validation", "fixture-plan");
+  }
+}
+
+export interface FixtureClosureCliComposition {
+  readonly repositoryRoot: string;
+  loadPlan(path: string): Promise<ReviewedFixturePlan>;
+  compose(input: {
+    readonly plan: ReviewedFixturePlan;
+    readonly repository: FixtureLedgerRepository;
+  }): Promise<FixtureRunnerService>;
+}
+
+export interface FixtureClosureCliArguments {
+  readonly execute: boolean;
+  readonly planPath: string;
+  readonly ledgerPath: string;
+}
+
+export function parseFixtureClosureArgs(args: readonly string[]): FixtureClosureCliArguments {
+  const values = new Map<string, string>();
+  let execute = false;
+  let preflightOnly = false;
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === "--execute") {
+      execute = true;
+      continue;
+    }
+    if (argument === "--preflight-only") {
+      preflightOnly = true;
+      continue;
+    }
+    if (argument !== "--plan" && argument !== "--ledger") {
+      throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", "Fixture runner argument is unsupported", "fixture-cli");
+    }
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith("--")) {
+      throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", "Fixture runner argument value is missing", "fixture-cli");
+    }
+    values.set(argument, value);
+    index += 1;
+  }
+  if (execute === preflightOnly) {
+    throw fileError(
+      "FIXTURE_LEDGER_FORMAT_INVALID",
+      "Fixture runner requires exactly one of --preflight-only or --execute",
+      "fixture-cli"
+    );
+  }
+  const planPath = values.get("--plan");
+  const ledgerPath = values.get("--ledger");
+  if (planPath === undefined || ledgerPath === undefined || !isAbsolute(planPath) || !isAbsolute(ledgerPath)) {
+    throw fileError("FIXTURE_LEDGER_PATH_INVALID", "Fixture runner requires absolute plan and ledger paths", "fixture-cli");
+  }
+  return Object.freeze({ execute, planPath, ledgerPath });
+}
+
+export const FIXTURE_CLOSURE_HELP = [
+  "Bounded fixture closure runner",
+  "Requires --plan ABSOLUTE_REVIEWED_PLAN and --ledger ABSOLUTE_PRIVATE_LEDGER.",
+  "Choose exactly one mode: --preflight-only or explicitly authorized --execute.",
+  "The WP04 entrypoint has no production Gateway, network, signer, or broadcast composition."
+].join("\n");
+
+export async function runFixtureClosureCli(
+  args: readonly string[],
+  io: {
+    readonly stdout: (message: string) => void;
+    readonly stderr: (message: string) => void;
+  },
+  composition?: FixtureClosureCliComposition
+): Promise<0 | 1> {
+  if (args.length === 0 || args.includes("--help")) {
+    io.stdout(FIXTURE_CLOSURE_HELP);
+    return 0;
+  }
+  if (composition === undefined) {
+    io.stderr("fixture-closure: production composition unavailable; zero Gateway/network/signer/broadcast calls performed");
+    return 1;
+  }
+  try {
+    const parsed = parseFixtureClosureArgs(args);
+    const plan = await composition.loadPlan(parsed.planPath);
+    const repository = createFixtureLedgerRepository({
+      ledgerPath: parsed.ledgerPath,
+      repositoryRoot: composition.repositoryRoot
+    });
+    const runner = await composition.compose({ plan, repository });
+    const result: FixtureRunnerResult = await runner.run({ plan, execute: parsed.execute });
+    io.stdout(`fixture-closure: mode=${result.mode} exitCode=${result.exitCode}`);
+    return result.exitCode;
+  } catch (error) {
+    const code = error instanceof FixtureLedgerFileError ? error.code : "FIXTURE_LEDGER_FORMAT_INVALID";
+    const traceId = error instanceof FixtureLedgerFileError ? error.traceId : "fixture-cli";
+    io.stderr(`fixture-closure: failed code=${code} traceId=${traceId}`);
+    return 1;
+  }
+}
+
+async function readLedger(path: string, traceId: string): Promise<PrivateFixtureLedger> {
+  const metadata = await assertSecureRegularFile(path, traceId);
+  if (metadata.size > maximumLedgerBytes) {
+    throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", "Fixture ledger exceeds its size bound", traceId);
+  }
+  let handle;
+  try {
+    handle = await open(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+    const opened = await handle.stat();
+    assertSecureMetadata(opened, traceId);
+    const content = await handle.readFile({ encoding: "utf8" });
+    if (Buffer.byteLength(content, "utf8") > maximumLedgerBytes) {
+      throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", "Fixture ledger exceeds its size bound", traceId);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(content) as unknown;
+    } catch {
+      throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", "Fixture ledger JSON is malformed", traceId);
+    }
+    assertDepth(parsed, 0, { remaining: 20_000 }, traceId);
+    try {
+      return parsePrivateFixtureLedger(parsed);
+    } catch {
+      throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", "Fixture ledger failed validation", traceId);
+    }
+  } catch (error) {
+    if (error instanceof FixtureLedgerFileError) throw error;
+    throw ioError(error, traceId);
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}
+
+async function atomicPersist(
+  targetPath: string,
+  ledger: PrivateFixtureLedger,
+  traceId: string
+): Promise<void> {
+  const temporaryPath = `${targetPath}.tmp-${randomUUID()}`;
+  let handle;
+  try {
+    handle = await open(
+      temporaryPath,
+      fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY | fsConstants.O_NOFOLLOW,
+      privateLedgerMode
+    );
+    await handle.writeFile(`${JSON.stringify(ledger, null, 2)}\n`, "utf8");
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    await assertSecureRegularFile(temporaryPath, traceId);
+    await rename(temporaryPath, targetPath);
+    const directory = await open(dirname(targetPath), fsConstants.O_RDONLY);
+    try {
+      await directory.sync();
+    } finally {
+      await directory.close();
+    }
+  } catch (error) {
+    if (error instanceof FixtureLedgerFileError) throw error;
+    throw ioError(error, traceId);
+  } finally {
+    await handle?.close().catch(() => undefined);
+    await rm(temporaryPath, { force: true }).catch(() => undefined);
+  }
+}
+
+async function assertCanonicalOutsidePath(
+  ledgerPath: string,
+  repositoryRoot: string,
+  traceId: string
+): Promise<void> {
+  try {
+    const [canonicalParent, canonicalRepository] = await Promise.all([
+      realpath(dirname(ledgerPath)),
+      realpath(repositoryRoot)
+    ]);
+    const canonicalTarget = resolve(canonicalParent, basename(ledgerPath));
+    if (isWithin(canonicalRepository, canonicalTarget)) {
+      throw fileError("FIXTURE_LEDGER_PATH_INVALID", "Fixture ledger must be outside the repository", traceId);
+    }
+  } catch (error) {
+    if (error instanceof FixtureLedgerFileError) throw error;
+    throw fileError("FIXTURE_LEDGER_PATH_INVALID", "Fixture ledger parent is unavailable", traceId);
+  }
+}
+
+async function assertSecureRegularFile(path: string, traceId: string) {
+  try {
+    const metadata = await lstat(path);
+    if (metadata.isSymbolicLink() || !metadata.isFile()) {
+      throw fileError("FIXTURE_LEDGER_TYPE_INVALID", "Fixture ledger must be a regular file", traceId);
+    }
+    assertSecureMetadata(metadata, traceId);
+    return metadata;
+  } catch (error) {
+    if (error instanceof FixtureLedgerFileError) throw error;
+    throw ioError(error, traceId);
+  }
+}
+
+function assertSecureMetadata(
+  metadata: { readonly mode: number; readonly uid: number; isFile(): boolean },
+  traceId: string
+): void {
+  if (!metadata.isFile()) {
+    throw fileError("FIXTURE_LEDGER_TYPE_INVALID", "Fixture ledger must be a regular file", traceId);
+  }
+  if ((metadata.mode & 0o777) !== privateLedgerMode) {
+    throw fileError("FIXTURE_LEDGER_PERMISSION_INVALID", "Fixture ledger permissions must be exactly 0600", traceId);
+  }
+  const uid = process.getuid?.();
+  if (uid !== undefined && metadata.uid !== uid) {
+    throw fileError("FIXTURE_LEDGER_PERMISSION_INVALID", "Fixture ledger must be owned by the current user", traceId);
+  }
+}
+
+function assertDepth(
+  value: unknown,
+  depth: number,
+  budget: { remaining: number },
+  traceId: string
+): void {
+  if (depth > maximumLedgerDepth || budget.remaining <= 0) {
+    throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", "Fixture ledger exceeds structural bounds", traceId);
+  }
+  budget.remaining -= 1;
+  if (value === null || typeof value !== "object") return;
+  const entries = Array.isArray(value) ? value : Object.values(value as Record<string, unknown>);
+  entries.forEach((entry) => assertDepth(entry, depth + 1, budget, traceId));
+}
+
+function isWithin(root: string, candidate: string): boolean {
+  const pathFromRoot = relative(root, candidate);
+  return pathFromRoot === "" || (!pathFromRoot.startsWith(`..${sep}`) && pathFromRoot !== "..");
+}
+
+function fileError(
+  code: FixtureLedgerFileErrorCode,
+  message: string,
+  traceId: string
+): FixtureLedgerFileError {
+  return new FixtureLedgerFileError(code, message, traceId);
+}
+
+function ioError(error: unknown, traceId: string): FixtureLedgerFileError {
+  if (isNodeError(error) && error.code === "ELOOP") {
+    return fileError("FIXTURE_LEDGER_TYPE_INVALID", "Fixture ledger must not be a symbolic link", traceId);
+  }
+  return fileError("FIXTURE_LEDGER_IO", "Fixture ledger operation failed", traceId);
+}
+
+function isNodeError(error: unknown): error is NodeJS.ErrnoException {
+  return error instanceof Error && "code" in error;
+}
+
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  return entry !== undefined && fileURLToPath(import.meta.url) === resolve(entry);
+}
+
+/* v8 ignore next 6 -- the entrypoint is intentionally composition-free in WP04 */
+if (isMainModule()) {
+  const exitCode = await runFixtureClosureCli(process.argv.slice(2), {
+    stdout: (message) => process.stdout.write(`${message}\n`),
+    stderr: (message) => process.stderr.write(`${message}\n`)
+  });
+  process.exitCode = exitCode;
+}

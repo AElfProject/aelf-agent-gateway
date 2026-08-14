@@ -49,7 +49,7 @@ history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
   action: Prompt generated via Spec Kitty tasks workflow
-agent_profile: implementer-ivan
+agent_profile: reviewer-renata
 authoritative_surface: src/domain/fixture-closure.ts
 create_intent:
 - src/domain/fixture-closure.ts
@@ -74,7 +74,7 @@ owned_files:
 - tests/ops/fixture-readiness-runner.test.ts
 - tests/failpoint/fixture-runner-crash-matrix.test.ts
 - tests/security/fixture-ledger-boundary.test.ts
-role: implementer
+role: reviewer
 tags:
 - orchestration
 - exactly-once

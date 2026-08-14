@@ -1,0 +1,413 @@
+import { describe, expect, it } from "vitest";
+import type {
+  FixtureGatewayBoundary,
+  FixtureGatewayPosture,
+  FixtureIntentRecovery,
+  FixtureReconciliation
+} from "../../src/adapters/fixture-gateway-client.js";
+import {
+  FIXTURE_AELF_CAP_RAW,
+  FIXTURE_STEP_CATALOG,
+  FIXTURE_TDVV_CAP_RAW,
+  parseReviewedFixturePlan,
+  type FixtureDomain,
+  type FixturePlanStep,
+  type FixturePublicObservation,
+  type PrivateFixtureLedger,
+  type ReviewedFixturePlan
+} from "../../src/domain/fixture-closure.js";
+import type { FixtureReadinessBoundary } from "../../src/services/fixture-readiness-service.js";
+import {
+  FIXTURE_RUNNER_FAILPOINTS,
+  FixtureRunnerService,
+  type FixtureLedgerRepository,
+  type FixtureRunnerFailpoint
+} from "../../src/services/fixture-runner-service.js";
+
+const internalFailpoints = ["AFTER_SIGN", "AFTER_BROADCAST", "AFTER_PROVIDER_RESPONSE"] as const;
+type InternalFailpoint = (typeof internalFailpoints)[number];
+
+describe("fixture runner crash matrix", () => {
+  it.each(FIXTURE_RUNNER_FAILPOINTS)(
+    "recovers %s without duplicate prepare, sign, broadcast, or effect",
+    async (failpoint) => {
+      const harness = createHarness({ runnerFailpoint: failpoint });
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED"
+      });
+      harness.clearRunnerFailpoint();
+      const restarted = await harness.runner.run({ plan: harness.plan, execute: true });
+      expect(restarted, `${failpoint}: ${restarted.stopCode ?? "no stop code"}`).toMatchObject({
+        mode: "COMPLETE",
+        exitCode: 0
+      });
+      assertExactlyOnce(harness.gateway);
+    }
+  );
+
+  it.each(internalFailpoints)(
+    "recovers Gateway %s uncertainty by reconciliation without replacement send",
+    async (failpoint) => {
+      const harness = createHarness({ internalFailpoint: failpoint });
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED"
+      });
+      const restarted = await harness.runner.run({ plan: harness.plan, execute: true });
+      expect(restarted, `${failpoint}: ${restarted.stopCode ?? "no stop code"}`).toMatchObject({
+        mode: "COMPLETE",
+        exitCode: 0
+      });
+      assertExactlyOnce(harness.gateway);
+    }
+  );
+
+  it("keeps a completed rerun side-effect free and audits every shutdown window", async () => {
+    const harness = createHarness({});
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "COMPLETE",
+      exitCode: 0
+    });
+    const prepareCounts = [...harness.gateway.prepareCallsByStep.entries()];
+    const sendCounts = [...harness.gateway.sendCallsByStep.entries()];
+
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "COMPLETE",
+      exitCode: 0
+    });
+    expect([...harness.gateway.prepareCallsByStep.entries()]).toEqual(prepareCounts);
+    expect([...harness.gateway.sendCallsByStep.entries()]).toEqual(sendCounts);
+    expect((await harness.repository.load())?.postureChecks).toEqual({
+      startDisabled: true,
+      afterIntentDisabledCount: FIXTURE_STEP_CATALOG.length,
+      errorDisabled: false,
+      exitDisabled: true
+    });
+    assertExactlyOnce(harness.gateway);
+  });
+});
+
+function assertExactlyOnce(gateway: FakeFixtureGateway): void {
+  expect(gateway.prepareCallsByStep.get(FIXTURE_STEP_CATALOG[0]!.stepId)).toBeLessThanOrEqual(1);
+  expect(gateway.sendCallsByStep.get(FIXTURE_STEP_CATALOG[0]!.stepId)).toBeLessThanOrEqual(1);
+  for (const intent of gateway.intents.values()) {
+    expect(intent.signedCount).toBeLessThanOrEqual(1);
+    expect(intent.broadcastCount).toBeLessThanOrEqual(1);
+    expect(intent.effectCount).toBeLessThanOrEqual(1);
+  }
+  expect(gateway.activeDomain).toBeNull();
+}
+
+function createHarness(options: {
+  readonly runnerFailpoint?: FixtureRunnerFailpoint;
+  readonly internalFailpoint?: InternalFailpoint;
+}) {
+  const plan = parseReviewedFixturePlan(reviewedPlanSource());
+  const gateway = new FakeFixtureGateway(plan, options.internalFailpoint);
+  const repository = memoryRepository();
+  let armedRunnerFailpoint = options.runnerFailpoint;
+  const runner = new FixtureRunnerService({
+    gateway,
+    readiness: createReadiness(plan, gateway),
+    repository,
+    clock: { now: () => new Date("2026-08-14T00:00:00.000Z") },
+    failpoint: (point, step) => {
+      if (step.stepId === plan.steps[0]!.stepId && point === armedRunnerFailpoint) {
+        armedRunnerFailpoint = undefined;
+        throw new Error(`synthetic ${point} crash`);
+      }
+    }
+  });
+  return {
+    plan,
+    gateway,
+    repository,
+    runner,
+    clearRunnerFailpoint: () => {
+      armedRunnerFailpoint = undefined;
+    }
+  };
+}
+
+interface FakeIntent {
+  readonly step: FixturePlanStep;
+  readonly prepareId: string;
+  readonly previewDigest: string;
+  approvalDigest?: string;
+  status: "PREPARED" | "APPROVED" | "PENDING" | "UNKNOWN" | "CONFIRMED";
+  signedCount: number;
+  broadcastCount: number;
+  effectCount: number;
+  observation?: FixturePublicObservation;
+}
+
+class FakeFixtureGateway implements FixtureGatewayBoundary {
+  activeDomain: FixtureDomain | null = null;
+  readonly intents = new Map<string, FakeIntent>();
+  readonly prepareCallsByStep = new Map<string, number>();
+  readonly sendCallsByStep = new Map<string, number>();
+  private armedInternalFailpoint: InternalFailpoint | undefined;
+
+  constructor(
+    private readonly plan: ReviewedFixturePlan,
+    internalFailpoint: InternalFailpoint | undefined
+  ) {
+    this.armedInternalFailpoint = internalFailpoint;
+  }
+
+  async readPosture(): Promise<FixtureGatewayPosture> {
+    return {
+      writeMode: this.activeDomain === null ? "disabled" : "enabled",
+      enabledDomains: this.activeDomain === null ? [] : [this.activeDomain],
+      approvalProvider: this.activeDomain === null ? "NYXID" : "LOCAL",
+      mobileDeliveryCount: 0
+    };
+  }
+
+  async setActiveDomain(domain: FixtureDomain | null): Promise<void> {
+    if (domain !== null && this.activeDomain !== null && this.activeDomain !== domain) {
+      throw new Error("only one fixture domain can be enabled");
+    }
+    this.activeDomain = domain;
+  }
+
+  async findIntent(input: {
+    readonly workflowId: string;
+    readonly idempotencyKey: string;
+    readonly requestDigest: string;
+  }): Promise<FixtureIntentRecovery> {
+    const intent = [...this.intents.values()].find(({ step }) => step.workflowId === input.workflowId);
+    if (intent === undefined) return { status: "NOT_FOUND" };
+    const base = {
+      prepareId: intent.prepareId,
+      previewDigest: intent.previewDigest,
+      requestDigest: intent.step.requestDigest,
+      workflowId: intent.step.workflowId,
+      idempotencyKey: intent.step.idempotencyKey,
+      ...(intent.approvalDigest === undefined ? {} : { approvalDigest: intent.approvalDigest }),
+      signedCount: intent.signedCount,
+      broadcastCount: intent.broadcastCount,
+      effectCount: intent.effectCount
+    };
+    if (intent.status === "CONFIRMED") {
+      return {
+        ...base,
+        status: "CONFIRMED",
+        observation: intent.observation!,
+        confirmedExposure: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1" }
+      };
+    }
+    return { ...base, status: intent.status };
+  }
+
+  async prepare(input: {
+    readonly stepId: string;
+    readonly workflowId: string;
+    readonly idempotencyKey: string;
+    readonly requestDigest: string;
+  }) {
+    const step = this.plan.steps.find(({ stepId }) => stepId === input.stepId)!;
+    this.prepareCallsByStep.set(step.stepId, (this.prepareCallsByStep.get(step.stepId) ?? 0) + 1);
+    if (this.intents.has(step.stepId)) throw new Error("replacement prepare attempted");
+    const intent: FakeIntent = {
+      step,
+      prepareId: `prepare-${step.stepId.toLowerCase()}`,
+      previewDigest: digestFor(this.plan.steps.indexOf(step) + 5),
+      status: "PREPARED",
+      signedCount: 0,
+      broadcastCount: 0,
+      effectCount: 0
+    };
+    this.intents.set(step.stepId, intent);
+    return {
+      prepareId: intent.prepareId,
+      previewDigest: intent.previewDigest,
+      requestDigest: step.requestDigest,
+      workflowId: step.workflowId,
+      idempotencyKey: step.idempotencyKey
+    };
+  }
+
+  async approveLocal(input: {
+    readonly prepareId: string;
+    readonly previewDigest: string;
+    readonly decisionOwner: string;
+  }) {
+    const intent = this.intentByPrepare(input.prepareId);
+    intent.approvalDigest = digestFor(this.plan.steps.indexOf(intent.step) + 7);
+    intent.status = "APPROVED";
+    return {
+      status: "APPROVED" as const,
+      provider: "LOCAL" as const,
+      durable: true,
+      decisionOwner: input.decisionOwner,
+      mobileDeliveryCount: 0,
+      approvalDigest: intent.approvalDigest
+    };
+  }
+
+  async send(input: { readonly prepareId: string }) {
+    const intent = this.intentByPrepare(input.prepareId);
+    this.sendCallsByStep.set(intent.step.stepId, (this.sendCallsByStep.get(intent.step.stepId) ?? 0) + 1);
+    if (intent.signedCount !== 0 || intent.broadcastCount !== 0) throw new Error("duplicate send attempted");
+    intent.signedCount = 1;
+    if (this.consumeInternal("AFTER_SIGN", intent)) throw new Error("crash after signing");
+    intent.broadcastCount = 1;
+    intent.status = "PENDING";
+    if (this.consumeInternal("AFTER_BROADCAST", intent)) throw new Error("crash after broadcast");
+    if (this.consumeInternal("AFTER_PROVIDER_RESPONSE", intent)) throw new Error("crash after provider response");
+    return { prepareId: intent.prepareId, status: "SENT" as const };
+  }
+
+  async reconcile(input: { readonly prepareId: string; readonly stepId: string }): Promise<FixtureReconciliation> {
+    const intent = this.intentByPrepare(input.prepareId);
+    if (intent.step.stepId !== input.stepId) return { status: "QUARANTINED" };
+    if (intent.signedCount === 1 && intent.broadcastCount === 0) intent.broadcastCount = 1;
+    intent.effectCount = 1;
+    intent.status = "CONFIRMED";
+    intent.observation = observationFor(this.plan, intent.step);
+    return {
+      status: "CONFIRMED",
+      prepareId: intent.prepareId,
+      publicNodeConfirmed: true,
+      signedCount: intent.signedCount,
+      broadcastCount: intent.broadcastCount,
+      effectCount: 1,
+      confirmedExposure: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1" },
+      observation: intent.observation
+    };
+  }
+
+  private consumeInternal(point: InternalFailpoint, intent: FakeIntent): boolean {
+    if (intent.step.stepId !== this.plan.steps[0]!.stepId || this.armedInternalFailpoint !== point) return false;
+    this.armedInternalFailpoint = undefined;
+    intent.status = point === "AFTER_SIGN" ? "UNKNOWN" : "PENDING";
+    return true;
+  }
+
+  private intentByPrepare(prepareId: string): FakeIntent {
+    const intent = [...this.intents.values()].find((entry) => entry.prepareId === prepareId);
+    if (intent === undefined) throw new Error("unknown prepare ID");
+    return intent;
+  }
+}
+
+function createReadiness(
+  plan: ReviewedFixturePlan,
+  gateway: FakeFixtureGateway
+): FixtureReadinessBoundary {
+  return {
+    async evaluate({ step, checkedAt }) {
+      const predecessorBindings = step.predecessorStepIds.map((stepId) => {
+        const predecessor = gateway.intents.get(stepId);
+        if (predecessor?.observation === undefined) throw new Error("predecessor is not confirmed");
+        return {
+          stepId,
+          effectDigest: predecessor.observation.effectDigest,
+          stateDigest: predecessor.observation.observedStateDigest
+        };
+      });
+      return {
+        status: "READY",
+        checkedAt,
+        expiresAt: step.expiresAt,
+        walletRole: step.walletRole,
+        walletAddress: plan.wallets[step.walletRole].address,
+        ownerNyxUserId: plan.wallets[step.walletRole].ownerNyxUserId,
+        chainId: step.chainId,
+        domain: step.domain,
+        valueRaw: "0",
+        newAllowanceRaw: "0",
+        feeReserveRaw: "1",
+        contractSetHash: plan.contractSetHashes[step.chainId],
+        descriptorHash: plan.descriptorHashes[step.domain],
+        predecessorBindings,
+        observedStateDigest: observationFor(plan, step).observedStateDigest
+      };
+    }
+  };
+}
+
+function observationFor(plan: ReviewedFixturePlan, step: FixturePlanStep): FixturePublicObservation {
+  const index = plan.steps.indexOf(step);
+  const txId = digestFor(index + 1);
+  return {
+    symbol: step.domain === "NFT" ? "NYXART-1" : "NYXGOV",
+    publicId: `fixture-${step.stepId.toLowerCase()}`,
+    amountRaw: "0",
+    transactionId: `tx:${txId}`,
+    aelfScanUrl: `https://testnet.aelfscan.io/tx/${txId}`,
+    effectKind: step.operation,
+    effectDigest: digestFor(index + 2),
+    observedStateDigest: digestFor(index + 3)
+  };
+}
+
+function digestFor(seed: number): string {
+  return (seed % 16).toString(16).repeat(64);
+}
+
+function memoryRepository(): FixtureLedgerRepository {
+  let ledger: PrivateFixtureLedger | undefined;
+  return {
+    load: async () => ledger,
+    create: async (value) => {
+      ledger = structuredClone(value);
+    },
+    save: async (value) => {
+      ledger = structuredClone(value);
+    }
+  };
+}
+
+function reviewedPlanSource() {
+  return {
+    schemaVersion: 1,
+    runId: "fixture-run-18",
+    revision: "97eb9a0",
+    approvalProvider: "LOCAL",
+    mobileDeliveryCount: 0,
+    wallets: {
+      seller: {
+        walletId: "fixture-seller-wallet",
+        ownerNyxUserId: "fixture-owner",
+        address: `2${"A".repeat(49)}`
+      },
+      buyer: {
+        walletId: "fixture-buyer-wallet",
+        ownerNyxUserId: "fixture-owner",
+        address: `o${"B".repeat(49)}`
+      }
+    },
+    symbolFallbacks: {
+      ft: ["NYXGOV", "NYXGOVA", "NYXGOVB"],
+      nftCollection: ["NYXART-0", "NYXARTA-0"]
+    },
+    assets: {
+      governanceToken: {
+        name: "Nyx Governance Test Token",
+        decimals: 8,
+        displaySupply: "1000000000",
+        atomicSupply: "100000000000000000",
+        issueDisplayAmount: "1000",
+        issueAtomicAmount: "100000000000"
+      },
+      nft: {
+        collectionSupply: "1",
+        itemQuantity: "1",
+        decimals: 0,
+        priceSymbol: "ELF",
+        priceRaw: "100000"
+      }
+    },
+    caps: { AELF: FIXTURE_AELF_CAP_RAW, tDVV: FIXTURE_TDVV_CAP_RAW },
+    contractSetHashes: { AELF: "a".repeat(64), tDVV: "b".repeat(64) },
+    descriptorHashes: { TOKEN: "c".repeat(64), DAO: "d".repeat(64), NFT: "e".repeat(64) },
+    steps: FIXTURE_STEP_CATALOG.map((descriptor, index) => ({
+      ...descriptor,
+      workflowId: `fixture-workflow-${descriptor.stepId.toLowerCase()}`,
+      idempotencyKey: `fixture-idempotency-${descriptor.stepId.toLowerCase()}`,
+      requestDigest: (index % 16).toString(16).repeat(64),
+      expiresAt: "2030-01-01T00:00:00.000Z"
+    }))
+  } as const;
+}
