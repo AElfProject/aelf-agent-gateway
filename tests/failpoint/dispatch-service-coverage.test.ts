@@ -115,6 +115,23 @@ describe("dispatch service boundary coverage", () => {
     });
   });
 
+  it("requires an approval id before claim when approval persistence is active", async () => {
+    const approvalEventRepository = {
+      getById: vi.fn()
+    } as unknown as ApprovalEventRepository;
+    const fixture = createFixture({
+      intent: baseIntent({ approvalId: null }),
+      dependencies: { approvalEventRepository }
+    });
+
+    await expect(fixture.service.dispatch(ownerNyxUserId, prepareId, "TRANSFER")).rejects.toMatchObject({
+      code: "APPROVAL_REQUIRED",
+      statusCode: 409
+    });
+    expect(approvalEventRepository.getById).not.toHaveBeenCalled();
+    expect(fixture.mocks.claimDispatch).not.toHaveBeenCalled();
+  });
+
   it("maps an atomic failure while expiring a pending approval", async () => {
     const fixture = createFixture({
       intent: baseIntent({

@@ -1,4 +1,9 @@
-import { PortkeyEoaAdapter, PortkeyEoaAdapterError } from "../adapters/portkey-eoa-adapter.js";
+import { PortkeyEoaAdapterError } from "../adapters/portkey-eoa-adapter.js";
+import {
+  PublicNodeBalanceProviderError,
+  type PublicNodeBalanceInput,
+  type PublicNodeBalanceResult
+} from "../adapters/public-node-balance-provider.js";
 import { fromRawAmount } from "../domain/amount.js";
 import { AelfAddressError, resolveAelfAddressForChain } from "../domain/address.js";
 import type { WalletProfileRepository } from "../db/repositories/wallet-profile-repository.js";
@@ -22,10 +27,14 @@ export interface AelfBalancePublic {
   decimals: number;
 }
 
+export interface AelfBalanceProvider {
+  getBalance(input: PublicNodeBalanceInput): Promise<PublicNodeBalanceResult>;
+}
+
 export class BalanceService {
   constructor(
     private readonly walletRepository: WalletProfileRepository,
-    private readonly eoaAdapter: PortkeyEoaAdapter
+    private readonly balanceProvider: AelfBalanceProvider
   ) {}
 
   async getAelfBalance(identity: NyxIdentityContext, input: GetAelfBalanceInput): Promise<AelfBalancePublic> {
@@ -34,7 +43,7 @@ export class BalanceService {
     const address = await this.resolveBalanceAddress(ownerNyxUserId, input);
 
     try {
-      const balance = await this.eoaAdapter.getBalance({
+      const balance = await this.balanceProvider.getBalance({
         chainId: input.chainId,
         address,
         symbol
@@ -55,6 +64,16 @@ export class BalanceService {
             error.code === "PORTKEY_EOA_PROVIDER_UNAVAILABLE"
               ? "BALANCE_PROVIDER_UNAVAILABLE"
               : "BALANCE_PROVIDER_INVALID_RESPONSE",
+          statusCode: error.retriable ? 503 : 502,
+          retriable: error.retriable
+        });
+      }
+
+      if (error instanceof PublicNodeBalanceProviderError) {
+        throw new GatewayHttpError(error.message, {
+          code: error.code === "PUBLIC_NODE_BALANCE_UNAVAILABLE"
+            ? "BALANCE_PROVIDER_UNAVAILABLE"
+            : "BALANCE_PROVIDER_INVALID_RESPONSE",
           statusCode: error.retriable ? 503 : 502,
           retriable: error.retriable
         });

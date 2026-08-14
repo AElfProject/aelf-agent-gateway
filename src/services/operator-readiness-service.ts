@@ -220,7 +220,7 @@ interface RuntimeReadinessResult {
 }
 
 const readinessSampleLimit = 500;
-const requiredCatalogOperationCount = 75;
+const requiredCatalogOperationCount = 77;
 const operatorOnlyOperationIds = ["getAelfOperatorReadiness"] as const;
 
 export class OperatorReadinessService {

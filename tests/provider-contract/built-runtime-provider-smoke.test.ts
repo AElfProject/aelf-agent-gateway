@@ -1,12 +1,14 @@
 import { execFile, execFileSync } from "node:child_process";
 import { readFile, readdir, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 
 const execFileAsync = promisify(execFile);
+const require = createRequire(import.meta.url);
 const providerBundles = [
   "aelf-node-skill.cjs",
   "aelfscan-agent-skills.mjs",
@@ -43,6 +45,52 @@ describe("built official provider runtime", () => {
         "getEforestTokenSeedQuote"
       ]
     });
+  }, 20_000);
+
+  it("reaches the first RPC through the built aelf-node Node runtime", async () => {
+    await runProviderBuild();
+    const requests: string[] = [];
+    const server = createServer((request, response) => {
+      const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      requests.push(url.pathname);
+      response.setHeader("content-type", "application/json");
+      response.statusCode = 500;
+      response.end(JSON.stringify({ Error: { Message: "controlled descriptor failure" } }));
+    });
+
+    await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+    const address = server.address();
+    expect(address && typeof address === "object").toBeTruthy();
+    if (address === null || typeof address === "string") throw new Error("AElf fixture failed to listen");
+
+    try {
+      const bundlePath = resolve("dist/provider-skills/aelf-node-skill.cjs");
+      delete require.cache[require.resolve(bundlePath)];
+      const bundle = require(bundlePath) as {
+        callContractView(input: Record<string, unknown>): Promise<{
+          ok: boolean;
+          data?: unknown;
+          error?: { code?: string; message?: string };
+        }>;
+      };
+      const result = await bundle.callContractView({
+        chainId: "AELF",
+        rpcUrl: `http://127.0.0.1:${address.port.toString()}`,
+        contractAddress: aelfTokenContract,
+        methodName: "GetBalance",
+        params: { symbol: "ELF", owner: aelfOwner }
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.error?.code).toBe("CALL_CONTRACT_VIEW_FAILED");
+      expect(result.error?.message).not.toBe("RequestLibrary is not a constructor");
+      expect(requests).toEqual(["/api/blockChain/contractFileDescriptorSet"]);
+    } finally {
+      await new Promise<void>((resolveClose, reject) => server.close((error) => {
+        if (error) reject(error);
+        else resolveClose();
+      }));
+    }
   }, 20_000);
 
   it("executes the built Awaken pair and exact-input quote exports", async () => {
@@ -187,6 +235,9 @@ const awakenPair = {
   valueLocked0: "100000000000",
   valueLocked1: "65000000"
 };
+
+const aelfTokenContract = "JRmBduh4nXWi1aXgdUsj5gJrzeZb2LxmrAbf7W99faZSvoAaE";
+const aelfOwner = "7s4XoUHfPuqoZAwnTV7pHWZAaivMiL8aZrDSnY9brE1woa8vz";
 
 const awakenRoute = {
   amountIn: "100000",

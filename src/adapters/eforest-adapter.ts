@@ -318,7 +318,8 @@ export class EforestAdapter {
     const record = await this.call("token-seed-quote", "AELF", async () => {
       try {
         return await this.options.sdk.getTokenSeedQuote!(this.options.apiBaseUrl, input.symbol, "FT");
-      } catch {
+      } catch (error) {
+        if (error instanceof DomainReadProviderError) throw error;
         throw new Error("eForest Token quote request failed");
       }
     });
@@ -405,7 +406,8 @@ export class EforestAdapter {
           providerSymbol,
           "NFT"
         );
-      } catch {
+      } catch (error) {
+        if (error instanceof DomainReadProviderError) throw error;
         throw new Error("eForest NFT collection SEED quote request failed");
       }
     });

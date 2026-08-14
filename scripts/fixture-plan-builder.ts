@@ -1,0 +1,277 @@
+import { createHash } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
+import { link, open, readFile, rm } from "node:fs/promises";
+import { isAbsolute, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  FIXTURE_AELF_CAP_RAW,
+  FIXTURE_FT_SYMBOL_FALLBACKS,
+  FIXTURE_NFT_SYMBOL_FALLBACKS,
+  FIXTURE_STEP_CATALOG,
+  FIXTURE_TDVV_CAP_RAW,
+  parseReviewedFixturePlan,
+  type FixturePlanStep,
+  type FixtureWalletPlan,
+  type ReviewedFixturePlan
+} from "../src/domain/fixture-closure.js";
+import {
+  assertDisabledFixtureCandidateConfig,
+  type FixtureCandidateConfig
+} from "../src/config/fixture-closure.js";
+
+export interface FixturePlanBuilderInput {
+  readonly runId: string;
+  readonly revision: string;
+  readonly wallets: Readonly<Record<"seller" | "buyer", FixtureWalletPlan>>;
+  readonly contractSetHashes: Readonly<Record<"AELF" | "tDVV", string>>;
+  readonly descriptorHashes: Readonly<Record<"TOKEN" | "DAO" | "NFT", string>>;
+  readonly expiresAt: string;
+}
+
+export function buildReviewedFixturePlan(input: FixturePlanBuilderInput): ReviewedFixturePlan {
+  assertFixturePlanBuilderInput(input);
+  const steps = FIXTURE_STEP_CATALOG.map((descriptor) => ({
+    ...descriptor,
+    workflowId: `fixture-workflow-${input.runId}-${descriptor.stepId.toLowerCase()}`,
+    idempotencyKey: `fixture-idempotency-${input.runId}-${descriptor.stepId.toLowerCase()}`,
+    requestDigest: digest({
+      schemaVersion: 1,
+      runId: input.runId,
+      revision: input.revision,
+      stepId: descriptor.stepId,
+      operation: descriptor.operation,
+      walletRole: descriptor.walletRole,
+      contractSetHashes: input.contractSetHashes,
+      descriptorHashes: input.descriptorHashes
+    }),
+    expiresAt: input.expiresAt
+  }));
+  return parseReviewedFixturePlan({
+    schemaVersion: 1,
+    runId: input.runId,
+    revision: input.revision,
+    approvalProvider: "LOCAL",
+    mobileDeliveryCount: 0,
+    wallets: input.wallets,
+    symbolFallbacks: {
+      ft: FIXTURE_FT_SYMBOL_FALLBACKS,
+      nftCollection: FIXTURE_NFT_SYMBOL_FALLBACKS
+    },
+    assets: {
+      governanceToken: {
+        name: "Nyx Governance Test Token",
+        decimals: 8,
+        displaySupply: "1000000000",
+        atomicSupply: "100000000000000000",
+        issueDisplayAmount: "1000",
+        issueAtomicAmount: "100000000000"
+      },
+      nft: {
+        collectionSupply: "1",
+        itemQuantity: "1",
+        decimals: 0,
+        priceSymbol: "ELF",
+        priceRaw: "100000"
+      }
+    },
+    caps: { AELF: FIXTURE_AELF_CAP_RAW, tDVV: FIXTURE_TDVV_CAP_RAW },
+    contractSetHashes: input.contractSetHashes,
+    descriptorHashes: input.descriptorHashes,
+    steps
+  });
+}
+
+function assertFixturePlanBuilderInput(value: unknown): asserts value is FixturePlanBuilderInput {
+  const source = plainRecord(value, "fixture plan builder input");
+  exactInputKeys(source, [
+    "runId", "revision", "wallets", "contractSetHashes", "descriptorHashes", "expiresAt"
+  ]);
+  const wallets = plainRecord(source.wallets, "fixture wallets");
+  exactInputKeys(wallets, ["seller", "buyer"]);
+  for (const role of ["seller", "buyer"] as const) {
+    exactInputKeys(plainRecord(wallets[role], `${role} wallet`), [
+      "walletId", "ownerNyxUserId", "address"
+    ]);
+  }
+  exactInputKeys(plainRecord(source.contractSetHashes, "contract hashes"), ["AELF", "tDVV"]);
+  exactInputKeys(plainRecord(source.descriptorHashes, "descriptor hashes"), ["TOKEN", "DAO", "NFT"]);
+  const serialized = JSON.stringify(source);
+  if (/\b(?:credential|password|private[_-]?key|mnemonic|keystore|signed[_-]?bytes|bearer|raw[_-]?provider)\b/iu.test(serialized)) {
+    throw new Error("Fixture plan builder input contains forbidden private material");
+  }
+}
+
+function plainRecord(value: unknown, label: string): Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`${label} must be an object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function exactInputKeys(value: Record<string, unknown>, keys: readonly string[]): void {
+  const allowed = new Set(keys);
+  if (keys.some((key) => !Object.hasOwn(value, key)) || Object.keys(value).some((key) => !allowed.has(key))) {
+    throw new Error("Fixture plan builder input contains missing or unknown fields");
+  }
+}
+
+export interface FixtureCandidatePreflightBoundary {
+  readPosture(): Promise<{
+    readonly writeMode: "enabled" | "disabled";
+    readonly enabledDomains: readonly string[];
+    readonly approvalProvider: "LOCAL" | "NYXID";
+    readonly mobileDeliveryCount: number;
+  }>;
+  readStepReadiness(step: FixturePlanStep): Promise<
+    | { readonly status: "READY" }
+    | { readonly status: "BLOCKED"; readonly blockerCode: string }
+  >;
+}
+
+export interface FixtureCandidatePreflightReport {
+  readonly mode: "PREFLIGHT_ONLY";
+  readonly status: "READY_FOR_OPERATOR_REVIEW" | "BLOCKED";
+  readonly approvalProvider: "LOCAL";
+  readonly mobileDeliveryCount: 0;
+  readonly checkedStepCount: number;
+  readonly blockerCodes: readonly string[];
+  readonly sideEffectCounters: {
+    readonly prepare: 0;
+    readonly sign: 0;
+    readonly send: 0;
+    readonly broadcast: 0;
+  };
+}
+
+export async function runFixtureCandidatePreflight(input: {
+  readonly plan: ReviewedFixturePlan;
+  readonly config: FixtureCandidateConfig;
+  readonly boundary: FixtureCandidatePreflightBoundary;
+}): Promise<FixtureCandidatePreflightReport> {
+  assertDisabledFixtureCandidateConfig(input.config);
+  const plan = parseReviewedFixturePlan(input.plan);
+  const posture = await input.boundary.readPosture();
+  if (
+    posture.writeMode !== "disabled" || posture.enabledDomains.length !== 0 ||
+    posture.approvalProvider !== "LOCAL" || posture.mobileDeliveryCount !== 0
+  ) {
+    throw new Error("Fixture candidate runtime posture is not disabled LOCAL/no-Mobile");
+  }
+  const readiness = await Promise.all(
+    plan.steps.map(async (step) => await input.boundary.readStepReadiness(step))
+  );
+  const blockerCodes = Object.freeze(readiness.flatMap((result) =>
+    result.status === "BLOCKED" ? [result.blockerCode] : []
+  ));
+  return Object.freeze({
+    mode: "PREFLIGHT_ONLY",
+    status: blockerCodes.length === 0 ? "READY_FOR_OPERATOR_REVIEW" : "BLOCKED",
+    approvalProvider: "LOCAL",
+    mobileDeliveryCount: 0,
+    checkedStepCount: readiness.length,
+    blockerCodes,
+    sideEffectCounters: Object.freeze({ prepare: 0, sign: 0, send: 0, broadcast: 0 })
+  });
+}
+
+export const FIXTURE_PLAN_HELP = [
+  "Build one closed reviewed fixture plan from public non-secret JSON input.",
+  "Requires --input ABSOLUTE_PUBLIC_INPUT --output ABSOLUTE_PRIVATE_PLAN.",
+  "The output is created atomically with owner-only mode 0600 and is never overwritten."
+].join("\n");
+
+export async function runFixturePlanBuilderCli(
+  args: readonly string[],
+  io: {
+    readonly stdout: (message: string) => void;
+    readonly stderr: (message: string) => void;
+  }
+): Promise<0 | 1> {
+  const normalizedArgs = args[0] === "--" ? args.slice(1) : args;
+  if (normalizedArgs.length === 1 && normalizedArgs[0] === "--help") {
+    io.stdout(FIXTURE_PLAN_HELP);
+    return 0;
+  }
+  try {
+    const paths = parseBuilderPaths(normalizedArgs);
+    const source = JSON.parse(await readFile(paths.inputPath, "utf8")) as unknown;
+    const plan = buildReviewedFixturePlan(source as FixturePlanBuilderInput);
+    await writePrivatePlan(paths.outputPath, plan);
+    io.stdout(`fixture-plan: created run=${plan.runId} steps=${plan.steps.length}`);
+    return 0;
+  } catch {
+    io.stderr("fixture-plan: failed code=FIXTURE_PLAN_INVALID traceId=fixture-plan");
+    return 1;
+  }
+}
+
+function parseBuilderPaths(args: readonly string[]): { readonly inputPath: string; readonly outputPath: string } {
+  const values = new Map<string, string>();
+  for (let index = 0; index < args.length; index += 2) {
+    const key = args[index];
+    const value = args[index + 1];
+    if (
+      (key !== "--input" && key !== "--output") || value === undefined || value.startsWith("--")
+    ) {
+      throw new Error("Fixture plan builder requires explicit input and output paths");
+    }
+    values.set(key, value);
+  }
+  const inputPath = values.get("--input");
+  const outputPath = values.get("--output");
+  if (
+    inputPath === undefined || outputPath === undefined ||
+    !isAbsolute(inputPath) || !isAbsolute(outputPath) || resolve(inputPath) === resolve(outputPath)
+  ) {
+    throw new Error("Fixture plan builder paths must be distinct and absolute");
+  }
+  return { inputPath: resolve(inputPath), outputPath: resolve(outputPath) };
+}
+
+async function writePrivatePlan(path: string, plan: ReviewedFixturePlan): Promise<void> {
+  const stage = `${path}.tmp-${process.pid}`;
+  let handle;
+  try {
+    handle = await open(
+      stage,
+      fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY | fsConstants.O_NOFOLLOW,
+      0o600
+    );
+    await handle.writeFile(`${JSON.stringify(plan, null, 2)}\n`, "utf8");
+    await handle.sync();
+    await handle.close();
+    handle = undefined;
+    await link(stage, path);
+    await rm(stage, { force: true });
+  } finally {
+    await handle?.close().catch(() => undefined);
+    await rm(stage, { force: true }).catch(() => undefined);
+  }
+}
+
+function digest(value: unknown): string {
+  return createHash("sha256").update(canonicalJson(value)).digest("hex");
+}
+
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const source = value as Record<string, unknown>;
+  return `{${Object.keys(source).sort().map((key) =>
+    `${JSON.stringify(key)}:${canonicalJson(source[key])}`
+  ).join(",")}}`;
+}
+
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  return entry !== undefined && fileURLToPath(import.meta.url) === resolve(entry);
+}
+
+/* v8 ignore next 7 -- exercised through the exported CLI boundary */
+if (isMainModule()) {
+  const exitCode = await runFixturePlanBuilderCli(process.argv.slice(2), {
+    stdout: (message) => process.stdout.write(`${message}\n`),
+    stderr: (message) => process.stderr.write(`${message}\n`)
+  });
+  process.exitCode = exitCode;
+}

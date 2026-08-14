@@ -17,6 +17,8 @@ import {
 } from "../../src/db/repositories/wallet-profile-repository.js";
 import type { PortkeyEoaProvider } from "../../src/adapters/portkey-eoa-adapter.js";
 import { createInMemoryAuditService } from "../../src/services/audit-service.js";
+import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
+import type { ContractViewProviderInput } from "../../src/adapters/contract-view-adapter.js";
 
 const gatewayToken = "test-gateway-token";
 const aliceHeaders = {
@@ -366,6 +368,71 @@ describe("HTTP integration boundary: wallet and balance read path", () => {
     expect(byAddressResponse.statusCode).toBe(200);
     expect(byAddressResponse.json()).toEqual(byWalletResponse.json());
     expect(bridgeOperations).toEqual(["createWallet", "getBalance", "getBalance"]);
+  });
+
+  it("reads a public ELF balance without a signer credential or worker socket", async () => {
+    await app.close();
+    const signerCalls: string[] = [];
+    const multiTokenContract = `ELF_${"C".repeat(48)}_AELF`;
+    const contractCalls: ContractViewProviderInput[] = [];
+    app = await buildApp({
+      config: {
+        host: "127.0.0.1",
+        port: 8787,
+        logLevel: "silent",
+        nodeEnv: "test",
+        gatewayBearerToken: gatewayToken
+      },
+      walletRepository,
+      auditService: createInMemoryAuditService(),
+      domainProviderConfig: loadDomainProviderConfig({
+        EFOREST_PROVIDER_ENABLED: "true",
+        EFOREST_API_BASE_URL: "https://forest.example/api/",
+        EFOREST_AELF_COLLECTION_CONTRACT: `ELF_${"D".repeat(48)}_AELF`,
+        EFOREST_AELF_MULTITOKEN_CONTRACT: multiTokenContract,
+        EFOREST_AELF_MARKET_CONTRACT: `ELF_${"E".repeat(48)}_AELF`
+      }),
+      portkeyEoaProvider: {
+        async createWallet() {
+          signerCalls.push("createWallet");
+          throw new Error("signer credential unavailable");
+        },
+        async getBalance() {
+          signerCalls.push("getBalance");
+          throw new Error("signer credential unavailable");
+        }
+      },
+      contractViewProvider: {
+        async viewContract(input) {
+          contractCalls.push(input);
+          return { balance: "125000000" };
+        }
+      }
+    });
+    await app.ready();
+
+    const response = await app.inject({
+      method: "GET",
+      url: `/balances?address=${encodeURIComponent(`ELF_${baseAddress}_AELF`)}&chainId=AELF&symbol=ELF`,
+      headers: aliceHeaders
+    });
+
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toEqual({
+      chainId: "AELF",
+      address: `ELF_${baseAddress}_AELF`,
+      symbol: "ELF",
+      amount: "1.25",
+      rawAmount: "125000000",
+      decimals: 8
+    });
+    expect(contractCalls).toEqual([{
+      chainId: "AELF",
+      contractAddress: multiTokenContract,
+      methodName: "GetBalance",
+      params: { owner: `ELF_${baseAddress}_AELF`, symbol: "ELF" }
+    }]);
+    expect(signerCalls).toEqual([]);
   });
 
   it("maps unsupported symbol and provider unavailable failures to typed error envelopes", async () => {

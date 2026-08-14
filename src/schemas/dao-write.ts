@@ -10,6 +10,52 @@ const positiveInt64StringSchema = { type: "string", minLength: 1, maxLength: 19,
 const dateTimeSchema = { type: "string", format: "date-time" } as const;
 const tokenSymbolSchema = { type: "string", pattern: "^[A-Z][A-Z0-9]{0,15}$" } as const;
 
+const daoCreateThresholdPolicySchema = {
+  type: "object",
+  required: ["kind", "proposalTokenAmount", "voteTokenAmount"],
+  properties: {
+    kind: { type: "string", const: "ONE_TOKEN_TEST" },
+    proposalTokenAmount: { type: "string", const: "100000000" },
+    voteTokenAmount: { type: "string", const: "100000000" }
+  },
+  additionalProperties: false
+} as const;
+
+export const daoOrganizationPrepareBodySchema = {
+  type: "object",
+  required: [
+    "walletId",
+    "chainId",
+    "name",
+    "description",
+    "governanceToken",
+    "governanceMechanism",
+    "voteMechanism",
+    "thresholdPolicy",
+    "isTreasuryNeeded",
+    "isNetworkDao",
+    "descriptorHash",
+    "expiresAt",
+    "idempotencyKey"
+  ],
+  properties: {
+    walletId: identifierSchema,
+    chainId: { type: "string", const: "tDVV" },
+    name: { type: "string", const: "Nyx Governance Test DAO" },
+    description: { type: "string", const: "Disposable Gateway governance fixture" },
+    governanceToken: tokenSymbolSchema,
+    governanceMechanism: { type: "string", const: "REFERENDUM" },
+    voteMechanism: { type: "string", const: "TOKEN_BALLOT" },
+    thresholdPolicy: daoCreateThresholdPolicySchema,
+    isTreasuryNeeded: { type: "boolean", const: false },
+    isNetworkDao: { type: "boolean", const: false },
+    descriptorHash: digestSchema,
+    expiresAt: dateTimeSchema,
+    idempotencyKey: idempotencyKeySchema
+  },
+  additionalProperties: false
+} as const;
+
 export const daoProposalEntrypointSchema = {
   type: "string",
   enum: ["CreateTransferProposal", "CreateProposal", "CreateVetoProposal"]
@@ -284,15 +330,54 @@ const voteSummarySchema = {
   additionalProperties: false
 } as const;
 
+const daoCreateSummarySchema = {
+  type: "object",
+  required: [
+    "workflowStage",
+    "creator",
+    "daoName",
+    "governanceToken",
+    "governanceMechanism",
+    "voteMechanism",
+    "proposalTokenAmount",
+    "voteTokenAmount",
+    "daoContract",
+    "descriptorHash",
+    "contractSetHash",
+    "expiry"
+  ],
+  properties: {
+    workflowStage: { type: "string", const: "TARGET" },
+    creator: addressSchema,
+    daoName: { type: "string", const: "Nyx Governance Test DAO" },
+    governanceToken: tokenSymbolSchema,
+    governanceMechanism: { type: "string", const: "REFERENDUM" },
+    voteMechanism: { type: "string", const: "TOKEN_BALLOT" },
+    proposalTokenAmount: { type: "string", const: "100000000" },
+    voteTokenAmount: { type: "string", const: "100000000" },
+    daoContract: addressSchema,
+    descriptorHash: digestSchema,
+    contractSetHash: digestSchema,
+    expiry: dateTimeSchema
+  },
+  additionalProperties: false
+} as const;
+
 const daoIntentPreviewSchema = {
   type: "object",
   required: ["operation", "chainId", "stage", "summary", "payloadHash", "providerDigest", "riskLevel", "expiresAt"],
   properties: {
-    operation: { type: "string", enum: ["DAO_PROPOSAL_CREATE", "DAO_VOTE"] },
+    operation: { type: "string", enum: ["DAO_CREATE", "DAO_PROPOSAL_CREATE", "DAO_VOTE"] },
     chainId: chainIdSchema,
     stage: { type: "string", const: "TARGET" },
     summary: {
-      oneOf: [transferProposalSummarySchema, generalProposalSummarySchema, vetoProposalSummarySchema, voteSummarySchema]
+      oneOf: [
+        daoCreateSummarySchema,
+        transferProposalSummarySchema,
+        generalProposalSummarySchema,
+        vetoProposalSummarySchema,
+        voteSummarySchema
+      ]
     },
     payloadHash: digestSchema,
     providerDigest: digestSchema,
@@ -323,7 +408,7 @@ export const daoIntentResponseSchema = {
       type: "string",
       enum: ["PENDING_APPROVAL", "APPROVED", "DENIED", "EXPIRED", "SENT", "TX_PENDING", "CONFIRMED", "FAILED"]
     },
-    operation: { type: "string", enum: ["DAO_PROPOSAL_CREATE", "DAO_VOTE"] },
+    operation: { type: "string", enum: ["DAO_CREATE", "DAO_PROPOSAL_CREATE", "DAO_VOTE"] },
     chainId: chainIdSchema,
     from: addressSchema,
     to: addressSchema,

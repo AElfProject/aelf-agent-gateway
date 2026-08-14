@@ -44,7 +44,10 @@
     "smoke:approval-load": "GATEWAY_REQUIRE_POSTGRES_TESTS=true vitest run tests/integration/postgres-approval-delivery.test.ts --testNamePattern 'claims 1,000 real Postgres deliveries once' && vitest run tests/integration/runtime-composition.test.ts --testNamePattern 'drains 1,000 pending approval rows' && tsx scripts/load-smoke.ts",
     "verify:release": "tsx scripts/release-gate.ts",
     "live:acceptance": "tsx scripts/live-acceptance.ts",
-    "live:evidence:publish": "tsx scripts/publish-live-evidence.ts"
+    "live:evidence:publish": "tsx scripts/publish-live-evidence.ts",
+    "fixture:plan": "tsx scripts/fixture-plan-builder.ts",
+    "fixture:closure": "tsx scripts/fixture-closure.ts",
+    "fixture:evidence:publish": "tsx scripts/publish-fixture-evidence.ts"
   },
   "dependencies": {
     "@aelfscan/agent-skills": "0.2.2",
@@ -70,6 +73,7 @@
     "@types/node": "^24.10.0",
     "@types/pg": "^8.20.0",
     "@vitest/coverage-v8": "4.1.10",
+    "ajv": "8.20.0",
     "esbuild": "0.28.1",
     "pg-mem": "^3.0.14",
     "tsx": "^4.21.0",
