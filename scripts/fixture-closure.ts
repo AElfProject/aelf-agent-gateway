@@ -14,6 +14,15 @@ import {
   type FixtureLedgerRepository,
   type FixtureRunnerResult
 } from "../src/services/fixture-runner-service.js";
+import type { FixtureGatewayBoundary } from "../src/adapters/fixture-gateway-client.js";
+import { buildApp, composeFixtureCandidateRuntime } from "../src/app.js";
+import { createDisabledFixtureCandidateConfig } from "../src/config/fixture-closure.js";
+import { loadRuntimeConfig } from "../src/config/env.js";
+import type { FixtureReadinessBoundary } from "../src/services/fixture-readiness-service.js";
+import {
+  runFixtureCandidatePreflight,
+  type FixtureCandidatePreflightReport
+} from "./fixture-plan-builder.js";
 
 const privateLedgerMode = 0o600;
 const maximumLedgerBytes = 1_048_576;
@@ -106,10 +115,57 @@ export async function loadReviewedFixturePlan(path: string): Promise<ReviewedFix
 export interface FixtureClosureCliComposition {
   readonly repositoryRoot: string;
   loadPlan(path: string): Promise<ReviewedFixturePlan>;
-  compose(input: {
+  preflight?(input: {
+    readonly plan: ReviewedFixturePlan;
+    readonly repository: FixtureLedgerRepository;
+  }): Promise<FixtureCandidatePreflightReport>;
+  compose?(input: {
     readonly plan: ReviewedFixturePlan;
     readonly repository: FixtureLedgerRepository;
   }): Promise<FixtureRunnerService>;
+}
+
+export function createProductionFixtureClosureComposition(
+  environment: Record<string, string | undefined> = process.env
+): FixtureClosureCliComposition {
+  const candidateConfig = createDisabledFixtureCandidateConfig();
+  return Object.freeze({
+    repositoryRoot: fileURLToPath(new URL("..", import.meta.url)),
+    loadPlan: loadReviewedFixturePlan,
+    preflight: async ({ plan, repository }: {
+      readonly plan: ReviewedFixturePlan;
+      readonly repository: FixtureLedgerRepository;
+    }) => {
+      await repository.load();
+      const counters = { prepare: 0, sign: 0, send: 0, broadcast: 0 };
+      const isolatedRuntime = composeFixtureCandidateRuntime(loadRuntimeConfig(environment), candidateConfig);
+      const app = await buildApp({
+        runtimeConfig: isolatedRuntime.runtimeConfig,
+        fixtureGateway: createIsolatedPreflightGateway(counters),
+        fixtureReadiness: createUnavailableProductionReadiness()
+      });
+      try {
+        const seam = app.extensionSeams.fixtureCandidate;
+        if (seam.status !== "READY") {
+          throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", seam.blockerCode, "fixture-cli");
+        }
+        const report = await runFixtureCandidatePreflight({
+          plan,
+          config: candidateConfig,
+          boundary: {
+            readPosture: seam.preflight.readPosture,
+            readStepReadiness: async (step) => await seam.preflight.readStepReadiness(plan, step)
+          }
+        });
+        if (Object.values(counters).some((count) => count !== 0)) {
+          throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", "Fixture preflight attempted a write-side call", "fixture-cli");
+        }
+        return report;
+      } finally {
+        await app.close();
+      }
+    }
+  });
 }
 
 export interface FixtureClosureCliArguments {
@@ -217,6 +273,23 @@ export async function runFixtureClosureCli(
       ledgerPath: parsed.ledgerPath,
       repositoryRoot: composition.repositoryRoot
     });
+    if (!parsed.execute && composition.preflight !== undefined) {
+      const report = await composition.preflight({ plan, repository });
+      io.stdout(
+        `fixture-closure: mode=${report.mode} status=${report.status}` +
+        ` checkedStepCount=${report.checkedStepCount}` +
+        ` blockers=${report.blockerCodes.join(",") || "none"}` +
+        " prepare=0 sign=0 send=0 broadcast=0"
+      );
+      return report.status === "READY_FOR_OPERATOR_REVIEW" ? 0 : 1;
+    }
+    if (composition.compose === undefined) {
+      throw fileError(
+        "FIXTURE_LEDGER_FORMAT_INVALID",
+        "Fixture execution composition is unavailable in preflight-only candidate",
+        "fixture-cli"
+      );
+    }
     const runner = await composition.compose({ plan, repository });
     const result: FixtureRunnerResult = await runner.run({ plan, execute: parsed.execute });
     io.stdout(
@@ -230,6 +303,41 @@ export async function runFixtureClosureCli(
     io.stderr(`fixture-closure: failed code=${code} traceId=${traceId}`);
     return 1;
   }
+}
+
+function createIsolatedPreflightGateway(counters: {
+  prepare: number;
+  sign: number;
+  send: number;
+  broadcast: number;
+}): FixtureGatewayBoundary {
+  const forbidden = (counter: "prepare" | "sign" | "send" | "broadcast"): never => {
+    counters[counter] += 1;
+    throw new Error("Write-side fixture operation is forbidden during isolated preflight");
+  };
+  const gateway: FixtureGatewayBoundary = {
+    readPosture: async () => ({
+      writeMode: "disabled" as const,
+      enabledDomains: [] as const,
+      approvalProvider: "LOCAL" as const,
+      mobileDeliveryCount: 0
+    }),
+    setActiveDomain: async (domain) => {
+      if (domain !== null) forbidden("prepare");
+    },
+    findIntent: async () => ({ status: "NOT_FOUND" }),
+    prepare: async () => forbidden("prepare"),
+    approveLocal: async () => forbidden("sign"),
+    send: async () => forbidden("send"),
+    reconcile: async () => forbidden("broadcast")
+  };
+  return Object.freeze(gateway);
+}
+
+function createUnavailableProductionReadiness(): FixtureReadinessBoundary {
+  return Object.freeze({
+    evaluate: async () => Object.freeze({ status: "BLOCKED" as const, blockerCode: "ENDPOINT" as const })
+  });
 }
 
 async function readLedger(path: string, traceId: string): Promise<PrivateFixtureLedger> {
@@ -394,11 +502,11 @@ function isMainModule(): boolean {
   return entry !== undefined && fileURLToPath(import.meta.url) === resolve(entry);
 }
 
-/* v8 ignore next 6 -- the entrypoint is intentionally composition-free in WP04 */
+/* v8 ignore next 7 -- exercised through the process-level CLI contract */
 if (isMainModule()) {
   const exitCode = await runFixtureClosureCli(process.argv.slice(2), {
     stdout: (message) => process.stdout.write(`${message}\n`),
     stderr: (message) => process.stderr.write(`${message}\n`)
-  });
+  }, createProductionFixtureClosureComposition());
   process.exitCode = exitCode;
 }

@@ -9,6 +9,7 @@ import {
 } from "./adapters/awaken-adapter.js";
 import { DomainChainReadAdapter } from "./adapters/domain-chain-read-adapter.js";
 import type { FixtureGatewayBoundary } from "./adapters/fixture-gateway-client.js";
+import type { FixturePlanStep, ReviewedFixturePlan } from "./domain/fixture-closure.js";
 import {
   DescriptorBoundDaoCreateCodec,
   RuntimeDaoCreateDescriptorProvider,
@@ -249,6 +250,13 @@ export type FixtureCandidateServiceComposition =
   | {
       readonly status: "READY";
       readonly createRunner: (repository: FixtureLedgerRepository) => FixtureRunnerService;
+      readonly preflight: {
+        readPosture(): ReturnType<FixtureGatewayBoundary["readPosture"]>;
+        readStepReadiness(plan: ReviewedFixturePlan, step: FixturePlanStep): Promise<
+          | { readonly status: "READY" }
+          | { readonly status: "BLOCKED"; readonly blockerCode: string }
+        >;
+      };
     };
 
 export interface GatewayExtensionSeams {
@@ -439,6 +447,15 @@ export function composeFixtureCandidateServices(input: {
       readiness,
       repository,
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs })
+    }),
+    preflight: Object.freeze({
+      readPosture: async () => await gateway.readPosture(),
+      readStepReadiness: async (plan: ReviewedFixturePlan, step: FixturePlanStep) => {
+        const result = await readiness.evaluate({ plan, step, checkedAt: new Date().toISOString() });
+        return result.status === "READY"
+          ? Object.freeze({ status: "READY" as const })
+          : Object.freeze({ status: "BLOCKED" as const, blockerCode: result.blockerCode });
+      }
     })
   });
 }

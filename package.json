@@ -73,6 +73,7 @@
     "@types/node": "^24.10.0",
     "@types/pg": "^8.20.0",
     "@vitest/coverage-v8": "4.1.10",
+    "ajv": "8.20.0",
     "esbuild": "0.28.1",
     "pg-mem": "^3.0.14",
     "tsx": "^4.21.0",

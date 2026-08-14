@@ -2,7 +2,8 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { PublicFixtureEvidence } from "../../src/domain/fixture-closure.js";
+import { Ajv2020 } from "ajv/dist/2020.js";
+import { FIXTURE_STEP_CATALOG, type PublicFixtureEvidence } from "../../src/domain/fixture-closure.js";
 import {
   parsePublicFixtureEvidence,
   renderFixtureEvidenceJson,
@@ -56,6 +57,36 @@ describe("fixture evidence contract", () => {
       jsonOutputPath: jsonPath,
       markdownOutputPath: markdownPath
     })).rejects.toMatchObject({ code: "FIXTURE_EVIDENCE_HISTORY_CONFLICT" });
+  });
+
+  it("loads the checked-in JSON schema and round-trips valid and invalid examples", async () => {
+    const schemaPath = resolve("contracts/fixture-evidence.schema.json");
+    const schema = JSON.parse(await readFile(schemaPath, "utf8")) as Record<string, unknown>;
+    const steps = (schema.properties as { steps: { maxItems: number } }).steps;
+    expect(steps.maxItems).toBe(FIXTURE_STEP_CATALOG.length);
+
+    const ajv = new Ajv2020({
+      allErrors: true,
+      formats: { "date-time": /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[.]\d{3}Z$/u }
+    });
+    const validate = ajv.compile(schema);
+    const normalized = parsePublicFixtureEvidence(fixtureEvidence());
+    const rendered = JSON.parse(renderFixtureEvidenceJson(normalized)) as unknown;
+    expect(validate(rendered), ajv.errorsText(validate.errors)).toBe(true);
+    expect(parsePublicFixtureEvidence(rendered)).toEqual(normalized);
+
+    expect(validate({ ...normalized, credential: "forbidden" })).toBe(false);
+    expect(validate({
+      ...normalized,
+      steps: [{ ...normalized.steps[0], terminalStatus: "READY" }]
+    })).toBe(false);
+  });
+
+  it("scans allowed-field adversarial values in normalized, JSON, and Markdown projections", () => {
+    const source = { ...fixtureEvidence(), runId: "credential-secret" };
+    expect(() => parsePublicFixtureEvidence(source)).toThrow(/positive public allowlist/iu);
+    expect(() => renderFixtureEvidenceJson(source)).toThrow(/positive public allowlist/iu);
+    expect(() => renderFixtureEvidenceMarkdown(source)).toThrow(/positive public allowlist/iu);
   });
 });
 

@@ -9,7 +9,11 @@ import {
   type PublicFixtureEvidence,
   type PublicFixtureStepEvidence
 } from "../src/domain/fixture-closure.js";
-import { LIVE_CASE_CATALOG, type PublicLiveEvidence } from "../src/domain/live-acceptance.js";
+import {
+  LIVE_CASE_CATALOG,
+  assertPublicEvidenceBoundary,
+  type PublicLiveEvidence
+} from "../src/domain/live-acceptance.js";
 import {
   parseReviewedCasePlan,
   type ReviewedLiveCasePlan
@@ -328,6 +332,8 @@ export function bridgeConfirmedFixturesToExact14(input: {
   readonly mobileDeliveryCount: 0;
 } {
   const fixture = parsePublicFixtureEvidence(input.fixtureEvidence);
+  const basePlan = input.basePlan;
+  const previousEvidence = validatePreviousExact14Evidence(input.previousEvidence, basePlan);
   if (fixture.terminalStatus !== "COMPLETE" || fixture.steps.length !== FIXTURE_STEP_CATALOG.length) {
     invalid("Exact-14 bridge requires COMPLETE confirmed fixture evidence");
   }
@@ -338,8 +344,8 @@ export function bridgeConfirmedFixturesToExact14(input: {
     }
   }
   if (
-    input.basePlan.cases.length !== LIVE_CASE_CATALOG.length ||
-    input.basePlan.cases.some((entry, index) => entry.caseId !== LIVE_CASE_CATALOG[index]?.caseId)
+    basePlan.cases.length !== LIVE_CASE_CATALOG.length ||
+    basePlan.cases.some((entry, index) => entry.caseId !== LIVE_CASE_CATALOG[index]?.caseId)
   ) {
     invalid("Exact-14 bridge requires the unchanged canonical 14-row catalog");
   }
@@ -366,7 +372,7 @@ export function bridgeConfirmedFixturesToExact14(input: {
   if (seller === undefined || buyer === undefined || seller === buyer) {
     invalid("Exact-14 bridge requires distinct public seller and buyer identities");
   }
-  const cases = input.basePlan.cases.map((entry) => {
+  const cases = basePlan.cases.map((entry) => {
     const body = entry.prepareBody === undefined ? undefined : { ...entry.prepareBody };
     const fixtureFacts: Readonly<Record<string, unknown>> = entry.caseId === "DAO-01"
       ? { daoId: dao.publicId, governanceSymbol: token.symbol }
@@ -390,7 +396,7 @@ export function bridgeConfirmedFixturesToExact14(input: {
       : body === undefined ? entry : { ...entry, prepareBody: { ...body, ...fixtureFacts } };
   });
   const plan = parseReviewedCasePlan({
-    ...input.basePlan,
+    ...basePlan,
     runId: input.runId,
     revision: input.revision,
     approvalProvider: "LOCAL",
@@ -408,10 +414,45 @@ export function bridgeConfirmedFixturesToExact14(input: {
   });
   return Object.freeze({
     plan,
-    previousEvidence: input.previousEvidence,
+    previousEvidence,
     fixtureRevision: fixture.revision,
     mobileDeliveryCount: 0
   });
+}
+
+function validatePreviousExact14Evidence(
+  value: unknown,
+  basePlan: ReviewedLiveCasePlan
+): PublicLiveEvidence {
+  try {
+    assertPublicEvidenceBoundary(value);
+  } catch {
+    invalid("Exact-14 bridge requires valid canonical predecessor evidence");
+  }
+  const evidence = value as PublicLiveEvidence;
+  if (evidence.revision !== basePlan.revision) {
+    invalid("Exact-14 bridge predecessor revision does not match the reviewed base plan");
+  }
+  for (const [index, descriptor] of LIVE_CASE_CATALOG.entries()) {
+    const entry = evidence.cases[index];
+    if (entry?.caseId !== descriptor.caseId || entry.chainId !== descriptor.chainId) {
+      invalid("Exact-14 bridge predecessor case mapping drifted from the canonical base plan");
+    }
+    if (
+      entry.status === "PASS" && descriptor.classification === "WRITE" &&
+      (entry.effectCount !== 1 || entry.transactionReference === undefined)
+    ) {
+      invalid("Exact-14 bridge predecessor PASS requires one confirmed write effect");
+    }
+  }
+  const core = evidence.cases[0];
+  if (
+    core?.caseId !== "CORE-01" || core.status !== "PASS" ||
+    core.effectCount !== 1 || core.transactionReference === undefined
+  ) {
+    invalid("Exact-14 bridge requires preserved confirmed CORE-01 predecessor evidence");
+  }
+  return evidence;
 }
 
 function assertNoForbiddenFixtureContent(value: unknown): void {

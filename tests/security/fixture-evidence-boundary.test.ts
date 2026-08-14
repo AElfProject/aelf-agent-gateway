@@ -24,22 +24,20 @@ describe("fixture public evidence boundary", () => {
     expect(parsePublicFixtureEvidence(source).steps[0]!.address).toBe(source.steps[0]!.address);
   });
 
+  it.each([
+    ["credential token", "credential-secret"],
+    ["private-key token", "private-key-material"],
+    ["signed-bytes token", "signed-bytes-deadbeef"],
+    ["raw-provider token", "raw-provider-response"],
+    ["internal account ID token", "account-id-internal"]
+  ])("rejects %s embedded in the allowed runId field", (_name, runId) => {
+    const source = { ...completeFixtureEvidence(), runId };
+    expect(() => parsePublicFixtureEvidence(source)).toThrow(/positive public allowlist/iu);
+  });
+
   it("bridges only complete confirmed fixture facts into a fresh exact-14 and preserves prior facts", () => {
     const basePlan = exact14Plan();
-    const previousEvidence: PublicLiveEvidence = {
-      revision: "9999999",
-      generatedAt: "2029-12-31T00:00:00.000Z",
-      cases: [{
-        caseId: "CORE-01",
-        executedAt: "2029-12-31T00:00:00.000Z",
-        chainId: "tDVV",
-        status: "PASS",
-        boundedValue: "0.008 ELF",
-        effectCount: 1,
-        transactionReference: `tx:${"f".repeat(64)}`,
-        observation: "Confirmed on public chain."
-      }]
-    };
+    const previousEvidence = exact14PreviousEvidence(basePlan);
     const result = bridgeConfirmedFixturesToExact14({
       basePlan,
       fixtureEvidence: completeFixtureEvidence(),
@@ -64,6 +62,36 @@ describe("fixture public evidence boundary", () => {
       runId: "exact14-fixture-18",
       revision: "bbbbbbb"
     })).toThrow(/COMPLETE|confirmed/iu);
+  });
+
+  it("fails closed for missing, mismatched, or non-confirmed predecessor evidence", () => {
+    const basePlan = exact14Plan();
+    const previousEvidence = exact14PreviousEvidence(basePlan);
+    const bridge = (overrides: Partial<PublicLiveEvidence>) => bridgeConfirmedFixturesToExact14({
+      basePlan,
+      fixtureEvidence: completeFixtureEvidence(),
+      previousEvidence: { ...previousEvidence, ...overrides },
+      runId: "exact14-fixture-18",
+      revision: "bbbbbbb"
+    });
+
+    expect(() => bridge({ cases: [] })).toThrow(/14|inventory|case/iu);
+    expect(() => bridge({ revision: "9999999" })).toThrow(/revision|predecessor/iu);
+    expect(() => bridge({
+      cases: previousEvidence.cases.map((entry) => entry.caseId === "CORE-01"
+        ? withoutConfirmedEffect(entry)
+        : entry)
+    })).toThrow(/CORE-01|PASS|confirmed/iu);
+    expect(() => bridge({
+      cases: previousEvidence.cases.map((entry) => entry.caseId === "CORE-01"
+        ? { ...entry, status: "BLOCKED_EXTERNAL", observation: "Readiness only; no confirmed effect." }
+        : entry)
+    })).toThrow(/CORE-01|PASS|confirmed/iu);
+    expect(() => bridge({
+      cases: previousEvidence.cases.map((entry) => entry.caseId === "CORE-01"
+        ? { ...entry, chainId: "AELF" }
+        : entry)
+    })).toThrow(/chain|mapping|predecessor/iu);
   });
 });
 
@@ -113,6 +141,34 @@ function exact14Plan(): ReviewedLiveCasePlan {
     decisionOwner: "fixture-owner",
     intentOwner: "fixture-owner",
     cases
+  };
+}
+
+function withoutConfirmedEffect(entry: PublicLiveEvidence["cases"][number]) {
+  const { effectCount: _effectCount, transactionReference: _transactionReference, ...rest } = entry;
+  return { ...rest, status: "NOT_RUN" as const };
+}
+
+function exact14PreviousEvidence(basePlan: ReviewedLiveCasePlan): PublicLiveEvidence {
+  return {
+    revision: basePlan.revision,
+    generatedAt: "2029-12-31T00:00:00.000Z",
+    cases: LIVE_CASE_CATALOG.map((descriptor) => descriptor.caseId === "CORE-01" ? {
+      caseId: descriptor.caseId,
+      executedAt: "2029-12-31T00:00:00.000Z",
+      chainId: descriptor.chainId,
+      status: "PASS",
+      boundedValue: "0.008 ELF",
+      effectCount: 1,
+      transactionReference: `tx:${"f".repeat(64)}`,
+      observation: "Confirmed on public chain."
+    } : {
+      caseId: descriptor.caseId,
+      executedAt: "2029-12-31T00:00:00.000Z",
+      chainId: descriptor.chainId,
+      status: "NOT_RUN",
+      observation: "Not run."
+    })
   };
 }
 
