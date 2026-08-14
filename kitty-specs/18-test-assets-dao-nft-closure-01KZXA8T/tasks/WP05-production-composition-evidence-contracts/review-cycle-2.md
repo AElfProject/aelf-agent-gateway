@@ -1,15 +1,4 @@
 ---
-affected_files: []
-cycle_number: 2
-mission_slug: 18-test-assets-dao-nft-closure-01KZXA8T
-reproduction_command:
-reviewed_at: '2026-08-14T09:21:41Z'
-reviewer_agent: unknown
-verdict: rejected
-wp_id: WP05
----
-
----
 affected_files:
 - scripts/publish-fixture-evidence.ts
 - tests/contract/fixture-evidence-contract.test.ts
