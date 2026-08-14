@@ -123,6 +123,53 @@ describe("fixture runner crash matrix", () => {
     }
   );
 
+  it.each([
+    ["PENDING", "signedCount"],
+    ["PENDING", "broadcastCount"],
+    ["PENDING", "effectCount"],
+    ["UNKNOWN", "signedCount"],
+    ["UNKNOWN", "broadcastCount"],
+    ["UNKNOWN", "effectCount"]
+  ] as const)(
+    "stops fresh %s reconciliation when %s grows",
+    async (status, counter) => {
+      const harness = createHarness({
+        reconciliationMutation: { status, counter }
+      });
+
+      const result = await harness.runner.run({ plan: harness.plan, execute: true });
+      expect(result, `${status}/${counter}: ${result.stopCode ?? "no stop code"}`).toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      await expect(harness.repository.load()).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.sendCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.activeDomain).toBeNull();
+    }
+  );
+
+  it.each(["throw", "timeout"] as const)(
+    "stops fresh reconciliation after mutate-then-%s with an authoritative reread",
+    async (failure) => {
+      const harness = createHarness({
+        reconciliationMutation: { status: "UNKNOWN", counter: "effectCount", failure }
+      });
+
+      const result = await harness.runner.run({ plan: harness.plan, execute: true });
+      expect(result, `${failure}: ${result.stopCode ?? "no stop code"}`).toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.sendCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.activeDomain).toBeNull();
+    }
+  );
+
   it("stops an observation whose effect kind differs from the reviewed closed step", async () => {
     const harness = createHarness({ wrongEffectKind: true });
 

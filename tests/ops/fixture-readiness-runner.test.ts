@@ -406,6 +406,7 @@ describe("fixture Gateway timeout boundary", () => {
     const plan = parseReviewedFixturePlan(reviewedPlanSource());
     const base = operationalGateway(plan);
     let postureReads = 0;
+    let sent = false;
     const gateway = operationalGateway(plan, boundary === "posture"
       ? {
           readPosture: vi.fn(async () => {
@@ -418,7 +419,29 @@ describe("fixture Gateway timeout boundary", () => {
         ? { prepare: vi.fn(async (input) => { await delay(30); return await base.prepare(input); }) }
         : boundary === "send"
           ? { send: vi.fn(async (input) => { await delay(30); return await base.send(input); }) }
-          : { reconcile: vi.fn(async (input) => { await delay(30); return await base.reconcile(input); }) });
+          : {
+              findIntent: vi.fn(async () => {
+                if (!sent) return { status: "NOT_FOUND" as const };
+                const first = plan.steps[0]!;
+                return {
+                  status: "SENT" as const,
+                  operation: first.operation,
+                  prepareId: "prepare-ft-seed-payment",
+                  previewDigest: "f".repeat(64),
+                  requestDigest: first.requestDigest,
+                  workflowId: first.workflowId,
+                  idempotencyKey: first.idempotencyKey,
+                  signedCount: 1,
+                  broadcastCount: 1,
+                  effectCount: 0
+                };
+              }),
+              send: vi.fn(async (input) => {
+                sent = true;
+                return await base.send(input);
+              }),
+              reconcile: vi.fn(async (input) => { await delay(30); return await base.reconcile(input); })
+            });
     const repository = memoryRepository();
     const runner = new FixtureRunnerService({
       gateway,

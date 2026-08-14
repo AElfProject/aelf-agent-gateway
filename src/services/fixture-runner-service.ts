@@ -402,6 +402,26 @@ export class FixtureRunnerService {
     prepareId: string,
     recoveryBaseline?: ReconciliationCounters
   ): Promise<StepOutcome> {
+    const preReconcile = await this.findIntent(step);
+    if (preReconcile.status === "NOT_FOUND") {
+      return { ledger, stopCode: "MISSING_DURABLE_INTENT" };
+    }
+    if (!recoveryMatches(step, preReconcile)) {
+      return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
+    }
+    if (recoveryBaseline !== undefined) {
+      if (countersIncreased(recoveryBaseline, preReconcile)) {
+        return { ledger, stopCode: "RECONCILIATION_SIDE_EFFECT" };
+      }
+      if (!sameCounters(recoveryBaseline, preReconcile)) {
+        return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
+      }
+    }
+    const reconciliationBaseline: ReconciliationCounters = {
+      signedCount: preReconcile.signedCount,
+      broadcastCount: preReconcile.broadcastCount,
+      effectCount: preReconcile.effectCount
+    };
     let reconciled: FixtureReconciliation | undefined;
     let reconciliationError: unknown;
     try {
@@ -414,21 +434,19 @@ export class FixtureRunnerService {
     } catch (error) {
       reconciliationError = error;
     }
-    if (recoveryBaseline !== undefined) {
-      const authoritative = await this.findIntent(step);
-      if (
-        countersIncreased(recoveryBaseline, reconciled) ||
-        countersIncreased(recoveryBaseline, authoritative)
-      ) {
-        return { ledger, stopCode: "RECONCILIATION_SIDE_EFFECT" };
-      }
-      if (
-        (reconciled !== undefined && !sameCounters(recoveryBaseline, reconciled)) ||
-        authoritative.status === "NOT_FOUND" || !sameCounters(recoveryBaseline, authoritative) ||
-        !recoveryMatches(step, authoritative)
-      ) {
-        return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
-      }
+    const authoritative = await this.findIntent(step);
+    if (
+      countersIncreased(reconciliationBaseline, reconciled) ||
+      countersIncreased(reconciliationBaseline, authoritative)
+    ) {
+      return { ledger, stopCode: "RECONCILIATION_SIDE_EFFECT" };
+    }
+    if (
+      (reconciled !== undefined && !sameCounters(reconciliationBaseline, reconciled)) ||
+      authoritative.status === "NOT_FOUND" || !sameCounters(reconciliationBaseline, authoritative) ||
+      !recoveryMatches(step, authoritative)
+    ) {
+      return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
     }
     if (reconciliationError !== undefined) throw reconciliationError;
     if (reconciled === undefined) throw new Error("Fixture reconciliation returned no result");
