@@ -8,6 +8,7 @@ import type {
 import type {
   PrepareDispatchRequest,
   PreparedDispatchResult,
+  RecoveredDispatchResult,
   SubmitDispatchRequest,
   SubmittedDispatchResult,
   WorkerChainId,
@@ -641,7 +642,7 @@ export class CaWorkerProvider {
     }
   }
 
-  async getDispatch(dispatchRef: string): Promise<PreparedDispatchResult> {
+  async getDispatch(dispatchRef: string): Promise<RecoveredDispatchResult> {
     return await this.options.journal.getPublic(dispatchRef);
   }
 

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import {
   assertCaOperationPublicPayload,
   caOperationTypes,
@@ -10,20 +10,22 @@ import {
 } from "../../domain/ca-operation.js";
 import {
   assertPersistedDomainIntentMetadata,
-  domainIntentKinds,
-  type DomainIntentKind,
+  isAllDomainIntentKind,
+  type AllDomainIntentKind,
   type DomainWorkflowStage
 } from "../../domain/domain-intent.js";
 import type { SqliteDatabase } from "../client.js";
 import {
+  persistedTxIntents,
   txIntents,
   walletProfiles,
   type ChainId,
-  type NewTxIntentRow,
+  type NewPersistedTxIntentRow,
+  type PersistedTxIntentRow,
+  type PersistedTxOperation,
   type RiskLevel,
   type TxIntentRow,
-  type TxIntentStatus,
-  type TxOperation
+  type TxIntentStatus
 } from "../schema.js";
 
 type DomainIntentColumn =
@@ -34,8 +36,9 @@ type DomainIntentColumn =
   | "providerSnapshotJson"
   | "summaryJson";
 
-export type TxIntent = Omit<TxIntentRow, DomainIntentColumn> &
-  Partial<Pick<TxIntentRow, DomainIntentColumn>>;
+export type TxIntent = Omit<PersistedTxIntentRow, DomainIntentColumn> &
+  Partial<Pick<PersistedTxIntentRow, DomainIntentColumn>>;
+export type RuntimeTxIntent = TxIntent;
 export type TxPollableStatus = Extract<TxIntentStatus, "SENT" | "TX_PENDING">;
 export type TxIntentWalletMetadata = CaWalletOperationMetadataInput;
 
@@ -43,7 +46,7 @@ export interface CreateTxIntentInput {
   id: string;
   ownerNyxUserId: string;
   walletId: string;
-  operation: TxOperation;
+  operation: PersistedTxOperation;
   chainId: ChainId;
   fromAddress: string;
   toAddress?: string | null;
@@ -56,7 +59,7 @@ export interface CreateTxIntentInput {
   status: TxIntentStatus;
   riskLevel: RiskLevel;
   estimatedFeeJson?: string | null;
-  domainKind?: DomainIntentKind | null;
+  domainKind?: AllDomainIntentKind | null;
   workflowId?: string | null;
   workflowStage?: DomainWorkflowStage | null;
   domainPayloadJson?: string | null;
@@ -96,7 +99,7 @@ export interface ListPollableTxIntentsInput {
 export interface SumTxIntentRawAmountInput {
   ownerNyxUserId: string;
   chainId?: ChainId;
-  operation?: TxOperation;
+  operation?: PersistedTxOperation;
   symbol?: string;
   toAddress?: string;
   methodName?: string;
@@ -108,13 +111,14 @@ export interface SumTxIntentRawAmountInput {
 export interface TxIntentRepository {
   create(input: CreateTxIntentInput): Promise<TxIntent>;
   createOrIgnore(input: CreateTxIntentInput): Promise<TxIntent | undefined>;
-  getByOwner(ownerNyxUserId: string, intentId: string): Promise<TxIntent | undefined>;
+  getByOwner(ownerNyxUserId: string, intentId: string): Promise<RuntimeTxIntent | undefined>;
+  getPersistedByOwner(ownerNyxUserId: string, intentId: string): Promise<TxIntent | undefined>;
   findByIdempotencyKey(ownerNyxUserId: string, idempotencyKey: string): Promise<TxIntent | undefined>;
   findNftCollectionTargetByWorkflow?(
     ownerNyxUserId: string,
     workflowId: string
   ): Promise<TxIntent | undefined>;
-  listPollable(input: ListPollableTxIntentsInput): Promise<TxIntent[]>;
+  listPollable(input: ListPollableTxIntentsInput): Promise<RuntimeTxIntent[]>;
   attachApproval(ownerNyxUserId: string, intentId: string, approvalId: string, updatedAt?: Date | string): Promise<TxIntent | undefined>;
   updateStatus(ownerNyxUserId: string, intentId: string, input: UpdateTxIntentStatusInput): Promise<TxIntent | undefined>;
   updateStatusIfCurrent(
@@ -139,9 +143,9 @@ export function createTxIntentRepository(db: SqliteDatabase): TxIntentRepository
       const wallet = await assertWalletBelongsToOwner(db, input.ownerNyxUserId, input.walletId);
       assertCreateTxIntentInput(input, wallet);
       const row = toTxIntentRow(input);
-      await db.orm.insert(txIntents).values(row).run();
+      await db.orm.insert(persistedTxIntents).values(row).run();
 
-      const created = await this.getByOwner(input.ownerNyxUserId, input.id);
+      const created = await this.getPersistedByOwner(input.ownerNyxUserId, input.id);
       if (created === undefined) {
         throw new Error("Tx intent insert did not return a persisted row");
       }
@@ -153,7 +157,7 @@ export function createTxIntentRepository(db: SqliteDatabase): TxIntentRepository
       const wallet = await assertWalletBelongsToOwner(db, input.ownerNyxUserId, input.walletId);
       assertCreateTxIntentInput(input, wallet);
       return await db.orm
-        .insert(txIntents)
+        .insert(persistedTxIntents)
         .values(toTxIntentRow(input))
         .onConflictDoNothing()
         .returning()
@@ -163,28 +167,45 @@ export function createTxIntentRepository(db: SqliteDatabase): TxIntentRepository
     async getByOwner(ownerNyxUserId, intentId) {
       return await db.orm
         .select()
-        .from(txIntents)
-        .where(and(eq(txIntents.ownerNyxUserId, ownerNyxUserId), eq(txIntents.id, intentId)))
+        .from(persistedTxIntents)
+        .where(and(
+          eq(persistedTxIntents.ownerNyxUserId, ownerNyxUserId),
+          eq(persistedTxIntents.id, intentId)
+        ))
+        .get();
+    },
+
+    async getPersistedByOwner(ownerNyxUserId, intentId) {
+      return await db.orm
+        .select()
+        .from(persistedTxIntents)
+        .where(and(
+          eq(persistedTxIntents.ownerNyxUserId, ownerNyxUserId),
+          eq(persistedTxIntents.id, intentId)
+        ))
         .get();
     },
 
     async findByIdempotencyKey(ownerNyxUserId, idempotencyKey) {
       return await db.orm
         .select()
-        .from(txIntents)
-        .where(and(eq(txIntents.ownerNyxUserId, ownerNyxUserId), eq(txIntents.idempotencyKey, idempotencyKey)))
+        .from(persistedTxIntents)
+        .where(and(
+          eq(persistedTxIntents.ownerNyxUserId, ownerNyxUserId),
+          eq(persistedTxIntents.idempotencyKey, idempotencyKey)
+        ))
         .get();
     },
 
     async findNftCollectionTargetByWorkflow(ownerNyxUserId, workflowId) {
       return await db.orm
         .select()
-        .from(txIntents)
+        .from(persistedTxIntents)
         .where(and(
-          eq(txIntents.ownerNyxUserId, ownerNyxUserId),
-          eq(txIntents.workflowId, workflowId),
-          eq(txIntents.operation, "NFT_COLLECTION_CREATE"),
-          eq(txIntents.workflowStage, "TARGET")
+          eq(persistedTxIntents.ownerNyxUserId, ownerNyxUserId),
+          eq(persistedTxIntents.workflowId, workflowId),
+          eq(persistedTxIntents.operation, "NFT_COLLECTION_CREATE"),
+          eq(persistedTxIntents.workflowStage, "TARGET")
         ))
         .get();
     },
@@ -199,25 +220,35 @@ export function createTxIntentRepository(db: SqliteDatabase): TxIntentRepository
 
       return await db.orm
         .select()
-        .from(txIntents)
-        .where(and(inArray(txIntents.status, statuses), isNotNull(txIntents.txId)))
-        .orderBy(asc(txIntents.updatedAt), asc(txIntents.createdAt), asc(txIntents.id))
+        .from(persistedTxIntents)
+        .where(and(
+          inArray(persistedTxIntents.status, statuses),
+          isNotNull(persistedTxIntents.txId)
+        ))
+        .orderBy(
+          asc(persistedTxIntents.updatedAt),
+          asc(persistedTxIntents.createdAt),
+          asc(persistedTxIntents.id)
+        )
         .limit(limit)
         .all();
     },
 
     async attachApproval(ownerNyxUserId, intentId, approvalId, updatedAt = new Date()) {
       await db.orm
-        .update(txIntents)
+        .update(persistedTxIntents)
         .set({ approvalId, updatedAt: toIsoString(updatedAt) })
-        .where(and(eq(txIntents.ownerNyxUserId, ownerNyxUserId), eq(txIntents.id, intentId)))
+        .where(and(
+          eq(persistedTxIntents.ownerNyxUserId, ownerNyxUserId),
+          eq(persistedTxIntents.id, intentId)
+        ))
         .run();
 
-      return await this.getByOwner(ownerNyxUserId, intentId);
+      return await this.getPersistedByOwner(ownerNyxUserId, intentId);
     },
 
     async updateStatus(ownerNyxUserId, intentId, input) {
-      const update: Partial<Pick<NewTxIntentRow, "status" | "txId" | "errorCode" | "errorMessage" | "updatedAt">> = {
+      const update: Partial<Pick<NewPersistedTxIntentRow, "status" | "txId" | "errorCode" | "errorMessage" | "updatedAt">> = {
         status: input.status,
         updatedAt: toIsoString(input.updatedAt ?? new Date())
       };
@@ -233,12 +264,15 @@ export function createTxIntentRepository(db: SqliteDatabase): TxIntentRepository
       }
 
       await db.orm
-        .update(txIntents)
+        .update(persistedTxIntents)
         .set(update)
-        .where(and(eq(txIntents.ownerNyxUserId, ownerNyxUserId), eq(txIntents.id, intentId)))
+        .where(and(
+          eq(persistedTxIntents.ownerNyxUserId, ownerNyxUserId),
+          eq(persistedTxIntents.id, intentId)
+        ))
         .run();
 
-      return await this.getByOwner(ownerNyxUserId, intentId);
+      return await this.getPersistedByOwner(ownerNyxUserId, intentId);
     },
 
     async updateStatusIfCurrent(ownerNyxUserId, intentId, input) {
@@ -256,7 +290,7 @@ export function createTxIntentRepository(db: SqliteDatabase): TxIntentRepository
           WHERE owner_nyx_user_id = ? AND id = ? AND status IN (${placeholders})`,
         values
       );
-      const current = await this.getByOwner(ownerNyxUserId, intentId);
+      const current = await this.getPersistedByOwner(ownerNyxUserId, intentId);
       if (current === undefined) {
         return { outcome: "NOT_FOUND" };
       }
@@ -464,12 +498,12 @@ function parseCaOperationMemo(memo: string | null | undefined): CaOperationPubli
   }
 }
 
-function isCaOperation(operation: TxOperation): operation is CaOperationType {
+function isCaOperation(operation: PersistedTxOperation): operation is CaOperationType {
   return caOperationTypes.includes(operation as CaOperationType);
 }
 
-function isDomainOperation(operation: TxOperation): operation is DomainIntentKind {
-  return domainIntentKinds.includes(operation as DomainIntentKind);
+function isDomainOperation(operation: PersistedTxOperation): operation is AllDomainIntentKind {
+  return isAllDomainIntentKind(operation);
 }
 
 function assertDomainTxIntentInput(input: CreateTxIntentInput): void {
@@ -525,7 +559,7 @@ function assertNoDomainMetadata(input: CreateTxIntentInput): void {
   }
 }
 
-function toTxIntentRow(input: CreateTxIntentInput): NewTxIntentRow {
+function toTxIntentRow(input: CreateTxIntentInput): NewPersistedTxIntentRow {
   const createdAt = toIsoString(input.createdAt ?? new Date());
 
   return {

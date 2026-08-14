@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import type {
   PrepareDispatchRequest,
   PreparedDispatchResult,
+  RecoveredDispatchResult,
   SubmitDispatchRequest,
   SubmittedDispatchResult,
   WorkerChainId
@@ -331,7 +332,7 @@ export class EoaWorkerProvider {
     }
   }
 
-  async getDispatch(dispatchRef: string): Promise<PreparedDispatchResult> {
+  async getDispatch(dispatchRef: string): Promise<RecoveredDispatchResult> {
     return await this.options.journal.getPublic(dispatchRef);
   }
 

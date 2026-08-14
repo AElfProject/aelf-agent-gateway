@@ -176,6 +176,12 @@ const preparedDispatchResult = {
   state: "SIGNED"
 } as const;
 
+const recoveredDispatchResult = {
+  ...preparedDispatchResult,
+  operation: "TRANSFER",
+  chainId: "AELF"
+} as const;
+
 const submittedDispatchResult = {
   dispatchRef,
   txId,
@@ -237,7 +243,7 @@ const methodResultFixtures = [
   { method: "getCaAuthorization", result: caAuthorizationResult },
   { method: "prepareDispatch", result: preparedDispatchResult },
   { method: "submitDispatch", result: submittedDispatchResult },
-  { method: "getDispatch", result: preparedDispatchResult }
+  { method: "getDispatch", result: recoveredDispatchResult }
 ] as const;
 
 async function listenOnUnixSocket(
@@ -311,7 +317,9 @@ describe("provider worker RPC contract", () => {
       "TOKEN_SEED_PURCHASE",
       "TOKEN_SEED_APPROVE",
       "TOKEN_CREATE",
-      "TOKEN_ISSUE"
+      "TOKEN_ISSUE",
+      "DAO_CREATE",
+      "NFT_SEED_PAYMENT_APPROVE"
     ]);
   });
 
