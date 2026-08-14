@@ -8,6 +8,7 @@ import type {
   EforestTotalOfferAmount
 } from "../adapters/eforest-adapter.js";
 import { computeEforestNftSeedQuoteDigest } from "../adapters/eforest-adapter.js";
+import { DomainReadProviderError } from "../adapters/domain-provider-types.js";
 import type {
   EforestProviderConfig,
   FixtureOperationFoundationConfig
@@ -409,7 +410,7 @@ export class NftWriteService {
   ): Promise<EforestNftCollectionSeedQuote> {
     requireOwner(identity);
     const reader = this.requireSeedReader(false);
-    return validateNftSeedQuote(await reader.getQuote({ symbol }), symbol, this.now());
+    return await this.readSeedQuote(reader, symbol);
   }
 
   async prepareCollectionSeedPurchase(
@@ -427,7 +428,7 @@ export class NftWriteService {
     if (context.symbolRegister === undefined) {
       throw nftError("NFT SEED contracts are unavailable", "NFT_SEED_WRITE_NOT_READY", 503, true);
     }
-    const quote = validateNftSeedQuote(await reader.getQuote({ symbol: request.symbol }), request.symbol, this.now());
+    const quote = await this.readSeedQuote(reader, request.symbol);
     if (quote.quoteDigest !== request.quoteDigest) {
       throw nftError("NFT SEED quote identity has changed", "NFT_SEED_QUOTE_MISMATCH", 409);
     }
@@ -2140,6 +2141,33 @@ export class NftWriteService {
       );
     }
     return this.dependencies.seedReader;
+  }
+
+  private async readSeedQuote(
+    reader: NftSeedWorkflowReader,
+    symbol: string
+  ): Promise<EforestNftCollectionSeedQuote> {
+    try {
+      return validateNftSeedQuote(await reader.getQuote({ symbol }), symbol, this.now());
+    } catch (error) {
+      if (error instanceof GatewayHttpError) throw error;
+      if (error instanceof DomainReadProviderError) {
+        const unavailable = error.code === "UNAVAILABLE" ||
+          error.code === "TIMEOUT" ||
+          error.code === "CIRCUIT_OPEN";
+        throw nftError(
+          unavailable
+            ? "NFT collection SEED quote provider is unavailable"
+            : "NFT collection SEED quote provider returned an invalid response",
+          unavailable
+            ? "NFT_SEED_QUOTE_PROVIDER_UNAVAILABLE"
+            : "NFT_SEED_QUOTE_PROVIDER_INVALID_RESPONSE",
+          unavailable ? 503 : 502,
+          unavailable
+        );
+      }
+      throw error;
+    }
   }
 
   private async resolveMissionCollectionSync(

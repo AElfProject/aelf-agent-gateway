@@ -22,6 +22,7 @@ import type { RepositoryBundle } from "../../src/db/client.js";
 import { bootstrapRepositoryBundle } from "../../src/db/migrate.js";
 import { computeTransferPayloadHash } from "../../src/domain/approval-state.js";
 import { LiveCaseReadinessService } from "../../src/services/live-case-readiness-service.js";
+import type { AelfBalanceProvider } from "../../src/services/balance-service.js";
 import {
   LIVE_CASE_CATALOG,
   LIVE_DOMAINS,
@@ -1033,6 +1034,7 @@ function productionDependencies(
     openRepositoryBundle: async () => bundle,
     createAelfNodeAdapter: () => confirmedAelfAdapter(),
     appOptions: {
+      balanceProvider: balanceProvider(),
       portkeyEoaProvider: balanceProvider(),
       providerWorkerClient: worker.rpc,
       transferFeeEstimator: {
@@ -1846,7 +1848,7 @@ async function seedWallet(bundle: RepositoryBundle): Promise<void> {
   });
 }
 
-function balanceProvider(): PortkeyEoaProvider {
+function balanceProvider(): PortkeyEoaProvider & AelfBalanceProvider {
   return {
     async createWallet() {
       throw new Error("Wallet creation is outside this acceptance case");
