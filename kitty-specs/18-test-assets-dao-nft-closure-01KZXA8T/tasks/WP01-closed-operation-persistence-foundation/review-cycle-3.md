@@ -9,6 +9,10 @@ reviewed_at: '2026-08-14T01:48:00+08:00'
 reviewer_agent: codex:gpt-5.6-sol:reviewer-renata:reviewer
 verdict: rejected
 wp_id: WP01
+review_artifact_override_at: "2026-08-14T03:47:52Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP01"
+review_artifact_override_reason: "Arbiter override for superseded cycle-3 artifact: operator-authorized cycle 4 at b0e164ed5c independently reviewed and passed. Atomic CLAIMED/SIGNED worker-SUBMITTED convergence, journal operation/chain identity, idempotency/rollback, poller visibility, no-replay boundaries, full/static/build gates verified; live PostgreSQL DSN unavailable."
 ---
 
 # WP01 review feedback, cycle 3
