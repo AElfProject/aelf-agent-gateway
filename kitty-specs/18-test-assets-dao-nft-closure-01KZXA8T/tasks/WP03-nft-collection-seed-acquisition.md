@@ -29,7 +29,8 @@ subtasks:
 - T014
 - T015
 assignee: ''
-agent: codex
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
@@ -143,3 +144,7 @@ Use recorded structural fixtures or fakes with no credentials/raw production pay
 ## Reviewer Guidance
 
 Reject any FT quote used as NFT proof, implicit provider defaults, unlimited approval, direct official-skill write call, MultiToken collection shortcut, SEED reuse, mutable send parameters, or provider response treated as chain confirmation.
+
+## Activity Log
+
+- 2026-08-14T03:49:21Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Assigned agent via action command
