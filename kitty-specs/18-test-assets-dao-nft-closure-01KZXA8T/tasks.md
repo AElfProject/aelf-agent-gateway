@@ -55,11 +55,11 @@ No WP may push, merge to `main`, expose signer material, call official write ski
 **Independent test**: New operation/config/persistence/projection contracts pass across SQLite/PostgreSQL and old intents remain readable while every new write switch defaults disabled.
 **Estimated prompt size**: 260-360 lines
 
-- [ ] T001 Capture RED closed-catalog and migration compatibility tests (WP01)
-- [ ] T002 Add typed operations and asset/config contracts (WP01)
-- [ ] T003 Migrate SQLite/PostgreSQL persistence and workflow uniqueness (WP01)
-- [ ] T004 Extend approval projection, intent metadata, and worker planner (WP01)
-- [ ] T005 Prove foundation compatibility and security gates (WP01)
+- [x] T001 Capture RED closed-catalog and migration compatibility tests (WP01)
+- [x] T002 Add typed operations and asset/config contracts (WP01)
+- [x] T003 Migrate SQLite/PostgreSQL persistence and workflow uniqueness (WP01)
+- [x] T004 Extend approval projection, intent metadata, and worker planner (WP01)
+- [x] T005 Prove foundation compatibility and security gates (WP01)
 
 Implementation sketch: define the closed operation names and NFT asset-type contract, update config validation, migrate both repository backends, then update projection/provider-worker exhaustiveness. Do not add DAO/NFT routes in this WP.
 
