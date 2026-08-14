@@ -35,7 +35,8 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: codex
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
@@ -163,3 +164,8 @@ Use the production composition with fake/inert providers and isolated temporary 
 ## Reviewer Guidance
 
 Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for this fixture, direct official write skills, extra exact-14 rows, PASS without confirmed effect, non-atomic evidence publication, schema/docs drift, or any network broadcast in WP05.
+
+## Activity Log
+
+- 2026-08-14T07:29:47Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T08:18:29Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Ready for review: fail-closed production candidate composition, deterministic preflight/plan tooling, strict JSON/Markdown evidence contracts, exact-14 bridge, and exact-77 docs/catalog sync. Full code gates passed before handoff; pnpm verify:release remains environment-blocked only because GATEWAY_POSTGRES_TEST_DSN is unavailable. diff-scoped ruff: not applicable (no Python files changed).
