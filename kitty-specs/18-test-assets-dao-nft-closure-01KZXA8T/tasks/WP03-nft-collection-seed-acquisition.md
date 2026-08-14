@@ -29,7 +29,7 @@ subtasks:
 - T014
 - T015
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -170,3 +170,5 @@ Reject any FT quote used as NFT proof, implicit provider defaults, unlimited app
 - 2026-08-14T16:12:33Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
 - 2026-08-14T16:30:47Z – user – shell_pid=92425 – Moved to planned
 - 2026-08-14T16:33:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T16:49:41Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 7 ready: eaeabf0 injects the configured token quote TTL into production NftSeedReader and enforces finite quotedAt <= now < expiresAt with 0 < window <= TTL in both pre-provider service validation and stateless re-quote. f22946c synchronizes governed-fixture-api with required issuedQuote. RED 2 failures; GREEN canonical 125/125. TTL upper-bound deletion mutation makes both forged 151-day tests RED and restores GREEN. Provider 507 passed/1 skipped; typecheck/lint/build/worker/security/secret/runtime/dependency/diff gates pass. Full suite has only 5 classified WP05 docs residuals. 0 live prepare, approval, sign, send, submission, or broadcast.
+- 2026-08-14T16:51:17Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
