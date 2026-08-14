@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Sanitized Fixture Closure Evidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "runId", "revision", "generatedAt", "terminalStatus", "steps"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "runId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$" },
+    "revision": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "terminalStatus": { "enum": ["PREFLIGHT", "STOPPED", "COMPLETE"] },
+    "steps": {
+      "type": "array",
+      "maxItems": 18,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["stepId", "operation", "chainId", "walletRole", "address", "transactionId", "aelfScanUrl", "effect", "observedStateDigest", "terminalStatus"],
+        "properties": {
+          "stepId": { "type": "string", "maxLength": 64 },
+          "operation": { "type": "string", "maxLength": 64 },
+          "chainId": { "enum": ["AELF", "tDVV"] },
+          "walletRole": { "enum": ["seller", "buyer"] },
+          "address": { "type": "string", "pattern": "^[1-9A-HJ-NP-Za-km-z]{40,60}$" },
+          "symbol": { "type": "string", "maxLength": 32 },
+          "publicId": { "type": "string", "maxLength": 128 },
+          "amountRaw": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+          "quantity": { "type": "string", "pattern": "^(0|[1-9][0-9]*)$" },
+          "transactionId": { "type": "string", "pattern": "^tx:[0-9a-f]{64}$" },
+          "aelfScanUrl": { "type": "string", "pattern": "^https://(?:aelfscan[.]io|testnet[.]aelfscan[.]io)/(?:AELF|tDVV)/tx/[0-9a-f]{64}$" },
+          "effect": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "digest"],
+            "properties": {
+              "kind": { "type": "string", "maxLength": 128 },
+              "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }
+            }
+          },
+          "observedStateDigest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+          "terminalStatus": { "const": "CONFIRMED" }
+        }
+      }
+    }
+  }
+}

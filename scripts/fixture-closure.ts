@@ -116,14 +116,16 @@ export interface FixtureClosureCliArguments {
   readonly execute: boolean;
   readonly planPath: string;
   readonly ledgerPath: string;
+  readonly runAcknowledgement?: string;
 }
 
 export function parseFixtureClosureArgs(args: readonly string[]): FixtureClosureCliArguments {
+  const normalizedArgs = args[0] === "--" ? args.slice(1) : args;
   const values = new Map<string, string>();
   let execute = false;
   let preflightOnly = false;
-  for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
+  for (let index = 0; index < normalizedArgs.length; index += 1) {
+    const argument = normalizedArgs[index];
     if (argument === "--execute") {
       execute = true;
       continue;
@@ -132,10 +134,10 @@ export function parseFixtureClosureArgs(args: readonly string[]): FixtureClosure
       preflightOnly = true;
       continue;
     }
-    if (argument !== "--plan" && argument !== "--ledger") {
+    if (argument !== "--plan" && argument !== "--ledger" && argument !== "--acknowledge-run") {
       throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", "Fixture runner argument is unsupported", "fixture-cli");
     }
-    const value = args[index + 1];
+    const value = normalizedArgs[index + 1];
     if (value === undefined || value.startsWith("--")) {
       throw fileError("FIXTURE_LEDGER_FORMAT_INVALID", "Fixture runner argument value is missing", "fixture-cli");
     }
@@ -149,12 +151,32 @@ export function parseFixtureClosureArgs(args: readonly string[]): FixtureClosure
       "fixture-cli"
     );
   }
+  const runAcknowledgement = values.get("--acknowledge-run");
+  if (execute && runAcknowledgement === undefined) {
+    throw fileError(
+      "FIXTURE_LEDGER_FORMAT_INVALID",
+      "Fixture execution requires an explicit run-bound --acknowledge-run value",
+      "fixture-cli"
+    );
+  }
+  if (!execute && runAcknowledgement !== undefined) {
+    throw fileError(
+      "FIXTURE_LEDGER_FORMAT_INVALID",
+      "Fixture preflight does not accept an execution acknowledgement",
+      "fixture-cli"
+    );
+  }
   const planPath = values.get("--plan");
   const ledgerPath = values.get("--ledger");
   if (planPath === undefined || ledgerPath === undefined || !isAbsolute(planPath) || !isAbsolute(ledgerPath)) {
     throw fileError("FIXTURE_LEDGER_PATH_INVALID", "Fixture runner requires absolute plan and ledger paths", "fixture-cli");
   }
-  return Object.freeze({ execute, planPath, ledgerPath });
+  return Object.freeze({
+    execute,
+    planPath,
+    ledgerPath,
+    ...(runAcknowledgement === undefined ? {} : { runAcknowledgement })
+  });
 }
 
 export const FIXTURE_CLOSURE_HELP = [
@@ -172,7 +194,8 @@ export async function runFixtureClosureCli(
   },
   composition?: FixtureClosureCliComposition
 ): Promise<0 | 1> {
-  if (args.length === 0 || args.includes("--help")) {
+  const normalizedArgs = args[0] === "--" ? args.slice(1) : args;
+  if (normalizedArgs.length === 0 || normalizedArgs.includes("--help")) {
     io.stdout(FIXTURE_CLOSURE_HELP);
     return 0;
   }
@@ -181,8 +204,15 @@ export async function runFixtureClosureCli(
     return 1;
   }
   try {
-    const parsed = parseFixtureClosureArgs(args);
+    const parsed = parseFixtureClosureArgs(normalizedArgs);
     const plan = await composition.loadPlan(parsed.planPath);
+    if (parsed.execute && parsed.runAcknowledgement !== plan.runId) {
+      throw fileError(
+        "FIXTURE_LEDGER_FORMAT_INVALID",
+        "Fixture execution acknowledgement does not match the reviewed run",
+        "fixture-cli"
+      );
+    }
     const repository = createFixtureLedgerRepository({
       ledgerPath: parsed.ledgerPath,
       repositoryRoot: composition.repositoryRoot

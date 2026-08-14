@@ -70,10 +70,10 @@ describe("global write mode completeness", () => {
     await Promise.all([disabledApp.close(), enabledApp.close()]);
   });
 
-  it("freezes an exact, unique and well-formed inventory of 39 mutation route keys", async () => {
+  it("freezes an exact, unique and well-formed inventory of 41 mutation route keys", async () => {
     expect(guardedMutationRouteKeys).toEqual(expectedGuardedMutationRouteKeys);
-    expect(guardedMutationRouteKeys).toHaveLength(39);
-    expect(new Set(guardedMutationRouteKeys)).toHaveLength(39);
+    expect(guardedMutationRouteKeys).toHaveLength(41);
+    expect(new Set(guardedMutationRouteKeys)).toHaveLength(41);
     expect(Object.isFrozen(guardedMutationRouteKeys)).toBe(true);
 
     for (const routeKey of guardedMutationRouteKeys) {

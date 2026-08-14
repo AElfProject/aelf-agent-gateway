@@ -85,8 +85,8 @@ describe("v0.2.0 completion audit", () => {
   });
 });
 
-describe("Mission 12 public documentation completion audit", () => {
-  it("publishes reciprocal exact-72 READMEs and a navigation-only output boundary", async () => {
+describe("current public documentation completion audit", () => {
+  it("publishes reciprocal exact-77 READMEs and a navigation-only output boundary", async () => {
     const [english, chinese, compatibility, outputIndex] = await Promise.all([
       readFile(resolve("README.md"), "utf8"),
       readFile(resolve("README.zh-CN.md"), "utf8"),
@@ -94,12 +94,12 @@ describe("Mission 12 public documentation completion audit", () => {
       readFile(resolve("docs/output/README.md"), "utf8")
     ]);
 
-    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(72);
+    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(77);
     expect(english).toContain("[简体中文](README.zh-CN.md)");
     expect(chinese).toContain("[English](README.md)");
     expect(compatibility).toContain("[English README](README.md)");
     for (const readme of [english, chinese]) {
-      expect(readme).toContain("### NyxID Exact Catalog (72)");
+      expect(readme).toContain("### NyxID Exact Catalog (77)");
       expect(readme).toContain("docs/live-transaction-acceptance.md");
     }
     expect(chinese).toContain("docs/output/live-transaction-acceptance.json");
@@ -178,16 +178,16 @@ describe("Mission 12 public documentation completion audit", () => {
     expect(publicationContract).not.toMatch(/\/(?:Users|home)\//u);
   });
 
-  it("uses exact 72 for current operator preflight while preserving the historical 38 baseline", async () => {
+  it("uses exact 77 for current operator preflight while preserving the historical 38 baseline", async () => {
     const operatorGuide = await readFile(resolve("docs/nyxid-aelf-gateway-operator-guide.md"), "utf8");
 
     expect(operatorGuide).toContain("legacy v0.2 38-operation baseline");
-    expect(operatorGuide).toContain("exact generated 72-operation list");
+    expect(operatorGuide).toContain("exact generated 77-operation list");
     expect(operatorGuide).not.toContain("expected operation IDs from section 4");
     expect(operatorGuide).not.toContain("expected section 4 list");
   });
 
-  it("documents every exact-72 operation once in the current approval catalog", async () => {
+  it("documents every exact-77 operation once in the current approval catalog", async () => {
     const approvalCatalog = await readFile(resolve("docs/workflow-approval-catalog.md"), "utf8");
 
     for (const operation of nyxIdV030RequiredCatalogOperations) {

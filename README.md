@@ -8,7 +8,7 @@ aelf Agent Gateway is a local or private-network query and execution gateway for
 
 Private keys, mnemonics, wallet passwords, raw keystores, unsigned or signed transaction bytes, credentials, provider payloads, and signer internals never enter public documentation or agent-facing output.
 
-> Current contract: Mission 15 keeps the exact allowlist of 72 curated operations and adds closed production live-case readiness. The original 38-operation v0.2 subset remains compatible, and the 65-operation Mission 10/11 snapshots remain historical evidence. Catalog presence, provider smoke, typed readiness, and automated tests prove availability and contract shape; they do not establish a live-chain `PASS`, external authority, funding, liquidity, or approval to spend.
+> Current contract: Mission 18 keeps the exact allowlist of 77 curated operations and adds bounded DAO creation plus NFT SEED fixture capabilities. The original 38-operation v0.2 subset remains compatible; the 65-operation Mission 10/11 and 72-operation Mission 15 snapshots remain historical evidence. Catalog presence, provider smoke, typed readiness, and automated tests prove availability and contract shape; they do not establish a live-chain `PASS`, external authority, funding, liquidity, or approval to spend.
 
 ## Architecture
 
@@ -29,7 +29,7 @@ The Gateway is not a wallet application and does not expose generic provider-nat
 
 | Capability | Current state | Safety boundary |
 | --- | --- | --- |
-| Runtime/OpenAPI catalog | Exact 72-operation allowlist | Missing, duplicate, unexpected, or forbidden operations fail closed |
+| Runtime/OpenAPI catalog | Exact 77-operation allowlist | Missing, duplicate, unexpected, or forbidden operations fail closed |
 | Wallet, balance, portfolio, explorer, and contract reads | Implemented | Read-only by default |
 | EOA and curated contract writes | Implemented behind flags | Immutable prepare, approval, `prepareId`-only send, reconciliation |
 | Awaken | Curated reads and swap prepare/send | Exact/capped allowance; one domain at a time |
@@ -92,7 +92,7 @@ The live runner is read-only unless `--execute` is explicitly supplied with a re
 The section below is generated from runtime OpenAPI and `nyxIdV030RequiredCatalogOperations`. NyxID maps each `operationId` to a typed tool. The generator validates the runtime catalog and updates only the two authoritative locale READMEs.
 
 <!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->
-### NyxID Exact Catalog (72)
+### NyxID Exact Catalog (77)
 
 | Method | Path | operationId |
 | --- | --- | --- |
@@ -143,6 +143,8 @@ The section below is generated from runtime OpenAPI and `nyxIdV030RequiredCatalo
 | GET | `/dao/network/proposals/{proposalId}` | `getAelfDaoNetworkProposal` |
 | GET | `/dao/proposals/{proposalId}/context` | `getAelfDaoProposalContext` |
 | GET | `/dao/proposals/{proposalId}/discussions` | `listAelfDaoProposalDiscussions` |
+| POST | `/dao/organizations/prepare` | `prepareAelfDaoOrganization` |
+| POST | `/dao/organizations/send` | `sendAelfDaoOrganization` |
 | POST | `/dao/proposals/prepare` | `prepareAelfDaoProposal` |
 | POST | `/dao/proposals/send` | `sendAelfDaoProposal` |
 | POST | `/dao/votes/prepare` | `prepareAelfDaoVote` |
@@ -151,7 +153,10 @@ The section below is generated from runtime OpenAPI and `nyxIdV030RequiredCatalo
 | GET | `/nfts/items/{symbol}` | `getAelfNftItem` |
 | GET | `/nfts/items/{symbol}/market` | `getAelfNftMarketDetail` |
 | GET | `/nfts/items/{symbol}/quote` | `getAelfNftPriceQuote` |
+| GET | `/nfts/collections/seed-quotes/{symbol}` | `getAelfNftCollectionSeedQuote` |
 | POST | `/nfts/collections/prepare` | `prepareAelfNftCollectionCreate` |
+| POST | `/nfts/collections/seeds/purchase/prepare` | `prepareAelfNftCollectionSeedPurchase` |
+| POST | `/nfts/collections/seeds/purchase/send` | `sendAelfNftCollectionSeedPurchase` |
 | POST | `/nfts/collections/send` | `sendAelfNftCollectionCreate` |
 | POST | `/nfts/items/prepare` | `prepareAelfNftItemCreate` |
 | POST | `/nfts/items/send` | `sendAelfNftItemCreate` |
@@ -176,7 +181,7 @@ Every agent-facing send request accepts exactly `{prepareId}` with no extra prop
 
 - The first 38 operations remain the v0.2 compatibility subset through `nyxIdRequiredCatalogOperations`.
 - The 65-operation Mission 10/11 records are historical snapshots and are not rewritten as Mission 12 evidence.
-- Runtime validation, generated API documentation, doctors, and current release gates use the exact 72-operation contract.
+- Runtime validation, generated API documentation, doctors, and current release gates use the exact 77-operation contract.
 - `README_EN.md` is retained for old links and points to this file; it is not a third catalog source.
 
 ## Key Safety Configuration

@@ -8,6 +8,7 @@ import {
   type AwakenReadSdk
 } from "./adapters/awaken-adapter.js";
 import { DomainChainReadAdapter } from "./adapters/domain-chain-read-adapter.js";
+import type { FixtureGatewayBoundary } from "./adapters/fixture-gateway-client.js";
 import {
   DescriptorBoundDaoCreateCodec,
   RuntimeDaoCreateDescriptorProvider,
@@ -55,6 +56,10 @@ import {
   type DomainProviderConfig
 } from "./config/domain-providers.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "./config/env.js";
+import {
+  assertDisabledFixtureCandidateConfig,
+  type FixtureCandidateConfig
+} from "./config/fixture-closure.js";
 import {
   assertNyxIdIdentityRuntimeAllowed,
   loadNyxIdIdentityConfig,
@@ -232,6 +237,19 @@ import {
 import { ApprovalDeliveryService } from "./services/approval-delivery-service.js";
 import type { ApprovalCoordinatorOutcome } from "./services/approval-coordinator.js";
 import type { LiveCaseReadinessService } from "./services/live-case-readiness-service.js";
+import type { FixtureReadinessBoundary } from "./services/fixture-readiness-service.js";
+import {
+  FixtureRunnerService,
+  type FixtureLedgerRepository
+} from "./services/fixture-runner-service.js";
+
+export type FixtureCandidateServiceComposition =
+  | { readonly status: "DISABLED"; readonly blockerCode: "FIXTURE_CANDIDATE_DISABLED" }
+  | { readonly status: "DEGRADED"; readonly blockerCode: "FIXTURE_CANDIDATE_DEPENDENCY_MISSING" }
+  | {
+      readonly status: "READY";
+      readonly createRunner: (repository: FixtureLedgerRepository) => FixtureRunnerService;
+    };
 
 export interface GatewayExtensionSeams {
   portkeyCaAdapter: PortkeyCaAdapter;
@@ -240,6 +258,7 @@ export interface GatewayExtensionSeams {
   providerWorkerClient: ProviderWorkerRpc | undefined;
   publicDtoCodec: ProductionClosurePublicMapper;
   liveCaseReadinessService?: Pick<LiveCaseReadinessService, "evaluate">;
+  fixtureCandidate: FixtureCandidateServiceComposition;
   dispatchReconcilerWorker?: DispatchReconcilerWorker;
   approvalDeliveryWorker?: ApprovalDeliveryWorker;
 }
@@ -326,6 +345,102 @@ export interface BuildAppOptions {
   approvalProjectorOperations?: readonly string[];
   approvalTraceIdFactory?: () => string;
   liveCaseReadinessService?: Pick<LiveCaseReadinessService, "evaluate">;
+  fixtureGateway?: FixtureGatewayBoundary;
+  fixtureReadiness?: FixtureReadinessBoundary;
+  fixtureRunnerTimeoutMs?: number;
+}
+
+export interface FixtureCandidateRuntimeComposition {
+  readonly runtimeConfig: RuntimeConfig;
+  readonly state: Omit<FixtureCandidateConfig, "caps">;
+}
+
+export function composeFixtureCandidateRuntime(
+  runtimeConfig: RuntimeConfig,
+  candidateConfig: FixtureCandidateConfig
+): FixtureCandidateRuntimeComposition {
+  assertDisabledFixtureCandidateConfig(candidateConfig);
+  const token = runtimeConfig.domainProviders.eforest.token;
+  const candidateRuntime: RuntimeConfig = {
+    ...runtimeConfig,
+    writeMode: "disabled",
+    approval: { ...runtimeConfig.approval, provider: "LOCAL", requirePush: false },
+    fixtureOperations: {
+      ...runtimeConfig.fixtureOperations,
+      ...candidateConfig.fixtureOperations,
+      capRawByChain: { AELF: candidateConfig.caps.AELF, tDVV: candidateConfig.caps.tDVV }
+    },
+    domainProviders: {
+      awaken: {
+        ...runtimeConfig.domainProviders.awaken,
+        chains: {
+          AELF: { ...runtimeConfig.domainProviders.awaken.chains.AELF, writeEnabled: false },
+          tDVV: { ...runtimeConfig.domainProviders.awaken.chains.tDVV, writeEnabled: false }
+        }
+      },
+      tomorrowDao: {
+        ...runtimeConfig.domainProviders.tomorrowDao,
+        chains: {
+          AELF: { ...runtimeConfig.domainProviders.tomorrowDao.chains.AELF, writeEnabled: false },
+          tDVV: { ...runtimeConfig.domainProviders.tomorrowDao.chains.tDVV, writeEnabled: false }
+        }
+      },
+      eforest: {
+        ...runtimeConfig.domainProviders.eforest,
+        chains: {
+          AELF: { ...runtimeConfig.domainProviders.eforest.chains.AELF, writeEnabled: false },
+          tDVV: { ...runtimeConfig.domainProviders.eforest.chains.tDVV, writeEnabled: false }
+        },
+        ...(token === undefined ? {} : {
+          token: {
+            ...token,
+            chains: {
+              AELF: { ...token.chains.AELF, writeEnabled: false },
+              tDVV: { ...token.chains.tDVV, writeEnabled: false }
+            }
+          }
+        })
+      }
+    }
+  };
+  return Object.freeze({
+    runtimeConfig: candidateRuntime,
+    state: Object.freeze({
+      mode: candidateConfig.mode,
+      writeMode: candidateConfig.writeMode,
+      approvalProvider: candidateConfig.approvalProvider,
+      mobileDeliveryCount: candidateConfig.mobileDeliveryCount,
+      enabledDomains: candidateConfig.enabledDomains,
+      fixtureOperations: candidateConfig.fixtureOperations
+    })
+  });
+}
+
+export function composeFixtureCandidateServices(input: {
+  readonly gateway?: FixtureGatewayBoundary;
+  readonly readiness?: FixtureReadinessBoundary;
+  readonly timeoutMs?: number;
+}): FixtureCandidateServiceComposition {
+  if (input.gateway === undefined && input.readiness === undefined) {
+    return Object.freeze({ status: "DISABLED", blockerCode: "FIXTURE_CANDIDATE_DISABLED" });
+  }
+  if (input.gateway === undefined || input.readiness === undefined) {
+    return Object.freeze({
+      status: "DEGRADED",
+      blockerCode: "FIXTURE_CANDIDATE_DEPENDENCY_MISSING"
+    });
+  }
+  const gateway = input.gateway;
+  const readiness = input.readiness;
+  return Object.freeze({
+    status: "READY",
+    createRunner: (repository: FixtureLedgerRepository) => new FixtureRunnerService({
+      gateway,
+      readiness,
+      repository,
+      ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs })
+    })
+  });
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -462,6 +577,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     contractWriteAdapter: new ContractWriteAdapter(policy, options.contractWriteProvider),
     providerWorkerClient,
     publicDtoCodec: new ProductionClosurePublicCodec(),
+    fixtureCandidate: composeFixtureCandidateServices({
+      ...(options.fixtureGateway === undefined ? {} : { gateway: options.fixtureGateway }),
+      ...(options.fixtureReadiness === undefined ? {} : { readiness: options.fixtureReadiness }),
+      ...(options.fixtureRunnerTimeoutMs === undefined ? {} : { timeoutMs: options.fixtureRunnerTimeoutMs })
+    }),
     ...(options.liveCaseReadinessService === undefined
       ? {}
       : { liveCaseReadinessService: options.liveCaseReadinessService })
