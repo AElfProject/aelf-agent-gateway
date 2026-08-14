@@ -91,6 +91,7 @@ describe("governed DAO prepare/send routes", () => {
   let derivedTreasuryContract: string;
   let lastPreparedProposal: DaoPreparedProposal | undefined;
   let approvalProvider: ApprovalProvider;
+  let daoService: DaoWriteService;
 
   beforeEach(async () => {
     tempDir = await mkdtemp(join(tmpdir(), "aelf-agent-gateway-dao-write-"));
@@ -167,7 +168,7 @@ describe("governed DAO prepare/send routes", () => {
           : ({ ...intent, expiresAt: tamperedRowExpiry } satisfies TxIntent);
       }
     };
-    const service = new DaoWriteService(
+    daoService = new DaoWriteService(
       {
         config: daoConfig(),
         domainIntentService: new DomainIntentService(bundle.unitOfWork, {
@@ -178,7 +179,8 @@ describe("governed DAO prepare/send routes", () => {
         contextReader,
         proposalCodec,
         voteSimulationReader,
-        sender
+        sender,
+        fixtureCapability: { mode: "DISABLED" }
       },
       { now: () => now, approvalBaseUrl: "http://gateway.test" }
     );
@@ -197,13 +199,26 @@ describe("governed DAO prepare/send routes", () => {
         hasDelegationToken: true
       };
     });
-    await registerDaoWriteRoutes(app, service);
+    await registerDaoWriteRoutes(app, daoService);
   });
 
   afterEach(async () => {
     await app.close();
     await bundle.close();
     await rm(tempDir, { recursive: true, force: true });
+  });
+
+  it("fails closed when governed fixture capability is REQUIRED without a reader", async () => {
+    const dependencies = (daoService as unknown as {
+      dependencies: Record<string, unknown>;
+    }).dependencies;
+    dependencies.fixtureCapability = { mode: "REQUIRED" };
+
+    const response = await prepareGeneral("idem-dao-required-reader");
+
+    expect(response.statusCode, response.body).toBe(503);
+    expect(response.json()).toMatchObject({ error: { code: "DAO_WRITE_NOT_READY" } });
+    expect(proposalCodec.prepareProposal).not.toHaveBeenCalled();
   });
 
   it("binds Nyx approval delivery to the exact DAO proposal prepare", async () => {

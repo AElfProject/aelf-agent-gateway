@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { describe, expect, it, vi } from "vitest";
 import {
   DescriptorBoundDaoCreateCodec,
+  RuntimeDaoCreateDescriptorProvider,
   hashDaoContractSet,
   type DaoCreateDescriptorBinding,
   type DaoCreateDescriptorSnapshot,
@@ -14,7 +17,7 @@ import {
 import { canonicalizePublicJson, type PublicJsonObject } from "../../src/domain/domain-intent.js";
 import type { DaoCreatePolicyInput } from "../../src/domain/dao-operation.js";
 
-const creator = "ELF_SELLER_tDVV";
+const creator = "ELF_2izSidAeMiZ6tmD7FKmnoWbygjFSmH5nko3cGJ9EtbfC44BycC_tDVV";
 const contracts = {
   dao: "ELF_DAO_tDVV",
   proposal: "ELF_PROPOSAL_tDVV",
@@ -22,6 +25,18 @@ const contracts = {
 } as const;
 const descriptorBytes = Buffer.from("controlled CreateDAOInput descriptor v1", "utf8");
 const descriptorHash = createHash("sha256").update(descriptorBytes).digest("hex");
+const reviewedDescriptorBytes = Buffer.from(
+  readFileSync(new URL("../fixtures/tomorrowdao-tdvv-create-descriptor.base64", import.meta.url), "utf8").trim(),
+  "base64"
+);
+// Public tDVV DAO contract descriptor captured from release/2.20.0 contract 2izSid...C44BycC.
+const reviewedDescriptorHash =
+  "56ef83b1aa5214463acd868c2d93d066" + "964cc6b1eaba90900a9ea1b904c7756e";
+const reviewedContracts = {
+  dao: "ELF_2izSidAeMiZ6tmD7FKmnoWbygjFSmH5nko3cGJ9EtbfC44BycC_tDVV",
+  proposal: "ELF_2tCM3oV6dTCmwFxSiFGPEVhGngdMwBV741wi156vj8kmqfp6da_tDVV",
+  vote: "ELF_2A8h4hLynLt86RxqvpNY43x6Js8CYhgyuAzj7sDGQ2ecP77Zgp_tDVV"
+} as const;
 const descriptor: DaoCreateDescriptorSnapshot = {
   chainId: "tDVV",
   contractAddress: contracts.dao,
@@ -51,6 +66,75 @@ const policy = {
 } as const satisfies DaoCreatePolicyInput;
 
 describe("descriptor-bound DAO create codec", () => {
+  it("binds ONE_TOKEN_TEST to the reviewed tDVV FileDescriptorSet field numbers and protobuf bytes", async () => {
+    expect(createHash("sha256").update(reviewedDescriptorBytes).digest("hex")).toBe(reviewedDescriptorHash);
+    const source = {
+      readCurrentDescriptor: vi.fn(async () => ({
+        descriptorBytes: reviewedDescriptorBytes
+      }))
+    };
+    const provider = new RuntimeDaoCreateDescriptorProvider({ source });
+    const codec = new DescriptorBoundDaoCreateCodec(provider);
+
+    const prepared = await codec.prepareCreate({
+      policy: { ...policy, descriptorHash: reviewedDescriptorHash },
+      creator,
+      contracts: reviewedContracts
+    });
+
+    expect(source.readCurrentDescriptor).toHaveBeenCalledWith({
+      chainId: "tDVV",
+      contractAddress: reviewedContracts.dao
+    });
+    expect(prepared).toMatchObject({
+      descriptorHash: reviewedDescriptorHash,
+      contractSetHash: hashDaoContractSet(reviewedContracts),
+      policyProjection: {
+        governanceMechanism: "REFERENDUM",
+        voteMechanism: "TOKEN_BALLOT",
+        proposalTokenAmount: "100000000",
+        voteTokenAmount: "100000000"
+      },
+      contractInput: {
+        governanceMechanism: 0,
+        members: { value: ["2izSidAeMiZ6tmD7FKmnoWbygjFSmH5nko3cGJ9EtbfC44BycC"] },
+        governanceSchemeThreshold: {
+          minimalRequiredThreshold: "1",
+          minimalVoteThreshold: "100000000",
+          minimalApproveThreshold: "0",
+          maximalRejectionThreshold: "0",
+          maximalAbstentionThreshold: "0"
+        },
+        proposalThreshold: "100000000"
+      }
+    });
+    expect(Buffer.from(prepared.packedInputBase64, "base64").byteLength).toBeGreaterThan(0);
+  });
+
+  it("rejects real-descriptor field-number and nested threshold type drift", async () => {
+    const numberDrift = decodeReviewedDescriptor(reviewedDescriptorBytes);
+    requireDescriptorField(numberDrift, "CreateDAOInput", "proposal_threshold").number = 11;
+    await expect(resolveReviewed(numberDrift)).rejects.toMatchObject({ code: "DAO_DESCRIPTOR_INVALID" });
+
+    const nestedTypeDrift = decodeReviewedDescriptor(reviewedDescriptorBytes);
+    requireDescriptorField(nestedTypeDrift, "GovernanceSchemeThreshold", "minimal_vote_threshold").type = 9;
+    await expect(resolveReviewed(nestedTypeDrift)).rejects.toMatchObject({ code: "DAO_DESCRIPTOR_INVALID" });
+  });
+
+  it("fails closed with a typed error when the current FileDescriptorSet is unavailable", async () => {
+    const provider = new RuntimeDaoCreateDescriptorProvider({
+      source: {
+        readCurrentDescriptor: vi.fn(async () => {
+          throw new Error("public node descriptor endpoint unavailable");
+        })
+      }
+    });
+
+    await expect(provider.resolveCurrent({ chainId: "tDVV", contracts })).rejects.toMatchObject({
+      code: "DAO_DESCRIPTOR_UNAVAILABLE"
+    });
+  });
+
   it("maps ONE_TOKEN_TEST through the current descriptor and proves an exact round trip", async () => {
     const binding = controlledBinding();
     const codec = new DescriptorBoundDaoCreateCodec({
@@ -117,6 +201,55 @@ describe("descriptor-bound DAO create codec", () => {
     ).rejects.toMatchObject({ code: "DAO_DESCRIPTOR_INVALID" });
   });
 });
+
+interface DescriptorSetFixture {
+  file: Array<{
+    messageType: Array<{
+      name: string;
+      field: Array<{ name: string; number: number; type: number }>;
+    }>;
+  }>;
+}
+
+function decodeReviewedDescriptor(bytes: Uint8Array): DescriptorSetFixture {
+  const require = createRequire(import.meta.url);
+  const sdkRequire = createRequire(require.resolve("aelf-sdk"));
+  const descriptor = sdkRequire("@aelfqueen/protobufjs/ext/descriptor") as {
+    FileDescriptorSet: { decode(value: Uint8Array): DescriptorSetFixture };
+  };
+  return descriptor.FileDescriptorSet.decode(bytes);
+}
+
+function encodeReviewedDescriptor(descriptorSet: DescriptorSetFixture): Uint8Array {
+  const require = createRequire(import.meta.url);
+  const sdkRequire = createRequire(require.resolve("aelf-sdk"));
+  const descriptor = sdkRequire("@aelfqueen/protobufjs/ext/descriptor") as {
+    FileDescriptorSet: { encode(value: unknown): { finish(): Uint8Array } };
+  };
+  return descriptor.FileDescriptorSet.encode(descriptorSet).finish();
+}
+
+function requireDescriptorField(
+  descriptorSet: DescriptorSetFixture,
+  messageName: string,
+  fieldName: string
+): { name: string; number: number; type: number } {
+  const message = descriptorSet.file
+    .flatMap((file) => file.messageType)
+    .find((candidate) => candidate.name === messageName);
+  const field = message?.field.find((candidate) => candidate.name === fieldName);
+  if (field === undefined) throw new Error(`Reviewed descriptor field ${messageName}.${fieldName} is missing`);
+  return field;
+}
+
+async function resolveReviewed(descriptorSet: DescriptorSetFixture): Promise<unknown> {
+  const bytes = encodeReviewedDescriptor(descriptorSet);
+  return await new RuntimeDaoCreateDescriptorProvider({
+    source: {
+      readCurrentDescriptor: vi.fn(async () => ({ descriptorBytes: bytes }))
+    }
+  }).resolveCurrent({ chainId: "tDVV", contracts: reviewedContracts });
+}
 
 describe("bounded DAO fixture public-node reader", () => {
   it("requires a confirmed 8-decimal same-owner governance Token", async () => {
@@ -230,18 +363,19 @@ function contractInput(): PublicJsonObject {
     },
     governanceToken: policy.governanceToken,
     governanceMechanism: 0,
-    members: [creator],
+    members: { value: ["2izSidAeMiZ6tmD7FKmnoWbygjFSmH5nko3cGJ9EtbfC44BycC"] },
     governanceSchemeThreshold: {
-      voteMechanism: 1,
-      voteTokenAmount: policy.thresholdPolicy.voteTokenAmount
+      minimalRequiredThreshold: "1",
+      minimalVoteThreshold: policy.thresholdPolicy.voteTokenAmount,
+      minimalApproveThreshold: "0",
+      maximalRejectionThreshold: "0",
+      maximalAbstentionThreshold: "0"
     },
     highCouncilInput: {},
     isTreasuryNeeded: false,
     files: [],
     isNetworkDao: false,
-    proposalThreshold: {
-      proposalTokenAmount: policy.thresholdPolicy.proposalTokenAmount
-    }
+    proposalThreshold: policy.thresholdPolicy.proposalTokenAmount
   };
 }
 

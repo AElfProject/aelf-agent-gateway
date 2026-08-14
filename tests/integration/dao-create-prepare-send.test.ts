@@ -508,9 +508,12 @@ async function buildCreateApp(input: {
     },
     voteSimulationReader: { simulateVote: vi.fn() },
     sender: input.sender,
-    createCodec: input.createCodec,
-    fixtureReader: input.fixtureReader,
-    fixtureConfig: { daoCreateWriteEnabled: true }
+    fixtureCapability: {
+      mode: "REQUIRED",
+      createCodec: input.createCodec,
+      fixtureReader: input.fixtureReader,
+      config: { daoCreateWriteEnabled: true }
+    }
   }, { now: () => createNow, approvalBaseUrl: "http://gateway.test" });
   const app = fastify({ logger: false, ajv: { customOptions: { removeAdditional: false } } });
   await registerTracePlugin(app);

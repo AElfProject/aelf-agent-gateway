@@ -121,9 +121,12 @@ function createService(
         updatedAt: now.toISOString()
       }))
     },
-    createCodec,
-    fixtureReader,
-    fixtureConfig: { daoCreateWriteEnabled: true }
+    fixtureCapability: {
+      mode: "REQUIRED",
+      createCodec,
+      fixtureReader,
+      config: { daoCreateWriteEnabled: true }
+    }
   } as unknown as DaoWriteServiceDependencies, { now: () => now });
 }
 

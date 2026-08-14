@@ -346,10 +346,17 @@ export interface DaoWriteServiceDependencies {
   proposalCodec: DaoProposalPreparationCodec;
   voteSimulationReader: DaoVoteSimulationReader;
   sender: DaoIntentSender;
-  createCodec?: DaoCreateCodec;
-  fixtureReader?: DaoFixtureReader;
-  fixtureConfig?: Pick<FixtureOperationFoundationConfig, "daoCreateWriteEnabled">;
+  fixtureCapability: DaoFixtureCapability;
 }
+
+export type DaoFixtureCapability =
+  | Readonly<{ mode: "DISABLED" }>
+  | Readonly<{
+      mode: "REQUIRED";
+      createCodec: DaoCreateCodec;
+      fixtureReader: DaoFixtureReader;
+      config: Pick<FixtureOperationFoundationConfig, "daoCreateWriteEnabled">;
+    }>;
 
 export interface DaoWriteServiceOptions {
   now?: () => Date;
@@ -845,10 +852,12 @@ export class DaoWriteService {
     createCodec: DaoCreateCodec;
     fixtureReader: DaoFixtureReader;
   } {
+    const capability = this.dependencies.fixtureCapability;
     if (
-      this.dependencies.fixtureConfig?.daoCreateWriteEnabled !== true ||
-      this.dependencies.createCodec === undefined ||
-      this.dependencies.fixtureReader === undefined
+      capability?.mode !== "REQUIRED" ||
+      capability.config?.daoCreateWriteEnabled !== true ||
+      capability.createCodec === undefined ||
+      capability.fixtureReader === undefined
     ) {
       throw new GatewayHttpError("Governed DAO creation is not ready", {
         code: "DAO_WRITE_NOT_READY",
@@ -857,8 +866,8 @@ export class DaoWriteService {
       });
     }
     return {
-      createCodec: this.dependencies.createCodec,
-      fixtureReader: this.dependencies.fixtureReader
+      createCodec: capability.createCodec,
+      fixtureReader: capability.fixtureReader
     };
   }
 
@@ -868,22 +877,30 @@ export class DaoWriteService {
     creator: string,
     contracts: DaoContractSet
   ): Promise<DaoFixture | undefined> {
-    const reader = this.dependencies.fixtureReader;
-    if (reader === undefined) {
-      return undefined;
+    const isGovernedFixture =
+      chainId === "tDVV" &&
+      policy.entrypoint === "CreateProposal" &&
+      policy.onChainProposalType === "GOVERNANCE" &&
+      policy.proposalBasicInfo.proposalTitle === governedProposalTitle &&
+      policy.transaction.toAddress === contracts.dao &&
+      policy.transaction.contractMethodName === "UpdateMetadata";
+    const capability = this.dependencies.fixtureCapability;
+    if (capability?.mode === "DISABLED") {
+      if (!isGovernedFixture) return undefined;
+      throw governedFixtureNotReady();
     }
     if (
-      chainId !== "tDVV" ||
-      policy.entrypoint !== "CreateProposal" ||
-      policy.onChainProposalType !== "GOVERNANCE" ||
-      policy.proposalBasicInfo.proposalTitle !== governedProposalTitle ||
-      policy.transaction.toAddress !== contracts.dao ||
-      policy.transaction.contractMethodName !== "UpdateMetadata"
+      capability?.mode !== "REQUIRED" ||
+      capability.fixtureReader === undefined ||
+      capability.config?.daoCreateWriteEnabled !== true
     ) {
+      throw governedFixtureNotReady();
+    }
+    if (!isGovernedFixture) {
       throw governedDaoOperationDenied("DAO proposal must be the reviewed harmless fixture metadata update");
     }
     const fixture = await mapDaoBoundary(async () =>
-      await reader.getDaoFixture({
+      await capability.fixtureReader.getDaoFixture({
         chainId: "tDVV",
         daoId: policy.proposalBasicInfo.daoId,
         creator,
@@ -910,28 +927,36 @@ export class DaoWriteService {
     creator: string,
     contracts: DaoContractSet
   ): Promise<{ dao: DaoFixture; token: GovernanceTokenFixture } | undefined> {
-    const reader = this.dependencies.fixtureReader;
-    if (reader === undefined) {
-      return undefined;
+    const isGovernedFixture =
+      chainId === "tDVV" &&
+      policy.option === "APPROVE" &&
+      policy.voteAmount === "100000000" &&
+      policy.votingToken === governedDaoTokenSymbol;
+    const capability = this.dependencies.fixtureCapability;
+    if (capability?.mode === "DISABLED") {
+      if (!isGovernedFixture) return undefined;
+      throw governedFixtureNotReady();
     }
     if (
-      chainId !== "tDVV" ||
-      policy.option !== "APPROVE" ||
-      policy.voteAmount !== "100000000" ||
-      policy.votingToken !== governedDaoTokenSymbol
+      capability?.mode !== "REQUIRED" ||
+      capability.fixtureReader === undefined ||
+      capability.config?.daoCreateWriteEnabled !== true
     ) {
+      throw governedFixtureNotReady();
+    }
+    if (!isGovernedFixture) {
       throw governedDaoOperationDenied("DAO vote must approve with exact 1 NYXGOV");
     }
     const [dao, token] = await mapDaoBoundary(async () =>
       await Promise.all([
-        reader.getDaoFixture({
+        capability.fixtureReader.getDaoFixture({
           chainId: "tDVV",
           daoId: policy.daoId,
           creator,
           governanceToken: governedDaoTokenSymbol,
           contracts
         }),
-        reader.getGovernanceTokenFixture({
+        capability.fixtureReader.getGovernanceTokenFixture({
           chainId: "tDVV",
           creator,
           symbol: governedDaoTokenSymbol
@@ -2107,6 +2132,13 @@ async function mapDaoBoundary<Result>(operation: () => Promise<Result>): Promise
         retriable: false
       });
     }
+    if (code === "DAO_DESCRIPTOR_UNAVAILABLE") {
+      throw new GatewayHttpError("Current DAO descriptor is unavailable", {
+        code,
+        statusCode: 503,
+        retriable: true
+      });
+    }
     if (code === "DAO_READ_TIMEOUT") {
       throw new GatewayHttpError("DAO public-node read exceeded its bounded deadline", {
         code,
@@ -2160,6 +2192,14 @@ function governedDaoOperationDenied(message: string): GatewayHttpError {
   return new GatewayHttpError(message, {
     code: "DAO_FIXTURE_POLICY_DENIED",
     statusCode: 409,
+    retriable: false
+  });
+}
+
+function governedFixtureNotReady(): GatewayHttpError {
+  return new GatewayHttpError("Governed DAO fixture capability is not ready", {
+    code: "DAO_WRITE_NOT_READY",
+    statusCode: 503,
     retriable: false
   });
 }
