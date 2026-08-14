@@ -1,13 +1,13 @@
 ---
 affected_files:
 - scripts/build-provider-skills.mjs
-- tests/contract/built-runtime-provider-smoke.test.ts
+- tests/provider-contract/built-runtime-provider-smoke.test.ts
 - scripts/release-gate.ts
 - tests/ops/release-gate.test.ts
 cycle_number: 6
 mission_slug: 18-test-assets-dao-nft-closure-01KZXA8T
 reproduction_command: >-
-  pnpm exec vitest run tests/contract/built-runtime-provider-smoke.test.ts tests/ops/release-gate.test.ts
+  pnpm exec vitest run tests/provider-contract/built-runtime-provider-smoke.test.ts tests/ops/release-gate.test.ts
 reviewed_at: '2026-08-14T12:38:36Z'
 reviewer_agent: codex:gpt-5.6-sol:reviewer-renata:reviewer
 verdict: approved
