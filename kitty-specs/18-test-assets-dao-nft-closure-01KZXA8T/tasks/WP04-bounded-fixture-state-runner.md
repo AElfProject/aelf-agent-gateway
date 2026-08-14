@@ -178,3 +178,5 @@ Reject catalog changes to exact-14, direct signer/skill calls, a single combined
 - 2026-08-14T04:57:39Z – user – shell_pid=92425 – Moved to planned
 - 2026-08-14T05:01:18Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Started implementation via action command
 - 2026-08-14T05:34:51Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Cycle 2 hardens reviewed expiry, global effect uniqueness, reconciliation-only recovery, read-only preflight, and bounded abort-aware Gateway calls. Commit 8e33864; focused 48/48, full 2268 passed/19 skipped, exact-14 adjacent 150/150, all static/build/security gates green.
+- 2026-08-14T05:39:06Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T05:52:10Z – user – shell_pid=92425 – Moved to planned
