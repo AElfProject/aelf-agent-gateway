@@ -22,6 +22,26 @@ export const nftOperationKinds = [
 
 export type NftOperationKind = (typeof nftOperationKinds)[number];
 
+export function isFreshBoundedQuoteWindow(
+  value: { quotedAt: string; expiresAt: string },
+  now: Date,
+  quoteTtlMs: number
+): boolean {
+  const nowMs = now.getTime();
+  const quotedAtMs = Date.parse(value.quotedAt);
+  const expiresAtMs = Date.parse(value.expiresAt);
+  const windowMs = expiresAtMs - quotedAtMs;
+  return Number.isFinite(nowMs) &&
+    Number.isFinite(quotedAtMs) &&
+    Number.isFinite(expiresAtMs) &&
+    Number.isSafeInteger(quoteTtlMs) &&
+    quoteTtlMs > 0 &&
+    quotedAtMs <= nowMs &&
+    nowMs < expiresAtMs &&
+    windowMs > 0 &&
+    windowMs <= quoteTtlMs;
+}
+
 export function assertNftOperationPayload(kind: NftOperationKind, value: PublicJsonObject): void {
   if (kind === "NFT_COLLECTION_CREATE_APPROVE") {
     assertCollectionApprovePayload(value);

@@ -6,7 +6,8 @@ import AElf from "aelf-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildApp, type BuildAppOptions } from "../../src/app.js";
 import type { DaoCreateDescriptorSource } from "../../src/adapters/dao-create-codec.js";
-import type { DaoFixtureReader } from "../../src/adapters/dao-fixture-reader.js";
+import type { DaoFixtureReader, DaoFixtureSource } from "../../src/adapters/dao-fixture-reader.js";
+import { composeProductionDaoSources } from "../../src/adapters/dao-production-sources.js";
 import {
   createApprovalDeliveryWorker,
   type CreateApprovalDeliveryWorkerOptions,
@@ -20,6 +21,7 @@ import {
   OfficialAelfNodeContractViewProvider,
   type AelfNodeContractViewSdk
 } from "../../src/adapters/contract-view-adapter.js";
+import { DomainReadProviderError } from "../../src/adapters/domain-provider-types.js";
 import { EforestAdapter } from "../../src/adapters/eforest-adapter.js";
 import type { NyxApprovalSession } from "../../src/adapters/nyxid-approval-session.js";
 import {
@@ -113,6 +115,89 @@ afterEach(async () => {
 });
 
 describe("production runtime composition", () => {
+  it("keeps the real server entrypoint wired to concrete production DAO sources", async () => {
+    const serverSource = await readFile(new URL("../../src/server.ts", import.meta.url), "utf8");
+
+    expect(serverSource).toMatch(/const productionDaoSources = composeProductionDaoSources\(/u);
+    expect(serverSource).toContain("daoCreateDescriptorSource");
+    expect(serverSource).toContain("daoFixtureSource");
+  });
+
+  it("reaches descriptor-bound DAO create through the production source composition", async () => {
+    const descriptorBytes = await reviewedDaoDescriptorBytes();
+    const runtimeConfig = productionLikeRuntimeConfig();
+    runtimeConfig.domainProviders = runtimeTokenProviderConfig();
+    runtimeConfig.domainProviders.tomorrowDao = loadDomainProviderConfig({
+      TOMORROWDAO_PROVIDER_ENABLED: "true",
+      TOMORROWDAO_API_BASE_URL: "https://tomorrowdao.example/api/",
+      TOMORROWDAO_AUTH_BASE_URL: "https://tomorrowdao.example/auth/",
+      TOMORROWDAO_WRITE_ENABLED_TDVV: "true",
+      TOMORROWDAO_TDVV_DAO_CONTRACT: runtimeDaoContracts.dao,
+      TOMORROWDAO_TDVV_PROPOSAL_CONTRACT: runtimeDaoContracts.proposal,
+      TOMORROWDAO_TDVV_VOTE_CONTRACT: runtimeDaoContracts.vote,
+      TOMORROWDAO_PROPOSAL_TARGET_ALLOWLIST: runtimeDaoContracts.dao,
+      TOMORROWDAO_MAX_VOTE_AMOUNT: "100000000"
+    }).tomorrowDao;
+    runtimeConfig.fixtureOperations = loadFixtureOperationFoundationConfig({
+      FIXTURE_DAO_CREATE_WRITE_ENABLED: "true",
+      FIXTURE_TDVV_CAP_RAW: "25000000"
+    });
+    const viewCalls: string[] = [];
+    const sources = composeProductionDaoSources(
+      runtimeConfig,
+      { AELF_NODE_TDVV_RPC_URL: "https://tdvv-node.example/rpc/" },
+      {
+        fetchFn: vi.fn(async () => new Response(JSON.stringify(Buffer.from(descriptorBytes).toString("base64")))),
+        contractViewProvider: {
+          async viewContract(input) {
+            viewCalls.push(input.methodName);
+            if (input.methodName === "GetTokenInfo") {
+              return {
+                symbol: "NYXGOV",
+                decimals: 8,
+                owner: runtimeDaoCreator,
+                issuer: runtimeDaoCreator
+              };
+            }
+            if (input.methodName === "GetBalance") return { balance: "100000000" };
+            throw new Error("Unexpected DAO production view");
+          }
+        },
+        aelfNodeAdapter: {
+          async getTransactionResult() { throw new Error("not used before send"); }
+        }
+      }
+    );
+    if (sources.daoCreateDescriptorSource === undefined || sources.daoFixtureSource === undefined) {
+      throw new Error("Production DAO sources were not composed");
+    }
+    const fixture = await buildDaoCompositionFixture({
+      descriptorSource: sources.daoCreateDescriptorSource,
+      fixtureSource: sources.daoFixtureSource,
+      daoCreateWriteEnabled: true
+    });
+    try {
+      const response = await fixture.app.inject({
+        method: "POST",
+        url: "/dao/organizations/prepare",
+        headers: userHeaders,
+        payload: runtimeDaoCreatePayload()
+      });
+
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json()).toMatchObject({
+        operation: "DAO_CREATE",
+        to: runtimeDaoContracts.dao,
+        preview: { summary: { descriptorHash: runtimeDaoDescriptorHash } }
+      });
+      expect(viewCalls).toEqual(["GetTokenInfo", "GetBalance"]);
+    } finally {
+      await fixture.app.close();
+      await fixture.bundle.close();
+      sources.dispose();
+    }
+  });
+
   it("composes the NFT SEED reader for enabled fixture operations and fails closed when disabled", async () => {
     const database = await bootstrapDatabase({ filename: ":memory:" });
     let app: Awaited<ReturnType<typeof buildApp>> | undefined;
@@ -129,11 +214,11 @@ describe("production runtime composition", () => {
     if (tokenLifecycle === undefined) throw new Error("Runtime Token config is missing");
     const compositionNow = new Date();
     const getTokenSeedQuote = vi.fn(async (_apiBaseUrl: string, symbol: string, tokenType: "FT" | "NFT") => ({
-      symbol,
+      symbol: tokenType === "NFT" && symbol === "NYXART" ? "NYXART-0" : symbol,
       tokenType,
       status: 0,
       tokenPrice: { symbol: "ELF", amount: "2" },
-      expiresAt: new Date(compositionNow.getTime() + 300_000).toISOString()
+      expireTime: 1_924_992_000
     }));
     const eforestReadSdk = {
       async getCollection() { throw new Error("not used"); },
@@ -174,7 +259,7 @@ describe("production runtime composition", () => {
         symbol: "NYXART-0",
         priceSymbol: "ELF"
       });
-      expect(getTokenSeedQuote).toHaveBeenCalledWith(expect.any(String), "NYXART-0", "NFT");
+      expect(getTokenSeedQuote).toHaveBeenCalledWith(expect.any(String), "NYXART", "NFT");
 
       const disabledRuntimeConfig = {
         ...runtimeConfig,
@@ -204,6 +289,149 @@ describe("production runtime composition", () => {
       });
     } finally {
       await disabledApp?.close();
+      await app?.close();
+      await closeDatabaseClient(database);
+    }
+  });
+
+  it.each([
+    {
+      name: "malformed envelope",
+      readQuote: async () => ({ code: 50_000, data: null, rawProviderBody: "RAW_PROVIDER_BODY" }),
+      expectedStatus: 502,
+      expectedCode: "NFT_SEED_QUOTE_PROVIDER_INVALID_RESPONSE",
+      retriable: false
+    },
+    {
+      name: "non-2xx provider failure",
+      readQuote: async () => {
+        throw new Error("eForest HTTP 502 RAW_PROVIDER_BODY /srv/internal/quote.ts:42");
+      },
+      expectedStatus: 503,
+      expectedCode: "NFT_SEED_QUOTE_PROVIDER_UNAVAILABLE",
+      retriable: true
+    },
+    {
+      name: "empty provider response",
+      readQuote: async () => null,
+      expectedStatus: 502,
+      expectedCode: "NFT_SEED_QUOTE_PROVIDER_INVALID_RESPONSE",
+      retriable: false
+    }
+  ])("maps $name to a sanitized typed NFT quote error", async ({
+    readQuote,
+    expectedStatus,
+    expectedCode,
+    retriable
+  }) => {
+    const database = await bootstrapDatabase({ filename: ":memory:" });
+    const runtimeConfig = productionLikeRuntimeConfig();
+    runtimeConfig.domainProviders = runtimeTokenProviderConfig();
+    runtimeConfig.fixtureOperations = {
+      ...runtimeConfig.fixtureOperations,
+      nftSeedQuoteEnabled: true
+    };
+    const tokenLifecycle = runtimeConfig.domainProviders.eforest.token;
+    if (tokenLifecycle === undefined) throw new Error("Runtime Token config is missing");
+    let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+    try {
+      const eforestAdapter = new EforestAdapter({
+        apiBaseUrl: runtimeConfig.domainProviders.eforest.apiBaseUrl ?? "",
+        sdk: {
+          async getCollection() { throw new Error("not used"); },
+          async getItem() { throw new Error("not used"); },
+          async getMarketDetail() { throw new Error("not used"); },
+          async getPriceQuote() { throw new Error("not used"); },
+          getTokenSeedQuote: readQuote
+        },
+        tokenLifecycle,
+        nftSeedQuoteEnabled: true,
+        timeoutMs: runtimeConfig.domainProviders.eforest.timeoutMs,
+        circuitFailureThreshold: runtimeConfig.domainProviders.eforest.circuitFailureThreshold,
+        circuitOpenMs: runtimeConfig.domainProviders.eforest.circuitOpenMs
+      });
+      app = await buildApp({
+        runtimeConfig,
+        database,
+        approvalProviderConfig: { ...nyxApprovalConfig(), provider: "LOCAL" },
+        providerWorkerClient: createHealthyWorker(),
+        eforestAdapter
+      });
+      await app.ready();
+
+      const response = await app.inject({
+        method: "GET",
+        url: "/nfts/collections/seed-quotes/NYXART-0",
+        headers: userHeaders
+      });
+      const body = response.json();
+
+      expect(response.statusCode, response.body).toBe(expectedStatus);
+      expect(body).toMatchObject({
+        ok: false,
+        error: { code: expectedCode, retriable }
+      });
+      expect(JSON.stringify(body)).not.toMatch(/RAW_PROVIDER_BODY|\/srv\/internal|stack|symbol must/iu);
+    } finally {
+      await app?.close();
+      await closeDatabaseClient(database);
+    }
+  });
+
+  it("does not collapse an injected typed NFT quote failure to INTERNAL_ERROR", async () => {
+    const database = await bootstrapDatabase({ filename: ":memory:" });
+    const runtimeConfig = productionLikeRuntimeConfig();
+    runtimeConfig.domainProviders = runtimeTokenProviderConfig();
+    runtimeConfig.fixtureOperations = {
+      ...runtimeConfig.fixtureOperations,
+      nftSeedQuoteEnabled: true
+    };
+    const tokenLifecycle = runtimeConfig.domainProviders.eforest.token;
+    if (tokenLifecycle === undefined) throw new Error("Runtime Token config is missing");
+    let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+    try {
+      const eforestAdapter = new EforestAdapter({
+        apiBaseUrl: runtimeConfig.domainProviders.eforest.apiBaseUrl ?? "",
+        sdk: {
+          async getCollection() { throw new Error("not used"); },
+          async getItem() { throw new Error("not used"); },
+          async getMarketDetail() { throw new Error("not used"); },
+          async getPriceQuote() { throw new Error("not used"); },
+          async getTokenSeedQuote() {
+            throw new DomainReadProviderError(
+              "eforest",
+              "MALFORMED_RESPONSE",
+              "symbol must be non-empty text RAW_PROVIDER_BODY",
+              { cause: new Error("/srv/internal/provider.ts:42") }
+            );
+          }
+        },
+        tokenLifecycle,
+        nftSeedQuoteEnabled: true
+      });
+      app = await buildApp({
+        runtimeConfig,
+        database,
+        approvalProviderConfig: { ...nyxApprovalConfig(), provider: "LOCAL" },
+        providerWorkerClient: createHealthyWorker(),
+        eforestAdapter
+      });
+      await app.ready();
+
+      const response = await app.inject({
+        method: "GET",
+        url: "/nfts/collections/seed-quotes/NYXARTA-0",
+        headers: userHeaders
+      });
+      const body = response.json();
+
+      expect(response.statusCode, response.body).toBe(502);
+      expect(body).toMatchObject({
+        ok: false,
+        error: { code: "NFT_SEED_QUOTE_PROVIDER_INVALID_RESPONSE", retriable: false }
+      });
+      expect(JSON.stringify(body)).not.toMatch(/INTERNAL_ERROR|RAW_PROVIDER_BODY|\/srv\/internal|stack|symbol must/iu);
+    } finally {
       await app?.close();
       await closeDatabaseClient(database);
     }
@@ -2144,6 +2372,7 @@ function runtimeDaoCreatePayload(): Record<string, unknown> {
 
 async function buildDaoCompositionFixture(input: {
   descriptorSource?: DaoCreateDescriptorSource;
+  fixtureSource?: DaoFixtureSource;
   fixtureReader?: DaoFixtureReader;
   daoCreateWriteEnabled: boolean;
 }): Promise<{
@@ -2200,6 +2429,7 @@ async function buildDaoCompositionFixture(input: {
       ...(input.descriptorSource === undefined
         ? {}
         : { daoCreateDescriptorSource: input.descriptorSource }),
+      ...(input.fixtureSource === undefined ? {} : { daoFixtureSource: input.fixtureSource }),
       ...(input.fixtureReader === undefined ? {} : { daoFixtureReader: input.fixtureReader })
     };
     const app = await buildApp(options);

@@ -66,7 +66,8 @@ Normalized response:
   "priceRaw": "200000000",
   "quotedAt": "<date-time>",
   "expiresAt": "<date-time>",
-  "contractSetHash": "<sha256>"
+  "contractSetHash": "<sha256>",
+  "quoteDigest": "<sha256>"
 }
 ```
 
@@ -85,10 +86,25 @@ The route refuses FT/default quote responses, ambiguous wrappers, identity misma
   "issueTo": "<seller AELF address>",
   "maxPrice": "2",
   "quoteDigest": "<sha256>",
+  "issuedQuote": {
+    "assetType": "NFT_COLLECTION",
+    "providerTokenType": "NFT",
+    "symbol": "NYXART-0",
+    "available": true,
+    "priceSymbol": "ELF",
+    "price": "2",
+    "priceRaw": "200000000",
+    "quotedAt": "<date-time>",
+    "expiresAt": "<date-time>",
+    "contractSetHash": "<sha256>",
+    "quoteDigest": "<same sha256 as quoteDigest>"
+  },
   "idempotencyKey": "fixture-nft-seed-buy-v1",
   "prerequisitePrepareId": "<optional exact ELF approval prepareId>"
 }
 ```
+
+`issuedQuote` is the complete immutable response previously returned by the quote route. Its digest must equal top-level `quoteDigest`, its identity and stable execution terms must match the requested NFT collection SEED, and its local window must satisfy `quotedAt <= now < expiresAt` with `0 < expiresAt - quotedAt <= EFOREST_TOKEN_QUOTE_TTL_MS`. The Gateway rejects an invalid or overlong client-carried window before provider access or persistence, then performs a stateless execution-time re-quote; no process-local quote cache is required.
 
 Behavior mirrors the governed FT SEED workflow but persists NFT token type. When ELF allowance is insufficient, prepare returns one exact `NFT_SEED_PAYMENT_APPROVE` prerequisite; the target purchase cannot be prepared until that approval is confirmed and current allowance matches.
 

@@ -40,6 +40,7 @@ import {
 } from "./adapters/aelfscan-adapter.js";
 import { PortkeyCaAdapter, type PortkeyCaProvider } from "./adapters/portkey-ca-adapter.js";
 import { PortkeyEoaAdapter, type PortkeyEoaProvider } from "./adapters/portkey-eoa-adapter.js";
+import { PublicNodeBalanceProvider } from "./adapters/public-node-balance-provider.js";
 import {
   PortkeyEoaRuntimeProvider,
   type PortkeyEoaRuntimeProviderOptions
@@ -144,7 +145,7 @@ import {
   registerAuditService,
   type AuditService
 } from "./services/audit-service.js";
-import { BalanceService } from "./services/balance-service.js";
+import { BalanceService, type AelfBalanceProvider } from "./services/balance-service.js";
 import { AwakenReadService } from "./services/awaken-read-service.js";
 import { AwakenWriteService } from "./services/awaken-write-service.js";
 import { CaAuthService, type CaAuthServiceOptions } from "./services/ca-auth-service.js";
@@ -298,6 +299,7 @@ export interface BuildAppOptions {
   caAuthSessionRepository?: CaAuthSessionRepository;
   gatewayUnitOfWork?: GatewayUnitOfWork;
   auditEventRepository?: AuditEventRepository;
+  balanceProvider?: AelfBalanceProvider;
   portkeyEoaProvider?: PortkeyEoaProvider;
   portkeyCaProvider?: PortkeyCaProvider;
   /** Caller-owned injected read providers are never disposed by the app. */
@@ -629,7 +631,13 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     },
     options.caAuthServiceOptions
   );
-  const balanceService = new BalanceService(walletRepository, eoaAdapter);
+  const balanceService = new BalanceService(
+    walletRepository,
+    options.balanceProvider ??
+      (runtimeConfig !== undefined || options.domainProviderConfig !== undefined
+        ? new PublicNodeBalanceProvider(domainChainReadAdapter, domainProviderConfig)
+        : eoaAdapter)
+  );
   const portfolioService = new PortfolioService(
     walletRepository,
     portfolioProvider
@@ -743,7 +751,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     txIntentRepository,
     domainIntentService,
     reader: createNftWriteReader(eforestAdapter),
-    seedReader: new NftSeedReader(eforestAdapter, domainChainReadAdapter),
+    seedReader: new NftSeedReader(eforestAdapter, domainChainReadAdapter, {
+      quoteTtlMs: domainProviderConfig.eforest.token?.quoteTtlMs ??
+        domainProviderConfig.eforest.quoteTtlMs
+    }),
     allowanceReader: domainChainReadAdapter,
     sender: dispatchService
   });
