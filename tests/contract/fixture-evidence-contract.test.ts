@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { FIXTURE_STEP_CATALOG, type PublicFixtureEvidence } from "../../src/domain/fixture-closure.js";
 import {
+  fixtureEvidenceRendererDeletionTestSeam,
   parsePublicFixtureEvidence,
   renderFixtureEvidenceJson,
   renderFixtureEvidenceMarkdown,
@@ -82,11 +83,21 @@ describe("fixture evidence contract", () => {
     })).toBe(false);
   });
 
-  it("scans allowed-field adversarial values in normalized, JSON, and Markdown projections", () => {
+  it("scans allowed-field adversarial values at the normalized source boundary", () => {
     const source = { ...fixtureEvidence(), runId: "credential-secret" };
     expect(() => parsePublicFixtureEvidence(source)).toThrow(/positive public allowlist/iu);
-    expect(() => renderFixtureEvidenceJson(source)).toThrow(/positive public allowlist/iu);
-    expect(() => renderFixtureEvidenceMarkdown(source)).toThrow(/positive public allowlist/iu);
+  });
+
+  it("scans the serialized JSON renderer output independently of source parsing", () => {
+    const normalized = { ...fixtureEvidence(), runId: "credential-secret" };
+    expect(() => fixtureEvidenceRendererDeletionTestSeam.renderJson(normalized))
+      .toThrow(/positive public allowlist/iu);
+  });
+
+  it("scans the serialized Markdown renderer output independently of source parsing", () => {
+    const normalized = { ...fixtureEvidence(), runId: "credential-secret" };
+    expect(() => fixtureEvidenceRendererDeletionTestSeam.renderMarkdown(normalized))
+      .toThrow(/positive public allowlist/iu);
   });
 });
 

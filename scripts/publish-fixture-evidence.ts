@@ -138,14 +138,28 @@ function stripSha256Prefix(value: unknown): unknown {
 }
 
 export function renderFixtureEvidenceJson(evidence: PublicFixtureEvidence): string {
-  const normalized = parsePublicFixtureEvidence(evidence);
+  return renderFixtureEvidenceJsonBoundary(evidence, parsePublicFixtureEvidence);
+}
+
+function renderFixtureEvidenceJsonBoundary(
+  evidence: PublicFixtureEvidence,
+  normalize: (value: unknown) => PublicFixtureEvidence
+): string {
+  const normalized = normalize(evidence);
   const rendered = `${JSON.stringify(normalized, null, 2)}\n`;
   assertNoForbiddenFixtureContent(rendered);
   return rendered;
 }
 
 export function renderFixtureEvidenceMarkdown(evidence: PublicFixtureEvidence): string {
-  const normalized = parsePublicFixtureEvidence(evidence);
+  return renderFixtureEvidenceMarkdownBoundary(evidence, parsePublicFixtureEvidence);
+}
+
+function renderFixtureEvidenceMarkdownBoundary(
+  evidence: PublicFixtureEvidence,
+  normalize: (value: unknown) => PublicFixtureEvidence
+): string {
+  const normalized = normalize(evidence);
   const lines = [
     "# Fixture Closure Evidence / Fixture 关闭证据",
     "",
@@ -171,6 +185,19 @@ export function renderFixtureEvidenceMarkdown(evidence: PublicFixtureEvidence): 
   const rendered = lines.join("\n");
   assertNoForbiddenFixtureContent(rendered);
   return rendered;
+}
+
+export const fixtureEvidenceRendererDeletionTestSeam = Object.freeze({
+  renderJson(normalized: PublicFixtureEvidence): string {
+    return renderFixtureEvidenceJsonBoundary(normalized, acceptNormalizedFixtureEvidenceForDeletionTest);
+  },
+  renderMarkdown(normalized: PublicFixtureEvidence): string {
+    return renderFixtureEvidenceMarkdownBoundary(normalized, acceptNormalizedFixtureEvidenceForDeletionTest);
+  }
+});
+
+function acceptNormalizedFixtureEvidenceForDeletionTest(value: unknown): PublicFixtureEvidence {
+  return value as PublicFixtureEvidence;
 }
 
 export async function writeFixtureEvidenceArtifacts(input: {
