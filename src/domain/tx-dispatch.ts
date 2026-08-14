@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import type { PreparedDispatchResult, SubmittedDispatchResult } from "../adapters/provider-worker-contract.js";
+import type {
+  PreparedDispatchResult,
+  RecoveredDispatchResult,
+  SubmittedDispatchResult
+} from "../adapters/provider-worker-contract.js";
 import type { TxDispatch } from "../db/repositories/tx-dispatch-repository.js";
 import type { TxDispatchOperation } from "../db/schema.js";
 import { txDispatchOperations } from "../db/schema.js";
@@ -90,6 +94,16 @@ export function assertPreparedDispatchMatches(
     (dispatch.state === "SIGNED" || dispatch.state === "SUBMITTED") &&
     (dispatch.txId !== prepared.txId || dispatch.signedDigest?.toLowerCase() !== prepared.signedDigest.toLowerCase())
   ) {
+    throw new DispatchIntegrityError();
+  }
+}
+
+export function assertRecoveredDispatchMatches(
+  dispatch: TxDispatch,
+  recovered: RecoveredDispatchResult
+): void {
+  assertPreparedDispatchMatches(dispatch, recovered);
+  if (recovered.operation !== dispatch.operation || recovered.chainId !== dispatch.chainId) {
     throw new DispatchIntegrityError();
   }
 }

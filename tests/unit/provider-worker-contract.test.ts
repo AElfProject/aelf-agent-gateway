@@ -176,6 +176,12 @@ const preparedDispatchResult = {
   state: "SIGNED"
 } as const;
 
+const recoveredDispatchResult = {
+  ...preparedDispatchResult,
+  operation: "TRANSFER",
+  chainId: "AELF"
+} as const;
+
 const submittedDispatchResult = {
   dispatchRef,
   txId,
@@ -237,7 +243,7 @@ const methodResultFixtures = [
   { method: "getCaAuthorization", result: caAuthorizationResult },
   { method: "prepareDispatch", result: preparedDispatchResult },
   { method: "submitDispatch", result: submittedDispatchResult },
-  { method: "getDispatch", result: preparedDispatchResult }
+  { method: "getDispatch", result: recoveredDispatchResult }
 ] as const;
 
 async function listenOnUnixSocket(

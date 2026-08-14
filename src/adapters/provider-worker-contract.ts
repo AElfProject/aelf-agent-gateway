@@ -135,6 +135,11 @@ export interface PreparedDispatchResult {
   state: "SIGNED" | "SUBMITTED";
 }
 
+export interface RecoveredDispatchResult extends PreparedDispatchResult {
+  operation: WorkerDispatchOperation;
+  chainId: WorkerChainId;
+}
+
 export interface SubmitDispatchRequest {
   dispatchRef: string;
   prepareId: string;
@@ -167,7 +172,7 @@ export interface WorkerContractTypes {
   getCaAuthorization: { payload: WorkerObject; result: CaAuthSessionPublic };
   prepareDispatch: { payload: PrepareDispatchRequest; result: PreparedDispatchResult };
   submitDispatch: { payload: SubmitDispatchRequest; result: SubmittedDispatchResult };
-  getDispatch: { payload: WorkerObject; result: PreparedDispatchResult };
+  getDispatch: { payload: WorkerObject; result: RecoveredDispatchResult };
 }
 
 export type WorkerPayloadFor<M extends WorkerMethod> = WorkerContractTypes[M]["payload"];
@@ -437,7 +442,7 @@ const workerContractRegistry = {
     parsePayload: createObjectParser("getDispatch payload", {
       required: { dispatchRef: parseIdentifierField }
     }),
-    parseResult: parsePreparedDispatchResult
+    parseResult: parseRecoveredDispatchResult
   }
 } satisfies Record<WorkerMethod, WorkerMethodContract>;
 
@@ -619,6 +624,33 @@ function parsePreparedDispatchResult(value: unknown): PreparedDispatchResult {
     txId: readHexadecimalDigest(record, "txId", "PreparedDispatchResult"),
     signedDigest: readHexadecimalDigest(record, "signedDigest", "PreparedDispatchResult"),
     state: record.state
+  };
+}
+
+function parseRecoveredDispatchResult(value: unknown): RecoveredDispatchResult {
+  const record = readRecord(value, "RecoveredDispatchResult");
+  assertExactFields(record, "RecoveredDispatchResult", [
+    "dispatchRef",
+    "prepareId",
+    "payloadHash",
+    "operation",
+    "chainId",
+    "txId",
+    "signedDigest",
+    "state"
+  ]);
+  const prepared = parsePreparedDispatchResult({
+    dispatchRef: record.dispatchRef,
+    prepareId: record.prepareId,
+    payloadHash: record.payloadHash,
+    txId: record.txId,
+    signedDigest: record.signedDigest,
+    state: record.state
+  });
+  return {
+    ...prepared,
+    operation: readDispatchOperation(record.operation),
+    chainId: readWorkerChainId(record.chainId, "RecoveredDispatchResult")
   };
 }
 

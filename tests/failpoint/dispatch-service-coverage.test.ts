@@ -334,6 +334,107 @@ describe("dispatch service boundary coverage", () => {
       });
 
       it.each(["CLAIMED", "SIGNED"] as const)(
+        "recovers an existing worker SUBMITTED journal from DB %s without replay",
+        async (state) => {
+          const approved = fixtureIntent(operation);
+          const dispatch = fixtureDispatch(approved, state === "SIGNED" ? {
+            state,
+            txId,
+            signedDigest,
+            signedAt: now.toISOString()
+          } : { state });
+          const submitted = fixtureDispatch(approved, {
+            state: "SUBMITTED",
+            txId,
+            signedDigest,
+            signedAt: now.toISOString(),
+            submittedAt: now.toISOString()
+          });
+          const sent = { ...approved, status: "SENT" as const, txId };
+          const fixture = createFixture({
+            intent: approved,
+            wallet: fixtureWallet(approved),
+            worker: fixtureJournalWorker(submitted, "SUBMITTED"),
+            claim: { outcome: "EXISTING", dispatch },
+            dependencies: {
+              txIntentRepository: sequenceIntentRepository(approved, sent, sent),
+              approvalEventRepository: fixtureApprovalRepository(approved)
+            }
+          });
+
+          await expect(fixture.service.reconcile(dispatch)).resolves.toEqual({
+            prepareId: approved.id,
+            chainId: approved.chainId,
+            status: "SENT",
+            txId
+          });
+          await expect(fixture.service.reconcile(submitted)).resolves.toEqual({
+            prepareId: approved.id,
+            chainId: approved.chainId,
+            status: "SENT",
+            txId
+          });
+          expect(fixture.mocks.recoverSubmittedDispatch).toHaveBeenCalledTimes(1);
+          expect(fixture.mocks.recoverSubmittedDispatch).toHaveBeenCalledWith({
+            ownerNyxUserId: approved.ownerNyxUserId,
+            prepareId: approved.id,
+            operation,
+            chainId: approved.chainId,
+            payloadHash: approved.payloadHash,
+            workerDispatchRef: dispatch.workerDispatchRef,
+            txId,
+            signedDigest,
+            intentStatus: "SENT"
+          });
+          assertNoFixtureReplay(fixture);
+          expect(fixture.mocks.workerRequest).toHaveBeenCalledTimes(1);
+          expect(fixture.mocks.workerRequest?.mock.calls[0]?.[0]).toMatchObject({ method: "getDispatch" });
+        }
+      );
+
+      it.each([
+        ["missing operation", { operation: undefined }],
+        ["operation drift", { operation: "TRANSFER" }],
+        ["missing chain", { chainId: undefined }],
+        ["chain drift", { chainId: operation === "DAO_CREATE" ? "AELF" : "tDVV" }],
+        ["payload drift", { payloadHash: "c".repeat(64) }],
+        ["txId drift", { txId: "b".repeat(64) }],
+        ["signed digest drift", { signedDigest: "c".repeat(64) }]
+      ] as const)("quarantines a worker SUBMITTED journal with %s", async (_label, journalOverride) => {
+        const intent = fixtureIntent(operation);
+        const dispatch = fixtureDispatch(intent, {
+          state: "SIGNED",
+          txId,
+          signedDigest,
+          signedAt: now.toISOString()
+        });
+        const worker = successWorker((request) => request.method === "getDispatch"
+          ? successResponse(request, {
+              ...fixtureJournalResult(dispatch, "SUBMITTED"),
+              ...journalOverride
+            })
+          : undefined);
+        const fixture = createFixture({
+          intent,
+          wallet: fixtureWallet(intent),
+          worker,
+          dependencies: { approvalEventRepository: fixtureApprovalRepository(intent) }
+        });
+
+        await expect(fixture.service.reconcile(dispatch)).rejects.toMatchObject({
+          code: "DISPATCH_INTEGRITY_ERROR",
+          retriable: false
+        });
+        expect(fixture.mocks.recoverSubmittedDispatch).not.toHaveBeenCalled();
+        assertNoFixtureReplay(fixture);
+        expect(fixture.mocks.transition).toHaveBeenCalledWith(
+          dispatch.ownerNyxUserId,
+          dispatch.prepareId,
+          expect.objectContaining({ expectedStates: ["SIGNED"], state: "UNKNOWN" })
+        );
+      });
+
+      it.each(["CLAIMED", "SIGNED"] as const)(
         "holds an existing %s journal without claim, signing, or broadcast",
         async (state) => {
           const intent = fixtureIntent(operation);
@@ -621,6 +722,25 @@ function createFixture(overrides: FixtureOverrides = {}) {
     }),
     intent: baseIntent({ status: "SENT", txId })
   }));
+  const recoverSubmittedDispatch = vi.fn(async (input: {
+    txId: string;
+    signedDigest: string;
+    intentStatus: "SENT" | "TX_PENDING";
+  }) => ({
+    dispatch: {
+      ...claim.dispatch,
+      state: "SUBMITTED" as const,
+      txId: input.txId,
+      signedDigest: input.signedDigest,
+      signedAt: now.toISOString(),
+      submittedAt: now.toISOString()
+    },
+    intent: {
+      ...(intent ?? baseIntent()),
+      status: input.intentStatus,
+      txId: input.txId
+    }
+  }));
   const transition = vi.fn(async () => ({
     outcome: "UPDATED" as const,
     dispatch: baseDispatch({ state: "UNKNOWN", lastErrorCode: "DISPATCH_INTEGRITY_ERROR" })
@@ -630,7 +750,8 @@ function createFixture(overrides: FixtureOverrides = {}) {
     decideApprovalAndIntent,
     consumeCaSessionAndClaimDispatch,
     markDispatchSigned,
-    markDispatchSubmitted
+    markDispatchSubmitted,
+    recoverSubmittedDispatch
   } as unknown as GatewayUnitOfWork;
   const txIntentRepository = {
     getByOwner: getIntent
@@ -659,6 +780,7 @@ function createFixture(overrides: FixtureOverrides = {}) {
       consumeCaSessionAndClaimDispatch,
       markDispatchSigned,
       markDispatchSubmitted,
+      recoverSubmittedDispatch,
       transition,
       workerRequest: worker?.request as ReturnType<typeof vi.fn> | undefined
     }
@@ -921,17 +1043,26 @@ function fixtureApprovalRepository(
   } as unknown as ApprovalEventRepository;
 }
 
-function fixtureJournalWorker(dispatch: TxDispatch): ProviderWorkerRpc {
+function fixtureJournalWorker(
+  dispatch: TxDispatch,
+  state: "SIGNED" | "SUBMITTED" = "SIGNED"
+): ProviderWorkerRpc {
   return successWorker((request) => request.method === "getDispatch"
-    ? successResponse(request, {
-        dispatchRef: dispatch.workerDispatchRef,
-        prepareId: dispatch.prepareId,
-        payloadHash: dispatch.payloadHash,
-        txId,
-        signedDigest,
-        state: "SIGNED"
-      })
+    ? successResponse(request, fixtureJournalResult(dispatch, state))
     : undefined);
+}
+
+function fixtureJournalResult(dispatch: TxDispatch, state: "SIGNED" | "SUBMITTED") {
+  return {
+    dispatchRef: dispatch.workerDispatchRef,
+    prepareId: dispatch.prepareId,
+    payloadHash: dispatch.payloadHash,
+    operation: dispatch.operation,
+    chainId: dispatch.chainId,
+    txId,
+    signedDigest,
+    state
+  };
 }
 
 function hashPublic(value: PublicJsonObject): string {

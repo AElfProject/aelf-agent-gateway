@@ -3,6 +3,7 @@ import {
   providerWorkerProtocolVersion,
   type PreparedDispatchResult,
   type ProviderWorkerRpc,
+  type RecoveredDispatchResult,
   type WorkerMethod,
   type WorkerPayloadFor,
   type WorkerRequestFor,
@@ -14,6 +15,7 @@ import {
   assertFixtureDispatchEnabled,
   assertIntentPayloadHash,
   assertPreparedDispatchMatches,
+  assertRecoveredDispatchMatches,
   assertSubmittedDispatchMatches,
   buildImmutableDispatchPayload,
   createWorkerDispatchRef,
@@ -248,11 +250,34 @@ export class DispatchService {
         throw new DispatchIntegrityError();
       }
 
-      await this.getWorkerDispatch(dispatch, false);
-      return this.toInProgress(context.intent);
+      const recoveredJournal = await this.getWorkerDispatch(dispatch, false);
+      if (recoveredJournal === undefined) {
+        throw new DispatchIntegrityError();
+      }
+      if (recoveredJournal.state !== "SUBMITTED") {
+        return this.toInProgress(context.intent);
+      }
+      const recovered = await this.dependencies.unitOfWork.recoverSubmittedDispatch({
+        ownerNyxUserId: dispatch.ownerNyxUserId,
+        prepareId: dispatch.prepareId,
+        operation: recoveredJournal.operation,
+        chainId: recoveredJournal.chainId,
+        payloadHash: recoveredJournal.payloadHash,
+        workerDispatchRef: recoveredJournal.dispatchRef,
+        txId: recoveredJournal.txId,
+        signedDigest: recoveredJournal.signedDigest,
+        intentStatus: "SENT"
+      });
+      assertDispatchInvariants(recovered.dispatch);
+      const terminal = toCompletedResult(recovered.intent);
+      if (terminal === undefined || terminal.txId !== recovered.dispatch.txId) {
+        throw new DispatchIntegrityError();
+      }
+      return terminal;
     } catch (error) {
       if (
         error instanceof DispatchIntegrityError ||
+        (error instanceof AtomicPersistenceError && error.code === "DISPATCH_INTEGRITY_ERROR") ||
         (error instanceof WorkerDispatchError && error.code === "DISPATCH_INTEGRITY_ERROR")
       ) {
         await this.markUnknown(dispatch);
@@ -260,6 +285,9 @@ export class DispatchService {
       }
       if (error instanceof WorkerDispatchError) {
         throw mapWorkerError(error);
+      }
+      if (error instanceof AtomicPersistenceError) {
+        throw mapAtomicPersistenceError(error);
       }
       throw error;
     }
@@ -556,10 +584,10 @@ export class DispatchService {
   private async getWorkerDispatch(
     dispatch: TxDispatch,
     allowClaimedJournalRecovery: boolean
-  ): Promise<PreparedDispatchResult | undefined> {
+  ): Promise<RecoveredDispatchResult | undefined> {
     try {
       const prepared = await this.request("getDispatch", { dispatchRef: dispatch.workerDispatchRef });
-      assertPreparedDispatchMatches(dispatch, prepared);
+      assertRecoveredDispatchMatches(dispatch, prepared);
       return prepared;
     } catch (error) {
       if (

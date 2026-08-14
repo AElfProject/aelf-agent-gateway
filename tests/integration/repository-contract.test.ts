@@ -1267,6 +1267,83 @@ async function expectAtomicPersistenceSemantics(
     bundle.txDispatchRepository.listRecoverable({ states: ["CLAIMED", "SIGNED"], limit: 10 })
   ).resolves.not.toContainEqual(expect.objectContaining({ prepareId: caIntent.id }));
 
+  for (const recoveryState of ["CLAIMED", "SIGNED"] as const) {
+    const suffix = recoveryState.toLowerCase();
+    const recoveryIntent = {
+      ...intentInput(`prep_${seed}_recover_submitted_${suffix}`, eoaWallet),
+      idempotencyKey: `idem_${seed}_recover_submitted_${suffix}`,
+      expiresAt: "2030-01-01T01:00:00.000Z"
+    };
+    const approvalId = `appr_${seed}_recover_submitted_${suffix}`;
+    await bundle.unitOfWork.createIntentWithApproval({
+      intent: recoveryIntent,
+      approval: {
+        id: approvalId,
+        txIntentId: recoveryIntent.id,
+        approverNyxUserId: recoveryIntent.ownerNyxUserId,
+        channel: "LOCAL",
+        status: "PENDING",
+        expiresAt: recoveryIntent.expiresAt
+      }
+    });
+    await bundle.unitOfWork.decideApprovalAndIntent({
+      ownerNyxUserId: recoveryIntent.ownerNyxUserId,
+      approvalId,
+      decision: "APPROVE",
+      decidedAt: "2029-01-01T00:00:00.000Z"
+    });
+    const workerDispatchRef = `dispatch-recovery-${seed}-${suffix}`;
+    await bundle.unitOfWork.claimDispatch({
+      prepareId: recoveryIntent.id,
+      ownerNyxUserId: recoveryIntent.ownerNyxUserId,
+      walletId: recoveryIntent.walletId,
+      walletType: "EOA",
+      operation: recoveryIntent.operation,
+      chainId: recoveryIntent.chainId,
+      payloadHash: recoveryIntent.payloadHash,
+      workerDispatchRef
+    });
+    const recoveryTxId = sha256(`${seed}:${suffix}:submitted-tx`);
+    const recoverySignedDigest = sha256(`${seed}:${suffix}:signed-payload`);
+    if (recoveryState === "SIGNED") {
+      await bundle.unitOfWork.markDispatchSigned({
+        ownerNyxUserId: recoveryIntent.ownerNyxUserId,
+        prepareId: recoveryIntent.id,
+        txId: recoveryTxId,
+        signedDigest: recoverySignedDigest
+      });
+    }
+    const recoveryInput = {
+      ownerNyxUserId: recoveryIntent.ownerNyxUserId,
+      prepareId: recoveryIntent.id,
+      operation: recoveryIntent.operation,
+      chainId: recoveryIntent.chainId,
+      payloadHash: recoveryIntent.payloadHash,
+      workerDispatchRef,
+      txId: recoveryTxId,
+      signedDigest: recoverySignedDigest,
+      intentStatus: "SENT" as const
+    };
+    const recovered = await bundle.unitOfWork.recoverSubmittedDispatch(recoveryInput);
+    expect(recovered).toMatchObject({
+      dispatch: {
+        state: "SUBMITTED",
+        txId: recoveryTxId,
+        signedDigest: recoverySignedDigest,
+        signedAt: expect.any(String),
+        submittedAt: expect.any(String)
+      },
+      intent: { status: "SENT", txId: recoveryTxId }
+    });
+    await expect(bundle.unitOfWork.recoverSubmittedDispatch(recoveryInput)).resolves.toEqual(recovered);
+    await expect(
+      bundle.unitOfWork.recoverSubmittedDispatch({
+        ...recoveryInput,
+        chainId: recoveryIntent.chainId === "AELF" ? "tDVV" : "AELF"
+      })
+    ).rejects.toMatchObject({ code: "DISPATCH_INTEGRITY_ERROR" } satisfies Partial<AtomicPersistenceError>);
+  }
+
   const unknownIntent = {
     ...intentInput(`prep_${seed}_unknown`, eoaWallet),
     idempotencyKey: `idem_${seed}_unknown`,
