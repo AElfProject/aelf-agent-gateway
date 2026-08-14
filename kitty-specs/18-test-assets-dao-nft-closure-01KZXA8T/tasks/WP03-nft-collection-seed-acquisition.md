@@ -29,7 +29,7 @@ subtasks:
 - T014
 - T015
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -152,3 +152,10 @@ Reject any FT quote used as NFT proof, implicit provider defaults, unlimited app
 - 2026-08-14T05:16:18Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
 - 2026-08-14T05:31:03Z – user – shell_pid=92425 – Moved to planned
 - 2026-08-14T05:39:01Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T05:55:57Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 2 fix commit ccb0934. RED: 7 failed and 69 passed, reproducing disabled NFT target claim/worker access, non-LOCAL admission, and non-reconcile-only CLAIMED/SIGNED/SUBMITTED recovery. GREEN: WP03 focused 117/117 passed; focused plus DispatchService recovery 218/218 passed; dispatch/crash/recovery 159/159 passed; closed catalog/runtime/config/security/doctor 198/198 passed. Full pnpm test: 2294 passed, 19 skipped, 5 failed; all five remain WP05 T025 README/docs parity. pnpm typecheck, pnpm lint, pnpm build, pnpm worker:build, pnpm secret:scan, pnpm audit:dependencies, and git diff --check passed. pnpm audit still reports 6 pre-existing transitive advisories; no dependency or lockfile changes. NFT-classified TOKEN_SEED_PURCHASE now fails before claim/worker when quote/write/exact-cap policy is disabled, requires LOCAL while enabled, preserves legacy FT behavior, and uses reconcile-only recovery for persisted CLAIMED/SIGNED/SUBMITTED. 0 live call, 0 signer, 0 broadcast. ruff diff-scoped check: no changed Python files; 0 issues, exit 0. Terminology Canon and Code Review Checklist fetches returned section not found. No WP02/WP04/WP05/WP06, app, README, docs, package, or lockfile changes.
+- 2026-08-14T05:57:41Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T06:12:09Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T06:19:27Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T06:21:39Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 2 review feedback acknowledged: compose production NftSeedReader and fixtureOperationConfig in buildApp; add app-level enabled/disabled fail-closed coverage; preserve zero live call, signing, and broadcast.
+- 2026-08-14T06:31:58Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Ready for review: 7eb45d9 composes fixtureOperationConfig and NftSeedReader(eforestAdapter, domainChainReadAdapter) in buildApp; enabled NFT quote reaches explicit NFT provider call, disabled posture returns NFT_SEED_QUOTE_DISABLED; focused 78/78, adjacent dispatch/crash 159/159, full 2295 passed/19 skipped with 5 known WP05 docs failures; typecheck/lint/build/worker/secret/dependency/diff passed; 0 live call, signer, or broadcast.
+- 2026-08-14T06:35:24Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
