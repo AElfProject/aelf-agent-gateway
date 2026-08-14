@@ -1,8 +1,16 @@
-import type { EforestAdapter } from "./eforest-adapter.js";
+import type {
+  EforestAdapter,
+  EforestNftCollectionSeedQuote
+} from "./eforest-adapter.js";
+import { GatewayHttpError } from "../schemas/errors.js";
 import type {
   ConfirmedSeedEvidence,
   NftSeedWorkflowReader
 } from "../services/nft-write-service.js";
+
+export interface NftSeedReaderOptions {
+  now?: () => Date;
+}
 
 export interface NftSeedEvidenceSource {
   resolveConfirmedNftSeed(input: Parameters<NftSeedWorkflowReader["resolveConfirmedSeed"]>[0]):
@@ -14,13 +22,41 @@ export interface NftSeedEvidenceSource {
 
 /** Read-only composition boundary for NFT SEED quote and confirmed public-chain evidence. */
 export class NftSeedReader implements NftSeedWorkflowReader {
+  private readonly issuedQuotes = new Map<string, EforestNftCollectionSeedQuote>();
+
   constructor(
     private readonly quoteReader: Pick<EforestAdapter, "getNftCollectionSeedQuote">,
-    private readonly evidenceSource: NftSeedEvidenceSource
+    private readonly evidenceSource: NftSeedEvidenceSource,
+    private readonly options: NftSeedReaderOptions = {}
   ) {}
 
-  async getQuote(input: { symbol: string }) {
-    return await this.quoteReader.getNftCollectionSeedQuote(input);
+  async getQuote(
+    input: Parameters<NftSeedWorkflowReader["getQuote"]>[0]
+  ): Promise<EforestNftCollectionSeedQuote> {
+    if (input.expectedQuoteDigest === undefined) {
+      const quote = await this.quoteReader.getNftCollectionSeedQuote({ symbol: input.symbol });
+      this.rememberIssuedQuote(quote);
+      return quote;
+    }
+
+    const issued = this.issuedQuotes.get(input.symbol);
+    if (issued === undefined || issued.quoteDigest !== input.expectedQuoteDigest) {
+      throw quoteChanged("NFT collection SEED issued quote is unavailable or has changed");
+    }
+    const now = (this.options.now?.() ?? new Date()).getTime();
+    const expiresAt = Date.parse(issued.expiresAt);
+    if (!Number.isFinite(now) || !Number.isFinite(expiresAt)) {
+      throw quoteChanged("NFT collection SEED issued quote clock is invalid");
+    }
+    if (expiresAt <= now) {
+      throw quoteChanged("NFT collection SEED issued quote has expired");
+    }
+
+    const refreshed = await this.quoteReader.getNftCollectionSeedQuote({ symbol: input.symbol });
+    if (!sameExecutionTerms(issued, refreshed)) {
+      throw quoteChanged("NFT collection SEED quote changed before prepare");
+    }
+    return issued;
   }
 
   async resolveConfirmedSeed(
@@ -34,4 +70,34 @@ export class NftSeedReader implements NftSeedWorkflowReader {
   ) {
     return await this.evidenceSource.resolveSyncedNftCollection(input);
   }
+
+  private rememberIssuedQuote(quote: EforestNftCollectionSeedQuote): void {
+    this.issuedQuotes.delete(quote.symbol);
+    this.issuedQuotes.set(quote.symbol, quote);
+    if (this.issuedQuotes.size > 2) {
+      const oldestSymbol = this.issuedQuotes.keys().next().value;
+      if (oldestSymbol !== undefined) this.issuedQuotes.delete(oldestSymbol);
+    }
+  }
+}
+
+function sameExecutionTerms(
+  issued: EforestNftCollectionSeedQuote,
+  refreshed: EforestNftCollectionSeedQuote
+): boolean {
+  return issued.assetType === refreshed.assetType &&
+    issued.providerTokenType === refreshed.providerTokenType &&
+    issued.symbol === refreshed.symbol &&
+    issued.available === refreshed.available &&
+    issued.priceSymbol === refreshed.priceSymbol &&
+    issued.price === refreshed.price &&
+    issued.priceRaw === refreshed.priceRaw &&
+    issued.contractSetHash === refreshed.contractSetHash;
+}
+
+function quoteChanged(message: string): GatewayHttpError {
+  return new GatewayHttpError(message, {
+    code: "NFT_SEED_QUOTE_MISMATCH",
+    statusCode: 409
+  });
 }

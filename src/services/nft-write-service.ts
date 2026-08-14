@@ -147,7 +147,10 @@ export interface ConfirmedCollectionSyncEvidence extends PublicJsonObject {
 }
 
 export interface NftSeedWorkflowReader {
-  getQuote(input: { symbol: string }): Promise<EforestNftCollectionSeedQuote>;
+  getQuote(input: {
+    symbol: string;
+    expectedQuoteDigest?: string;
+  }): Promise<EforestNftCollectionSeedQuote>;
   resolveConfirmedSeed(input: {
     owner: string;
     walletId: string;
@@ -427,7 +430,10 @@ export class NftWriteService {
     if (context.symbolRegister === undefined) {
       throw nftError("NFT SEED contracts are unavailable", "NFT_SEED_WRITE_NOT_READY", 503, true);
     }
-    const quote = validateNftSeedQuote(await reader.getQuote({ symbol: request.symbol }), request.symbol, this.now());
+    const quote = validateNftSeedQuote(await reader.getQuote({
+      symbol: request.symbol,
+      expectedQuoteDigest: request.quoteDigest
+    }), request.symbol, this.now());
     if (quote.quoteDigest !== request.quoteDigest) {
       throw nftError("NFT SEED quote identity has changed", "NFT_SEED_QUOTE_MISMATCH", 409);
     }

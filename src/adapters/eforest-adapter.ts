@@ -386,7 +386,12 @@ export class EforestAdapter {
   async getNftCollectionSeedQuote(input: {
     symbol: string;
   }): Promise<EforestNftCollectionSeedQuote> {
-    if (input.symbol !== "NYXART-0" && input.symbol !== "NYXARTA-0") {
+    let providerSymbol: "NYXART" | "NYXARTA";
+    if (input.symbol === "NYXART-0") {
+      providerSymbol = "NYXART";
+    } else if (input.symbol === "NYXARTA-0") {
+      providerSymbol = "NYXARTA";
+    } else {
       throw new Error("NFT collection symbol must use the NYXART-0, NYXARTA-0 fallback set");
     }
     const token = this.requireNftSeedQuoteConfig();
@@ -397,7 +402,7 @@ export class EforestAdapter {
       try {
         return await this.options.sdk.getTokenSeedQuote!(
           this.options.apiBaseUrl,
-          input.symbol,
+          providerSymbol,
           "NFT"
         );
       } catch {
@@ -412,11 +417,8 @@ export class EforestAdapter {
     if (record.tokenType !== "NFT") {
       throw malformed("eforest", "Provider tokenType must explicitly equal NFT");
     }
-    if (record.expiresAt === undefined || record.expiresAt === null || record.expiresAt === "") {
-      throw malformed("eforest", "Provider NFT collection SEED quote expiry is required");
-    }
     const quotedAt = quotedAtDate.toISOString();
-    const expiresAt = boundedQuoteExpiry(record.expiresAt, quotedAtDate, token.quoteTtlMs);
+    const expiresAt = boundedQuoteExpiry(undefined, quotedAtDate, token.quoteTtlMs);
     const available = record.status === 0;
     const contractSetHash = sha256({
       ...token.contractSet,

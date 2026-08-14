@@ -173,6 +173,24 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
     expect(response.json()).toEqual(quote);
   });
 
+  it("re-quotes the issued digest before purchase prepare", async () => {
+    const issued = await app.inject({
+      method: "GET",
+      url: "/nfts/collections/seed-quotes/NYXART-0"
+    });
+    expect(issued.statusCode, issued.body).toBe(200);
+
+    allowanceRaw = "200000000";
+    const prepared = await prepare("nft-seed-execution-requote");
+
+    expect(prepared.statusCode, prepared.body).toBe(200);
+    expect(seedReader.getQuote).toHaveBeenNthCalledWith(1, { symbol: "NYXART-0" });
+    expect(seedReader.getQuote).toHaveBeenNthCalledWith(2, {
+      symbol: "NYXART-0",
+      expectedQuoteDigest: quoteDigest
+    });
+  });
+
   it("prepares one exact allowance, then the immutable NFT Buy after confirmed reread", async () => {
     const prerequisite = await prepare("nft-seed-allowance");
     expect(prerequisite.statusCode, prerequisite.body).toBe(200);
