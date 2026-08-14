@@ -466,8 +466,8 @@ function readinessFixture() {
     worker: { mode: "managed", status: "ready", healthy: true },
     catalog: {
       status: "ready",
-      requiredOperationIds: 72,
-      requiredOperationCount: 72,
+      requiredOperationIds: 75,
+      requiredOperationCount: 75,
       forbiddenOperationIdsPresent: 0
     },
     dispatch: { status: "ready", unknownCount: 0 },

@@ -30,6 +30,8 @@ import type {
   NormalizedDaoProposal
 } from "../services/dao-write-service.js";
 import type {
+  ConfirmedCollectionSyncEvidence,
+  ConfirmedSeedEvidence,
   NftPaymentAllowanceInput,
   NftPaymentAllowanceResult,
   NftPaymentTokenInfoInput,
@@ -62,6 +64,7 @@ export interface DomainChainReadAdapterOptions {
   config: DomainProviderConfig;
   aelfNode?: AelfNodeAdapter;
   rpcUrls?: Partial<Record<ChainId, string>>;
+  now?: () => Date;
 }
 
 /** Narrow chain-read and ABI codec boundary shared by governed domain writes. */
@@ -161,6 +164,161 @@ export class DomainChainReadAdapter implements
       purchaseTxId: input.purchaseTxId,
       seedSymbol,
       tokenSymbol: input.tokenSymbol
+    });
+  }
+
+  async resolveConfirmedNftSeed(input: {
+    owner: string;
+    walletId: string;
+    workflowId: string;
+    purchasePrepareId: string;
+    purchaseTxId: string;
+    tokenSymbol: string;
+    purchaseContract: string;
+    seedTokenContract: string;
+    tokenAdapterContract: string;
+    contractSetHash: string;
+  }): Promise<ConfirmedSeedEvidence> {
+    assertTokenPrerequisiteIdentifier(input.walletId);
+    assertTokenPrerequisiteIdentifier(input.workflowId);
+    assertTokenPrerequisiteIdentifier(input.purchasePrepareId);
+    assertTransactionId(input.purchaseTxId);
+    if (
+      (input.tokenSymbol !== "NYXART-0" && input.tokenSymbol !== "NYXARTA-0") ||
+      !/^[a-f0-9]{64}$/u.test(input.contractSetHash)
+    ) {
+      throw tokenPrerequisiteError();
+    }
+
+    const contracts = this.requireTokenContracts("AELF");
+    const collectionContract = this.requireEforestContracts("AELF").collection;
+    const contractSet = this.options.config.eforest.token?.contractSet;
+    if (
+      contractSet === undefined ||
+      !sameAelfAddress(input.purchaseContract, contracts.symbolRegister, "AELF") ||
+      !sameAelfAddress(input.seedTokenContract, contracts.multiToken, "AELF") ||
+      !sameAelfAddress(input.tokenAdapterContract, contracts.tokenAdapter, "AELF") ||
+      !sameAelfAddress(input.tokenAdapterContract, collectionContract, "AELF") ||
+      hashPublic({
+        schemaVersion: contractSet.schemaVersion,
+        provider: contractSet.provider,
+        providerPackageVersion: contractSet.providerPackageVersion,
+        apiBaseUrl: contractSet.apiBaseUrl,
+        tokenType: "NFT",
+        assetType: "NFT_COLLECTION",
+        paymentSymbol: contractSet.paymentSymbol,
+        quoteTtlMs: contractSet.quoteTtlMs,
+        chains: {
+          AELF: {
+            rpcUrl: contractSet.chains.AELF.rpcUrl,
+            contracts: {
+              multiToken: contractSet.chains.AELF.contracts.multiToken,
+              symbolRegister: contractSet.chains.AELF.contracts.symbolRegister,
+              tokenAdapter: contractSet.chains.AELF.contracts.tokenAdapter,
+              proxy: contractSet.chains.AELF.contracts.proxy
+            }
+          },
+          tDVV: {
+            rpcUrl: contractSet.chains.tDVV.rpcUrl,
+            contracts: {
+              multiToken: contractSet.chains.tDVV.contracts.multiToken,
+              proxy: contractSet.chains.tDVV.contracts.proxy
+            }
+          }
+        }
+      }) !==
+        input.contractSetHash
+    ) {
+      throw tokenPrerequisiteError();
+    }
+    const transaction = await this.readConfirmedTransaction({
+      chainId: "AELF",
+      txId: input.purchaseTxId,
+      owner: input.owner,
+      target: contracts.symbolRegister
+    });
+    if (readTransactionCall(transaction.rawDetails).methodName !== "Buy") {
+      throw tokenPrerequisiteError();
+    }
+    const seedSymbol = readNftSeedSymbolFromBuyLogs(
+      transaction.rawDetails,
+      contracts.symbolRegister
+    );
+    const [tokenInfo, balance] = await Promise.all([
+      this.view("AELF", contracts.multiToken, "GetTokenInfo", { symbol: seedSymbol }),
+      this.view("AELF", contracts.multiToken, "GetBalance", {
+        owner: input.owner,
+        symbol: seedSymbol
+      })
+    ]);
+    const balanceRaw = readIntegerText(balance, "balance", "amount");
+    if (
+      readText(tokenInfo, "symbol") !== seedSymbol ||
+      readIntegerText(tokenInfo, "totalSupply") !== "1" ||
+      readIntegerText(tokenInfo, "supply", "issuedSupply", "issued") !== "1" ||
+      readBoundedInteger(tokenInfo, "decimals", 18) !== 0 ||
+      balanceRaw !== "1"
+    ) {
+      throw tokenPrerequisiteError();
+    }
+    const observedAt = this.options.now?.() ?? new Date();
+    if (!Number.isFinite(observedAt.getTime())) throw tokenPrerequisiteError();
+    const effect = {
+      assetType: "NFT_COLLECTION",
+      providerTokenType: "NFT",
+      tokenSymbol: input.tokenSymbol,
+      seedSymbol,
+      owner: resolveAelfAddressForChain(input.owner, "AELF").address,
+      purchaseTxId: input.purchaseTxId,
+      balanceRaw: "1",
+      contractSetHash: input.contractSetHash
+    } as const;
+    return Object.freeze({
+      ...effect,
+      purchasePrepareId: input.purchasePrepareId,
+      purchaseEffectDigest: hashPublic(effect),
+      observedAt: observedAt.toISOString()
+    });
+  }
+
+  async resolveSyncedNftCollection(input: {
+    chainId: "tDVV";
+    owner: string;
+    symbol: string;
+    tokenContract: string;
+  }): Promise<ConfirmedCollectionSyncEvidence> {
+    if (
+      input.chainId !== "tDVV" ||
+      (input.symbol !== "NYXART-0" && input.symbol !== "NYXARTA-0")
+    ) {
+      throw tokenPrerequisiteError();
+    }
+    const contracts = this.requireTokenContracts("tDVV");
+    if (!sameAelfAddress(input.tokenContract, contracts.multiToken, "tDVV")) {
+      throw tokenPrerequisiteError();
+    }
+    const tokenInfo = await this.view("tDVV", contracts.multiToken, "GetTokenInfo", {
+      symbol: input.symbol
+    });
+    const owner = readText(tokenInfo, "owner");
+    if (
+      readText(tokenInfo, "symbol") !== input.symbol ||
+      !sameAelfAddress(owner, input.owner, "tDVV") ||
+      readIntegerText(tokenInfo, "totalSupply") !== "1" ||
+      readBoundedInteger(tokenInfo, "decimals", 18) !== 0
+    ) {
+      throw tokenPrerequisiteError();
+    }
+    const observedAt = this.options.now?.() ?? new Date();
+    if (!Number.isFinite(observedAt.getTime())) throw tokenPrerequisiteError();
+    return Object.freeze({
+      assetType: "NFT_COLLECTION",
+      symbol: input.symbol,
+      owner: resolveAelfAddressForChain(input.owner, "tDVV").address,
+      totalSupplyRaw: "1",
+      decimals: 0,
+      chainId: "tDVV",
+      observedAt: observedAt.toISOString()
     });
   }
 
@@ -866,6 +1024,40 @@ function readSeedSymbolFromBuyLogs(rawDetails: Record<string, unknown>): string 
     }
   }
   throw tokenPrerequisiteError();
+}
+
+function readNftSeedSymbolFromBuyLogs(
+  rawDetails: Record<string, unknown>,
+  expectedContract: string
+): string {
+  const matches = new Set<string>();
+  for (const entry of findTransactionLogs(rawDetails, 0)) {
+    if (!isRecord(entry)) continue;
+    const name = optionalText(entry.Name) ?? optionalText(entry.name);
+    const address = optionalText(entry.Address) ?? optionalText(entry.address);
+    if (
+      (name !== "SeedCreated" && name !== "TokenCreated") ||
+      address === undefined ||
+      !sameAelfAddress(address, expectedContract, "AELF")
+    ) {
+      continue;
+    }
+    const indexed = Array.isArray(entry.Indexed)
+      ? entry.Indexed
+      : Array.isArray(entry.indexed)
+        ? entry.indexed
+        : [];
+    const nonIndexed = entry.NonIndexed ?? entry.nonIndexed;
+    for (const encoded of [...indexed, nonIndexed]) {
+      if (typeof encoded !== "string" || !isCanonicalBase64(encoded, 8_192)) continue;
+      const decoded = Buffer.from(encoded, "base64").toString("utf8");
+      for (const match of decoded.matchAll(/SEED-[1-9][0-9]{0,15}/gu)) {
+        matches.add(match[0]);
+      }
+    }
+  }
+  if (matches.size !== 1) throw tokenPrerequisiteError();
+  return [...matches][0]!;
 }
 
 function findTransactionLogs(value: unknown, depth: number): unknown[] {

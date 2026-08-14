@@ -191,6 +191,7 @@ const forbiddenPublicKeyFragments = [
   "providerpayload",
   "rawsignedtransaction",
   "refreshtoken",
+  "signedbytes",
   "signedtransaction",
   "signature",
   "verificationcode",
