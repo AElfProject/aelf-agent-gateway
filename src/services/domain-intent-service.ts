@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import {
+  assertPersistedDomainIntentMetadata,
   buildDomainIntentMetadata,
-  type DomainIntentKind,
+  isAllDomainIntentKind,
+  type AllDomainIntentKind,
   type DomainWorkflowStage,
   type ProviderSnapshot,
   type PublicJsonObject
@@ -21,7 +23,9 @@ import {
 } from "../domain/external-approval.js";
 import {
   createApprovalAuthorizationHash,
-  governedApprovalOperations
+  governedApprovalOperations,
+  isAllGovernedApprovalOperation,
+  type AllPersistedApprovalContext
 } from "../domain/approval-projection.js";
 import {
   ApprovalProviderError,
@@ -39,7 +43,7 @@ export interface PrepareDomainIntentInput {
   chainId: ChainId;
   fromAddress: string;
   toAddress: string;
-  kind: DomainIntentKind;
+  kind: AllDomainIntentKind;
   idempotencyKey: string;
   workflowId?: string;
   workflowStage: DomainWorkflowStage;
@@ -141,6 +145,7 @@ export class DomainIntentService {
   }
 
   async persistPreparedIntent(input: PersistPreparedIntentInput): Promise<PreparedDomainIntent> {
+    assertCanonicalPersistedIntent(input.intent);
     const provider = this.options.selectApprovalProvider?.() ?? localApprovalProvider;
     if (provider.kind !== "LOCAL" && provider.kind !== "NYXID") {
       throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_PROVIDER_PROTOCOL_ERROR"));
@@ -148,7 +153,10 @@ export class DomainIntentService {
 
     let delivery: CreateExternalApprovalDeliveryInput | undefined;
     if (provider.kind === "NYXID") {
-      const context = buildPersistedApprovalContext(input);
+      if (!isLegacyGovernedApprovalOperation(input.intent.operation)) {
+        throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
+      }
+      const context = buildProviderApprovalContext(input, input.intent.operation);
       try {
         const projection = await provider.prepareDelivery(context);
         delivery = {
@@ -238,10 +246,10 @@ const localApprovalProvider: ApprovalProvider = {
   }
 };
 
-function buildPersistedApprovalContext(input: PersistPreparedIntentInput): PersistedApprovalContext {
-  if (!governedApprovalOperations.includes(input.intent.operation as GovernedApprovalOperation)) {
-    throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
-  }
+function buildProviderApprovalContext(
+  input: PersistPreparedIntentInput,
+  operation: GovernedApprovalOperation
+): PersistedApprovalContext {
   const prepareId = normalizeRequiredText("prepareId", input.intent.id);
   const base = {
     ownerNyxUserId: normalizeRequiredText("ownerNyxUserId", input.intent.ownerNyxUserId),
@@ -252,7 +260,7 @@ function buildPersistedApprovalContext(input: PersistPreparedIntentInput): Persi
       prepareId,
       authorizationHash: "0".repeat(64)
     },
-    operation: input.intent.operation as GovernedApprovalOperation,
+    operation,
     chainId: input.intent.chainId,
     riskLevel: input.intent.riskLevel,
     expiresAt: toIsoString(input.intent.expiresAt),
@@ -261,6 +269,12 @@ function buildPersistedApprovalContext(input: PersistPreparedIntentInput): Persi
   } satisfies PersistedApprovalContext;
   const authorizationHash = createApprovalAuthorizationHash(base);
   return { ...base, subject: { ...base.subject, authorizationHash } };
+}
+
+function isLegacyGovernedApprovalOperation(
+  value: string
+): value is GovernedApprovalOperation {
+  return governedApprovalOperations.some((operation) => operation === value);
 }
 
 export function mapApprovalProviderError(error: unknown): GatewayHttpError {
@@ -289,15 +303,17 @@ export function rehydrateApprovalContext(
   intent: TxIntent,
   approval: ApprovalEvent,
   delivery?: ExternalApprovalDelivery
-): PersistedApprovalContext {
+): AllPersistedApprovalContext {
+  const operation = intent.operation;
   if (
     approval.txIntentId !== intent.id ||
     approval.approverNyxUserId !== intent.ownerNyxUserId ||
     intent.approvalId !== approval.id ||
-    !governedApprovalOperations.includes(intent.operation as GovernedApprovalOperation)
+    !isAllGovernedApprovalOperation(operation)
   ) {
     throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
   }
+  assertCanonicalPersistedIntent(intent);
   const evidence = delivery === undefined
     ? derivePersistedApprovalEvidence(intent)
     : readDeliveryEvidence(intent, approval, delivery);
@@ -310,13 +326,13 @@ export function rehydrateApprovalContext(
       prepareId: intent.id,
       authorizationHash: delivery?.authorizationHash ?? "0".repeat(64)
     },
-    operation: intent.operation as GovernedApprovalOperation,
+    operation,
     chainId: intent.chainId,
     riskLevel: intent.riskLevel,
     expiresAt: toIsoString(intent.expiresAt),
     payloadHash: intent.payloadHash,
     projectionEvidence: evidence
-  } satisfies PersistedApprovalContext;
+  } satisfies AllPersistedApprovalContext;
   if (delivery !== undefined) {
     return base;
   }
@@ -324,6 +340,44 @@ export function rehydrateApprovalContext(
     ...base,
     subject: { ...base.subject, authorizationHash: createApprovalAuthorizationHash(base) }
   };
+}
+
+function assertCanonicalPersistedIntent(
+  intent: TxIntent | CreateTxIntentInput
+): void {
+  const operation = intent.operation;
+  if (!isAllDomainIntentKind(operation)) {
+    return;
+  }
+  if (
+    intent.domainKind === undefined ||
+    intent.domainKind === null ||
+    intent.workflowStage === undefined ||
+    intent.workflowStage === null ||
+    intent.domainPayloadJson === undefined ||
+    intent.domainPayloadJson === null ||
+    intent.providerSnapshotJson === undefined ||
+    intent.providerSnapshotJson === null ||
+    intent.summaryJson === undefined ||
+    intent.summaryJson === null ||
+    intent.domainKind !== operation
+  ) {
+    throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
+  }
+  try {
+    assertPersistedDomainIntentMetadata({
+      domainKind: intent.domainKind,
+      chainId: intent.chainId,
+      workflowId: intent.workflowId ?? null,
+      workflowStage: intent.workflowStage,
+      domainPayloadJson: intent.domainPayloadJson,
+      providerSnapshotJson: intent.providerSnapshotJson,
+      summaryJson: intent.summaryJson,
+      payloadHash: intent.payloadHash
+    });
+  } catch {
+    throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
+  }
 }
 
 function readDeliveryEvidence(
@@ -343,11 +397,11 @@ function readDeliveryEvidence(
     ) {
       throw new Error("binding mismatch");
     }
-    const projection = JSON.parse(delivery.projectionJson) as Record<string, unknown>;
-    if (projection.details === null || typeof projection.details !== "object" || Array.isArray(projection.details)) {
+    const parsed: unknown = JSON.parse(delivery.projectionJson);
+    if (!isPlainRecord(parsed) || !isPlainRecord(parsed.details)) {
       throw new Error("projection details missing");
     }
-    return projection.details as Readonly<Record<string, unknown>>;
+    return parsed.details;
   } catch {
     throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
   }
@@ -411,6 +465,12 @@ function derivePersistedApprovalEvidence(intent: TxIntent): Readonly<Record<stri
         path: requiredTextArray(summary.path, "path"),
         deadline: requiredText(summary.deadline, "deadline")
       };
+    case "DAO_CREATE":
+      return derivePersistedFixtureEvidence(intent, "DAO_CREATE", summary, {
+        chainId: "tDVV",
+        workflowStage: "TARGET",
+        identityField: "creator"
+      });
     case "DAO_PROPOSAL_CREATE":
       return {
         daoId: `dao:${requiredText(payload.daoId, "daoId")}`,
@@ -433,9 +493,204 @@ function derivePersistedApprovalEvidence(intent: TxIntent): Readonly<Record<stri
         voteContract: requiredText(payload.voteContract, "voteContract"),
         expiry: requiredText(payload.expiry, "expiry")
       };
-    default:
-      return derivePersistedNftEvidence(intent.operation as GovernedApprovalOperation, summary);
+    case "NFT_SEED_PAYMENT_APPROVE":
+      return derivePersistedFixtureEvidence(intent, "NFT_SEED_PAYMENT_APPROVE", summary, {
+        chainId: "AELF",
+        workflowStage: "PREREQUISITE"
+      });
+    case "TOKEN_SEED_PURCHASE":
+      return derivePersistedTokenSeedPurchaseEvidence(intent, payload, summary);
   }
+  if (!isLegacyGovernedApprovalOperation(intent.operation)) {
+    throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
+  }
+  return derivePersistedNftEvidence(intent.operation, summary);
+}
+
+const fixtureEvidenceKeys = {
+  DAO_CREATE: [
+    "workflowStage",
+    "creator",
+    "daoName",
+    "governanceToken",
+    "governanceMechanism",
+    "voteMechanism",
+    "proposalTokenAmount",
+    "voteTokenAmount",
+    "daoContract",
+    "descriptorHash",
+    "contractSetHash",
+    "expiry"
+  ],
+  NFT_SEED_PAYMENT_APPROVE: [
+    "workflowStage",
+    "assetType",
+    "providerTokenType",
+    "symbol",
+    "priceSymbol",
+    "amountAtomic",
+    "maxAmountAtomic",
+    "spender",
+    "tokenContract",
+    "quoteDigest",
+    "quoteExpiresAt",
+    "contractSetHash"
+  ],
+} as const satisfies Readonly<Record<
+  "DAO_CREATE" | "NFT_SEED_PAYMENT_APPROVE",
+  readonly string[]
+>>;
+
+function derivePersistedFixtureEvidence(
+  intent: TxIntent,
+  operation: keyof typeof fixtureEvidenceKeys,
+  summary: Readonly<Record<string, unknown>>,
+  policy: Readonly<{
+    chainId: "AELF" | "tDVV";
+    workflowStage: "PREREQUISITE" | "TARGET";
+    identityField?: "creator";
+  }>
+): Readonly<Record<string, unknown>> {
+  try {
+    const keys = fixtureEvidenceKeys[operation];
+    if (
+      intent.operation !== operation ||
+      intent.chainId !== policy.chainId ||
+      intent.domainKind !== operation ||
+      intent.workflowStage !== policy.workflowStage ||
+      summary.workflowStage !== policy.workflowStage ||
+      intent.workflowId === null ||
+      intent.workflowId === undefined ||
+      intent.workflowId.length === 0 ||
+      intent.walletId.length === 0 ||
+      intent.fromAddress.length === 0
+    ) {
+      throw new Error("fixture binding mismatch");
+    }
+    assertExactRecordKeys(summary, keys);
+    if (
+      policy.identityField !== undefined &&
+      summary[policy.identityField] !== intent.fromAddress
+    ) {
+      throw new Error("fixture wallet identity mismatch");
+    }
+    if (operation === "DAO_CREATE") {
+      if (
+        summary.daoContract !== intent.toAddress ||
+        summary.expiry !== toIsoString(intent.expiresAt)
+      ) {
+        throw new Error("DAO create immutable intent mismatch");
+      }
+    } else {
+      if (
+        summary.assetType !== "NFT_COLLECTION" ||
+        summary.providerTokenType !== "NFT" ||
+        summary.quoteExpiresAt !== toIsoString(intent.expiresAt)
+      ) {
+        throw new Error("NFT SEED immutable identity mismatch");
+      }
+      assertPositiveAtomic(summary.amountAtomic, "amountAtomic");
+      assertPositiveAtomic(summary.maxAmountAtomic, "maxAmountAtomic");
+      if (summary.amountAtomic !== summary.maxAmountAtomic) {
+        throw new Error("NFT SEED allowance must be exact");
+      }
+      if (
+        operation === "NFT_SEED_PAYMENT_APPROVE" &&
+        summary.spender !== intent.toAddress
+      ) {
+        throw new Error("NFT SEED allowance target mismatch");
+      }
+    }
+    return summary;
+  } catch {
+    throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
+  }
+}
+
+function derivePersistedTokenSeedPurchaseEvidence(
+  intent: TxIntent,
+  payload: Readonly<Record<string, unknown>>,
+  summary: Readonly<Record<string, unknown>>
+): Readonly<Record<string, unknown>> {
+  const hasAssetType = Object.hasOwn(summary, "assetType") || Object.hasOwn(payload, "assetType");
+  const hasProviderTokenType =
+    Object.hasOwn(summary, "providerTokenType") || Object.hasOwn(payload, "providerTokenType");
+  if (!hasAssetType && !hasProviderTokenType) {
+    return derivePersistedLegacyTokenSeedPurchaseEvidence(payload, summary);
+  }
+  try {
+    const keys = [
+      "workflowStage",
+      "assetType",
+      "providerTokenType",
+      "symbol",
+      "priceSymbol",
+      "priceAtomic",
+      "maxPriceAtomic",
+      "issueTo",
+      "quoteDigest",
+      "quoteExpiresAt",
+      "contractSetHash"
+    ] as const;
+    if (
+      intent.chainId !== "AELF" ||
+      intent.workflowStage !== "TARGET" ||
+      intent.domainKind !== "TOKEN_SEED_PURCHASE" ||
+      intent.workflowId === null ||
+      intent.workflowId === undefined ||
+      intent.workflowId.length === 0 ||
+      intent.walletId.length === 0 ||
+      summary.workflowStage !== "TARGET" ||
+      summary.assetType !== "NFT_COLLECTION" ||
+      summary.providerTokenType !== "NFT" ||
+      payload.assetType !== "NFT_COLLECTION" ||
+      payload.providerTokenType !== "NFT" ||
+      summary.symbol !== payload.symbol ||
+      summary.issueTo !== intent.fromAddress ||
+      summary.issueTo !== payload.issueTo ||
+      summary.priceSymbol !== "ELF" ||
+      summary.quoteExpiresAt !== toIsoString(intent.expiresAt) ||
+      payload.contract !== intent.toAddress
+    ) {
+      throw new Error("NFT collection SEED purchase binding mismatch");
+    }
+    assertExactRecordKeys(summary, keys);
+    assertPositiveAtomic(payload.priceRaw, "priceRaw");
+    assertPositiveAtomic(payload.maxPriceRaw, "maxPriceRaw");
+    if (
+      summary.priceAtomic !== payload.priceRaw ||
+      summary.maxPriceAtomic !== payload.maxPriceRaw ||
+      BigInt(payload.priceRaw) > BigInt(payload.maxPriceRaw)
+    ) {
+      throw new Error("NFT collection SEED purchase atomic cap mismatch");
+    }
+    return summary;
+  } catch {
+    throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
+  }
+}
+
+function derivePersistedLegacyTokenSeedPurchaseEvidence(
+  payload: Readonly<Record<string, unknown>>,
+  summary: Readonly<Record<string, unknown>>
+): Readonly<Record<string, unknown>> {
+  return {
+    symbol: requiredText(summary.symbol ?? payload.symbol, "symbol"),
+    priceSymbol: requiredText(summary.priceSymbol ?? payload.priceSymbol, "priceSymbol"),
+    paymentAmount: requiredText(summary.paymentAmount ?? payload.paymentAmount, "paymentAmount"),
+    maxPayment: requiredText(summary.maxPayment ?? payload.maxPayment, "maxPayment"),
+    issueTo: requiredText(summary.issueTo ?? payload.issueTo, "issueTo"),
+    quoteId: requiredText(summary.quoteId ?? payload.quoteId, "quoteId"),
+    quoteExpiresAt: requiredText(summary.quoteExpiresAt ?? payload.quoteExpiresAt, "quoteExpiresAt"),
+    contractSetHash: requiredText(
+      summary.contractSetHash ?? payload.contractSetHash,
+      "contractSetHash"
+    ),
+    paymentApprovalPrepareId: requiredText(
+      summary.paymentApprovalPrepareId ?? payload.paymentApprovalPrepareId ?? "NONE",
+      "paymentApprovalPrepareId"
+    )
+  };
 }
 
 function derivePersistedNftEvidence(
@@ -471,11 +726,14 @@ function approvalFee(summary: Readonly<Record<string, unknown>>): string {
 
 function parseRecord(value: string | null | undefined, field: string): Readonly<Record<string, unknown>> {
   try {
-    const parsed = JSON.parse(requiredText(value, field)) as unknown;
-    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    if (typeof value !== "string" || value.length === 0) {
+      throw new Error(`${field} is required`);
+    }
+    const parsed: unknown = JSON.parse(value);
+    if (!isPlainRecord(parsed)) {
       throw new Error("not a record");
     }
-    return parsed as Readonly<Record<string, unknown>>;
+    return parsed;
   } catch {
     throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
   }
@@ -495,11 +753,47 @@ function requiredInteger(value: unknown, field: string): number {
   return value;
 }
 
+function assertPositiveAtomic(value: unknown, field: string): asserts value is string {
+  if (
+    typeof value !== "string" ||
+    !/^[1-9][0-9]*$/u.test(value) ||
+    BigInt(value) > 9_223_372_036_854_775_807n
+  ) {
+    throw new Error(`${field} must be a positive signed-int64 atomic string`);
+  }
+}
+
 function requiredTextArray(value: unknown, field: string): string[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
   }
   return value.map((entry) => requiredText(entry, field));
+}
+
+function assertExactRecordKeys(
+  value: Readonly<Record<string, unknown>>,
+  expectedKeys: readonly string[]
+): void {
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new Error("evidence must be a plain object");
+  }
+  const actual = Object.keys(value).sort();
+  const expected = [...expectedKeys].sort();
+  if (
+    actual.length !== expected.length ||
+    actual.some((key, index) => key !== expected[index])
+  ) {
+    throw new Error("fixture evidence keys do not match the reviewed allowlist");
+  }
+}
+
+function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
 }
 
 function hashStableJson(value: unknown): string {

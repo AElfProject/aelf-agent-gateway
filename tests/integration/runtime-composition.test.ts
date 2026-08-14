@@ -25,7 +25,10 @@ import {
   workerMethodValues,
   type ProviderWorkerRpc
 } from "../../src/adapters/provider-worker-contract.js";
-import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
+import {
+  loadDomainProviderConfig,
+  loadFixtureOperationFoundationConfig
+} from "../../src/config/domain-providers.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "../../src/config/env.js";
 import { closeDatabaseClient, createSqliteRepositoryBundle } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
@@ -99,6 +102,102 @@ afterEach(async () => {
 });
 
 describe("production runtime composition", () => {
+  it("composes the NFT SEED reader for enabled fixture operations and fails closed when disabled", async () => {
+    const database = await bootstrapDatabase({ filename: ":memory:" });
+    let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+    let disabledApp: Awaited<ReturnType<typeof buildApp>> | undefined;
+    const runtimeConfig = productionLikeRuntimeConfig();
+    runtimeConfig.domainProviders = runtimeTokenProviderConfig();
+    runtimeConfig.fixtureOperations = {
+      ...runtimeConfig.fixtureOperations,
+      nftSeedQuoteEnabled: true,
+      nftSeedWriteEnabled: true,
+      capRawByChain: { AELF: "475000000", tDVV: "0" }
+    };
+    const tokenLifecycle = runtimeConfig.domainProviders.eforest.token;
+    if (tokenLifecycle === undefined) throw new Error("Runtime Token config is missing");
+    const compositionNow = new Date();
+    const getTokenSeedQuote = vi.fn(async (_apiBaseUrl: string, symbol: string, tokenType: "FT" | "NFT") => ({
+      symbol: tokenType === "NFT" && symbol === "NYXART" ? "NYXART-0" : symbol,
+      tokenType,
+      status: 0,
+      tokenPrice: { symbol: "ELF", amount: "2" },
+      expireTime: 1_924_992_000
+    }));
+    const eforestReadSdk = {
+      async getCollection() { throw new Error("not used"); },
+      async getItem() { throw new Error("not used"); },
+      async getMarketDetail() { throw new Error("not used"); },
+      async getPriceQuote() { throw new Error("not used"); },
+      getTokenSeedQuote
+    };
+    const eforestAdapter = new EforestAdapter({
+      apiBaseUrl: runtimeConfig.domainProviders.eforest.apiBaseUrl ?? "",
+      sdk: eforestReadSdk,
+      tokenLifecycle,
+      nftSeedQuoteEnabled: true,
+      timeoutMs: runtimeConfig.domainProviders.eforest.timeoutMs,
+      circuitFailureThreshold: runtimeConfig.domainProviders.eforest.circuitFailureThreshold,
+      circuitOpenMs: runtimeConfig.domainProviders.eforest.circuitOpenMs,
+      now: () => compositionNow
+    });
+    try {
+      app = await buildApp({
+        runtimeConfig,
+        database,
+        approvalProviderConfig: { ...nyxApprovalConfig(), provider: "LOCAL" },
+        providerWorkerClient: createHealthyWorker(),
+        eforestAdapter
+      });
+      await app.ready();
+
+      const enabledResponse = await app.inject({
+        method: "GET",
+        url: "/nfts/collections/seed-quotes/NYXART-0",
+        headers: userHeaders
+      });
+      expect(enabledResponse.statusCode, enabledResponse.body).toBe(200);
+      expect(enabledResponse.json()).toMatchObject({
+        assetType: "NFT_COLLECTION",
+        providerTokenType: "NFT",
+        symbol: "NYXART-0",
+        priceSymbol: "ELF"
+      });
+      expect(getTokenSeedQuote).toHaveBeenCalledWith(expect.any(String), "NYXART", "NFT");
+
+      const disabledRuntimeConfig = {
+        ...runtimeConfig,
+        fixtureOperations: {
+          ...runtimeConfig.fixtureOperations,
+          nftSeedQuoteEnabled: false,
+          nftSeedWriteEnabled: false,
+          capRawByChain: { AELF: "0", tDVV: "0" }
+        }
+      };
+      disabledApp = await buildApp({
+        runtimeConfig: disabledRuntimeConfig,
+        database,
+        approvalProviderConfig: { ...nyxApprovalConfig(), provider: "LOCAL" },
+        providerWorkerClient: createHealthyWorker(),
+        eforestAdapter
+      });
+      await disabledApp.ready();
+      const disabledResponse = await disabledApp.inject({
+        method: "GET",
+        url: "/nfts/collections/seed-quotes/NYXART-0",
+        headers: userHeaders
+      });
+      expect(disabledResponse.statusCode, disabledResponse.body).toBe(503);
+      expect(disabledResponse.json()).toMatchObject({
+        error: { code: "NFT_SEED_QUOTE_DISABLED" }
+      });
+    } finally {
+      await disabledApp?.close();
+      await app?.close();
+      await closeDatabaseClient(database);
+    }
+  });
+
   it("defaults approval configuration to NyxID and validates the complete bounded env contract", () => {
     const runtime = loadRuntimeConfig({ NODE_ENV: "test", HOME: "/tmp/runtime-home" });
 
@@ -1962,6 +2061,7 @@ function productionLikeRuntimeConfig(): RuntimeConfig {
       requestTimeoutMs: 1_000
     },
     domainProviders: loadDomainProviderConfig({}),
+    fixtureOperations: loadFixtureOperationFoundationConfig({}),
     approval: nyxApprovalConfig(),
     tokenBudgetAuthorization: {
       filePath: undefined,

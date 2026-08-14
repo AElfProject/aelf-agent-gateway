@@ -1,3 +1,5 @@
+import type { TokenOperationKind } from "./token-operation.js";
+
 export const approvalProviderKinds = ["LOCAL", "NYXID"] as const;
 export const approvalDecisionStatuses = ["PENDING", "APPROVED", "REJECTED", "EXPIRED"] as const;
 export const approvalDecisionChannels = ["mobile", "web", "telegram", "unknown"] as const;
@@ -23,7 +25,8 @@ export type GovernedApprovalOperation =
   | "NFT_LIST"
   | "NFT_BUY_APPROVE"
   | "NFT_BUY"
-  | "NFT_TRANSFER";
+  | "NFT_TRANSFER"
+  | TokenOperationKind;
 
 export type ApprovalSubject =
   | Readonly<{

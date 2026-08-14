@@ -33,13 +33,15 @@ import {
 } from "./repositories/wallet-profile-repository.js";
 import {
   createWalletProvisionRepository,
+  assertOpaqueProviderReference,
+  assertSha256Digest,
   normalizeRequiredText,
   toIsoString,
   type CreateWalletProvisionInput,
   type WalletProvision,
   type WalletProvisionRepository
 } from "./repositories/wallet-provision-repository.js";
-import type { TxIntentStatus } from "./schema.js";
+import type { ChainId, TxDispatchOperation, TxIntentStatus } from "./schema.js";
 import { createExternalApprovalDeliveryRepository, type ExternalApprovalDeliveryRepository } from "./repositories/external-approval-delivery-repository.js";
 import type { CreateExternalApprovalDeliveryInput, ExternalApprovalDelivery } from "../domain/external-approval.js";
 import {
@@ -152,6 +154,18 @@ export interface MarkDispatchSubmittedInput {
   submittedAt?: Date | string;
 }
 
+export interface RecoverSubmittedDispatchInput {
+  ownerNyxUserId: string;
+  prepareId: string;
+  operation: TxDispatchOperation;
+  chainId: ChainId;
+  payloadHash: string;
+  workerDispatchRef: string;
+  txId: string;
+  signedDigest: string;
+  intentStatus: Extract<TxIntentStatus, "SENT" | "TX_PENDING">;
+}
+
 export interface ClaimCaDispatchInput extends ClaimDispatchInput {
   caSessionId: string;
 }
@@ -182,6 +196,10 @@ export interface GatewayUnitOfWork {
   >;
   markDispatchSigned(input: MarkDispatchSignedInput): Promise<TxDispatch>;
   markDispatchSubmitted(input: MarkDispatchSubmittedInput): Promise<{
+    dispatch: TxDispatch;
+    intent: TxIntent;
+  }>;
+  recoverSubmittedDispatch(input: RecoverSubmittedDispatchInput): Promise<{
     dispatch: TxDispatch;
     intent: TxIntent;
   }>;
@@ -690,6 +708,111 @@ export function createGatewayUnitOfWork(
         }
         await boundary("intent.submission-applied");
         return { dispatch: dispatchTransition.dispatch, intent: intentTransition.intent };
+      });
+    },
+
+    async recoverSubmittedDispatch(input) {
+      const owner = normalizeRequiredText("ownerNyxUserId", input.ownerNyxUserId);
+      const prepareId = normalizeRequiredText("prepareId", input.prepareId);
+      assertOpaqueProviderReference("workerDispatchRef", input.workerDispatchRef);
+      const workerDispatchRef = input.workerDispatchRef;
+      assertSha256Digest("payloadHash", input.payloadHash);
+      assertSha256Digest("txId", input.txId);
+      assertSha256Digest("signedDigest", input.signedDigest);
+      return await runTransaction(async (repositories) => {
+        let dispatch = await repositories.txDispatchRepository.getByOwner(owner, prepareId);
+        let intent = await repositories.txIntentRepository.getByOwner(owner, prepareId);
+        if (dispatch === undefined || intent === undefined) {
+          throw new AtomicPersistenceError(
+            "PERSISTED_RESOURCE_NOT_FOUND",
+            "Transaction dispatch or intent was not found for recovery"
+          );
+        }
+        if (
+          dispatch.ownerNyxUserId !== owner ||
+          dispatch.prepareId !== prepareId ||
+          dispatch.operation !== input.operation ||
+          dispatch.chainId !== input.chainId ||
+          dispatch.payloadHash !== input.payloadHash.toLowerCase() ||
+          dispatch.workerDispatchRef !== workerDispatchRef ||
+          intent.ownerNyxUserId !== owner ||
+          intent.id !== prepareId ||
+          intent.operation !== input.operation ||
+          intent.chainId !== input.chainId ||
+          intent.payloadHash !== input.payloadHash.toLowerCase()
+        ) {
+          throw new AtomicPersistenceError(
+            "DISPATCH_INTEGRITY_ERROR",
+            "Submitted recovery identity does not match persisted immutable state"
+          );
+        }
+        if (dispatch.state === "SUBMITTED") {
+          if (
+            !dispatchHasMetadata(dispatch, input) ||
+            intent.txId !== input.txId ||
+            !isPostSubmissionIntentStatus(intent.status)
+          ) {
+            throw new AtomicPersistenceError(
+              "ATOMIC_STATE_CONFLICT",
+              "SUBMITTED recovery state is inconsistent with its transaction intent"
+            );
+          }
+          return { dispatch, intent };
+        }
+        if (
+          (dispatch.state !== "CLAIMED" && dispatch.state !== "SIGNED") ||
+          intent.status !== "APPROVED"
+        ) {
+          throw new AtomicPersistenceError(
+            "INVALID_STATE_TRANSITION",
+            "Only a recoverable dispatch with an APPROVED intent may converge to SUBMITTED"
+          );
+        }
+
+        const recoveredAt = await resolveTrustedTransactionTimestamp(repositories, options);
+        if (dispatch.state === "CLAIMED") {
+          const signedTransition = await repositories.txDispatchRepository.transition(owner, prepareId, {
+            expectedStates: ["CLAIMED"],
+            state: "SIGNED",
+            txId: input.txId,
+            signedDigest: input.signedDigest,
+            signedAt: recoveredAt,
+            updatedAt: recoveredAt
+          });
+          if (signedTransition.outcome !== "UPDATED") {
+            throw transitionLostError("Transaction dispatch recovery signature", signedTransition);
+          }
+          dispatch = signedTransition.dispatch;
+          await boundary("dispatch.signed");
+        } else if (!dispatchHasMetadata(dispatch, input)) {
+          throw new AtomicPersistenceError(
+            "DISPATCH_INTEGRITY_ERROR",
+            "Worker journal metadata does not match the persisted signed dispatch"
+          );
+        }
+
+        const submittedTransition = await repositories.txDispatchRepository.transition(owner, prepareId, {
+          expectedStates: ["SIGNED"],
+          state: "SUBMITTED",
+          submittedAt: recoveredAt,
+          updatedAt: recoveredAt
+        });
+        if (submittedTransition.outcome !== "UPDATED") {
+          throw transitionLostError("Transaction dispatch recovery submission", submittedTransition);
+        }
+        await boundary("dispatch.submitted");
+        const intentTransition = await repositories.txIntentRepository.updateStatusIfCurrent(owner, prepareId, {
+          expectedStatuses: ["APPROVED"],
+          status: input.intentStatus,
+          txId: input.txId,
+          updatedAt: recoveredAt
+        });
+        if (intentTransition.outcome !== "UPDATED") {
+          throw transitionLostError("Transaction intent recovery submission", intentTransition);
+        }
+        await boundary("intent.submission-applied");
+        intent = intentTransition.intent;
+        return { dispatch: submittedTransition.dispatch, intent };
       });
     },
 

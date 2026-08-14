@@ -99,7 +99,22 @@ export const nyxIdV030RequiredCatalogOperations: readonly NyxIdCatalogOperation[
   { method: "get", path: "/nfts/items/{symbol}", operationId: "getAelfNftItem" },
   { method: "get", path: "/nfts/items/{symbol}/market", operationId: "getAelfNftMarketDetail" },
   { method: "get", path: "/nfts/items/{symbol}/quote", operationId: "getAelfNftPriceQuote" },
+  {
+    method: "get",
+    path: "/nfts/collections/seed-quotes/{symbol}",
+    operationId: "getAelfNftCollectionSeedQuote"
+  },
   { method: "post", path: "/nfts/collections/prepare", operationId: "prepareAelfNftCollectionCreate" },
+  {
+    method: "post",
+    path: "/nfts/collections/seeds/purchase/prepare",
+    operationId: "prepareAelfNftCollectionSeedPurchase"
+  },
+  {
+    method: "post",
+    path: "/nfts/collections/seeds/purchase/send",
+    operationId: "sendAelfNftCollectionSeedPurchase"
+  },
   { method: "post", path: "/nfts/collections/send", operationId: "sendAelfNftCollectionCreate" },
   { method: "post", path: "/nfts/items/prepare", operationId: "prepareAelfNftItemCreate" },
   { method: "post", path: "/nfts/items/send", operationId: "sendAelfNftItemCreate" },

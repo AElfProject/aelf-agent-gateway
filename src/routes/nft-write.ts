@@ -3,10 +3,13 @@ import { requireUser } from "../plugins/auth.js";
 import type { ChainId } from "../schemas/common.js";
 import {
   nftCollectionPrepareBodySchema,
+  nftCollectionSeedQuoteParamsSchema,
+  nftCollectionSeedQuoteResponseSchema,
   nftItemPrepareBodySchema,
   nftListingPrepareBodySchema,
   nftPrepareResponses,
   nftPurchasePrepareBodySchema,
+  nftSeedPurchasePrepareBodySchema,
   nftSendBodySchema,
   nftSendResponses,
   nftTransferPrepareBodySchema
@@ -19,12 +22,46 @@ import type {
   PrepareNftItemInput,
   PrepareNftListingInput,
   PrepareNftPurchaseInput,
+  PrepareNftSeedPurchaseInput,
   PrepareNftTransferInput,
   SendNftInput
 } from "../services/nft-write-service.js";
 import type { NyxIdentityContext } from "../services/nyx-identity-service.js";
 
 export async function registerNftWriteRoutes(app: FastifyInstance, service: NftWriteService): Promise<void> {
+  app.get("/nfts/collections/seed-quotes/:symbol", {
+    schema: {
+      tags: ["nft"],
+      operationId: "getAelfNftCollectionSeedQuote",
+      summary: "Read one explicit NFT collection SEED quote.",
+      security: [{ GatewayBearerAuth: [] }],
+      params: nftCollectionSeedQuoteParamsSchema,
+      response: { 200: nftCollectionSeedQuoteResponseSchema }
+    }
+  }, async (request) => {
+    const params = request.params as { symbol: string };
+    return await service.getCollectionSeedQuote(requireUser(request), params.symbol);
+  });
+
+  registerPrepareRoute(
+    app,
+    "/nfts/collections/seeds/purchase/prepare",
+    "prepareAelfNftCollectionSeedPurchase",
+    "Prepare an explicit NFT collection SEED Buy or exact ELF allowance prerequisite.",
+    nftSeedPurchasePrepareBodySchema,
+    async (identity, body) => await service.prepareCollectionSeedPurchase(
+      identity,
+      body as unknown as PrepareNftSeedPurchaseInput
+    )
+  );
+  registerSendRoute(
+    app,
+    "/nfts/collections/seeds/purchase/send",
+    "sendAelfNftCollectionSeedPurchase",
+    "Send one approved NFT collection SEED purchase intent by prepareId only.",
+    async (identity, body) => await service.sendCollectionSeedPurchase(identity, body)
+  );
+
   registerPrepareRoute(
     app,
     "/nfts/collections/prepare",

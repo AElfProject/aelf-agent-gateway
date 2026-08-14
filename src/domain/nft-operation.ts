@@ -22,6 +22,26 @@ export const nftOperationKinds = [
 
 export type NftOperationKind = (typeof nftOperationKinds)[number];
 
+export function isFreshBoundedQuoteWindow(
+  value: { quotedAt: string; expiresAt: string },
+  now: Date,
+  quoteTtlMs: number
+): boolean {
+  const nowMs = now.getTime();
+  const quotedAtMs = Date.parse(value.quotedAt);
+  const expiresAtMs = Date.parse(value.expiresAt);
+  const windowMs = expiresAtMs - quotedAtMs;
+  return Number.isFinite(nowMs) &&
+    Number.isFinite(quotedAtMs) &&
+    Number.isFinite(expiresAtMs) &&
+    Number.isSafeInteger(quoteTtlMs) &&
+    quoteTtlMs > 0 &&
+    quotedAtMs <= nowMs &&
+    nowMs < expiresAtMs &&
+    windowMs > 0 &&
+    windowMs <= quoteTtlMs;
+}
+
 export function assertNftOperationPayload(kind: NftOperationKind, value: PublicJsonObject): void {
   if (kind === "NFT_COLLECTION_CREATE_APPROVE") {
     assertCollectionApprovePayload(value);
@@ -142,6 +162,7 @@ function assertCollectionApprovePayload(value: PublicJsonObject): void {
 function assertCollectionCreatePayload(value: PublicJsonObject): void {
   assertExactKeys(value, [
     "burnable",
+    "confirmedSeedEvidence",
     "issueChainId",
     "issuer",
     "metadata",
@@ -154,12 +175,16 @@ function assertCollectionCreatePayload(value: PublicJsonObject): void {
   ]);
   assertCommonCreatePayload(value);
   assertRequiredText("tokenAdapterContract", value.tokenAdapterContract);
+  if (value.confirmedSeedEvidence !== undefined) {
+    assertConfirmedSeedEvidence(requireObject("confirmedSeedEvidence", value.confirmedSeedEvidence));
+  }
   assertCreateMetadataEnvelope(value.metadata, "NFT_COLLECTION_CREATE");
 }
 
 function assertItemCreatePayload(value: PublicJsonObject): void {
   assertExactKeys(value, [
     "burnable",
+    "collectionSyncEvidence",
     "issueChainId",
     "issuer",
     "metadata",
@@ -174,7 +199,81 @@ function assertItemCreatePayload(value: PublicJsonObject): void {
   assertCommonCreatePayload(value);
   assertTokenSymbol("parentSymbol", value.parentSymbol);
   assertRequiredText("nftContract", value.nftContract);
+  if (value.collectionSyncEvidence !== undefined) {
+    assertCollectionSyncEvidence(requireObject("collectionSyncEvidence", value.collectionSyncEvidence));
+  }
   assertCreateMetadataEnvelope(value.metadata, "NFT_ITEM_CREATE");
+}
+
+function assertConfirmedSeedEvidence(value: PublicJsonObject): void {
+  assertRequiredExactKeys(value, [
+    "assetType",
+    "balanceRaw",
+    "contractSetHash",
+    "observedAt",
+    "owner",
+    "providerTokenType",
+    "purchaseEffectDigest",
+    "purchasePrepareId",
+    "purchaseTxId",
+    "seedSymbol",
+    "tokenSymbol"
+  ]);
+  if (value.assetType !== "NFT_COLLECTION" || value.providerTokenType !== "NFT") {
+    throw new Error("confirmedSeedEvidence must preserve NFT_COLLECTION/NFT identity");
+  }
+  assertCollectionSymbol("confirmedSeedEvidence.tokenSymbol", value.tokenSymbol);
+  assertSeedSymbol("confirmedSeedEvidence.seedSymbol", value.seedSymbol);
+  assertRequiredText("confirmedSeedEvidence.owner", value.owner);
+  assertIdentifier("confirmedSeedEvidence.purchasePrepareId", value.purchasePrepareId);
+  assertSha256("confirmedSeedEvidence.purchaseTxId", value.purchaseTxId);
+  assertSha256("confirmedSeedEvidence.purchaseEffectDigest", value.purchaseEffectDigest);
+  if (value.balanceRaw !== "1") {
+    throw new Error("confirmedSeedEvidence.balanceRaw must be 1");
+  }
+  assertFutureCompatibleTimestamp("confirmedSeedEvidence.observedAt", value.observedAt);
+  assertSha256("confirmedSeedEvidence.contractSetHash", value.contractSetHash);
+}
+
+function assertCollectionSyncEvidence(value: PublicJsonObject): void {
+  assertRequiredExactKeys(value, [
+    "assetType",
+    "chainId",
+    "decimals",
+    "observedAt",
+    "owner",
+    "symbol",
+    "totalSupplyRaw"
+  ]);
+  if (
+    value.assetType !== "NFT_COLLECTION" ||
+    value.chainId !== "tDVV" ||
+    value.totalSupplyRaw !== "1" ||
+    value.decimals !== 0
+  ) {
+    throw new Error("collectionSyncEvidence must preserve synchronized NFT collection identity");
+  }
+  assertCollectionSymbol("collectionSyncEvidence.symbol", value.symbol);
+  assertRequiredText("collectionSyncEvidence.owner", value.owner);
+  assertFutureCompatibleTimestamp("collectionSyncEvidence.observedAt", value.observedAt);
+}
+
+function assertCollectionSymbol(field: string, value: unknown): asserts value is string {
+  if (typeof value !== "string" || !/^[A-Z][A-Z0-9]{0,15}-0$/u.test(value)) {
+    throw new Error(`${field} must be an NFT collection symbol`);
+  }
+}
+
+function assertIdentifier(field: string, value: unknown): asserts value is string {
+  if (typeof value !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/u.test(value)) {
+    throw new Error(`${field} must be an identifier`);
+  }
+}
+
+function assertSha256(field: string, value: unknown): asserts value is string {
+  if (typeof value !== "string" || !/^[a-f0-9]{64}$/u.test(value)) {
+    throw new Error(`${field} must be a lowercase SHA-256 value`);
+  }
 }
 
 function assertCommonCreatePayload(value: PublicJsonObject): void {
