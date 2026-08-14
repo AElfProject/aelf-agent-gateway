@@ -1,15 +1,4 @@
 ---
-affected_files: []
-cycle_number: 1
-mission_slug: 18-test-assets-dao-nft-closure-01KZXA8T
-reproduction_command:
-reviewed_at: '2026-08-14T04:55:44Z'
-reviewer_agent: unknown
-verdict: rejected
-wp_id: WP02
----
-
----
 affected_files:
 - src/adapters/dao-create-codec.ts
 - src/adapters/dao-fixture-reader.ts
@@ -20,10 +9,14 @@ affected_files:
 cycle_number: 1
 mission_slug: 18-test-assets-dao-nft-closure-01KZXA8T
 reproduction_command: pnpm exec vitest run tests/unit/dao-create-policy.test.ts tests/provider-contract/dao-create-codec.test.ts tests/integration/dao-create-prepare-send.test.ts tests/failpoint/dao-create-exactly-once.test.ts tests/security/dao-create-redaction.test.ts
-reviewed_at: '2026-08-14T12:55:44+08:00'
+reviewed_at: '2026-08-14T13:00:00+08:00'
 reviewer_agent: codex:gpt-5.6-sol:reviewer-renata:reviewer
 verdict: rejected
 wp_id: WP02
+review_artifact_override_at: "2026-08-14T06:34:39Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP02"
+review_artifact_override_reason: "Cycle 2 supersedes the rejected cycle-1 artifact: reviewed descriptor-backed implementation and fail-closed production composition now satisfy the prior blockers. Review passed: 93 focused tests and all static gates passed."
 ---
 
 # WP02 review feedback, cycle 1
