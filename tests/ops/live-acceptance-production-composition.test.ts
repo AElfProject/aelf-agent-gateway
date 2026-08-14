@@ -188,6 +188,7 @@ describe("production live acceptance composition", () => {
     const bundle = await bootstrapRepositoryBundle({ sqlite: { filename: join(root, "default-token-quote.sqlite") } });
     const dependencies = productionDependencies(bundle, createDispatchWorker());
     const requests: Array<{ readonly method: "GET" | "POST"; readonly url: string }> = [];
+    let quoteAvailable = true;
     const session = await createDefaultLiveCliComposition({
       ...dependencies,
       loadConfig: () => tokenQuoteRuntimeConfig(),
@@ -202,6 +203,7 @@ describe("production live acceptance composition", () => {
           async getMarketDetail() { throw new Error("not used"); },
           async getPriceQuote() { throw new Error("not used"); },
           async getTokenSeedQuote(_apiBaseUrl, symbol) {
+            if (!quoteAvailable) throw new Error("Token quote unavailable");
             return {
               symbol,
               tokenType: "FT",
@@ -229,6 +231,10 @@ describe("production live acceptance composition", () => {
       expect(requests.filter(({ method, url }) =>
         method === "GET" && url === "/tokens/seeds/quote?symbol=NYXQA"
       )).toHaveLength(1);
+      quoteAvailable = false;
+      await expect(session.runtime.readCaseGate("TOKEN-01")).rejects.toMatchObject({
+        code: "LIVE_LEDGER_FORMAT_INVALID"
+      });
     } finally {
       await session.close();
     }
@@ -571,6 +577,56 @@ describe("production live acceptance composition", () => {
       }
       expect(requests.some(({ method, url }) => method === "POST" && /\/(?:prepare|send)$/u.test(url)))
         .toBe(false);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it("fails closed for sparse reviewed write bodies across every production readiness reader", async () => {
+    const root = await temporaryRoot();
+    const bundle = await bootstrapRepositoryBundle({ sqlite: { filename: join(root, "sparse-catalog-readiness.sqlite") } });
+    await seedWallet(bundle);
+    const dependencies = productionDependencies(bundle, createDispatchWorker());
+    const requests: Array<{ readonly method: "GET" | "POST"; readonly url: string }> = [];
+    const plan = reviewedCatalogPlan();
+    const config = defaultCatalogRuntimeConfig();
+    delete config.domainProviders.awaken.chains.tDVV.contracts;
+    const sparsePlan: ReviewedLiveCasePlan = {
+      ...plan,
+      cases: plan.cases.map((executionCase) => executionCase.caseId === "TOKEN-01"
+        ? executionCase
+        : {
+            ...executionCase,
+            prepareBody: {},
+            ...(executionCase.caseId === "CORE-01" ? { payloadHash: "invalid-digest" } : {})
+          })
+    };
+    const session = await createDefaultLiveCliComposition({
+      ...dependencies,
+      loadConfig: () => config,
+      observeGatewayRequest(request) {
+        requests.push(request);
+      },
+      appOptions: {
+        ...dependencies.appOptions,
+        policy: catalogReadPolicy(),
+        contractViewProvider: catalogContractViewProvider(),
+        awakenReadSdk: catalogAwakenSdk(),
+        tomorrowDaoReadSdk: catalogTomorrowDaoSdk(),
+        eforestReadSdk: catalogEforestSdk()
+      }
+    }).composeRuntime(sparsePlan);
+
+    try {
+      for (const descriptor of LIVE_CASE_CATALOG) {
+        const result = await session.runtime.readCaseGate(descriptor.caseId);
+        if (descriptor.classification === "WRITE") {
+          expect(result.status, descriptor.caseId).toBe("BLOCKED_EXTERNAL");
+        }
+      }
+      expect(requests.some(({ method, url }) =>
+        method === "POST" && /\/(?:prepare|send)$/u.test(url)
+      )).toBe(false);
     } finally {
       await session.close();
     }

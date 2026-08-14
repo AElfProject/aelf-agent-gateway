@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { EventEmitter } from "node:events";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  LIVE_CASE_CATALOG,
   LIVE_DOMAINS,
   approveTokenBudget,
   computeLiveConfigurationDigest,
@@ -484,19 +485,31 @@ describe("read-only-first one-domain live runner", () => {
     const invalidPlans: unknown[] = [
       null,
       { ...plan, schemaVersion: 2 },
+      { ...plan, targetChain: "AELF" },
+      { ...plan, approvalProvider: "NYXID" },
+      { ...plan, cases: "not-an-array" },
       { ...plan, cases: [] },
+      { ...plan, cases: Array.from({ length: LIVE_CASE_CATALOG.length + 1 }, () => writeCase) },
       { ...plan, cases: [writeCase, writeCase] },
       { ...plan, revision: "not-hex" },
       { ...plan, normalCapRaw: "0" },
+      { ...plan, normalCapRaw: "9223372036854775808" },
       { ...plan, runId: "" },
       { ...plan, runId: "x" },
+      { ...plan, runId: 18 },
+      { ...plan, runId: "x".repeat(513) },
+      { ...plan, runId: "run\ninvalid" },
       { ...plan, cases: [{ ...writeCase, caseId: "UNKNOWN-01" }] },
       { ...plan, cases: [{ ...writeCase, chainId: "AELF" }] },
+      { ...plan, cases: [{ ...writeCase, chainId: "unknown" }] },
       { ...plan, cases: [{ ...writeCase, valueRaw: "01" }] },
+      { ...plan, cases: [{ ...writeCase, publicValueCapRaw: "1" }] },
       { ...plan, cases: [{ ...writeCase, publicValueCapRaw: "1", publicValueSymbol: "ELF", publicValueDecimals: 1.5 }] },
       { ...plan, cases: [{ ...writeCase, risk: "UNKNOWN" }] },
       { ...plan, cases: [{ ...writeCase, prepareBody: { oversized: "x".repeat(65_537) } }] },
-      { ...plan, cases: [{ ...reviewedTokenReadCase(), chainId: "tDVV" }] }
+      { ...plan, cases: [{ ...reviewedTokenReadCase(), chainId: "tDVV" }] },
+      { ...plan, cases: [{ ...reviewedTokenReadCase(), chainId: "unknown" }] },
+      { ...plan, cases: [{ ...reviewedTokenReadCase(), domain: "unknown" }] }
     ];
     for (const invalid of invalidPlans) {
       expect(() => parseReviewedCasePlan(invalid)).toThrow(LiveLedgerError);
@@ -510,6 +523,16 @@ describe("read-only-first one-domain live runner", () => {
         publicValueDecimals: 8
       }]
     }).cases[0]).toMatchObject({ publicValueCapRaw: "1", publicValueDecimals: 8 });
+    for (const risk of ["LOW", "MEDIUM", "HIGH", "CRITICAL", "FORBIDDEN"] as const) {
+      expect(parseReviewedCasePlan({
+        ...plan,
+        cases: [{ ...writeCase, risk, verifyDuplicateSend: risk === "CRITICAL" }]
+      }).cases[0]).toMatchObject({ risk, verifyDuplicateSend: risk === "CRITICAL" });
+    }
+    expect(parseReviewedCasePlan({
+      ...plan,
+      cases: [{ ...writeCase, domain: "unknown" }]
+    }).cases[0]?.domain).toBe("CORE");
 
     const root = await temporaryRoot();
     const validPath = join(root, "valid-plan.json");
