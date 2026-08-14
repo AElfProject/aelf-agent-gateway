@@ -29,7 +29,7 @@ subtasks:
 - T014
 - T015
 assignee: ''
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -154,3 +154,5 @@ Reject any FT quote used as NFT proof, implicit provider defaults, unlimited app
 - 2026-08-14T05:39:01Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
 - 2026-08-14T05:55:57Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 2 fix commit ccb0934. RED: 7 failed and 69 passed, reproducing disabled NFT target claim/worker access, non-LOCAL admission, and non-reconcile-only CLAIMED/SIGNED/SUBMITTED recovery. GREEN: WP03 focused 117/117 passed; focused plus DispatchService recovery 218/218 passed; dispatch/crash/recovery 159/159 passed; closed catalog/runtime/config/security/doctor 198/198 passed. Full pnpm test: 2294 passed, 19 skipped, 5 failed; all five remain WP05 T025 README/docs parity. pnpm typecheck, pnpm lint, pnpm build, pnpm worker:build, pnpm secret:scan, pnpm audit:dependencies, and git diff --check passed. pnpm audit still reports 6 pre-existing transitive advisories; no dependency or lockfile changes. NFT-classified TOKEN_SEED_PURCHASE now fails before claim/worker when quote/write/exact-cap policy is disabled, requires LOCAL while enabled, preserves legacy FT behavior, and uses reconcile-only recovery for persisted CLAIMED/SIGNED/SUBMITTED. 0 live call, 0 signer, 0 broadcast. ruff diff-scoped check: no changed Python files; 0 issues, exit 0. Terminology Canon and Code Review Checklist fetches returned section not found. No WP02/WP04/WP05/WP06, app, README, docs, package, or lockfile changes.
 - 2026-08-14T05:57:41Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T06:12:09Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T06:19:27Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
