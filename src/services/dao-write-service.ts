@@ -1,5 +1,19 @@
 import { createHash } from "node:crypto";
-import type { TomorrowDaoProviderConfig } from "../config/domain-providers.js";
+import type {
+  FixtureOperationFoundationConfig,
+  TomorrowDaoProviderConfig
+} from "../config/domain-providers.js";
+import {
+  hashDaoContractSet,
+  type DaoContractSet,
+  type DaoCreateCodec,
+  type DaoPreparedCreate
+} from "../adapters/dao-create-codec.js";
+import type {
+  DaoFixture,
+  DaoFixtureReader,
+  GovernanceTokenFixture
+} from "../adapters/dao-fixture-reader.js";
 import type { TxIntent, TxIntentRepository } from "../db/repositories/tx-intent-repository.js";
 import type { WalletProfile, WalletProfileRepository } from "../db/repositories/wallet-profile-repository.js";
 import type { ChainId, RiskLevel, TxIntentStatus } from "../db/schema.js";
@@ -10,7 +24,13 @@ import {
   createProviderSnapshot,
   type PublicJsonObject
 } from "../domain/domain-intent.js";
-import type { DaoOperationKind, DaoVoteOption } from "../domain/dao-operation.js";
+import {
+  buildDaoCreatePolicy,
+  type DaoCreatePolicyInput,
+  type DaoOperationKind,
+  type DaoVoteOption,
+  type NormalizedDaoCreatePolicy
+} from "../domain/dao-operation.js";
 import { findSecretMaterial } from "../domain/secret-redaction.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 import { callProvider, normalizeChainId, normalizeIdentifier, requireOwner } from "./awaken-read-service.js";
@@ -23,6 +43,8 @@ const tomorrowDaoPackageVersion = "0.2.0";
 const signedInt64Max = 9_223_372_036_854_775_807n;
 const minimumActiveSeconds = 3_600n;
 const maximumActiveSeconds = 180n * 24n * 60n * 60n;
+const governedDaoTokenSymbol = "NYXGOV";
+const governedProposalTitle = "Start Gateway Governance Test";
 const terminalIntentStatuses: readonly TxIntentStatus[] = ["SENT", "TX_PENDING", "CONFIRMED", "FAILED"];
 
 export const daoProposalEntrypoints = [
@@ -67,6 +89,11 @@ interface PrepareDaoProposalBase {
   idempotencyKey: string;
   proposalBasicInfo: DaoProposalBasicInfo;
   expiry: string;
+}
+
+export interface PrepareDaoOrganizationInput extends DaoCreatePolicyInput {
+  walletId: string;
+  idempotencyKey: string;
 }
 
 export type PrepareDaoProposalInput = PrepareDaoProposalBase &
@@ -319,6 +346,9 @@ export interface DaoWriteServiceDependencies {
   proposalCodec: DaoProposalPreparationCodec;
   voteSimulationReader: DaoVoteSimulationReader;
   sender: DaoIntentSender;
+  createCodec?: DaoCreateCodec;
+  fixtureReader?: DaoFixtureReader;
+  fixtureConfig?: Pick<FixtureOperationFoundationConfig, "daoCreateWriteEnabled">;
 }
 
 export interface DaoWriteServiceOptions {
@@ -360,6 +390,140 @@ export class DaoWriteService {
     private readonly options: DaoWriteServiceOptions = {}
   ) {}
 
+  async prepareOrganization(
+    identity: NyxIdentityContext,
+    input: PrepareDaoOrganizationInput
+  ): Promise<DaoIntentPublic> {
+    const owner = requireOwner(identity);
+    const chainId = normalizeChainId(input.chainId);
+    const walletId = normalizeIdentifier(input.walletId, "walletId");
+    const idempotencyKey = normalizePrepareIdempotencyKey(input.idempotencyKey);
+    const now = this.now();
+    const contracts = this.requireContracts(chainId);
+    const capabilities = this.requireCreateCapabilities();
+    const policy = mapPolicyError(() =>
+      buildDaoCreatePolicy(stripOrganizationEnvelope(input), {
+        now,
+        ttlMs: this.dependencies.config.proposalTtlMs
+      })
+    );
+    const requestDigest = hashPublic({
+      operation: "DAO_CREATE",
+      walletId,
+      policy: policy as unknown as PublicJsonObject
+    });
+    const replay = await this.findReplay(owner, idempotencyKey, "DAO_CREATE", requestDigest);
+    if (replay !== undefined) {
+      return replay;
+    }
+
+    const wallet = await this.requireOwnedEoaWallet(owner, walletId);
+    const creator = walletAddressForChain(wallet, chainId);
+    const governanceToken = await mapDaoBoundary(async () =>
+      await capabilities.fixtureReader.getGovernanceTokenFixture({
+        chainId: "tDVV",
+        creator,
+        symbol: policy.governanceToken
+      })
+    );
+    const prepared = await mapDaoBoundary(async () =>
+      await capabilities.createCodec.prepareCreate({ policy, creator, contracts })
+    );
+    validatePreparedCreate(prepared, { policy, creator, contracts });
+
+    const snapshot = createProviderSnapshot({
+      provider: "tomorrowdao",
+      packageVersion: tomorrowDaoPackageVersion,
+      chainId: "tDVV",
+      contracts: { dao: contracts.dao },
+      observedAt: now.toISOString(),
+      expiresAt: policy.expiresAt,
+      quote: governanceTokenEvidence(governanceToken),
+      simulation: {
+        chainId: "tDVV",
+        contractAddress: contracts.dao,
+        methodName: "CreateDAO",
+        paramsDigest: prepared.typedRequestDigest,
+        typedRequestDigest: prepared.typedRequestDigest,
+        packedInputDigest: prepared.packedInputDigest
+      }
+    });
+    const payload: PublicJsonObject = {
+      contract: contracts.dao,
+      method: "CreateDAO",
+      contractInput: prepared.contractInput,
+      typedRequestDigest: prepared.typedRequestDigest,
+      packedInputDigest: prepared.packedInputDigest
+    };
+    const summary: PublicJsonObject = {
+      workflowStage: "TARGET",
+      creator,
+      daoName: policy.name,
+      governanceToken: policy.governanceToken,
+      governanceMechanism: "REFERENDUM",
+      voteMechanism: "TOKEN_BALLOT",
+      proposalTokenAmount: policy.thresholdPolicy.proposalTokenAmount,
+      voteTokenAmount: policy.thresholdPolicy.voteTokenAmount,
+      daoContract: contracts.dao,
+      descriptorHash: prepared.descriptorHash,
+      contractSetHash: prepared.contractSetHash,
+      expiry: policy.expiresAt
+    };
+
+    return await this.persistIntent({
+      owner,
+      walletId,
+      chainId: "tDVV",
+      fromAddress: creator,
+      toAddress: contracts.dao,
+      kind: "DAO_CREATE",
+      idempotencyKey,
+      workflowId: requestDigest,
+      payload,
+      summary,
+      snapshot,
+      expiresAt: policy.expiresAt,
+      requestDigest
+    });
+  }
+
+  async sendOrganization(
+    identity: NyxIdentityContext,
+    input: SendDaoIntentInput
+  ): Promise<DispatchPublicResult> {
+    const result = await this.send(identity, input.prepareId, "DAO_CREATE");
+    if (result.status !== "CONFIRMED") {
+      return result;
+    }
+    if (result.txId === undefined) {
+      throw daoIntegrityError("Confirmed DAO create is missing transaction identity");
+    }
+    const capabilities = this.requireCreateCapabilities();
+    const owner = requireOwner(identity);
+    const intent = await this.dependencies.txIntentRepository.getByOwner(owner, result.prepareId);
+    if (intent === undefined) {
+      throw daoIntegrityError("Confirmed DAO create intent disappeared during reconciliation");
+    }
+    assertDaoIntentIntegrity(intent, "DAO_CREATE");
+    const summary = parsePublicObject(intent.summaryJson, "summaryJson");
+    const contracts = this.requireContracts(intent.chainId);
+    await mapDaoBoundary(async () =>
+      await capabilities.fixtureReader.resolveConfirmedCreate({
+        chainId: "tDVV",
+        txId: result.txId!,
+        creator: requiredSummaryText(summary.creator, "creator"),
+        governanceToken: requiredSummaryText(summary.governanceToken, "governanceToken"),
+        governanceMechanism: "REFERENDUM",
+        voteMechanism: "TOKEN_BALLOT",
+        proposalTokenAmount: requiredSummaryText(summary.proposalTokenAmount, "proposalTokenAmount"),
+        voteTokenAmount: requiredSummaryText(summary.voteTokenAmount, "voteTokenAmount"),
+        contracts,
+        descriptorHash: requiredSummaryText(summary.descriptorHash, "descriptorHash")
+      })
+    );
+    return result;
+  }
+
   async prepareProposal(identity: NyxIdentityContext, input: PrepareDaoProposalInput): Promise<DaoIntentPublic> {
     const owner = requireOwner(identity);
     const chainId = normalizeChainId(input.chainId);
@@ -390,6 +554,7 @@ export class DaoWriteService {
 
     const wallet = await this.requireOwnedEoaWallet(owner, walletId);
     const fromAddress = walletAddressForChain(wallet, chainId);
+    await this.requireConfirmedProposalFixture(typedRequest, chainId, fromAddress, contracts);
     const prepared = await callProvider(async () =>
       await this.dependencies.proposalCodec.prepareProposal({
         chainId,
@@ -481,6 +646,7 @@ export class DaoWriteService {
 
     const wallet = await this.requireOwnedEoaWallet(owner, walletId);
     const fromAddress = walletAddressForChain(wallet, chainId);
+    const governedFixture = await this.requireConfirmedVoteFixture(policy, chainId, fromAddress, contracts);
     const providerContext = await callProvider(async () =>
       await this.dependencies.contextReader.getVoteContext(identity, {
         chainId,
@@ -505,6 +671,15 @@ export class DaoWriteService {
       expiry: policy.expiry,
       now
     });
+    if (
+      governedFixture !== undefined &&
+      (voteContext.decimals !== 8 ||
+        voteContext.tokenContract !== governedFixture.token.tokenContract ||
+        voteContext.acceptedSymbol !== governedFixture.dao.governanceToken ||
+        voteContext.hasVoted)
+    ) {
+      throw voteContextUnavailable();
+    }
     const contractInput: PublicJsonObject = {
       votingItemId: policy.votingItemId,
       voteOption: policy.voteOptionValue,
@@ -664,6 +839,106 @@ export class DaoWriteService {
       proposal: normalizeAddress(chain.contracts.proposal, chainId, "proposalContract"),
       vote: normalizeAddress(chain.contracts.vote, chainId, "voteContract")
     };
+  }
+
+  private requireCreateCapabilities(): {
+    createCodec: DaoCreateCodec;
+    fixtureReader: DaoFixtureReader;
+  } {
+    if (
+      this.dependencies.fixtureConfig?.daoCreateWriteEnabled !== true ||
+      this.dependencies.createCodec === undefined ||
+      this.dependencies.fixtureReader === undefined
+    ) {
+      throw new GatewayHttpError("Governed DAO creation is not ready", {
+        code: "DAO_WRITE_NOT_READY",
+        statusCode: 503,
+        retriable: false
+      });
+    }
+    return {
+      createCodec: this.dependencies.createCodec,
+      fixtureReader: this.dependencies.fixtureReader
+    };
+  }
+
+  private async requireConfirmedProposalFixture(
+    policy: NormalizedDaoProposal,
+    chainId: ChainId,
+    creator: string,
+    contracts: DaoContractSet
+  ): Promise<DaoFixture | undefined> {
+    const reader = this.dependencies.fixtureReader;
+    if (reader === undefined) {
+      return undefined;
+    }
+    if (
+      chainId !== "tDVV" ||
+      policy.entrypoint !== "CreateProposal" ||
+      policy.onChainProposalType !== "GOVERNANCE" ||
+      policy.proposalBasicInfo.proposalTitle !== governedProposalTitle ||
+      policy.transaction.toAddress !== contracts.dao ||
+      policy.transaction.contractMethodName !== "UpdateMetadata"
+    ) {
+      throw governedDaoOperationDenied("DAO proposal must be the reviewed harmless fixture metadata update");
+    }
+    const fixture = await mapDaoBoundary(async () =>
+      await reader.getDaoFixture({
+        chainId: "tDVV",
+        daoId: policy.proposalBasicInfo.daoId,
+        creator,
+        governanceToken: governedDaoTokenSymbol,
+        contracts
+      })
+    );
+    const schemeAddress = normalizeAddress(fixture.proposalSchemeAddress, "tDVV", "fixture.proposalSchemeAddress");
+    if (
+      policy.proposalBasicInfo.daoId !== fixture.daoId.toLowerCase() ||
+      policy.proposalBasicInfo.schemeAddress !== schemeAddress ||
+      policy.proposalBasicInfo.voteSchemeId !== fixture.voteSchemeId.toLowerCase() ||
+      policy.token !== fixture.proposalToken.toLowerCase() ||
+      policy.transaction.params.daoId !== fixture.daoId.toLowerCase()
+    ) {
+      throw governedDaoOperationDenied("DAO proposal identity does not match the confirmed fixture");
+    }
+    return fixture;
+  }
+
+  private async requireConfirmedVoteFixture(
+    policy: NormalizedDaoVote,
+    chainId: ChainId,
+    creator: string,
+    contracts: DaoContractSet
+  ): Promise<{ dao: DaoFixture; token: GovernanceTokenFixture } | undefined> {
+    const reader = this.dependencies.fixtureReader;
+    if (reader === undefined) {
+      return undefined;
+    }
+    if (
+      chainId !== "tDVV" ||
+      policy.option !== "APPROVE" ||
+      policy.voteAmount !== "100000000" ||
+      policy.votingToken !== governedDaoTokenSymbol
+    ) {
+      throw governedDaoOperationDenied("DAO vote must approve with exact 1 NYXGOV");
+    }
+    const [dao, token] = await mapDaoBoundary(async () =>
+      await Promise.all([
+        reader.getDaoFixture({
+          chainId: "tDVV",
+          daoId: policy.daoId,
+          creator,
+          governanceToken: governedDaoTokenSymbol,
+          contracts
+        }),
+        reader.getGovernanceTokenFixture({
+          chainId: "tDVV",
+          creator,
+          symbol: governedDaoTokenSymbol
+        })
+      ])
+    );
+    return { dao, token };
   }
 
   private bindProposalRequest(policy: NormalizedDaoProposal, chainId: ChainId): NormalizedDaoProposal {
@@ -903,7 +1178,8 @@ export class DaoWriteService {
     }
     const metadata = assertDaoIntentIntegrity(intent, kind);
     const summary = parsePublicObject(intent.summaryJson, "summaryJson");
-    if (summary.requestDigest !== requestDigest) {
+    const persistedRequestDigest = kind === "DAO_CREATE" ? intent.workflowId : summary.requestDigest;
+    if (persistedRequestDigest !== requestDigest) {
       throw idempotencyMismatch();
     }
     return toDaoIntentPublic(intent, metadata.providerDigest, summary, this.buildApprovalUrl(intent.approvalId));
@@ -917,6 +1193,7 @@ export class DaoWriteService {
     toAddress: string;
     kind: DaoOperationKind;
     idempotencyKey: string;
+    workflowId?: string;
     payload: PublicJsonObject;
     summary: PublicJsonObject;
     snapshot: ReturnType<typeof createProviderSnapshot>;
@@ -932,6 +1209,7 @@ export class DaoWriteService {
         toAddress: input.toAddress,
         kind: input.kind,
         idempotencyKey: input.idempotencyKey,
+        ...(input.workflowId === undefined ? {} : { workflowId: input.workflowId }),
         workflowStage: "TARGET",
         payload: input.payload,
         summary: input.summary,
@@ -979,6 +1257,11 @@ type DaoProposalPolicyInput = DistributiveOmit<
   PrepareDaoProposalInput,
   "walletId" | "chainId" | "idempotencyKey"
 >;
+
+function stripOrganizationEnvelope(input: PrepareDaoOrganizationInput): DaoCreatePolicyInput {
+  const { walletId: _walletId, idempotencyKey: _idempotencyKey, ...policyInput } = input;
+  return policyInput;
+}
 
 export function buildDaoProposalPolicy(
   input: DaoProposalPolicyInput,
@@ -1365,6 +1648,22 @@ function buildDaoApprovalEvidence(
   payload: PublicJsonObject,
   summary: PublicJsonObject
 ): PublicJsonObject {
+  if (operation === "DAO_CREATE") {
+    return {
+      workflowStage: "TARGET",
+      creator: summary.creator,
+      daoName: summary.daoName,
+      governanceToken: summary.governanceToken,
+      governanceMechanism: summary.governanceMechanism,
+      voteMechanism: summary.voteMechanism,
+      proposalTokenAmount: summary.proposalTokenAmount,
+      voteTokenAmount: summary.voteTokenAmount,
+      daoContract: summary.daoContract,
+      descriptorHash: summary.descriptorHash,
+      contractSetHash: summary.contractSetHash,
+      expiry: summary.expiry
+    };
+  }
   if (operation === "DAO_PROPOSAL_CREATE") {
     return {
       daoId: `dao:${String(payload.daoId)}`,
@@ -1438,11 +1737,25 @@ function assertDaoIntentIntegrity(
     const payload = parsePublicObject(intent.domainPayloadJson, "domainPayloadJson");
     const summary = parsePublicObject(intent.summaryJson, "summaryJson");
     const expiresAt = normalizeDateTime(intent.expiresAt, "intent.expiresAt");
-    const boundExpiries = [snapshot.expiresAt, payload.expiry, summary.expiry].map((value) =>
+    const expiryFields = expectedKind === "DAO_CREATE"
+      ? [snapshot.expiresAt, summary.expiry]
+      : [snapshot.expiresAt, payload.expiry, summary.expiry];
+    const boundExpiries = expiryFields.map((value) =>
       normalizeDateTime(value, "bound expiry")
     );
     if (boundExpiries.some((value) => value !== expiresAt)) {
       throw new Error("DAO intent expiry fields are not identical");
+    }
+    if (
+      expectedKind === "DAO_CREATE" &&
+      (normalizeSha256(intent.workflowId, "intent.workflowId") !== intent.workflowId ||
+        payload.contract !== intent.toAddress ||
+        summary.creator !== intent.fromAddress ||
+        summary.daoContract !== intent.toAddress ||
+        normalizeSha256(summary.descriptorHash, "summary.descriptorHash") !== summary.descriptorHash ||
+        normalizeSha256(summary.contractSetHash, "summary.contractSetHash") !== summary.contractSetHash)
+    ) {
+      throw new Error("DAO create identity binding is invalid");
     }
     return {
       providerDigest: normalizeSha256(snapshot.digest, "providerSnapshot.digest"),
@@ -1725,6 +2038,93 @@ function hashText(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+function governanceTokenEvidence(fixture: GovernanceTokenFixture): PublicJsonObject {
+  return {
+    confirmed: fixture.confirmed,
+    chainId: fixture.chainId,
+    symbol: fixture.symbol,
+    decimals: fixture.decimals,
+    owner: fixture.owner,
+    issuer: fixture.issuer,
+    balanceRaw: fixture.balanceRaw,
+    tokenContract: fixture.tokenContract,
+    observedAt: fixture.observedAt
+  };
+}
+
+function validatePreparedCreate(
+  prepared: DaoPreparedCreate,
+  expected: {
+    policy: NormalizedDaoCreatePolicy;
+    creator: string;
+    contracts: DaoContractSet;
+  }
+): void {
+  try {
+    const packedInput = decodeCanonicalBase64(prepared.packedInputBase64, "prepared.packedInputBase64");
+    const projection = prepared.policyProjection;
+    if (
+      findSecretMaterial(canonicalizePublicJson(prepared.contractInput)).length > 0 ||
+      prepared.chainId !== "tDVV" ||
+      prepared.contractAddress !== expected.contracts.dao ||
+      prepared.methodName !== "CreateDAO" ||
+      normalizeSha256(prepared.descriptorHash, "prepared.descriptorHash") !== expected.policy.descriptorHash ||
+      normalizeSha256(prepared.contractSetHash, "prepared.contractSetHash") !== hashDaoContractSet(expected.contracts) ||
+      normalizeSha256(prepared.typedRequestDigest, "prepared.typedRequestDigest") !== hashPublic(prepared.contractInput) ||
+      normalizeSha256(prepared.packedInputDigest, "prepared.packedInputDigest") !== hashBytes(packedInput) ||
+      projection.creator !== expected.creator ||
+      projection.governanceMechanism !== "REFERENDUM" ||
+      projection.voteMechanism !== "TOKEN_BALLOT" ||
+      projection.proposalTokenAmount !== expected.policy.thresholdPolicy.proposalTokenAmount ||
+      projection.voteTokenAmount !== expected.policy.thresholdPolicy.voteTokenAmount
+    ) {
+      throw new Error("Prepared DAO create binding does not match reviewed policy");
+    }
+  } catch (error) {
+    if (error instanceof GatewayHttpError) {
+      throw error;
+    }
+    throw invalidProviderCreatePreparation();
+  }
+}
+
+function requiredSummaryText(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 512) {
+    throw daoIntegrityError(`Persisted DAO create ${field} is invalid`);
+  }
+  return value;
+}
+
+async function mapDaoBoundary<Result>(operation: () => Promise<Result>): Promise<Result> {
+  try {
+    return await operation();
+  } catch (error) {
+    const code = error instanceof Error && "code" in error ? String(error.code) : "";
+    if (code === "DAO_DESCRIPTOR_DRIFT") {
+      throw new GatewayHttpError("DAO descriptor changed after review", {
+        code,
+        statusCode: 409,
+        retriable: false
+      });
+    }
+    if (code === "DAO_READ_TIMEOUT") {
+      throw new GatewayHttpError("DAO public-node read exceeded its bounded deadline", {
+        code,
+        statusCode: 504,
+        retriable: true
+      });
+    }
+    if (code === "DAO_FIXTURE_UNCONFIRMED" || code === "DAO_FIXTURE_DRIFT") {
+      throw new GatewayHttpError("DAO fixture state is not confirmed or does not match", {
+        code,
+        statusCode: 409,
+        retriable: code === "DAO_FIXTURE_UNCONFIRMED"
+      });
+    }
+    throw invalidProviderCreatePreparation();
+  }
+}
+
 function mapPolicyError<Result>(operation: () => Result): Result {
   try {
     return operation();
@@ -1756,6 +2156,14 @@ function voteContextUnavailable(): GatewayHttpError {
   });
 }
 
+function governedDaoOperationDenied(message: string): GatewayHttpError {
+  return new GatewayHttpError(message, {
+    code: "DAO_FIXTURE_POLICY_DENIED",
+    statusCode: 409,
+    retriable: false
+  });
+}
+
 function invalidProviderSimulation(): GatewayHttpError {
   return new GatewayHttpError("TomorrowDAO simulation does not match the prepared operation", {
     code: "DOMAIN_PROVIDER_INVALID_RESPONSE",
@@ -1766,6 +2174,14 @@ function invalidProviderSimulation(): GatewayHttpError {
 
 function invalidProviderPreparation(): GatewayHttpError {
   return new GatewayHttpError("TomorrowDAO proposal preparation is not ABI-exact or identity-bound", {
+    code: "DOMAIN_PROVIDER_INVALID_RESPONSE",
+    statusCode: 502,
+    retriable: false
+  });
+}
+
+function invalidProviderCreatePreparation(): GatewayHttpError {
+  return new GatewayHttpError("TomorrowDAO create preparation is not descriptor-exact or identity-bound", {
     code: "DOMAIN_PROVIDER_INVALID_RESPONSE",
     statusCode: 502,
     retriable: false

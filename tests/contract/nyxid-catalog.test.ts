@@ -49,6 +49,7 @@ const frozenCatalogOperationIds = [
   "prepareAelfAwakenSwap",
   "prepareAelfCaRecover",
   "prepareAelfContractWrite",
+  "prepareAelfDaoOrganization",
   "prepareAelfDaoProposal",
   "prepareAelfDaoVote",
   "prepareAelfGuardianMutation",
@@ -66,6 +67,7 @@ const frozenCatalogOperationIds = [
   "sendAelfCaChallenge",
   "sendAelfCaRecover",
   "sendAelfContractWrite",
+  "sendAelfDaoOrganization",
   "sendAelfDaoProposal",
   "sendAelfDaoVote",
   "sendAelfGuardianMutation",
@@ -85,15 +87,15 @@ const frozenCatalogOperationIds = [
 ] as const;
 
 describe("NyxID catalog contract validation", () => {
-  it("pins the literal sorted 72-operation catalog independently of the generator", () => {
+  it("pins the literal sorted 74-operation catalog independently of the generator", () => {
     const generated = nyxIdV030RequiredCatalogOperations
       .map((operation) => operation.operationId)
       .sort();
 
-    expect(frozenCatalogOperationIds).toHaveLength(72);
+    expect(frozenCatalogOperationIds).toHaveLength(74);
     expect([...frozenCatalogOperationIds]).toEqual([...frozenCatalogOperationIds].sort());
     expect(generated).toEqual(frozenCatalogOperationIds);
-    expect(new Set(generated).size).toBe(72);
+    expect(new Set(generated).size).toBe(74);
     expect(generated.some((operationId) =>
       /Nyx|ApprovalProfile|ApprovalToken|SessionRefresh|DeviceManagement|ExternalRequest|GenericTool/u.test(operationId)
     )).toBe(false);
@@ -102,7 +104,7 @@ describe("NyxID catalog contract validation", () => {
   it("accepts a catalog containing the approved Gateway operationIds and safe send body", () => {
     const result = validateNyxIdCatalogContract(buildCatalogDocument());
 
-    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(72);
+    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(74);
 
     expect(nyxIdV030RequiredCatalogOperations).toContainEqual({
       method: "get",

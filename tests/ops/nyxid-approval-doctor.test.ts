@@ -165,7 +165,7 @@ describe("read-only NyxID approval doctor", () => {
     expect(snapshot).toMatchObject({
       worker: "ready",
       poller: "ready",
-      catalogOperationCount: 72,
+      catalogOperationCount: 74,
       catalogAttested: true,
       ambiguousCount: 0
     });
@@ -288,7 +288,7 @@ describe("read-only NyxID approval doctor", () => {
     dependencies.readRuntime = vi.fn(async () => ({
       worker: "ready",
       poller: "ready",
-      catalogOperationCount: 72,
+      catalogOperationCount: 74,
       catalogOperationIds: operationIds,
       catalogAttested: true,
       ambiguousCount: 0
@@ -300,7 +300,7 @@ describe("read-only NyxID approval doctor", () => {
       dependencies
     });
 
-    expect(operationIds).toHaveLength(72);
+    expect(operationIds).toHaveLength(74);
     expect(result.exitCode).toBe(2);
     expect(result.report.checks).toContainEqual({
       code: "CATALOG_COVERAGE",
@@ -394,7 +394,7 @@ function healthyDependencies(calls: string[]): NyxApprovalDoctorDependencies {
       return {
         worker: "ready" as const,
         poller: "ready" as const,
-        catalogOperationCount: 72,
+        catalogOperationCount: 74,
         catalogOperationIds: nyxIdV030RequiredCatalogOperations.map(({ operationId }) => operationId),
         catalogAttested: true,
         ambiguousCount: 0
@@ -424,7 +424,7 @@ function readyRuntimeResponse(): Response {
       poller: { status: "ready", freshness: "fresh" },
       queue: { ambiguous: 0 }
     },
-    catalog: { requiredOperationIds: 72 }
+    catalog: { requiredOperationIds: 74 }
   }), { status: 200, headers: { "content-type": "application/json" } });
 }
 

@@ -220,7 +220,7 @@ interface RuntimeReadinessResult {
 }
 
 const readinessSampleLimit = 500;
-const mission12RequiredOperationCount = 72;
+const requiredOperationCount = 74;
 const operatorOnlyOperationIds = ["getAelfOperatorReadiness"] as const;
 
 export class OperatorReadinessService {
@@ -479,8 +479,8 @@ function readCatalogReadiness(): CatalogReadiness {
   ).length;
 
   const exactCatalog =
-    nyxIdRequiredOperationIds.length === mission12RequiredOperationCount &&
-    requiredOperationIds.size === mission12RequiredOperationCount &&
+    nyxIdRequiredOperationIds.length === requiredOperationCount &&
+    requiredOperationIds.size === requiredOperationCount &&
     forbiddenOperationIdsPresent === 0 &&
     operatorOperationsInRequiredCatalog.length === operatorOnlyOperationIds.length;
 

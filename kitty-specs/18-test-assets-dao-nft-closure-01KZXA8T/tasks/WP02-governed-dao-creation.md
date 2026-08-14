@@ -34,7 +34,7 @@ history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
   action: Prompt generated via Spec Kitty tasks workflow
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: src/domain/dao-operation.ts
 create_intent:
 - src/adapters/dao-create-codec.ts
@@ -57,7 +57,7 @@ owned_files:
 - tests/provider-contract/dao-create-codec.test.ts
 - tests/failpoint/dao-create-exactly-once.test.ts
 - tests/security/dao-create-redaction.test.ts
-role: implementer
+role: reviewer
 tags:
 - dao
 - governance
