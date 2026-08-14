@@ -11,7 +11,11 @@ import { assertSafeProviderPayload, assignDefined } from "./domain-provider-type
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 type TokenQuoteModuleLoader = () => Promise<unknown>;
-type TokenSeedQuoteReader = (apiBaseUrl: string, symbol: string, tokenType: "FT") => Promise<unknown>;
+type TokenSeedQuoteReader = (
+  apiBaseUrl: string,
+  symbol: string,
+  tokenType: "FT" | "NFT"
+) => Promise<unknown>;
 
 const eforestLookupPageLimit = 20;
 
@@ -38,7 +42,11 @@ export class EforestRuntimeSdk implements EforestReadSdk {
     this.tokenQuoteModuleLoader = options.tokenQuoteModuleLoader ?? loadEforestQuoteModule;
   }
 
-  async getTokenSeedQuote(apiBaseUrl: string, symbol: string, tokenType: "FT"): Promise<unknown> {
+  async getTokenSeedQuote(
+    apiBaseUrl: string,
+    symbol: string,
+    tokenType: "FT" | "NFT"
+  ): Promise<unknown> {
     const reader = await this.loadTokenSeedQuoteReader();
     return await reader(normalizeApiBaseUrl(apiBaseUrl).href.replace(/\/+$/u, ""), symbol, tokenType);
   }

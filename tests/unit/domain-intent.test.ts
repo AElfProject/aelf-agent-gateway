@@ -15,6 +15,7 @@ describe("domain intent canonical model", () => {
     expect(domainIntentKinds).toEqual([
       "AWAKEN_SWAP_APPROVE",
       "AWAKEN_SWAP",
+      "DAO_CREATE",
       "DAO_PROPOSAL_CREATE",
       "DAO_VOTE",
       "NFT_COLLECTION_CREATE_APPROVE",

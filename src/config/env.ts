@@ -4,7 +4,12 @@ import { loadProviderWorkerConfig, type ProviderWorkerConfig } from "../config/p
 import { loadGatewayWriteMode, type GatewayWriteMode } from "../config/write-mode.js";
 import { loadGatewayConfig, type GatewayConfig } from "../schemas/common.js";
 import { loadEoaRuntimeConfig, type EoaRuntimeConfig } from "./eoa-runtime.js";
-import { loadDomainProviderConfig, type DomainProviderConfig } from "./domain-providers.js";
+import {
+  loadDomainProviderConfig,
+  loadFixtureOperationFoundationConfig,
+  type DomainProviderConfig,
+  type FixtureOperationFoundationConfig
+} from "./domain-providers.js";
 import { loadGatewayPolicyConfig, type GatewayPolicyConfig } from "./policy.js";
 import {
   loadApprovalProviderConfig,
@@ -22,6 +27,7 @@ export interface RuntimeConfig {
   identity: NyxIdIdentityConfig;
   providerWorker: ProviderWorkerConfig;
   domainProviders: DomainProviderConfig;
+  fixtureOperations: FixtureOperationFoundationConfig;
   approval: ApprovalProviderConfig;
   tokenBudgetAuthorization: TokenBudgetAuthorizationConfig;
   writeMode: GatewayWriteMode;
@@ -37,6 +43,7 @@ export function loadRuntimeConfig(input: Record<string, string | undefined> = pr
   const identity = loadNyxIdIdentityConfig(input);
   const providerWorker = loadProviderWorkerConfig(input);
   const domainProviders = loadDomainProviderConfig(input);
+  const fixtureOperations = loadFixtureOperationFoundationConfig(input);
   assertNoApprovalProfileContents(input);
   const approval = loadApprovalProviderConfig(withApprovalProfileDefault(input));
   const tokenBudgetAuthorization = loadTokenBudgetAuthorizationConfig(input);
@@ -49,6 +56,7 @@ export function loadRuntimeConfig(input: Record<string, string | undefined> = pr
     identity,
     providerWorker,
     domainProviders,
+    fixtureOperations,
     approval,
     tokenBudgetAuthorization,
     writeMode

@@ -3,6 +3,7 @@ import {
   providerWorkerProtocolVersion,
   type PreparedDispatchResult,
   type ProviderWorkerRpc,
+  type RecoveredDispatchResult,
   type WorkerMethod,
   type WorkerPayloadFor,
   type WorkerRequestFor,
@@ -11,11 +12,14 @@ import {
 import {
   DispatchIntegrityError,
   assertDispatchInvariants,
+  assertFixtureDispatchEnabled,
   assertIntentPayloadHash,
   assertPreparedDispatchMatches,
+  assertRecoveredDispatchMatches,
   assertSubmittedDispatchMatches,
   buildImmutableDispatchPayload,
   createWorkerDispatchRef,
+  isNftSeedFixtureDispatch,
   isDispatchOperation,
   type DispatchFailpoint
 } from "../domain/tx-dispatch.js";
@@ -25,6 +29,7 @@ import type { WalletProfile, WalletProfileRepository } from "../db/repositories/
 import type { ApprovalEvent, ApprovalEventRepository } from "../db/repositories/approval-event-repository.js";
 import type { ExternalApprovalDeliveryRepository } from "../db/repositories/external-approval-delivery-repository.js";
 import type { TxDispatchOperation, TxIntentStatus } from "../db/schema.js";
+import type { FixtureOperationFoundationConfig } from "../config/domain-providers.js";
 import {
   AtomicPersistenceError,
   type GatewayUnitOfWork
@@ -76,6 +81,7 @@ export interface DispatchServiceOptions {
   requestIdFactory?: () => string;
   traceIdFactory?: () => string;
   onFailpoint?(point: DispatchFailpoint): void | Promise<void>;
+  fixtureOperationConfig?: FixtureOperationFoundationConfig;
 }
 
 interface DispatchContext {
@@ -153,7 +159,16 @@ export class DispatchService {
     if (!isDispatchOperation(dispatch.operation)) {
       throw this.integrityError();
     }
-    const context = await this.loadContext(dispatch.ownerNyxUserId, dispatch.prepareId, dispatch.operation);
+    const fixtureCandidate = isFixtureReconciliationCandidate(dispatch.operation);
+    const context = await this.loadContext(
+      dispatch.ownerNyxUserId,
+      dispatch.prepareId,
+      dispatch.operation,
+      fixtureCandidate ? "RECOVERY" : "SEND"
+    );
+    if (isFixtureDispatchContext(context)) {
+      return await this.reconcileExistingFixture(context, dispatch);
+    }
     return await this.execute(context, true);
   }
 
@@ -164,7 +179,8 @@ export class DispatchService {
   private async loadContext(
     ownerNyxUserId: string,
     prepareId: string,
-    expectedOperation: TxDispatchOperation
+    expectedOperation: TxDispatchOperation,
+    policy: "SEND" | "RECOVERY" = "SEND"
   ): Promise<DispatchContext> {
     const owner = normalizeRequired("ownerNyxUserId", ownerNyxUserId);
     const id = normalizeRequired("prepareId", prepareId);
@@ -196,9 +212,15 @@ export class DispatchService {
     try {
       const immutablePayload = buildImmutableDispatchPayload(intent);
       assertIntentPayloadHash(intent, immutablePayload);
+      if (policy === "SEND") {
+        assertFixtureDispatchEnabled(intent, immutablePayload, this.options.fixtureOperationConfig);
+      }
       return { intent, wallet, operation: expectedOperation, immutablePayload };
     } catch (error) {
       if (error instanceof DispatchIntegrityError) {
+        if (policy === "RECOVERY") {
+          throw this.integrityError();
+        }
         throw new GatewayHttpError(error.message, {
           code: "PAYLOAD_MISMATCH",
           statusCode: 403,
@@ -209,9 +231,94 @@ export class DispatchService {
     }
   }
 
+  private async reconcileExistingFixture(
+    context: DispatchContext,
+    dispatch: TxDispatch
+  ): Promise<DispatchPublicResult> {
+    try {
+      assertDispatchContextBinding(context, dispatch);
+      await this.assertFixtureRecoveryApproval(context);
+
+      if (dispatch.state === "SUBMITTED") {
+        const latest = await this.requireIntent(context.intent.ownerNyxUserId, context.intent.id);
+        const terminal = toCompletedResult(latest);
+        if (terminal === undefined || terminal.txId !== dispatch.txId) {
+          throw new DispatchIntegrityError();
+        }
+        return terminal;
+      }
+      if (dispatch.state === "FAILED" || dispatch.state === "UNKNOWN") {
+        throw new DispatchIntegrityError();
+      }
+
+      const recoveredJournal = await this.getWorkerDispatch(dispatch, false);
+      if (recoveredJournal === undefined) {
+        throw new DispatchIntegrityError();
+      }
+      if (recoveredJournal.state !== "SUBMITTED") {
+        return this.toInProgress(context.intent);
+      }
+      const recovered = await this.dependencies.unitOfWork.recoverSubmittedDispatch({
+        ownerNyxUserId: dispatch.ownerNyxUserId,
+        prepareId: dispatch.prepareId,
+        operation: recoveredJournal.operation,
+        chainId: recoveredJournal.chainId,
+        payloadHash: recoveredJournal.payloadHash,
+        workerDispatchRef: recoveredJournal.dispatchRef,
+        txId: recoveredJournal.txId,
+        signedDigest: recoveredJournal.signedDigest,
+        intentStatus: "SENT"
+      });
+      assertDispatchInvariants(recovered.dispatch);
+      const terminal = toCompletedResult(recovered.intent);
+      if (terminal === undefined || terminal.txId !== recovered.dispatch.txId) {
+        throw new DispatchIntegrityError();
+      }
+      return terminal;
+    } catch (error) {
+      if (
+        error instanceof DispatchIntegrityError ||
+        (error instanceof AtomicPersistenceError && error.code === "DISPATCH_INTEGRITY_ERROR") ||
+        (error instanceof WorkerDispatchError && error.code === "DISPATCH_INTEGRITY_ERROR")
+      ) {
+        await this.markUnknown(dispatch);
+        throw this.integrityError();
+      }
+      if (error instanceof WorkerDispatchError) {
+        throw mapWorkerError(error);
+      }
+      if (error instanceof AtomicPersistenceError) {
+        throw mapAtomicPersistenceError(error);
+      }
+      throw error;
+    }
+  }
+
+  private async assertFixtureRecoveryApproval(context: DispatchContext): Promise<void> {
+    const repository = this.dependencies.approvalEventRepository;
+    if (repository === undefined || context.intent.approvalId === null) {
+      throw new DispatchIntegrityError("Fixture recovery approval is missing");
+    }
+    const approval = await repository.getById(context.intent.approvalId);
+    if (
+      approval === undefined ||
+      approval.id !== context.intent.approvalId ||
+      approval.txIntentId !== context.intent.id ||
+      approval.approverNyxUserId !== context.intent.ownerNyxUserId ||
+      approval.provider !== "LOCAL" ||
+      approval.status !== "APPROVED"
+    ) {
+      throw new DispatchIntegrityError("Fixture recovery approval binding is invalid");
+    }
+  }
+
   private async authorizeForSend(context: DispatchContext): Promise<DispatchContext> {
     const approvalRepository = this.dependencies.approvalEventRepository;
+    const fixtureDispatch = isFixtureDispatchContext(context);
     if (approvalRepository === undefined) {
+      if (fixtureDispatch) {
+        throw approvalRequired();
+      }
       return await this.authorizeLegacyLocalContext(context);
     }
     if (context.intent.approvalId === null) {
@@ -219,6 +326,12 @@ export class DispatchService {
     }
     const approval = await approvalRepository.getById(context.intent.approvalId);
     assertApprovalBinding(context.intent, approval);
+    if (
+      fixtureDispatch &&
+      approval.provider !== "LOCAL"
+    ) {
+      throw approvalRequired();
+    }
     if (approval.provider === "LOCAL") {
       return await this.authorizeLocalContext(context, approval);
     }
@@ -473,10 +586,10 @@ export class DispatchService {
   private async getWorkerDispatch(
     dispatch: TxDispatch,
     allowClaimedJournalRecovery: boolean
-  ): Promise<PreparedDispatchResult | undefined> {
+  ): Promise<RecoveredDispatchResult | undefined> {
     try {
       const prepared = await this.request("getDispatch", { dispatchRef: dispatch.workerDispatchRef });
-      assertPreparedDispatchMatches(dispatch, prepared);
+      assertRecoveredDispatchMatches(dispatch, prepared);
       return prepared;
     } catch (error) {
       if (
@@ -824,6 +937,35 @@ function isTerminalIntentStatus(
   status: TxIntentStatus
 ): status is Extract<TxIntentStatus, "SENT" | "TX_PENDING" | "CONFIRMED" | "FAILED"> {
   return status === "SENT" || status === "TX_PENDING" || status === "CONFIRMED" || status === "FAILED";
+}
+
+function isFixtureReconciliationCandidate(operation: TxDispatchOperation): boolean {
+  return operation === "DAO_CREATE" ||
+    operation === "NFT_SEED_PAYMENT_APPROVE" ||
+    operation === "TOKEN_SEED_PURCHASE";
+}
+
+function isFixtureDispatchContext(context: DispatchContext): boolean {
+  return context.operation === "DAO_CREATE" ||
+    context.operation === "NFT_SEED_PAYMENT_APPROVE" ||
+    isNftSeedFixtureDispatch(context.intent, context.immutablePayload);
+}
+
+function assertDispatchContextBinding(context: DispatchContext, dispatch: TxDispatch): void {
+  assertDispatchInvariants(dispatch);
+  if (
+    dispatch.prepareId !== context.intent.id ||
+    dispatch.ownerNyxUserId !== context.intent.ownerNyxUserId ||
+    dispatch.walletId !== context.wallet.id ||
+    context.wallet.ownerNyxUserId !== context.intent.ownerNyxUserId ||
+    dispatch.walletType !== context.wallet.walletType ||
+    dispatch.operation !== context.operation ||
+    dispatch.chainId !== context.intent.chainId ||
+    dispatch.payloadHash.toLowerCase() !== context.intent.payloadHash.toLowerCase() ||
+    dispatch.workerDispatchRef !== createWorkerDispatchRef(context.intent.ownerNyxUserId, context.intent.id)
+  ) {
+    throw new DispatchIntegrityError("Persisted fixture dispatch identity does not match its immutable context");
+  }
 }
 
 function notFoundCode(operation: TxDispatchOperation): string {

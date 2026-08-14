@@ -8,9 +8,22 @@ import {
   type AwakenReadSdk
 } from "./adapters/awaken-adapter.js";
 import { DomainChainReadAdapter } from "./adapters/domain-chain-read-adapter.js";
+import type { FixtureGatewayBoundary } from "./adapters/fixture-gateway-client.js";
+import type { FixturePlanStep, ReviewedFixturePlan } from "./domain/fixture-closure.js";
+import {
+  DescriptorBoundDaoCreateCodec,
+  RuntimeDaoCreateDescriptorProvider,
+  type DaoCreateDescriptorSource
+} from "./adapters/dao-create-codec.js";
+import {
+  BoundedDaoFixtureReader,
+  type DaoFixtureReader,
+  type DaoFixtureSource
+} from "./adapters/dao-fixture-reader.js";
 import { FileTokenBudgetAuthorizationAdapter } from "./adapters/token-budget-authorization-adapter.js";
 import { EforestAdapter, type EforestReadSdk } from "./adapters/eforest-adapter.js";
 import { EforestRuntimeSdk } from "./adapters/eforest-runtime-sdk.js";
+import { NftSeedReader } from "./adapters/nft-seed-reader.js";
 import {
   TomorrowDaoAdapter,
   type TomorrowDaoReadSdk
@@ -40,9 +53,14 @@ import type { ProviderWorkerRpc } from "./adapters/provider-worker-contract.js";
 import { loadEoaRuntimeConfig, type EoaRuntimeConfig } from "./config/eoa-runtime.js";
 import {
   loadDomainProviderConfig,
+  loadFixtureOperationFoundationConfig,
   type DomainProviderConfig
 } from "./config/domain-providers.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "./config/env.js";
+import {
+  assertDisabledFixtureCandidateConfig,
+  type FixtureCandidateConfig
+} from "./config/fixture-closure.js";
 import {
   assertNyxIdIdentityRuntimeAllowed,
   loadNyxIdIdentityConfig,
@@ -133,7 +151,7 @@ import { CaAuthService, type CaAuthServiceOptions } from "./services/ca-auth-ser
 import { createChainQueryService } from "./services/chain-query-service.js";
 import { ContractViewService } from "./services/contract-view-service.js";
 import { DaoReadService } from "./services/dao-read-service.js";
-import { DaoWriteService } from "./services/dao-write-service.js";
+import { DaoWriteService, type DaoFixtureCapability } from "./services/dao-write-service.js";
 import { DomainIntentService } from "./services/domain-intent-service.js";
 import { createExplorerService } from "./services/explorer-service.js";
 import { PortfolioService } from "./services/portfolio-service.js";
@@ -220,6 +238,26 @@ import {
 import { ApprovalDeliveryService } from "./services/approval-delivery-service.js";
 import type { ApprovalCoordinatorOutcome } from "./services/approval-coordinator.js";
 import type { LiveCaseReadinessService } from "./services/live-case-readiness-service.js";
+import type { FixtureReadinessBoundary } from "./services/fixture-readiness-service.js";
+import {
+  FixtureRunnerService,
+  type FixtureLedgerRepository
+} from "./services/fixture-runner-service.js";
+
+export type FixtureCandidateServiceComposition =
+  | { readonly status: "DISABLED"; readonly blockerCode: "FIXTURE_CANDIDATE_DISABLED" }
+  | { readonly status: "DEGRADED"; readonly blockerCode: "FIXTURE_CANDIDATE_DEPENDENCY_MISSING" }
+  | {
+      readonly status: "READY";
+      readonly createRunner: (repository: FixtureLedgerRepository) => FixtureRunnerService;
+      readonly preflight: {
+        readPosture(): ReturnType<FixtureGatewayBoundary["readPosture"]>;
+        readStepReadiness(plan: ReviewedFixturePlan, step: FixturePlanStep): Promise<
+          | { readonly status: "READY" }
+          | { readonly status: "BLOCKED"; readonly blockerCode: string }
+        >;
+      };
+    };
 
 export interface GatewayExtensionSeams {
   portkeyCaAdapter: PortkeyCaAdapter;
@@ -228,6 +266,7 @@ export interface GatewayExtensionSeams {
   providerWorkerClient: ProviderWorkerRpc | undefined;
   publicDtoCodec: ProductionClosurePublicMapper;
   liveCaseReadinessService?: Pick<LiveCaseReadinessService, "evaluate">;
+  fixtureCandidate: FixtureCandidateServiceComposition;
   dispatchReconcilerWorker?: DispatchReconcilerWorker;
   approvalDeliveryWorker?: ApprovalDeliveryWorker;
 }
@@ -271,6 +310,10 @@ export interface BuildAppOptions {
   tomorrowDaoAdapter?: TomorrowDaoAdapter;
   eforestAdapter?: EforestAdapter;
   domainChainReadAdapter?: DomainChainReadAdapter;
+  daoCreateDescriptorSource?: DaoCreateDescriptorSource;
+  daoFixtureSource?: DaoFixtureSource;
+  daoFixtureReader?: DaoFixtureReader;
+  daoFixtureCapability?: DaoFixtureCapability;
   tokenLifecycleChainReader?: TokenLifecycleChainReader;
   tokenBudgetAuthorizer?: TokenBudgetAuthorizer;
   tokenLifecycleNow?: () => Date;
@@ -310,6 +353,111 @@ export interface BuildAppOptions {
   approvalProjectorOperations?: readonly string[];
   approvalTraceIdFactory?: () => string;
   liveCaseReadinessService?: Pick<LiveCaseReadinessService, "evaluate">;
+  fixtureGateway?: FixtureGatewayBoundary;
+  fixtureReadiness?: FixtureReadinessBoundary;
+  fixtureRunnerTimeoutMs?: number;
+}
+
+export interface FixtureCandidateRuntimeComposition {
+  readonly runtimeConfig: RuntimeConfig;
+  readonly state: Omit<FixtureCandidateConfig, "caps">;
+}
+
+export function composeFixtureCandidateRuntime(
+  runtimeConfig: RuntimeConfig,
+  candidateConfig: FixtureCandidateConfig
+): FixtureCandidateRuntimeComposition {
+  assertDisabledFixtureCandidateConfig(candidateConfig);
+  const token = runtimeConfig.domainProviders.eforest.token;
+  const candidateRuntime: RuntimeConfig = {
+    ...runtimeConfig,
+    writeMode: "disabled",
+    approval: { ...runtimeConfig.approval, provider: "LOCAL", requirePush: false },
+    fixtureOperations: {
+      ...runtimeConfig.fixtureOperations,
+      ...candidateConfig.fixtureOperations,
+      capRawByChain: { AELF: candidateConfig.caps.AELF, tDVV: candidateConfig.caps.tDVV }
+    },
+    domainProviders: {
+      awaken: {
+        ...runtimeConfig.domainProviders.awaken,
+        chains: {
+          AELF: { ...runtimeConfig.domainProviders.awaken.chains.AELF, writeEnabled: false },
+          tDVV: { ...runtimeConfig.domainProviders.awaken.chains.tDVV, writeEnabled: false }
+        }
+      },
+      tomorrowDao: {
+        ...runtimeConfig.domainProviders.tomorrowDao,
+        chains: {
+          AELF: { ...runtimeConfig.domainProviders.tomorrowDao.chains.AELF, writeEnabled: false },
+          tDVV: { ...runtimeConfig.domainProviders.tomorrowDao.chains.tDVV, writeEnabled: false }
+        }
+      },
+      eforest: {
+        ...runtimeConfig.domainProviders.eforest,
+        chains: {
+          AELF: { ...runtimeConfig.domainProviders.eforest.chains.AELF, writeEnabled: false },
+          tDVV: { ...runtimeConfig.domainProviders.eforest.chains.tDVV, writeEnabled: false }
+        },
+        ...(token === undefined ? {} : {
+          token: {
+            ...token,
+            chains: {
+              AELF: { ...token.chains.AELF, writeEnabled: false },
+              tDVV: { ...token.chains.tDVV, writeEnabled: false }
+            }
+          }
+        })
+      }
+    }
+  };
+  return Object.freeze({
+    runtimeConfig: candidateRuntime,
+    state: Object.freeze({
+      mode: candidateConfig.mode,
+      writeMode: candidateConfig.writeMode,
+      approvalProvider: candidateConfig.approvalProvider,
+      mobileDeliveryCount: candidateConfig.mobileDeliveryCount,
+      enabledDomains: candidateConfig.enabledDomains,
+      fixtureOperations: candidateConfig.fixtureOperations
+    })
+  });
+}
+
+export function composeFixtureCandidateServices(input: {
+  readonly gateway?: FixtureGatewayBoundary;
+  readonly readiness?: FixtureReadinessBoundary;
+  readonly timeoutMs?: number;
+}): FixtureCandidateServiceComposition {
+  if (input.gateway === undefined && input.readiness === undefined) {
+    return Object.freeze({ status: "DISABLED", blockerCode: "FIXTURE_CANDIDATE_DISABLED" });
+  }
+  if (input.gateway === undefined || input.readiness === undefined) {
+    return Object.freeze({
+      status: "DEGRADED",
+      blockerCode: "FIXTURE_CANDIDATE_DEPENDENCY_MISSING"
+    });
+  }
+  const gateway = input.gateway;
+  const readiness = input.readiness;
+  return Object.freeze({
+    status: "READY",
+    createRunner: (repository: FixtureLedgerRepository) => new FixtureRunnerService({
+      gateway,
+      readiness,
+      repository,
+      ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs })
+    }),
+    preflight: Object.freeze({
+      readPosture: async () => await gateway.readPosture(),
+      readStepReadiness: async (plan: ReviewedFixturePlan, step: FixturePlanStep) => {
+        const result = await readiness.evaluate({ plan, step, checkedAt: new Date().toISOString() });
+        return result.status === "READY"
+          ? Object.freeze({ status: "READY" as const })
+          : Object.freeze({ status: "BLOCKED" as const, blockerCode: result.blockerCode });
+      }
+    })
+  });
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -328,6 +476,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   }
   const identityService = options.identityService ?? new NyxIdentityService(identityConfig);
   const writeMode = options.writeMode ?? runtimeConfig?.writeMode ?? loadGatewayWriteMode(process.env);
+  const fixtureOperationConfig = runtimeConfig?.fixtureOperations ??
+    loadFixtureOperationFoundationConfig(process.env);
   const approvalProviderConfig = resolveApprovalProviderConfig(options, runtimeConfig, config);
   let repositoryBundle: { bundle: RepositoryBundle; closeWithApp: boolean } | undefined;
   let walletRepository: WalletProfileRepository;
@@ -422,7 +572,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       quoteTtlMs: domainProviderConfig.eforest.quoteTtlMs
     });
   const eforestAdapter =
-    options.eforestAdapter ?? createEforestAdapter(domainProviderConfig, eforestReadSdk);
+    options.eforestAdapter ??
+    createEforestAdapter(domainProviderConfig, eforestReadSdk, fixtureOperationConfig.nftSeedQuoteEnabled);
   const portfolioProvider =
     options.portfolioProvider ??
     (isPortfolioProvider(eoaProvider) ? eoaProvider : createUnavailablePortfolioProvider());
@@ -443,6 +594,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     contractWriteAdapter: new ContractWriteAdapter(policy, options.contractWriteProvider),
     providerWorkerClient,
     publicDtoCodec: new ProductionClosurePublicCodec(),
+    fixtureCandidate: composeFixtureCandidateServices({
+      ...(options.fixtureGateway === undefined ? {} : { gateway: options.fixtureGateway }),
+      ...(options.fixtureReadiness === undefined ? {} : { readiness: options.fixtureReadiness }),
+      ...(options.fixtureRunnerTimeoutMs === undefined ? {} : { timeoutMs: options.fixtureRunnerTimeoutMs })
+    }),
     ...(options.liveCaseReadinessService === undefined
       ? {}
       : { liveCaseReadinessService: options.liveCaseReadinessService })
@@ -531,6 +687,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       ...((options.dispatchServiceOptions?.now ?? options.transferNow ?? options.caOperationNow) === undefined
         ? {}
         : { now: options.dispatchServiceOptions?.now ?? options.transferNow ?? options.caOperationNow }),
+      fixtureOperationConfig,
       ...options.dispatchServiceOptions
     }
   );
@@ -548,6 +705,25 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     sender: dispatchService
   });
   const daoReadService = new DaoReadService(tomorrowDaoAdapter, walletRepository);
+  const daoFixtureReader =
+    options.daoFixtureReader ??
+    (options.daoFixtureSource === undefined
+      ? undefined
+      : new BoundedDaoFixtureReader(options.daoFixtureSource, {
+          timeoutMs: domainProviderConfig.tomorrowDao.timeoutMs
+        }));
+  const daoFixtureCapability: DaoFixtureCapability =
+    options.daoFixtureCapability ??
+    (options.daoCreateDescriptorSource !== undefined && daoFixtureReader !== undefined
+      ? {
+          mode: "REQUIRED",
+          createCodec: new DescriptorBoundDaoCreateCodec(
+            new RuntimeDaoCreateDescriptorProvider({ source: options.daoCreateDescriptorSource })
+          ),
+          fixtureReader: daoFixtureReader,
+          config: fixtureOperationConfig
+        }
+      : { mode: "DISABLED" });
   const daoWriteService = new DaoWriteService({
     config: domainProviderConfig.tomorrowDao,
     domainIntentService,
@@ -556,15 +732,18 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     contextReader: domainChainReadAdapter,
     proposalCodec: domainChainReadAdapter,
     voteSimulationReader: domainChainReadAdapter,
-    sender: dispatchService
+    sender: dispatchService,
+    fixtureCapability: daoFixtureCapability
   });
   const nftReadService = new NftReadService(eforestAdapter);
   const nftWriteService = new NftWriteService({
     config: domainProviderConfig.eforest,
+    fixtureOperationConfig,
     walletRepository,
     txIntentRepository,
     domainIntentService,
     reader: createNftWriteReader(eforestAdapter),
+    seedReader: new NftSeedReader(eforestAdapter, domainChainReadAdapter),
     allowanceReader: domainChainReadAdapter,
     sender: dispatchService
   });
@@ -894,11 +1073,13 @@ function createTomorrowDaoAdapter(
 
 function createEforestAdapter(
   config: DomainProviderConfig,
-  sdk: EforestReadSdk
+  sdk: EforestReadSdk,
+  nftSeedQuoteEnabled: boolean
 ): EforestAdapter {
   return new EforestAdapter({
     apiBaseUrl: config.eforest.apiBaseUrl ?? "http://provider-disabled.invalid/",
     sdk,
+    nftSeedQuoteEnabled,
     ...(config.eforest.token === undefined
       ? {}
       : { tokenLifecycle: config.eforest.token }),

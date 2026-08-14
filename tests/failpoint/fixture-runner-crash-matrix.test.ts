@@ -1,0 +1,655 @@
+import { describe, expect, it } from "vitest";
+import type {
+  FixtureGatewayCallContext,
+  FixtureGatewayBoundary,
+  FixtureGatewayPosture,
+  FixtureIntentRecovery,
+  FixtureReconciliation
+} from "../../src/adapters/fixture-gateway-client.js";
+import {
+  FIXTURE_AELF_CAP_RAW,
+  FIXTURE_STEP_CATALOG,
+  FIXTURE_TDVV_CAP_RAW,
+  parseReviewedFixturePlan,
+  type FixtureDomain,
+  type FixturePlanStep,
+  type FixturePublicObservation,
+  type PrivateFixtureLedger,
+  type ReviewedFixturePlan
+} from "../../src/domain/fixture-closure.js";
+import type { FixtureReadinessBoundary } from "../../src/services/fixture-readiness-service.js";
+import {
+  FIXTURE_RUNNER_FAILPOINTS,
+  FixtureRunnerService,
+  type FixtureLedgerRepository,
+  type FixtureRunnerFailpoint
+} from "../../src/services/fixture-runner-service.js";
+
+const internalFailpoints = ["AFTER_SIGN", "AFTER_BROADCAST", "AFTER_PROVIDER_RESPONSE"] as const;
+const recoverableInternalFailpoints = ["AFTER_BROADCAST", "AFTER_PROVIDER_RESPONSE"] as const;
+type InternalFailpoint = (typeof internalFailpoints)[number];
+type ReconciliationCounter = "signedCount" | "broadcastCount" | "effectCount";
+type ReconciliationStatus = "PENDING" | "UNKNOWN";
+
+describe("fixture runner crash matrix", () => {
+  it.each(FIXTURE_RUNNER_FAILPOINTS)(
+    "recovers %s without duplicate prepare, sign, broadcast, or effect",
+    async (failpoint) => {
+      const harness = createHarness({ runnerFailpoint: failpoint });
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED"
+      });
+      harness.clearRunnerFailpoint();
+      const restarted = await harness.runner.run({ plan: harness.plan, execute: true });
+      expect(restarted, `${failpoint}: ${restarted.stopCode ?? "no stop code"}`).toMatchObject({
+        mode: "COMPLETE",
+        exitCode: 0
+      });
+      assertExactlyOnce(harness.gateway);
+    }
+  );
+
+  it.each(recoverableInternalFailpoints)(
+    "recovers Gateway %s uncertainty by reconciliation without replacement send",
+    async (failpoint) => {
+      const harness = createHarness({ internalFailpoint: failpoint });
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED"
+      });
+      const restarted = await harness.runner.run({ plan: harness.plan, execute: true });
+      expect(restarted, `${failpoint}: ${restarted.stopCode ?? "no stop code"}`).toMatchObject({
+        mode: "COMPLETE",
+        exitCode: 0
+      });
+      assertExactlyOnce(harness.gateway);
+    }
+  );
+
+  it("holds a signed-but-not-broadcast intent for reconciliation without manufacturing a broadcast", async () => {
+    const harness = createHarness({ internalFailpoint: "AFTER_SIGN" });
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED"
+    });
+    const first = harness.gateway.intents.get(harness.plan.steps[0]!.stepId)!;
+    const countersBeforeRestart = intentCounters(first);
+
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "UNKNOWN_RECONCILIATION"
+    });
+
+    expect(intentCounters(first)).toEqual(countersBeforeRestart);
+    expect(countersBeforeRestart).toEqual({ signedCount: 1, broadcastCount: 0, effectCount: 0 });
+    expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+    expect(harness.gateway.sendCallsByStep.get(harness.plan.steps[0]!.stepId)).toBe(1);
+  });
+
+  it.each(["transactionId", "effectDigest"] as const)(
+    "stops a cross-step duplicate %s before preparing the next step",
+    async (duplicateField) => {
+      const harness = createHarness({ duplicateField });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "DUPLICATE_EFFECT_IDENTITY"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[2]!.stepId)).toBeUndefined();
+    }
+  );
+
+  it.each(["transactionId", "effectDigest"] as const)(
+    "canonicalizes a mixed-prefix duplicate %s before preparing the next step",
+    async (mixedPrefixDuplicateField) => {
+      const harness = createHarness({ mixedPrefixDuplicateField });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "DUPLICATE_EFFECT_IDENTITY"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[2]!.stepId)).toBeUndefined();
+    }
+  );
+
+  it.each(["transaction", "chain"] as const)(
+    "rejects an AElfScan URL with a mismatched %s before confirmation",
+    async (aelfScanMismatch) => {
+      const harness = createHarness({ aelfScanMismatch });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "PUBLIC_OBSERVATION_INVALID"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+    }
+  );
+
+  it.each([
+    ["PENDING", "signedCount"],
+    ["PENDING", "broadcastCount"],
+    ["PENDING", "effectCount"],
+    ["UNKNOWN", "signedCount"],
+    ["UNKNOWN", "broadcastCount"],
+    ["UNKNOWN", "effectCount"]
+  ] as const)(
+    "stops fresh %s reconciliation when %s grows",
+    async (status, counter) => {
+      const harness = createHarness({
+        reconciliationMutation: { status, counter }
+      });
+
+      const result = await harness.runner.run({ plan: harness.plan, execute: true });
+      expect(result, `${status}/${counter}: ${result.stopCode ?? "no stop code"}`).toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      await expect(harness.repository.load()).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.sendCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.activeDomain).toBeNull();
+    }
+  );
+
+  it.each(["throw", "timeout"] as const)(
+    "stops fresh reconciliation after mutate-then-%s with an authoritative reread",
+    async (failure) => {
+      const harness = createHarness({
+        reconciliationMutation: { status: "UNKNOWN", counter: "effectCount", failure }
+      });
+
+      const result = await harness.runner.run({ plan: harness.plan, execute: true });
+      expect(result, `${failure}: ${result.stopCode ?? "no stop code"}`).toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.sendCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.activeDomain).toBeNull();
+    }
+  );
+
+  it("stops an observation whose effect kind differs from the reviewed closed step", async () => {
+    const harness = createHarness({ wrongEffectKind: true });
+
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "EXPECTED_EFFECT_MISMATCH"
+    });
+    expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[2]!.stepId)).toBeUndefined();
+  });
+
+  it.each([
+    ["PENDING", "signedCount"],
+    ["PENDING", "broadcastCount"],
+    ["PENDING", "effectCount"],
+    ["UNKNOWN", "signedCount"],
+    ["UNKNOWN", "broadcastCount"],
+    ["UNKNOWN", "effectCount"]
+  ] as const)(
+    "stops %s reconciliation when authoritative %s grows",
+    async (status, counter) => {
+      const harness = createHarness({
+        internalFailpoint: "AFTER_SIGN",
+        reconciliationMutation: { status, counter }
+      });
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED"
+      });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      await expect(harness.repository.load()).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.sendCallsByStep.get(harness.plan.steps[0]!.stepId)).toBe(1);
+    }
+  );
+
+  it.each(["throw", "timeout"] as const)(
+    "authoritatively rereads counters after reconcile mutates and then %s",
+    async (failure) => {
+      const harness = createHarness({
+        internalFailpoint: "AFTER_SIGN",
+        reconciliationMutation: { status: "UNKNOWN", counter: "effectCount", failure }
+      });
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED"
+      });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.sendCallsByStep.get(harness.plan.steps[0]!.stepId)).toBe(1);
+    }
+  );
+
+  it("keeps a completed rerun side-effect free and audits every shutdown window", async () => {
+    const harness = createHarness({});
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "COMPLETE",
+      exitCode: 0
+    });
+    const prepareCounts = [...harness.gateway.prepareCallsByStep.entries()];
+    const sendCounts = [...harness.gateway.sendCallsByStep.entries()];
+
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "COMPLETE",
+      exitCode: 0
+    });
+    expect([...harness.gateway.prepareCallsByStep.entries()]).toEqual(prepareCounts);
+    expect([...harness.gateway.sendCallsByStep.entries()]).toEqual(sendCounts);
+    expect((await harness.repository.load())?.postureChecks).toEqual({
+      startDisabled: true,
+      afterIntentDisabledCount: FIXTURE_STEP_CATALOG.length,
+      errorDisabled: false,
+      exitDisabled: true
+    });
+    assertExactlyOnce(harness.gateway);
+  });
+});
+
+function assertExactlyOnce(gateway: FakeFixtureGateway): void {
+  expect(gateway.prepareCallsByStep.get(FIXTURE_STEP_CATALOG[0]!.stepId)).toBeLessThanOrEqual(1);
+  expect(gateway.sendCallsByStep.get(FIXTURE_STEP_CATALOG[0]!.stepId)).toBeLessThanOrEqual(1);
+  for (const intent of gateway.intents.values()) {
+    expect(intent.signedCount).toBeLessThanOrEqual(1);
+    expect(intent.broadcastCount).toBeLessThanOrEqual(1);
+    expect(intent.effectCount).toBeLessThanOrEqual(1);
+  }
+  expect(gateway.activeDomain).toBeNull();
+}
+
+function createHarness(options: {
+  readonly runnerFailpoint?: FixtureRunnerFailpoint;
+  readonly internalFailpoint?: InternalFailpoint;
+  readonly duplicateField?: "transactionId" | "effectDigest";
+  readonly mixedPrefixDuplicateField?: "transactionId" | "effectDigest";
+  readonly aelfScanMismatch?: "transaction" | "chain";
+  readonly wrongEffectKind?: boolean;
+  readonly reconciliationMutation?: {
+    readonly status: ReconciliationStatus;
+    readonly counter: ReconciliationCounter;
+    readonly failure?: "throw" | "timeout";
+  };
+}) {
+  const plan = parseReviewedFixturePlan(reviewedPlanSource());
+  const gateway = new FakeFixtureGateway(plan, options);
+  const repository = memoryRepository();
+  let armedRunnerFailpoint = options.runnerFailpoint;
+  const runner = new FixtureRunnerService({
+    gateway,
+    readiness: createReadiness(plan, gateway),
+    repository,
+    clock: { now: () => new Date("2026-08-14T00:00:00.000Z") },
+    ...(options.reconciliationMutation?.failure === "timeout" ? { timeoutMs: 10 } : {}),
+    failpoint: (point, step) => {
+      if (step.stepId === plan.steps[0]!.stepId && point === armedRunnerFailpoint) {
+        armedRunnerFailpoint = undefined;
+        throw new Error(`synthetic ${point} crash`);
+      }
+    }
+  });
+  return {
+    plan,
+    gateway,
+    repository,
+    runner,
+    clearRunnerFailpoint: () => {
+      armedRunnerFailpoint = undefined;
+    }
+  };
+}
+
+interface FakeIntent {
+  readonly step: FixturePlanStep;
+  readonly prepareId: string;
+  readonly previewDigest: string;
+  approvalDigest?: string;
+  status: "PREPARED" | "APPROVED" | "PENDING" | "UNKNOWN" | "CONFIRMED";
+  signedCount: number;
+  broadcastCount: number;
+  effectCount: number;
+  observation?: FixturePublicObservation;
+}
+
+class FakeFixtureGateway implements FixtureGatewayBoundary {
+  activeDomain: FixtureDomain | null = null;
+  readonly intents = new Map<string, FakeIntent>();
+  readonly prepareCallsByStep = new Map<string, number>();
+  readonly sendCallsByStep = new Map<string, number>();
+  private armedInternalFailpoint: InternalFailpoint | undefined;
+
+  constructor(
+    private readonly plan: ReviewedFixturePlan,
+    private readonly options: {
+      readonly internalFailpoint?: InternalFailpoint;
+      readonly duplicateField?: "transactionId" | "effectDigest";
+      readonly mixedPrefixDuplicateField?: "transactionId" | "effectDigest";
+      readonly aelfScanMismatch?: "transaction" | "chain";
+      readonly wrongEffectKind?: boolean;
+      readonly reconciliationMutation?: {
+        readonly status: ReconciliationStatus;
+        readonly counter: ReconciliationCounter;
+        readonly failure?: "throw" | "timeout";
+      };
+    }
+  ) {
+    this.armedInternalFailpoint = options.internalFailpoint;
+  }
+
+  async readPosture(): Promise<FixtureGatewayPosture> {
+    return {
+      writeMode: this.activeDomain === null ? "disabled" : "enabled",
+      enabledDomains: this.activeDomain === null ? [] : [this.activeDomain],
+      approvalProvider: this.activeDomain === null ? "NYXID" : "LOCAL",
+      mobileDeliveryCount: 0
+    };
+  }
+
+  async setActiveDomain(domain: FixtureDomain | null): Promise<void> {
+    if (domain !== null && this.activeDomain !== null && this.activeDomain !== domain) {
+      throw new Error("only one fixture domain can be enabled");
+    }
+    this.activeDomain = domain;
+  }
+
+  async findIntent(input: {
+    readonly workflowId: string;
+    readonly idempotencyKey: string;
+    readonly requestDigest: string;
+  }): Promise<FixtureIntentRecovery> {
+    const intent = [...this.intents.values()].find(({ step }) => step.workflowId === input.workflowId);
+    if (intent === undefined) return { status: "NOT_FOUND" };
+    const base = {
+      operation: intent.step.operation,
+      prepareId: intent.prepareId,
+      previewDigest: intent.previewDigest,
+      requestDigest: intent.step.requestDigest,
+      workflowId: intent.step.workflowId,
+      idempotencyKey: intent.step.idempotencyKey,
+      ...(intent.approvalDigest === undefined ? {} : { approvalDigest: intent.approvalDigest }),
+      signedCount: intent.signedCount,
+      broadcastCount: intent.broadcastCount,
+      effectCount: intent.effectCount
+    };
+    if (intent.status === "CONFIRMED") {
+      return {
+        ...base,
+        status: "CONFIRMED",
+        observation: intent.observation!,
+        confirmedExposure: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1" }
+      };
+    }
+    return { ...base, status: intent.status };
+  }
+
+  async prepare(input: {
+    readonly stepId: string;
+    readonly workflowId: string;
+    readonly idempotencyKey: string;
+    readonly requestDigest: string;
+  }) {
+    const step = this.plan.steps.find(({ stepId }) => stepId === input.stepId)!;
+    this.prepareCallsByStep.set(step.stepId, (this.prepareCallsByStep.get(step.stepId) ?? 0) + 1);
+    if (this.intents.has(step.stepId)) throw new Error("replacement prepare attempted");
+    const intent: FakeIntent = {
+      step,
+      prepareId: `prepare-${step.stepId.toLowerCase()}`,
+      previewDigest: digestFor(this.plan.steps.indexOf(step) + 5),
+      status: "PREPARED",
+      signedCount: 0,
+      broadcastCount: 0,
+      effectCount: 0
+    };
+    this.intents.set(step.stepId, intent);
+    return {
+      prepareId: intent.prepareId,
+      previewDigest: intent.previewDigest,
+      requestDigest: step.requestDigest,
+      workflowId: step.workflowId,
+      idempotencyKey: step.idempotencyKey
+    };
+  }
+
+  async approveLocal(input: {
+    readonly prepareId: string;
+    readonly previewDigest: string;
+    readonly decisionOwner: string;
+  }) {
+    const intent = this.intentByPrepare(input.prepareId);
+    intent.approvalDigest = digestFor(this.plan.steps.indexOf(intent.step) + 7);
+    intent.status = "APPROVED";
+    return {
+      status: "APPROVED" as const,
+      provider: "LOCAL" as const,
+      durable: true,
+      decisionOwner: input.decisionOwner,
+      mobileDeliveryCount: 0,
+      approvalDigest: intent.approvalDigest
+    };
+  }
+
+  async send(input: { readonly prepareId: string }) {
+    const intent = this.intentByPrepare(input.prepareId);
+    this.sendCallsByStep.set(intent.step.stepId, (this.sendCallsByStep.get(intent.step.stepId) ?? 0) + 1);
+    if (intent.signedCount !== 0 || intent.broadcastCount !== 0) throw new Error("duplicate send attempted");
+    intent.signedCount = 1;
+    if (this.consumeInternal("AFTER_SIGN", intent)) throw new Error("crash after signing");
+    intent.broadcastCount = 1;
+    intent.status = "PENDING";
+    intent.effectCount = 1;
+    intent.observation = observationFor(this.plan, intent.step, this.options);
+    if (this.consumeInternal("AFTER_BROADCAST", intent)) throw new Error("crash after broadcast");
+    if (this.consumeInternal("AFTER_PROVIDER_RESPONSE", intent)) throw new Error("crash after provider response");
+    return { prepareId: intent.prepareId, status: "SENT" as const };
+  }
+
+  async reconcile(
+    input: { readonly prepareId: string; readonly stepId: string },
+    context?: FixtureGatewayCallContext
+  ): Promise<FixtureReconciliation> {
+    const intent = this.intentByPrepare(input.prepareId);
+    if (intent.step.stepId !== input.stepId) return { status: "QUARANTINED", ...intentCounters(intent) };
+    const mutation = this.options.reconciliationMutation;
+    if (mutation !== undefined) {
+      intent[mutation.counter] += 1;
+      intent.status = mutation.status;
+      if (mutation.failure === "throw") throw new Error("reconcile failed after a side effect");
+      if (mutation.failure === "timeout") await waitForAbort(context);
+      return { status: mutation.status, ...intentCounters(intent) };
+    }
+    if (intent.broadcastCount === 0) {
+      return { status: "UNKNOWN", ...intentCounters(intent) };
+    }
+    return {
+      status: "CONFIRMED",
+      prepareId: intent.prepareId,
+      publicNodeConfirmed: true,
+      signedCount: intent.signedCount,
+      broadcastCount: intent.broadcastCount,
+      effectCount: intent.effectCount as 1,
+      confirmedExposure: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1" },
+      observation: intent.observation!
+    };
+  }
+
+  private consumeInternal(point: InternalFailpoint, intent: FakeIntent): boolean {
+    if (intent.step.stepId !== this.plan.steps[0]!.stepId || this.armedInternalFailpoint !== point) return false;
+    this.armedInternalFailpoint = undefined;
+    intent.status = point === "AFTER_SIGN" ? "UNKNOWN" : "PENDING";
+    return true;
+  }
+
+  private intentByPrepare(prepareId: string): FakeIntent {
+    const intent = [...this.intents.values()].find((entry) => entry.prepareId === prepareId);
+    if (intent === undefined) throw new Error("unknown prepare ID");
+    return intent;
+  }
+}
+
+function createReadiness(
+  plan: ReviewedFixturePlan,
+  gateway: FakeFixtureGateway
+): FixtureReadinessBoundary {
+  return {
+    async evaluate({ step, checkedAt }) {
+      const predecessorBindings = step.predecessorStepIds.map((stepId) => {
+        const predecessor = gateway.intents.get(stepId);
+        if (predecessor?.observation === undefined) throw new Error("predecessor is not confirmed");
+        return {
+          stepId,
+          effectDigest: predecessor.observation.effectDigest,
+          stateDigest: predecessor.observation.observedStateDigest
+        };
+      });
+      return {
+        status: "READY",
+        checkedAt,
+        expiresAt: step.expiresAt,
+        walletRole: step.walletRole,
+        walletAddress: plan.wallets[step.walletRole].address,
+        ownerNyxUserId: plan.wallets[step.walletRole].ownerNyxUserId,
+        chainId: step.chainId,
+        domain: step.domain,
+        valueRaw: "0",
+        newAllowanceRaw: "0",
+        feeReserveRaw: "1",
+        contractSetHash: plan.contractSetHashes[step.chainId],
+        descriptorHash: plan.descriptorHashes[step.domain],
+        predecessorBindings,
+        observedStateDigest: observationFor(plan, step).observedStateDigest
+      };
+    }
+  };
+}
+
+function observationFor(
+  plan: ReviewedFixturePlan,
+  step: FixturePlanStep,
+  options: {
+    readonly duplicateField?: "transactionId" | "effectDigest";
+    readonly mixedPrefixDuplicateField?: "transactionId" | "effectDigest";
+    readonly aelfScanMismatch?: "transaction" | "chain";
+    readonly wrongEffectKind?: boolean;
+  } = {}
+): FixturePublicObservation {
+  const index = plan.steps.indexOf(step);
+  const duplicateSource = index === 1 ? plan.steps[0]! : step;
+  const duplicateIndex = plan.steps.indexOf(duplicateSource);
+  const duplicateField = options.duplicateField ?? options.mixedPrefixDuplicateField;
+  const txId = digestFor((duplicateField === "transactionId" ? duplicateIndex : index) * 3 + 1);
+  const effectDigest = digestFor((duplicateField === "effectDigest" ? duplicateIndex : index) * 3 + 2);
+  const urlChainId = options.aelfScanMismatch === "chain"
+    ? step.chainId === "AELF" ? "tDVV" : "AELF"
+    : step.chainId;
+  const urlTransactionId = options.aelfScanMismatch === "transaction" ? digestFor(999) : txId;
+  return {
+    symbol: step.domain === "NFT" ? "NYXART-1" : "NYXGOV",
+    publicId: `fixture-${step.stepId.toLowerCase()}`,
+    amountRaw: "0",
+    transactionId: options.mixedPrefixDuplicateField === "transactionId" && index === 1 ? txId : `tx:${txId}`,
+    aelfScanUrl: `https://testnet.aelfscan.io/${urlChainId}/tx/${urlTransactionId}`,
+    effectKind: options.wrongEffectKind && index === 1 ? "WRONG_EFFECT" : step.operation,
+    effectDigest: options.mixedPrefixDuplicateField === "effectDigest" && index === 1
+      ? `sha256:${effectDigest}`
+      : effectDigest,
+    observedStateDigest: digestFor(index * 3 + 3)
+  };
+}
+
+function digestFor(seed: number): string {
+  return seed.toString(16).padStart(64, "0");
+}
+
+function intentCounters(intent: FakeIntent) {
+  return {
+    signedCount: intent.signedCount,
+    broadcastCount: intent.broadcastCount,
+    effectCount: intent.effectCount
+  };
+}
+
+async function waitForAbort(context?: FixtureGatewayCallContext): Promise<never> {
+  return await new Promise<never>((_resolve, reject) => {
+    const rejectForAbort = () => reject(context?.signal.reason ?? new Error("reconciliation aborted"));
+    if (context?.signal.aborted === true) {
+      rejectForAbort();
+      return;
+    }
+    context?.signal.addEventListener("abort", rejectForAbort, { once: true });
+  });
+}
+
+function memoryRepository(): FixtureLedgerRepository {
+  let ledger: PrivateFixtureLedger | undefined;
+  return {
+    load: async () => ledger,
+    create: async (value) => {
+      ledger = structuredClone(value);
+    },
+    save: async (value) => {
+      ledger = structuredClone(value);
+    }
+  };
+}
+
+function reviewedPlanSource() {
+  return {
+    schemaVersion: 1,
+    runId: "fixture-run-18",
+    revision: "97eb9a0",
+    approvalProvider: "LOCAL",
+    mobileDeliveryCount: 0,
+    wallets: {
+      seller: {
+        walletId: "fixture-seller-wallet",
+        ownerNyxUserId: "fixture-owner",
+        address: `2${"A".repeat(49)}`
+      },
+      buyer: {
+        walletId: "fixture-buyer-wallet",
+        ownerNyxUserId: "fixture-owner",
+        address: `o${"B".repeat(49)}`
+      }
+    },
+    symbolFallbacks: {
+      ft: ["NYXGOV", "NYXGOVA", "NYXGOVB"],
+      nftCollection: ["NYXART-0", "NYXARTA-0"]
+    },
+    assets: {
+      governanceToken: {
+        name: "Nyx Governance Test Token",
+        decimals: 8,
+        displaySupply: "1000000000",
+        atomicSupply: "100000000000000000",
+        issueDisplayAmount: "1000",
+        issueAtomicAmount: "100000000000"
+      },
+      nft: {
+        collectionSupply: "1",
+        itemQuantity: "1",
+        decimals: 0,
+        priceSymbol: "ELF",
+        priceRaw: "100000"
+      }
+    },
+    caps: { AELF: FIXTURE_AELF_CAP_RAW, tDVV: FIXTURE_TDVV_CAP_RAW },
+    contractSetHashes: { AELF: "a".repeat(64), tDVV: "b".repeat(64) },
+    descriptorHashes: { TOKEN: "c".repeat(64), DAO: "d".repeat(64), NFT: "e".repeat(64) },
+    steps: FIXTURE_STEP_CATALOG.map((descriptor, index) => ({
+      ...descriptor,
+      workflowId: `fixture-workflow-${descriptor.stepId.toLowerCase()}`,
+      idempotencyKey: `fixture-idempotency-${descriptor.stepId.toLowerCase()}`,
+      requestDigest: (index % 16).toString(16).repeat(64),
+      expiresAt: "2030-01-01T00:00:00.000Z"
+    }))
+  } as const;
+}

@@ -549,6 +549,87 @@ describe("SQLite Gateway unit of work", () => {
     }
   });
 
+  it("atomically recovers a worker-submitted CLAIMED dispatch through legal transitions", async () => {
+    const bundle = createSqliteRepositoryBundle(db);
+    const wallet = await bundle.walletRepository.create(
+      walletInput("wlt_recover_submitted", "nyx_recover_submitted", "EOA")
+    );
+    const unitOfWork = createSqliteGatewayUnitOfWork(db, {
+      async onBoundary(boundary) {
+        if (boundary === activeFailure) {
+          throw new Error(`TEST_FAILPOINT:${boundary}`);
+        }
+      }
+    });
+
+    for (const boundary of ["dispatch.signed", "dispatch.submitted", "intent.submission-applied"] as const) {
+      const suffix = boundary.replaceAll(/[^a-z]/gu, "_");
+      const intent = intentInput(
+        `prep_recover_submitted_${suffix}`,
+        wallet.id,
+        wallet.ownerNyxUserId,
+        wallet.aelfAddress ?? ""
+      );
+      const approvalId = `appr_recover_submitted_${suffix}`;
+      await unitOfWork.createIntentWithApproval({
+        intent,
+        approval: approvalInput(approvalId, intent.id, intent.ownerNyxUserId, intent.expiresAt)
+      });
+      await unitOfWork.decideApprovalAndIntent({
+        ownerNyxUserId: intent.ownerNyxUserId,
+        approvalId,
+        decision: "APPROVE",
+        decidedAt: "2030-01-01T00:01:00.000Z"
+      });
+      const workerDispatchRef = `dispatch-recovery-${suffix}`;
+      await unitOfWork.claimDispatch({
+        prepareId: intent.id,
+        ownerNyxUserId: intent.ownerNyxUserId,
+        walletId: intent.walletId,
+        walletType: "EOA",
+        operation: "TRANSFER",
+        chainId: intent.chainId,
+        payloadHash: intent.payloadHash,
+        workerDispatchRef
+      });
+      const recoveryInput = {
+        ownerNyxUserId: intent.ownerNyxUserId,
+        prepareId: intent.id,
+        operation: "TRANSFER" as const,
+        chainId: intent.chainId,
+        payloadHash: intent.payloadHash,
+        workerDispatchRef,
+        txId: sha256(`tx:${suffix}`),
+        signedDigest: sha256(`signed:${suffix}`),
+        intentStatus: "SENT" as const
+      };
+
+      activeFailure = boundary;
+      await expect(unitOfWork.recoverSubmittedDispatch(recoveryInput)).rejects.toThrow(
+        `TEST_FAILPOINT:${boundary}`
+      );
+      activeFailure = undefined;
+      await expect(bundle.txDispatchRepository.getByOwner(intent.ownerNyxUserId, intent.id)).resolves.toMatchObject({
+        state: "CLAIMED",
+        txId: null,
+        signedDigest: null,
+        signedAt: null,
+        submittedAt: null
+      });
+      await expect(bundle.txIntentRepository.getByOwner(intent.ownerNyxUserId, intent.id)).resolves.toMatchObject({
+        status: "APPROVED",
+        txId: null
+      });
+
+      const recovered = await unitOfWork.recoverSubmittedDispatch(recoveryInput);
+      expect(recovered).toMatchObject({
+        dispatch: { state: "SUBMITTED", txId: recoveryInput.txId },
+        intent: { status: "SENT", txId: recoveryInput.txId }
+      });
+      await expect(unitOfWork.recoverSubmittedDispatch(recoveryInput)).resolves.toEqual(recovered);
+    }
+  });
+
   it("consumes a READY CA session only in the transaction that claims its dispatch", async () => {
     const bundle = createSqliteRepositoryBundle(db);
     const wallet = await bundle.walletRepository.create(walletInput("wlt_ca_dispatch", "nyx_ca", "CA"));

@@ -1,8 +1,8 @@
 # Workflow and Approval Catalog / 工作流与审批目录
 
-This catalog describes the checked-in Mission 12 runtime: exact 72 curated NyxID operations and their current approval/effect boundaries. It does not describe a future composite workflow as shipped behavior.
+This catalog describes the checked-in Mission 18 runtime: exact 77 curated NyxID operations and their current approval/effect boundaries. It does not describe a future composite workflow as shipped behavior.
 
-本目录描述已提交的 Mission 12 runtime：exact 72 个 curated NyxID operation 及其当前 approval/effect boundary。它不会把未来 composite workflow 写成已交付行为。
+本目录描述已提交的 Mission 18 runtime：exact 77 个 curated NyxID operation 及其当前 approval/effect boundary。它不会把未来 composite workflow 写成已交付行为。
 
 ## Status snapshot / 状态快照
 
@@ -10,7 +10,7 @@ This catalog describes the checked-in Mission 12 runtime: exact 72 curated NyxID
 | --- | --- | --- |
 | Core Gateway | Original 38-operation v0.2 compatibility subset / 原 38-operation compatibility subset | Each prepared write intent receives its own owner approval / 每个 prepared write intent 独立审批 |
 | Awaken, DAO, NFT | 27 curated operations added by Mission 10; feature flags default off / Mission 10 新增 27 个，默认关闭 | Allowance prerequisites and target writes are independently durable approvals/effects / allowance prerequisite 与目标 write 独立 |
-| Fungible Token | 7 curated operations added by Mission 12; exact total 72 / Mission 12 新增 7 个，总数精确为 72 | Quote has no approval; purchase/create/issue use staged per-intent approvals / quote 无审批，write 分阶段逐 intent 审批 |
+| Fungible Token, DAO create, NFT SEED | 12 curated operations added across Missions 12 and 18; exact total 77 / Mission 12 与 18 共新增 12 个，总数精确为 77 | Quote has no approval; purchase/create/issue and fixture writes use staged per-intent LOCAL approvals / quote 无审批，write 分阶段逐 intent LOCAL 审批 |
 | NyxID Mobile | Durable normal/default approval provider / 正常持久默认审批 provider | Not used during the Mission 12 controlled acceptance run / 本轮 acceptance 不使用 Mobile delivery |
 | Controlled local approval | Temporary same-owner acceptance channel / 临时 same-owner 验收 channel | New window approvals bind `LOCAL`; old NyxID approvals remain `NYXID` / 新旧 approval 不重新解释 |
 
@@ -18,7 +18,7 @@ This catalog describes the checked-in Mission 12 runtime: exact 72 curated NyxID
 
 `R0` 表示无需 owner approval。`R1` 表示一个 immutable prepared effect 对应一次 owner approval。`G(N)` 是独立 CA guardian threshold proof，不能替代 owner approval。
 
-## Exact 72-operation Gateway catalog / Exact 72-operation Gateway 目录
+## Exact 77-operation Gateway catalog / Exact 77-operation Gateway 目录
 
 Every operation ID from `nyxIdV030RequiredCatalogOperations` appears exactly once in this table. Approval counts are current and state-dependent where an allowance prerequisite is necessary.
 
@@ -44,12 +44,15 @@ Every operation ID from `nyxIdV030RequiredCatalogOperations` appears exactly onc
 | DAO-01 | Proposal/discussion reads / 提案与讨论查询 | `listAelfDaoNetworkProposals`, `getAelfDaoNetworkProposal`, `getAelfDaoProposalContext`, `listAelfDaoProposalDiscussions` | `R0` | 0 |
 | DAO-02 | Submit proposal / 发起提案 | `prepareAelfDaoProposal`, `sendAelfDaoProposal` | `R1` | 1 |
 | DAO-03 | Vote / 投票 | `prepareAelfDaoVote`, `sendAelfDaoVote` | `R1`; any supported prerequisite stays independent | 1 plus any independent prerequisite |
+| DAO-04 | Create reviewed fixture organization / 创建 reviewed fixture organization | `prepareAelfDaoOrganization`, `sendAelfDaoOrganization` | Durable same-owner `LOCAL` approval `R1`; descriptor and fixture facts must be current | 1 confirmed organization effect |
 | NFT-01 | Collection/item/market reads / NFT 查询 | `getAelfNftCollection`, `getAelfNftItem`, `getAelfNftMarketDetail`, `getAelfNftPriceQuote` | `R0` | 0 |
 | NFT-02 | Create collection / 创建 collection | `prepareAelfNftCollectionCreate`, `sendAelfNftCollectionCreate` | Allowance sufficient: create `R1`; insufficient: approve `R1`, then create `R1` | 1 or 2 independent effects |
 | NFT-03 | Create item / 创建 item | `prepareAelfNftItemCreate`, `sendAelfNftItemCreate` | `R1` | 1 |
 | NFT-04 | List item / 挂单 | `prepareAelfNftListing`, `sendAelfNftListing` | Allowance sufficient: list `R1`; insufficient: approve `R1`, then list `R1` | 1 or 2 independent effects |
 | NFT-05 | Purchase item / 购买 NFT | `prepareAelfNftPurchase`, `sendAelfNftPurchase` | Allowance sufficient: buy `R1`; insufficient: approve `R1`, then buy `R1` | 1 or 2 independent effects |
 | NFT-06 | Transfer item / 转移 NFT | `prepareAelfNftTransfer`, `sendAelfNftTransfer` | `R1` | 1 |
+| NFT-07 | NFT collection SEED quote / NFT collection SEED 报价 | `getAelfNftCollectionSeedQuote` | `R0`; quote/readiness does not authorize spend or establish `PASS` | 0 |
+| NFT-08 | NFT collection SEED purchase / NFT collection SEED 购买 | `prepareAelfNftCollectionSeedPurchase`, `sendAelfNftCollectionSeedPurchase` | Exact allowance `R1`, then purchase `R1`; each effect remains independent | 1 or 2 independent effects |
 | TOK-01 | Current SEED quote / 当前 SEED quote | `getAelfTokenSeedQuote` | `R0`; quote does not authorize spend | 0 |
 | TOK-02 | SEED purchase / 购买 SEED | `prepareAelfTokenSeedPurchase`, `sendAelfTokenSeedPurchase` | Required allowance `R1`, then purchase `R1`; each is independent | 1 or 2 independent effects |
 | TOK-03 | Token create / 创建 Token | `prepareAelfTokenCreate`, `sendAelfTokenCreate` | Required prerequisite `R1`, then create `R1`; each is independent | 1 or more independent effects |

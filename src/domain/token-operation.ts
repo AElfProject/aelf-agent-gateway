@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   assertExactKeys,
   assertIntegerInRange,
@@ -84,7 +85,7 @@ export interface TokenSeedPaymentApprovePayload extends PublicJsonObject {
   contractSetHash: string;
 }
 
-export interface TokenSeedPurchasePayload extends PublicJsonObject {
+export interface LegacyTokenSeedPurchasePayload extends PublicJsonObject {
   contract: string;
   method: "Buy";
   contractInput: PublicJsonObject;
@@ -99,6 +100,35 @@ export interface TokenSeedPurchasePayload extends PublicJsonObject {
   quoteExpiresAt: string;
   contractSetHash: string;
   paymentApprovalPrepareId: string | null;
+}
+
+export interface NftCollectionSeedPurchasePayload extends PublicJsonObject {
+  assetType: "NFT_COLLECTION";
+  providerTokenType: "NFT";
+  contract: string;
+  method: "Buy";
+  contractInput: PublicJsonObject;
+  symbol: string;
+  issueTo: string;
+  priceRaw: string;
+  maxPriceRaw: string;
+  paymentApprovalPrepareId: string | null;
+}
+
+export type TokenSeedPurchasePayload =
+  | LegacyTokenSeedPurchasePayload
+  | NftCollectionSeedPurchasePayload;
+
+export interface NftSeedPaymentApprovePayload extends PublicJsonObject {
+  assetType: "NFT_COLLECTION";
+  providerTokenType: "NFT";
+  contract: string;
+  method: "Approve";
+  contractInput: TokenApproveInput;
+  symbol: "ELF";
+  spender: string;
+  amountRaw: string;
+  maxAmountRaw: string;
 }
 
 export interface TokenSeedApprovePayload extends PublicJsonObject {
@@ -161,6 +191,7 @@ const forbiddenPublicKeyFragments = [
   "providerpayload",
   "rawsignedtransaction",
   "refreshtoken",
+  "signedbytes",
   "signedtransaction",
   "signature",
   "verificationcode",
@@ -310,6 +341,22 @@ export function assertTokenProviderSnapshotBinding(
   if (kind === "TOKEN_SEED_PURCHASE") {
     const purchase = payload as TokenSeedPurchasePayload;
     assertReviewedContract("SymbolRegister", purchase.contract, snapshot.contracts.symbolRegister);
+    if (isNftCollectionSeedPurchasePayload(purchase)) {
+      const quote = assertNftCollectionQuote(snapshot);
+      if (
+        quote.symbol !== purchase.symbol ||
+        quote.priceRaw !== purchase.priceRaw
+      ) {
+        throw new Error("NFT collection SEED purchase must match reviewed snapshot quote");
+      }
+      assertNftSimulationBinding(
+        snapshot,
+        purchase.contract,
+        "Buy",
+        purchase.contractInput
+      );
+      return;
+    }
     const quote = assertTokenQuote(snapshot);
     assertQuoteBinding(purchase, quote, snapshot);
     if (
@@ -348,6 +395,60 @@ export function assertTokenProviderSnapshotBinding(
   throw new Error("Unsupported Token operation");
 }
 
+export function assertNftSeedPaymentApprovePayload(
+  value: PublicJsonObject
+): asserts value is NftSeedPaymentApprovePayload {
+  assertNoSecretShapedPublicKeys(value);
+  assertRequiredExactKeys(value, [
+    "amountRaw",
+    "assetType",
+    "contract",
+    "contractInput",
+    "maxAmountRaw",
+    "method",
+    "providerTokenType",
+    "spender",
+    "symbol"
+  ]);
+  if (value.assetType !== "NFT_COLLECTION" || value.providerTokenType !== "NFT") {
+    throw new Error("NFT collection assetType must bind to providerTokenType NFT");
+  }
+  assertContract(value.contract, value.method, "Approve");
+  if (value.symbol !== "ELF") {
+    throw new Error("NFT collection SEED payment approval symbol must be ELF");
+  }
+  assertRequiredText("spender", value.spender);
+  assertPositiveSignedInt64("amountRaw", value.amountRaw);
+  assertPositiveSignedInt64("maxAmountRaw", value.maxAmountRaw);
+  if (value.amountRaw !== value.maxAmountRaw) {
+    throw new Error("NFT collection SEED payment allowance must equal its reviewed cap");
+  }
+  const input = requireObject("contractInput", value.contractInput);
+  assertApproveInput(input, value.symbol, value.spender, value.amountRaw);
+}
+
+export function assertNftSeedPaymentApproveProviderSnapshotBinding(
+  payload: NftSeedPaymentApprovePayload,
+  snapshot: TokenProviderBindingSnapshot
+): void {
+  assertReviewedContract("MultiToken", payload.contract, snapshot.contracts.multiToken);
+  assertReviewedContract(
+    "SymbolRegister spender",
+    payload.spender,
+    snapshot.contracts.symbolRegister
+  );
+  const quote = assertNftCollectionQuote(snapshot);
+  if (quote.priceRaw !== payload.amountRaw) {
+    throw new Error("NFT collection SEED payment approval must match reviewed quote price");
+  }
+  assertNftSimulationBinding(
+    snapshot,
+    payload.contract,
+    "Approve",
+    payload.contractInput
+  );
+}
+
 function assertPaymentApprove(value: PublicJsonObject): asserts value is TokenSeedPaymentApprovePayload {
   assertRequiredExactKeys(value, [
     "amount",
@@ -382,6 +483,18 @@ function assertPaymentApprove(value: PublicJsonObject): asserts value is TokenSe
 }
 
 function assertSeedPurchase(value: PublicJsonObject): asserts value is TokenSeedPurchasePayload {
+  const hasAssetType = Object.hasOwn(value, "assetType");
+  const hasProviderTokenType = Object.hasOwn(value, "providerTokenType");
+  if (hasAssetType || hasProviderTokenType) {
+    assertNftCollectionSeedPurchase(value);
+    return;
+  }
+  assertLegacyTokenSeedPurchase(value);
+}
+
+function assertLegacyTokenSeedPurchase(
+  value: PublicJsonObject
+): asserts value is LegacyTokenSeedPurchasePayload {
   assertRequiredExactKeys(value, [
     "contract",
     "contractInput",
@@ -421,6 +534,40 @@ function assertSeedPurchase(value: PublicJsonObject): asserts value is TokenSeed
   assertRequiredExactKeys(input, ["issueTo", "symbol"]);
   if (input.symbol !== value.symbol || input.issueTo !== value.issueTo) {
     throw new Error("Token SEED Buy input must match reviewed symbol and issueTo");
+  }
+}
+
+function assertNftCollectionSeedPurchase(
+  value: PublicJsonObject
+): asserts value is NftCollectionSeedPurchasePayload {
+  assertRequiredExactKeys(value, [
+    "assetType",
+    "contract",
+    "contractInput",
+    "issueTo",
+    "maxPriceRaw",
+    "method",
+    "paymentApprovalPrepareId",
+    "priceRaw",
+    "providerTokenType",
+    "symbol"
+  ]);
+  if (value.assetType !== "NFT_COLLECTION" || value.providerTokenType !== "NFT") {
+    throw new Error("NFT collection assetType must bind to providerTokenType NFT");
+  }
+  assertContract(value.contract, value.method, "Buy");
+  assertNftCollectionSymbol("symbol", value.symbol);
+  assertRequiredText("issueTo", value.issueTo);
+  assertPositiveSignedInt64("priceRaw", value.priceRaw);
+  assertPositiveSignedInt64("maxPriceRaw", value.maxPriceRaw);
+  if (BigInt(value.priceRaw) > BigInt(value.maxPriceRaw)) {
+    throw new Error("NFT collection SEED price exceeds reviewed cap");
+  }
+  assertOptionalReference("paymentApprovalPrepareId", value.paymentApprovalPrepareId);
+  const input = requireObject("contractInput", value.contractInput);
+  assertRequiredExactKeys(input, ["issueTo", "symbol"]);
+  if (input.symbol !== value.symbol || input.issueTo !== value.issueTo) {
+    throw new Error("NFT collection SEED Buy input must match reviewed symbol and issueTo");
   }
 }
 
@@ -631,6 +778,12 @@ function assertFtSymbol(field: string, value: unknown): asserts value is string 
   }
 }
 
+function assertNftCollectionSymbol(field: string, value: unknown): asserts value is string {
+  if (typeof value !== "string" || !/^[A-Z][A-Z0-9]{0,31}-0$/u.test(value)) {
+    throw new Error(`${field} must use the NFT collection symbol format`);
+  }
+}
+
 function assertSeedSymbol(field: string, value: unknown): asserts value is string {
   if (typeof value !== "string" || !/^SEED-[1-9][0-9]{0,15}$/u.test(value)) {
     throw new Error(`${field} must come from confirmed SEED evidence`);
@@ -729,6 +882,42 @@ function assertTokenQuote(snapshot: TokenProviderBindingSnapshot): PublicJsonObj
   return quote;
 }
 
+function assertNftCollectionQuote(snapshot: TokenProviderBindingSnapshot): PublicJsonObject {
+  const quote = requireObject("providerSnapshot.quote", snapshot.quote);
+  assertRequiredExactKeys(quote, [
+    "assetType",
+    "available",
+    "contractSetHash",
+    "expiresAt",
+    "priceRaw",
+    "priceSymbol",
+    "providerTokenType",
+    "quotedAt",
+    "symbol"
+  ]);
+  if (quote.assetType !== "NFT_COLLECTION" || quote.providerTokenType !== "NFT") {
+    throw new Error("NFT collection quote must bind assetType to providerTokenType NFT");
+  }
+  if (quote.available !== true) {
+    throw new Error("NFT collection quote must describe an available symbol");
+  }
+  assertNftCollectionSymbol("providerSnapshot.quote.symbol", quote.symbol);
+  if (quote.priceSymbol !== "ELF") {
+    throw new Error("NFT collection quote priceSymbol must be ELF");
+  }
+  assertPositiveSignedInt64("providerSnapshot.quote.priceRaw", quote.priceRaw);
+  assertSha256("providerSnapshot.quote.contractSetHash", quote.contractSetHash);
+  assertCanonicalTimestamp("providerSnapshot.quote.quotedAt", quote.quotedAt);
+  assertCanonicalTimestamp("providerSnapshot.quote.expiresAt", quote.expiresAt);
+  if (
+    quote.quotedAt !== snapshot.observedAt ||
+    quote.expiresAt !== snapshot.expiresAt
+  ) {
+    throw new Error("NFT collection quote window must match the provider snapshot");
+  }
+  return quote;
+}
+
 function assertQuoteBinding(
   payload: TokenSeedPaymentApprovePayload | TokenSeedPurchasePayload,
   quote: PublicJsonObject,
@@ -753,6 +942,59 @@ function assertSimulationBinding(contractSetHash: string, value: unknown): void 
   if (simulation.contractSetHash !== contractSetHash || simulation.succeeded !== true) {
     throw new Error("Token contract set must match successful reviewed snapshot simulation");
   }
+}
+
+function assertNftSimulationBinding(
+  snapshot: TokenProviderBindingSnapshot,
+  contractAddress: string,
+  methodName: "Approve" | "Buy",
+  params: PublicJsonObject
+): void {
+  const simulation = requireObject("providerSnapshot.simulation", snapshot.simulation);
+  assertRequiredExactKeys(simulation, [
+    "chainId",
+    "contractAddress",
+    "methodName",
+    "paramsDigest"
+  ]);
+  if (
+    simulation.chainId !== "AELF" ||
+    simulation.contractAddress !== contractAddress ||
+    simulation.methodName !== methodName
+  ) {
+    throw new Error("NFT collection SEED call must match reviewed simulation");
+  }
+  assertSha256("providerSnapshot.simulation.paramsDigest", simulation.paramsDigest);
+  if (simulation.paramsDigest !== sha256(canonicalizeForDigest(params))) {
+    throw new Error("NFT collection SEED params must match reviewed simulation digest");
+  }
+}
+
+function isNftCollectionSeedPurchasePayload(
+  payload: TokenSeedPurchasePayload
+): payload is NftCollectionSeedPurchasePayload {
+  return Object.hasOwn(payload, "assetType") || Object.hasOwn(payload, "providerTokenType");
+}
+
+function canonicalizeForDigest(value: PublicJsonObject): string {
+  const normalize = (entry: unknown): unknown => {
+    if (Array.isArray(entry)) {
+      return entry.map(normalize);
+    }
+    if (entry !== null && typeof entry === "object") {
+      return Object.fromEntries(
+        Object.entries(entry as Record<string, unknown>)
+          .sort(([left], [right]) => left.localeCompare(right))
+          .map(([key, nested]) => [key, normalize(nested)])
+      );
+    }
+    return entry;
+  };
+  return JSON.stringify(normalize(value));
+}
+
+function sha256(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
 }
 
 function assertReviewedContract(field: string, actual: string, expected: string | undefined): void {

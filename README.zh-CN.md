@@ -8,7 +8,7 @@ aelf Agent Gateway 是运行在本地或私有网络中的 AI agent 查询与执
 
 Private key、mnemonic、wallet password、raw keystore、未签名或已签名 transaction bytes、credential、provider payload 与 signer internals 不得进入公开文档或 agent-facing output。
 
-> 当前 contract：Mission 12 暴露 exact 72-operation curated allowlist。原 v0.2 的 38-operation 子集继续兼容，Mission 10/11 的 65-operation snapshot 保持历史证据属性。Catalog 存在和自动化测试只证明可用性与 contract shape，不构成 live-chain `PASS`、外部权限、资金、流动性或花费授权。
+> 当前 contract：Mission 18 暴露 exact 77-operation curated allowlist，并加入有界 DAO 创建与 NFT SEED fixture capability。原 v0.2 的 38-operation 子集继续兼容，Mission 10/11 的 65-operation 与 Mission 15 的 72-operation snapshot 保持历史证据属性。Catalog 存在和自动化测试只证明可用性与 contract shape，不构成 live-chain `PASS`、外部权限、资金、流动性或花费授权。
 
 ## 架构
 
@@ -29,7 +29,7 @@ Gateway 不是 wallet application，也不会暴露 generic provider-native disp
 
 | 能力 | 当前状态 | 安全边界 |
 | --- | --- | --- |
-| Runtime/OpenAPI catalog | exact 72-operation allowlist | missing、duplicate、unexpected 或 forbidden operation 一律 fail closed |
+| Runtime/OpenAPI catalog | exact 77-operation allowlist | missing、duplicate、unexpected 或 forbidden operation 一律 fail closed |
 | Wallet、balance、portfolio、explorer 与 contract read | 已实现 | 默认 read-only |
 | EOA 与 curated contract write | 已实现并受 feature flag 约束 | immutable prepare、approval、`prepareId`-only send、reconciliation |
 | Awaken | curated read 与 swap prepare/send | exact/capped allowance；一次只启用一个 domain |
@@ -89,7 +89,7 @@ Live runner 默认 read-only；只有显式提供 `--execute`、reviewed closed 
 以下 section 由 runtime OpenAPI 与 `nyxIdV030RequiredCatalogOperations` 生成。NyxID 将每个 `operationId` 映射为 typed tool。Generator 会校验 runtime catalog，并且只更新两份权威 locale README。
 
 <!-- BEGIN GENERATED:NYXID_OPENAPI_CATALOG -->
-### NyxID Exact Catalog (72)
+### NyxID Exact Catalog (77)
 
 | Method | Path | operationId |
 | --- | --- | --- |
@@ -140,6 +140,8 @@ Live runner 默认 read-only；只有显式提供 `--execute`、reviewed closed 
 | GET | `/dao/network/proposals/{proposalId}` | `getAelfDaoNetworkProposal` |
 | GET | `/dao/proposals/{proposalId}/context` | `getAelfDaoProposalContext` |
 | GET | `/dao/proposals/{proposalId}/discussions` | `listAelfDaoProposalDiscussions` |
+| POST | `/dao/organizations/prepare` | `prepareAelfDaoOrganization` |
+| POST | `/dao/organizations/send` | `sendAelfDaoOrganization` |
 | POST | `/dao/proposals/prepare` | `prepareAelfDaoProposal` |
 | POST | `/dao/proposals/send` | `sendAelfDaoProposal` |
 | POST | `/dao/votes/prepare` | `prepareAelfDaoVote` |
@@ -148,7 +150,10 @@ Live runner 默认 read-only；只有显式提供 `--execute`、reviewed closed 
 | GET | `/nfts/items/{symbol}` | `getAelfNftItem` |
 | GET | `/nfts/items/{symbol}/market` | `getAelfNftMarketDetail` |
 | GET | `/nfts/items/{symbol}/quote` | `getAelfNftPriceQuote` |
+| GET | `/nfts/collections/seed-quotes/{symbol}` | `getAelfNftCollectionSeedQuote` |
 | POST | `/nfts/collections/prepare` | `prepareAelfNftCollectionCreate` |
+| POST | `/nfts/collections/seeds/purchase/prepare` | `prepareAelfNftCollectionSeedPurchase` |
+| POST | `/nfts/collections/seeds/purchase/send` | `sendAelfNftCollectionSeedPurchase` |
 | POST | `/nfts/collections/send` | `sendAelfNftCollectionCreate` |
 | POST | `/nfts/items/prepare` | `prepareAelfNftItemCreate` |
 | POST | `/nfts/items/send` | `sendAelfNftItemCreate` |
@@ -173,7 +178,7 @@ Live runner 默认 read-only；只有显式提供 `--execute`、reviewed closed 
 
 - 前 38 个 operation 通过 `nyxIdRequiredCatalogOperations` 保持 v0.2 compatibility subset。
 - Mission 10/11 的 65-operation record 是历史 snapshot，不得被改写为 Mission 12 evidence。
-- Runtime validation、生成 API 文档、doctor 与当前 release gate 使用 exact 72-operation contract。
+- Runtime validation、生成 API 文档、doctor 与当前 release gate 使用 exact 77-operation contract。
 - `README_EN.md` 为旧链接保留并指向 `README.md`，不再是第三个 catalog 事实源。
 
 ## 关键安全配置
