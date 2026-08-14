@@ -43,12 +43,13 @@ subtasks:
 - T020
 - T021
 assignee: ''
-agent: codex
+agent: "codex:gpt-5.6-sol:implementer-ivan:implementer"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
   action: Prompt generated via Spec Kitty tasks workflow
-agent_profile: implementer-ivan
+agent_profile: reviewer-renata
 authoritative_surface: src/domain/fixture-closure.ts
 create_intent:
 - src/domain/fixture-closure.ts
@@ -73,7 +74,7 @@ owned_files:
 - tests/ops/fixture-readiness-runner.test.ts
 - tests/failpoint/fixture-runner-crash-matrix.test.ts
 - tests/security/fixture-ledger-boundary.test.ts
-role: implementer
+role: reviewer
 tags:
 - orchestration
 - exactly-once
@@ -168,3 +169,11 @@ Use deterministic in-memory/fake Gateway interfaces plus filesystem temp directo
 ## Reviewer Guidance
 
 Reject catalog changes to exact-14, direct signer/skill calls, a single combined cap, self-buy fallback, replay on pending/unknown, negative-list redaction, non-atomic ledger writes, permissive file modes, or any test/live path capable of broadcasting in this WP.
+
+## Activity Log
+
+- 2026-08-14T03:49:29Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Assigned agent via action command
+- 2026-08-14T04:43:02Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Implemented bounded 18-step fixture runner with independent AELF/tDVV caps, Gateway-only LOCAL approval/send boundary, durable 0600 private ledger, positive public projection, pending/unknown reconciliation, and 13-point crash recovery; zero live Gateway/network/signer/broadcast calls. Gates: focused 30/30; exact14/live adjacent 201/201; timeout cases single-worker 120/120; full controlled-workers 2250 passed/19 skipped; typecheck, lint, build, secret scan, diff check all exit 0; canonical live catalog diff empty.
+- 2026-08-14T04:44:22Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T04:57:39Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T05:01:18Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Started implementation via action command
