@@ -40,6 +40,7 @@ import type { ProviderWorkerRpc } from "./adapters/provider-worker-contract.js";
 import { loadEoaRuntimeConfig, type EoaRuntimeConfig } from "./config/eoa-runtime.js";
 import {
   loadDomainProviderConfig,
+  loadFixtureOperationFoundationConfig,
   type DomainProviderConfig
 } from "./config/domain-providers.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "./config/env.js";
@@ -328,6 +329,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   }
   const identityService = options.identityService ?? new NyxIdentityService(identityConfig);
   const writeMode = options.writeMode ?? runtimeConfig?.writeMode ?? loadGatewayWriteMode(process.env);
+  const fixtureOperationConfig = runtimeConfig?.fixtureOperations ??
+    loadFixtureOperationFoundationConfig(process.env);
   const approvalProviderConfig = resolveApprovalProviderConfig(options, runtimeConfig, config);
   let repositoryBundle: { bundle: RepositoryBundle; closeWithApp: boolean } | undefined;
   let walletRepository: WalletProfileRepository;
@@ -531,6 +534,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       ...((options.dispatchServiceOptions?.now ?? options.transferNow ?? options.caOperationNow) === undefined
         ? {}
         : { now: options.dispatchServiceOptions?.now ?? options.transferNow ?? options.caOperationNow }),
+      fixtureOperationConfig,
       ...options.dispatchServiceOptions
     }
   );

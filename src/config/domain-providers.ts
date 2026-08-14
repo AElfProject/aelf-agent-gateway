@@ -125,6 +125,204 @@ export type LoadedDomainProviderConfig = Omit<DomainProviderConfig, "eforest"> &
   eforest: LoadedEforestProviderConfig;
 };
 
+export const fixtureFoundationOperations = [
+  "DAO_CREATE",
+  "NFT_SEED_PAYMENT_APPROVE",
+  "TOKEN_SEED_PURCHASE"
+] as const;
+export type FixtureFoundationOperation = (typeof fixtureFoundationOperations)[number];
+export type FixtureAssetType = "FT" | "NFT_COLLECTION";
+export type FixtureProviderTokenType = "FT" | "NFT";
+
+export const assetTypeToProviderTokenType = {
+  FT: "FT",
+  NFT_COLLECTION: "NFT"
+} as const satisfies Readonly<Record<FixtureAssetType, FixtureProviderTokenType>>;
+
+export interface FixtureOperationFoundationInput {
+  readonly operation: FixtureFoundationOperation;
+  readonly assetType?: FixtureAssetType;
+  readonly providerTokenType?: FixtureProviderTokenType;
+  readonly chainId: ChainId;
+  readonly workflowStage: "PREREQUISITE" | "TARGET";
+  readonly atomicAmount: string;
+  readonly decimals: number;
+  readonly allowanceAmount: string;
+  readonly maxAmount: string;
+  readonly capRaw: string;
+}
+
+export interface FixtureOperationFoundationConfig {
+  readonly daoCreateWriteEnabled: boolean;
+  readonly nftSeedQuoteEnabled: boolean;
+  readonly nftSeedWriteEnabled: boolean;
+  readonly allowanceMode: "exact";
+  readonly capRawByChain: Readonly<Record<ChainId, string>>;
+}
+
+const signedInt64Max = 9_223_372_036_854_775_807n;
+const fixtureCapMaximums = {
+  AELF: 475_000_000n,
+  tDVV: 25_000_000n
+} as const satisfies Readonly<Record<ChainId, bigint>>;
+const fixtureOperationPlacement = {
+  DAO_CREATE: { chainId: "tDVV", workflowStage: "TARGET" },
+  NFT_SEED_PAYMENT_APPROVE: { chainId: "AELF", workflowStage: "PREREQUISITE" },
+  TOKEN_SEED_PURCHASE: { chainId: "AELF", workflowStage: "TARGET" }
+} as const satisfies Readonly<Record<
+  FixtureFoundationOperation,
+  { chainId: ChainId; workflowStage: "PREREQUISITE" | "TARGET" }
+>>;
+
+export function assertFixtureOperationFoundation(
+  value: unknown
+): asserts value is FixtureOperationFoundationInput {
+  if (!isPlainRecord(value)) {
+    throw new Error("Fixture operation foundation must be a plain object");
+  }
+  if (!isFixtureFoundationOperation(value.operation)) {
+    throw new Error("Unsupported fixture operation");
+  }
+
+  const operation = value.operation;
+  const hasAssetType = Object.hasOwn(value, "assetType");
+  const hasProviderTokenType = Object.hasOwn(value, "providerTokenType");
+  const assetKeys = operation === "DAO_CREATE" || (
+    operation === "TOKEN_SEED_PURCHASE" && !hasAssetType && !hasProviderTokenType
+  )
+    ? []
+    : ["assetType", "providerTokenType"];
+  assertExactFixtureKeys(value, [
+    "allowanceAmount",
+    "atomicAmount",
+    ...assetKeys,
+    "capRaw",
+    "chainId",
+    "decimals",
+    "maxAmount",
+    "operation",
+    "workflowStage"
+  ]);
+
+  const placement = fixtureOperationPlacement[operation];
+  if (value.chainId !== placement.chainId || value.workflowStage !== placement.workflowStage) {
+    throw new Error(
+      `${operation} must use ${placement.chainId}/${placement.workflowStage} placement`
+    );
+  }
+
+  if (
+    operation !== "DAO_CREATE" &&
+    !(operation === "TOKEN_SEED_PURCHASE" && !hasAssetType && !hasProviderTokenType)
+  ) {
+    if (
+      value.assetType !== "NFT_COLLECTION" ||
+      value.providerTokenType !== assetTypeToProviderTokenType.NFT_COLLECTION
+    ) {
+      throw new Error(
+        "NFT collection SEED requires assetType=NFT_COLLECTION and providerTokenType=NFT binding"
+      );
+    }
+  }
+  if (
+    typeof value.decimals !== "number" ||
+    !Number.isInteger(value.decimals) ||
+    value.decimals < 0 ||
+    value.decimals > 18
+  ) {
+    throw new Error("Fixture operation decimals must be an integer between 0 and 18");
+  }
+
+  const atomicAmount = parseFixtureAtomic("atomicAmount", value.atomicAmount);
+  const allowanceAmount = parseFixtureAtomic("allowanceAmount", value.allowanceAmount);
+  const maxAmount = parseFixtureAtomic("maxAmount", value.maxAmount);
+  const capRaw = parseFixtureAtomic("capRaw", value.capRaw);
+
+  if (operation === "DAO_CREATE") {
+    if (atomicAmount !== 0n || allowanceAmount !== 0n || maxAmount !== 0n) {
+      throw new Error("DAO_CREATE does not authorize an asset amount or allowance");
+    }
+    return;
+  }
+
+  if (atomicAmount === 0n || maxAmount === 0n) {
+    throw new Error(`${operation} atomic amount and maximum must be greater than zero`);
+  }
+  if (atomicAmount !== maxAmount) {
+    throw new Error(`${operation} atomic amount must exactly equal its reviewed maximum`);
+  }
+  if (operation === "NFT_SEED_PAYMENT_APPROVE") {
+    if (allowanceAmount !== atomicAmount) {
+      throw new Error("NFT SEED payment allowance must exactly equal the reviewed maximum");
+    }
+  } else if (allowanceAmount !== 0n) {
+    throw new Error("TOKEN_SEED_PURCHASE cannot carry a separate allowance amount");
+  }
+  if (atomicAmount > capRaw) {
+    throw new Error(`${operation} atomic amount must not exceed its chain cap`);
+  }
+}
+
+export function loadFixtureOperationFoundationConfig(
+  env: Record<string, string | undefined> = process.env
+): FixtureOperationFoundationConfig {
+  const errors: string[] = [];
+  const daoCreateWriteEnabled = readFixtureBoolean(
+    env,
+    "FIXTURE_DAO_CREATE_WRITE_ENABLED",
+    errors
+  );
+  const nftSeedQuoteEnabled = readFixtureBoolean(
+    env,
+    "FIXTURE_NFT_SEED_QUOTE_ENABLED",
+    errors
+  );
+  const nftSeedWriteEnabled = readFixtureBoolean(
+    env,
+    "FIXTURE_NFT_SEED_WRITE_ENABLED",
+    errors
+  );
+  const allowanceMode = env.FIXTURE_ALLOWANCE_MODE;
+  if (allowanceMode !== undefined && allowanceMode.trim() !== "exact") {
+    errors.push("FIXTURE_ALLOWANCE_MODE must be exact");
+  }
+  const aelfCapRaw = readFixtureCap(
+    env,
+    "FIXTURE_AELF_CAP_RAW",
+    fixtureCapMaximums.AELF,
+    errors
+  );
+  const tdvvCapRaw = readFixtureCap(
+    env,
+    "FIXTURE_TDVV_CAP_RAW",
+    fixtureCapMaximums.tDVV,
+    errors
+  );
+
+  if (nftSeedWriteEnabled && !nftSeedQuoteEnabled) {
+    errors.push(
+      "FIXTURE_NFT_SEED_QUOTE_ENABLED must be true when NFT SEED writes are enabled"
+    );
+  }
+  if (nftSeedWriteEnabled && aelfCapRaw === "0") {
+    errors.push("FIXTURE_AELF_CAP_RAW must be greater than zero when NFT SEED writes are enabled");
+  }
+  if (daoCreateWriteEnabled && tdvvCapRaw === "0") {
+    errors.push("FIXTURE_TDVV_CAP_RAW must be greater than zero when DAO create writes are enabled");
+  }
+  if (errors.length > 0) {
+    throw new Error(`Invalid fixture operation foundation configuration: ${errors.join("; ")}`);
+  }
+
+  return {
+    daoCreateWriteEnabled,
+    nftSeedQuoteEnabled,
+    nftSeedWriteEnabled,
+    allowanceMode: "exact",
+    capRawByChain: { AELF: aelfCapRaw, tDVV: tdvvCapRaw }
+  };
+}
+
 export function loadDomainProviderConfig(
   env: Record<string, string | undefined> = process.env
 ): LoadedDomainProviderConfig {
@@ -737,4 +935,85 @@ function isWriteRequested(env: Record<string, string | undefined>, prefix: strin
 
 function isPositiveIntegerString(value: string): boolean {
   return integerPattern.test(value) && /[1-9]/u.test(value);
+}
+
+function parseFixtureAtomic(field: string, value: unknown): bigint {
+  if (typeof value !== "string" || !integerPattern.test(value)) {
+    throw new Error(`${field} must be a canonical non-negative atomic integer string`);
+  }
+  const parsed = BigInt(value);
+  if (parsed > signedInt64Max) {
+    throw new Error(`${field} must fit signed int64`);
+  }
+  return parsed;
+}
+
+function readFixtureBoolean(
+  env: Record<string, string | undefined>,
+  setting: string,
+  errors: string[]
+): boolean {
+  const raw = env[setting];
+  if (raw === undefined) {
+    return false;
+  }
+  const value = raw.trim().toLowerCase();
+  if (value === "true" || value === "1") {
+    return true;
+  }
+  if (value === "false" || value === "0") {
+    return false;
+  }
+  errors.push(`${setting} must be true or false`);
+  return false;
+}
+
+function readFixtureCap(
+  env: Record<string, string | undefined>,
+  setting: string,
+  maximum: bigint,
+  errors: string[]
+): string {
+  const raw = env[setting];
+  if (raw === undefined) {
+    return "0";
+  }
+  const value = raw.trim();
+  if (!integerPattern.test(value)) {
+    errors.push(`${setting} must be a canonical non-negative atomic integer string`);
+    return "0";
+  }
+  const parsed = BigInt(value);
+  if (parsed > signedInt64Max || parsed > maximum) {
+    errors.push(`${setting} must not exceed ${maximum.toString()}`);
+    return "0";
+  }
+  return parsed.toString();
+}
+
+function isPlainRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function isFixtureFoundationOperation(value: unknown): value is FixtureFoundationOperation {
+  return typeof value === "string" &&
+    fixtureFoundationOperations.some((operation) => operation === value);
+}
+
+function assertExactFixtureKeys(
+  value: Readonly<Record<string, unknown>>,
+  expectedKeys: readonly string[]
+): void {
+  const actual = Object.keys(value).sort();
+  const expected = [...expectedKeys].sort();
+  if (
+    actual.length !== expected.length ||
+    actual.some((key, index) => key !== expected[index])
+  ) {
+    throw new Error(`Fixture operation foundation requires exact keys: ${expected.join(", ")}`);
+  }
 }

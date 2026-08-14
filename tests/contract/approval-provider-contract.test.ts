@@ -8,6 +8,9 @@ import {
   type PersistedApprovalContext
 } from "../../src/domain/approval-provider.js";
 import {
+  allApprovalProjectors,
+  allGovernedApprovalOperations,
+  allToolNameByGovernedOperation,
   approvalProjectors,
   computeApprovalAuthorizationHash,
   createApprovalAuthorizationHash,
@@ -270,9 +273,13 @@ describe("approval provider contract", () => {
   });
 
   it("keeps the exact governed-write and agent catalog inventories", () => {
-    expect(governedApprovalOperations).toEqual(txDispatchOperations);
-    expect(Object.keys(approvalProjectors)).toEqual(txDispatchOperations);
-    expect(Object.keys(toolNameByGovernedOperation)).toEqual(txDispatchOperations);
+    expect(allGovernedApprovalOperations).toEqual(txDispatchOperations);
+    expect(Object.keys(allApprovalProjectors)).toEqual(txDispatchOperations);
+    expect(Object.keys(allToolNameByGovernedOperation)).toEqual(txDispatchOperations);
+    expect(Object.keys(approvalProjectors)).toEqual(governedApprovalOperations);
+    expect(Object.keys(toolNameByGovernedOperation)).toEqual(governedApprovalOperations);
+    expect(governedApprovalOperations).not.toContain("DAO_CREATE");
+    expect(governedApprovalOperations).not.toContain("NFT_SEED_PAYMENT_APPROVE");
     expect(governedApprovalOperations).not.toContain("APPROVE");
     expect(nyxIdV030RequiredCatalogOperations.map(({ operationId }) => operationId)).toEqual([
       "getAelfGatewayHealth", "getAelfChains", "createAelfWallet", "getAelfWalletProvisioning",

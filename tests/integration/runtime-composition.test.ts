@@ -25,7 +25,10 @@ import {
   workerMethodValues,
   type ProviderWorkerRpc
 } from "../../src/adapters/provider-worker-contract.js";
-import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
+import {
+  loadDomainProviderConfig,
+  loadFixtureOperationFoundationConfig
+} from "../../src/config/domain-providers.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "../../src/config/env.js";
 import { closeDatabaseClient, createSqliteRepositoryBundle } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
@@ -1962,6 +1965,7 @@ function productionLikeRuntimeConfig(): RuntimeConfig {
       requestTimeoutMs: 1_000
     },
     domainProviders: loadDomainProviderConfig({}),
+    fixtureOperations: loadFixtureOperationFoundationConfig({}),
     approval: nyxApprovalConfig(),
     tokenBudgetAuthorization: {
       filePath: undefined,

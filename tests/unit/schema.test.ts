@@ -3,6 +3,7 @@ import { closeDatabaseClient, type SqliteDatabase } from "../../src/db/client.js
 import { bootstrapDatabase } from "../../src/db/migrate.js";
 import {
   domainTxOperations,
+  fixtureFoundationTxOperations,
   postgresSchemaMigrationStatements,
   txDispatchOperations
 } from "../../src/db/schema.js";
@@ -14,14 +15,15 @@ describe("v0.3.0 domain dispatch schema", () => {
     if (database !== undefined) await closeDatabaseClient(database);
   });
 
-  it("keeps one closed dispatch union containing all 17 domain operations", () => {
+  it("keeps one closed dispatch union containing legacy and fixture operations", () => {
     expect(domainTxOperations).toHaveLength(17);
     expect(txDispatchOperations).toEqual([
       "TRANSFER",
       "CONTRACT_WRITE",
       "CA_RECOVER",
       "CA_GUARDIAN_MUTATION",
-      ...domainTxOperations
+      ...domainTxOperations,
+      ...fixtureFoundationTxOperations
     ]);
   });
 
