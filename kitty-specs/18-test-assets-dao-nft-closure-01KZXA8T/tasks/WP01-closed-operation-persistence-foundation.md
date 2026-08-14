@@ -28,7 +28,7 @@ subtasks:
 - T004
 - T005
 assignee: ''
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -171,3 +171,7 @@ Reject broad string operations, implicit NFT-as-FT behavior, default-enabled wri
 - 2026-08-13T17:06:22Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
 - 2026-08-13T17:33:40Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=63055 – Cycle 3 implementation 93d6516 isolates disabled fixture reconciliation from fresh-send admission. RED reproduced 14 expected PAYLOAD_MISMATCH failures; GREEN focused 121/121 and adjacent dispatch/crash 58/58. Full suite: 134 files passed, 3 skipped; 2201 tests passed, 19 skipped. pnpm lint, pnpm typecheck, pnpm secret:scan, and git diff --check passed. GATEWAY_POSTGRES_TEST_DSN is absent, so no live PostgreSQL suite; SQLite and memory PostgreSQL coverage passed in full suite. No claim, prepare, signing, submit, replacement, live chain call, or broadcast was performed by this cycle.
 - 2026-08-13T17:34:22Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-13T17:45:46Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-13T17:47:35Z – user – shell_pid=92425 – Arbiter escalation after 3 review rejections: worker journal SUBMITTED with DB CLAIMED/SIGNED is not converged into a pollable state. Implementation is not safe to approve. Human authorization is required for one bounded cycle-4 fix and independent review; WP02-WP06 remain blocked by dependency. No live broadcast occurred.
+- 2026-08-14T03:00:39Z – user – shell_pid=92425 – Operator authorized one bounded cycle-4 exception after arbiter escalation. Scope remains review-cycle-3 only; independent review mandatory.
+- 2026-08-14T03:00:55Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
