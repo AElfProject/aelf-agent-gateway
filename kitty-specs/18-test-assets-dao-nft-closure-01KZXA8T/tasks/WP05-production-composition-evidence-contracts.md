@@ -35,7 +35,7 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -188,3 +188,5 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-14T11:38:51Z – user – shell_pid=92425 – Review passed: e50d657 adds mutation-sensitive behavior coverage; live-acceptance reaches 95.05% lines and 90.14% branches; focused, full and static gates passed
 - 2026-08-14T11:42:40Z – user – shell_pid=92425 – Moved to planned
 - 2026-08-14T11:44:40Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T12:24:06Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 6 ready for review: commits 6519bb2 and 65d0712 restore the built AElf contract-view Node runtime and isolate LOCAL approval config to the NyxID doctor gate. Deterministic RED/GREEN and deletion mutation passed; bounded public GetBalance read succeeded; integrated coverage passed both sensitive targets; full verify:release passed all 22 gates with temporary PostgreSQL cleanup remaining=0; no prepare, send, or broadcast.
+- 2026-08-14T12:25:12Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
