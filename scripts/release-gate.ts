@@ -165,6 +165,7 @@ function environmentForGate(releaseGate: ReleaseGate, env: NodeJS.ProcessEnv): N
     delete scoped.NYXID_APPROVAL_DOCTOR_ADMIN_TOKEN;
     delete scoped.NYXID_APPROVAL_DOCTOR_GATEWAY_BASE_URL;
     delete scoped.NYXID_APPROVAL_DOCTOR_OPERATOR_READINESS_URL;
+    delete scoped.GATEWAY_APPROVAL_PROVIDER;
   }
   delete scoped.GATEWAY_BEARER_TOKEN;
   return scoped;
