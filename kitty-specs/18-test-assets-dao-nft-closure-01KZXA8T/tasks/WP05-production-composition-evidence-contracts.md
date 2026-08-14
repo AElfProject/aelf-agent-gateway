@@ -41,7 +41,7 @@ history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
   action: Prompt generated via Spec Kitty tasks workflow
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: src/app.ts
 create_intent:
 - src/config/fixture-closure.ts
@@ -73,7 +73,7 @@ owned_files:
 - tests/contract/fixture-docs-sync.test.ts
 - tests/ops/fixture-candidate-preflight.test.ts
 - tests/security/fixture-evidence-boundary.test.ts
-role: implementer
+role: reviewer
 tags:
 - composition
 - evidence
