@@ -111,6 +111,7 @@ export interface PrepareNftSeedPurchaseInput {
   issueTo: string;
   maxPrice: string;
   quoteDigest: string;
+  issuedQuote: EforestNftCollectionSeedQuote;
   idempotencyKey: string;
   prerequisitePrepareId?: string;
 }
@@ -150,6 +151,7 @@ export interface NftSeedWorkflowReader {
   getQuote(input: {
     symbol: string;
     expectedQuoteDigest?: string;
+    expectedQuote?: EforestNftCollectionSeedQuote;
   }): Promise<EforestNftCollectionSeedQuote>;
   resolveConfirmedSeed(input: {
     owner: string;
@@ -316,6 +318,7 @@ interface NormalizedSeedPurchaseRequest {
   issueTo: string;
   maxPrice: string;
   quoteDigest: string;
+  issuedQuote: EforestNftCollectionSeedQuote;
   idempotencyKey: string;
   prerequisitePrepareId?: string;
 }
@@ -432,7 +435,8 @@ export class NftWriteService {
     }
     const quote = validateNftSeedQuote(await reader.getQuote({
       symbol: request.symbol,
-      expectedQuoteDigest: request.quoteDigest
+      expectedQuoteDigest: request.quoteDigest,
+      expectedQuote: request.issuedQuote
     }), request.symbol, this.now());
     if (quote.quoteDigest !== request.quoteDigest) {
       throw nftError("NFT SEED quote identity has changed", "NFT_SEED_QUOTE_MISMATCH", 409);
@@ -1386,6 +1390,13 @@ export class NftWriteService {
     if (!/^[a-f0-9]{64}$/u.test(quoteDigest)) {
       throw nftError("quoteDigest must be a lowercase SHA-256 digest", "NFT_SEED_INVALID_INPUT", 400);
     }
+    if (typeof input.issuedQuote !== "object" || input.issuedQuote === null) {
+      throw nftError("issuedQuote is required", "NFT_SEED_INVALID_INPUT", 400);
+    }
+    const issuedQuote = validateNftSeedQuote(input.issuedQuote, input.symbol, this.now());
+    if (issuedQuote.quoteDigest !== quoteDigest) {
+      throw nftError("issuedQuote does not match quoteDigest", "NFT_SEED_QUOTE_MISMATCH", 409);
+    }
     const request: NormalizedSeedPurchaseRequest = {
       walletId: normalizeIdentifier(input.walletId, "walletId"),
       chainId: "AELF",
@@ -1394,6 +1405,7 @@ export class NftWriteService {
       issueTo: normalizeText(input.issueTo, "issueTo", 160),
       maxPrice: normalizePositiveDecimal(input.maxPrice, "maxPrice"),
       quoteDigest,
+      issuedQuote,
       idempotencyKey: normalizePrepareIdempotencyKey(input.idempotencyKey)
     };
     if (input.prerequisitePrepareId !== undefined) {

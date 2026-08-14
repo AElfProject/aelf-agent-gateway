@@ -187,8 +187,33 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
     expect(seedReader.getQuote).toHaveBeenNthCalledWith(1, { symbol: "NYXART-0" });
     expect(seedReader.getQuote).toHaveBeenNthCalledWith(2, {
       symbol: "NYXART-0",
-      expectedQuoteDigest: quoteDigest
+      expectedQuoteDigest: quoteDigest,
+      expectedQuote: quote
     });
+  });
+
+  it("rejects prepare without immutable issued quote facts before persistence", async () => {
+    const response = await app.inject({
+      method: "POST",
+      url: "/nfts/collections/seeds/purchase/prepare",
+      payload: {
+        walletId,
+        chainId: "AELF",
+        symbol: "NYXART-0",
+        assetType: "NFT_COLLECTION",
+        issueTo: owner,
+        maxPrice: "2",
+        quoteDigest,
+        idempotencyKey: "nft-seed-missing-issued-quote"
+      }
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(seedReader.getQuote).not.toHaveBeenCalled();
+    expect(await repositories.txIntentRepository.findByIdempotencyKey(
+      ownerId,
+      "nft-seed-missing-issued-quote"
+    )).toBeUndefined();
   });
 
   it("prepares one exact allowance, then the immutable NFT Buy after confirmed reread", async () => {
@@ -539,6 +564,7 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
         issueTo: owner,
         maxPrice: "2",
         quoteDigest,
+        issuedQuote: quote,
         idempotencyKey,
         ...(prerequisitePrepareId === undefined ? {} : { prerequisitePrepareId })
       }

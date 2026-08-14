@@ -146,6 +146,7 @@ export const nftSeedPurchasePrepareBodySchema = {
     "issueTo",
     "maxPrice",
     "quoteDigest",
+    "issuedQuote",
     "idempotencyKey"
   ],
   properties: {
@@ -156,6 +157,7 @@ export const nftSeedPurchasePrepareBodySchema = {
     issueTo: { type: "string", minLength: 8, maxLength: 160 },
     maxPrice: positiveDecimalSchema,
     quoteDigest: { type: "string", pattern: "^[a-f0-9]{64}$" },
+    issuedQuote: nftCollectionSeedQuoteResponseSchema,
     idempotencyKey: idempotencyKeySchema,
     prerequisitePrepareId: identifierSchema
   },

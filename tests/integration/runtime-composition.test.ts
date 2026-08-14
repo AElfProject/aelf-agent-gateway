@@ -118,11 +118,11 @@ describe("production runtime composition", () => {
     if (tokenLifecycle === undefined) throw new Error("Runtime Token config is missing");
     const compositionNow = new Date();
     const getTokenSeedQuote = vi.fn(async (_apiBaseUrl: string, symbol: string, tokenType: "FT" | "NFT") => ({
-      symbol,
+      symbol: tokenType === "NFT" && symbol === "NYXART" ? "NYXART-0" : symbol,
       tokenType,
       status: 0,
       tokenPrice: { symbol: "ELF", amount: "2" },
-      expiresAt: new Date(compositionNow.getTime() + 300_000).toISOString()
+      expireTime: 1_924_992_000
     }));
     const eforestReadSdk = {
       async getCollection() { throw new Error("not used"); },
@@ -163,7 +163,7 @@ describe("production runtime composition", () => {
         symbol: "NYXART-0",
         priceSymbol: "ELF"
       });
-      expect(getTokenSeedQuote).toHaveBeenCalledWith(expect.any(String), "NYXART-0", "NFT");
+      expect(getTokenSeedQuote).toHaveBeenCalledWith(expect.any(String), "NYXART", "NFT");
 
       const disabledRuntimeConfig = {
         ...runtimeConfig,
