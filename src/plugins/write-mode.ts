@@ -20,6 +20,8 @@ export const guardedMutationRouteKeys = Object.freeze([
   "POST /approvals/:approvalId/decision",
   "POST /defi/awaken/swaps/prepare",
   "POST /defi/awaken/swaps/send",
+  "POST /dao/organizations/prepare",
+  "POST /dao/organizations/send",
   "POST /dao/proposals/prepare",
   "POST /dao/proposals/send",
   "POST /dao/votes/prepare",
@@ -54,6 +56,8 @@ const sharedMutationRoutes = new Set<string>([
 const providerMutationDomains: Readonly<Record<string, GatewayWriteDomain>> = Object.freeze({
   "POST /defi/awaken/swaps/prepare": "AWAKEN",
   "POST /defi/awaken/swaps/send": "AWAKEN",
+  "POST /dao/organizations/prepare": "DAO",
+  "POST /dao/organizations/send": "DAO",
   "POST /dao/proposals/prepare": "DAO",
   "POST /dao/proposals/send": "DAO",
   "POST /dao/votes/prepare": "DAO",

@@ -29,6 +29,8 @@ const expectedGuardedMutationRouteKeys = [
   "POST /approvals/:approvalId/decision",
   "POST /defi/awaken/swaps/prepare",
   "POST /defi/awaken/swaps/send",
+  "POST /dao/organizations/prepare",
+  "POST /dao/organizations/send",
   "POST /dao/proposals/prepare",
   "POST /dao/proposals/send",
   "POST /dao/votes/prepare",

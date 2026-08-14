@@ -328,18 +328,18 @@ function checkStaticCatalog(): DoctorCheck {
   const operationIds = nyxIdV030RequiredCatalogOperations.map((operation) => operation.operationId);
   const unique = new Set(operationIds);
   if (
-    nyxIdV030RequiredCatalogOperations.length !== 75 ||
-    nyxIdRequiredOperationIds.length !== 75 ||
-    unique.size !== 75 ||
+    nyxIdV030RequiredCatalogOperations.length !== 77 ||
+    nyxIdRequiredOperationIds.length !== 77 ||
+    unique.size !== 77 ||
     operationIds.some((operationId, index) => nyxIdRequiredOperationIds[index] !== operationId)
   ) {
     return blocked(
       "catalog-contract",
-      "The compiled v0.3 exact catalog is not the required 75-operation contract",
+      "The compiled v0.3 exact catalog is not the required 77-operation contract",
       "Restore the reviewed v0.3 catalog and regenerate the bilingual README sections"
     );
   }
-  return pass("catalog-contract", "Compiled v0.3 catalog contains exactly 75 unique approved operations");
+  return pass("catalog-contract", "Compiled v0.3 catalog contains exactly 77 unique approved operations");
 }
 
 function checkRuntimeCatalog(openApi: unknown, readiness: RuntimeReadiness | undefined): DoctorCheck {
@@ -348,17 +348,17 @@ function checkRuntimeCatalog(openApi: unknown, readiness: RuntimeReadiness | und
   const readinessMatches =
     catalog !== undefined &&
     catalog.status === "ready" &&
-    catalog.requiredOperationIds === 75 &&
-    catalog.requiredOperationCount === 75 &&
+    catalog.requiredOperationIds === 77 &&
+    catalog.requiredOperationCount === 77 &&
     catalog.forbiddenOperationIdsPresent === 0;
   if (!validation.valid || !readinessMatches) {
     return blocked(
       "catalog-contract",
-      "Runtime OpenAPI or readiness catalog drifted from the exact 75-operation contract",
+      "Runtime OpenAPI or readiness catalog drifted from the exact 77-operation contract",
       "Restore runtime/catalog agreement and rerun pnpm docs:api:check"
     );
   }
-  return pass("catalog-contract", "Runtime OpenAPI and readiness match the exact 75-operation catalog");
+  return pass("catalog-contract", "Runtime OpenAPI and readiness match the exact 77-operation catalog");
 }
 
 function checkWorkerCapabilities(): DoctorCheck {

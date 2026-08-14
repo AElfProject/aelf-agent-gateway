@@ -8,6 +8,16 @@ import {
   type AwakenReadSdk
 } from "./adapters/awaken-adapter.js";
 import { DomainChainReadAdapter } from "./adapters/domain-chain-read-adapter.js";
+import {
+  DescriptorBoundDaoCreateCodec,
+  RuntimeDaoCreateDescriptorProvider,
+  type DaoCreateDescriptorSource
+} from "./adapters/dao-create-codec.js";
+import {
+  BoundedDaoFixtureReader,
+  type DaoFixtureReader,
+  type DaoFixtureSource
+} from "./adapters/dao-fixture-reader.js";
 import { FileTokenBudgetAuthorizationAdapter } from "./adapters/token-budget-authorization-adapter.js";
 import { EforestAdapter, type EforestReadSdk } from "./adapters/eforest-adapter.js";
 import { EforestRuntimeSdk } from "./adapters/eforest-runtime-sdk.js";
@@ -135,7 +145,7 @@ import { CaAuthService, type CaAuthServiceOptions } from "./services/ca-auth-ser
 import { createChainQueryService } from "./services/chain-query-service.js";
 import { ContractViewService } from "./services/contract-view-service.js";
 import { DaoReadService } from "./services/dao-read-service.js";
-import { DaoWriteService } from "./services/dao-write-service.js";
+import { DaoWriteService, type DaoFixtureCapability } from "./services/dao-write-service.js";
 import { DomainIntentService } from "./services/domain-intent-service.js";
 import { createExplorerService } from "./services/explorer-service.js";
 import { PortfolioService } from "./services/portfolio-service.js";
@@ -273,6 +283,10 @@ export interface BuildAppOptions {
   tomorrowDaoAdapter?: TomorrowDaoAdapter;
   eforestAdapter?: EforestAdapter;
   domainChainReadAdapter?: DomainChainReadAdapter;
+  daoCreateDescriptorSource?: DaoCreateDescriptorSource;
+  daoFixtureSource?: DaoFixtureSource;
+  daoFixtureReader?: DaoFixtureReader;
+  daoFixtureCapability?: DaoFixtureCapability;
   tokenLifecycleChainReader?: TokenLifecycleChainReader;
   tokenBudgetAuthorizer?: TokenBudgetAuthorizer;
   tokenLifecycleNow?: () => Date;
@@ -554,6 +568,25 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     sender: dispatchService
   });
   const daoReadService = new DaoReadService(tomorrowDaoAdapter, walletRepository);
+  const daoFixtureReader =
+    options.daoFixtureReader ??
+    (options.daoFixtureSource === undefined
+      ? undefined
+      : new BoundedDaoFixtureReader(options.daoFixtureSource, {
+          timeoutMs: domainProviderConfig.tomorrowDao.timeoutMs
+        }));
+  const daoFixtureCapability: DaoFixtureCapability =
+    options.daoFixtureCapability ??
+    (options.daoCreateDescriptorSource !== undefined && daoFixtureReader !== undefined
+      ? {
+          mode: "REQUIRED",
+          createCodec: new DescriptorBoundDaoCreateCodec(
+            new RuntimeDaoCreateDescriptorProvider({ source: options.daoCreateDescriptorSource })
+          ),
+          fixtureReader: daoFixtureReader,
+          config: fixtureOperationConfig
+        }
+      : { mode: "DISABLED" });
   const daoWriteService = new DaoWriteService({
     config: domainProviderConfig.tomorrowDao,
     domainIntentService,
@@ -562,7 +595,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     contextReader: domainChainReadAdapter,
     proposalCodec: domainChainReadAdapter,
     voteSimulationReader: domainChainReadAdapter,
-    sender: dispatchService
+    sender: dispatchService,
+    fixtureCapability: daoFixtureCapability
   });
   const nftReadService = new NftReadService(eforestAdapter);
   const nftWriteService = new NftWriteService({

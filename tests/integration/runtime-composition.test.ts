@@ -1,10 +1,12 @@
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 // @ts-expect-error The pinned aelf-sdk runtime does not publish TypeScript declarations.
 import AElf from "aelf-sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { buildApp } from "../../src/app.js";
+import { buildApp, type BuildAppOptions } from "../../src/app.js";
+import type { DaoCreateDescriptorSource } from "../../src/adapters/dao-create-codec.js";
+import type { DaoFixtureReader } from "../../src/adapters/dao-fixture-reader.js";
 import {
   createApprovalDeliveryWorker,
   type CreateApprovalDeliveryWorkerOptions,
@@ -31,7 +33,7 @@ import {
 } from "../../src/config/domain-providers.js";
 import { loadRuntimeConfig, type RuntimeConfig } from "../../src/config/env.js";
 import { closeDatabaseClient, createSqliteRepositoryBundle } from "../../src/db/client.js";
-import { bootstrapDatabase } from "../../src/db/migrate.js";
+import { bootstrapDatabase, bootstrapRepositoryBundle } from "../../src/db/migrate.js";
 import { createApprovalDeliveryProjection } from "../../src/domain/approval-projection.js";
 import type { ApprovalProvider } from "../../src/domain/approval-provider.js";
 import { createProviderSnapshot } from "../../src/domain/domain-intent.js";
@@ -51,6 +53,15 @@ const adminHeaders = {
   "x-nyxid-scopes": "gateway:admin",
   "x-nyxid-user-roles": "admin"
 };
+const runtimeDaoCreatorBase = "2izSidAeMiZ6tmD7FKmnoWbygjFSmH5nko3cGJ9EtbfC44BycC";
+const runtimeDaoCreator = `ELF_${runtimeDaoCreatorBase}_tDVV`;
+const runtimeDaoContracts = {
+  dao: runtimeDaoCreator,
+  proposal: "ELF_2tCM3oV6dTCmwFxSiFGPEVhGngdMwBV741wi156vj8kmqfp6da_tDVV",
+  vote: "ELF_2A8h4hLynLt86RxqvpNY43x6Js8CYhgyuAzj7sDGQ2ecP77Zgp_tDVV"
+} as const;
+const runtimeDaoDescriptorHash =
+  "56ef83b1aa5214463acd868c2d93d066" + "964cc6b1eaba90900a9ea1b904c7756e";
 const tokenAddress = (marker: string, chainId: "AELF" | "tDVV") =>
   `ELF_${marker.repeat(48)}_${chainId}`;
 const tokenOwnerAelf = tokenAddress("A", "AELF");
@@ -229,6 +240,90 @@ describe("production runtime composition", () => {
     ] as const) {
       expect(() => loadRuntimeConfig({ NODE_ENV: "test", HOME: "/tmp/runtime-home", [setting]: value }))
         .toThrow(setting);
+    }
+  });
+
+  it("routes governed DAO create through the concrete descriptor composition", async () => {
+    const descriptorBytes = await reviewedDaoDescriptorBytes();
+    const descriptorSource: DaoCreateDescriptorSource = {
+      readCurrentDescriptor: vi.fn(async () => ({ descriptorBytes }))
+    };
+    const fixtureReader = runtimeDaoFixtureReader();
+    const fixture = await buildDaoCompositionFixture({
+      descriptorSource,
+      fixtureReader,
+      daoCreateWriteEnabled: true
+    });
+    try {
+      const response = await fixture.app.inject({
+        method: "POST",
+        url: "/dao/organizations/prepare",
+        headers: userHeaders,
+        payload: runtimeDaoCreatePayload()
+      });
+
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json()).toMatchObject({
+        operation: "DAO_CREATE",
+        chainId: "tDVV",
+        from: runtimeDaoCreator,
+        to: runtimeDaoContracts.dao,
+        preview: {
+          summary: {
+            governanceMechanism: "REFERENDUM",
+            voteMechanism: "TOKEN_BALLOT",
+            proposalTokenAmount: "100000000",
+            voteTokenAmount: "100000000",
+            descriptorHash: runtimeDaoDescriptorHash
+          }
+        }
+      });
+      expect(descriptorSource.readCurrentDescriptor).toHaveBeenCalledOnce();
+      expect(fixtureReader.getGovernanceTokenFixture).toHaveBeenCalledOnce();
+    } finally {
+      await fixture.app.close();
+      await fixture.bundle.close();
+    }
+  });
+
+  it.each([
+    ["descriptor source", false, true, true],
+    ["fixture reader", true, false, true],
+    ["enabled fixture config", true, true, false]
+  ] as const)("degrades DAO writes when %s is absent while DAO reads remain available", async (
+    _missing,
+    includeSource,
+    includeReader,
+    daoCreateWriteEnabled
+  ) => {
+    const descriptorBytes = await reviewedDaoDescriptorBytes();
+    const fixture = await buildDaoCompositionFixture({
+      ...(includeSource
+        ? { descriptorSource: { readCurrentDescriptor: vi.fn(async () => ({ descriptorBytes })) } }
+        : {}),
+      ...(includeReader ? { fixtureReader: runtimeDaoFixtureReader() } : {}),
+      daoCreateWriteEnabled
+    });
+    try {
+      const write = await fixture.app.inject({
+        method: "POST",
+        url: "/dao/organizations/prepare",
+        headers: userHeaders,
+        payload: runtimeDaoCreatePayload()
+      });
+      expect(write.statusCode, write.body).toBe(503);
+      expect(write.json()).toMatchObject({ error: { code: "DAO_WRITE_NOT_READY" } });
+
+      const read = await fixture.app.inject({
+        method: "GET",
+        url: "/dao/network/proposals?chainId=tDVV",
+        headers: userHeaders
+      });
+      expect(read.statusCode, read.body).toBe(200);
+      expect(read.json()).toMatchObject({ ok: true, proposals: { items: [], total: 0 } });
+    } finally {
+      await fixture.app.close();
+      await fixture.bundle.close();
     }
   });
 
@@ -1993,6 +2088,127 @@ async function buildRuntimeApp(writeMode: "enabled" | "disabled") {
   apps.push(app);
   await app.ready();
   return app;
+}
+
+async function reviewedDaoDescriptorBytes(): Promise<Uint8Array> {
+  const encoded = await readFile(
+    new URL("../fixtures/tomorrowdao-tdvv-create-descriptor.base64", import.meta.url),
+    "utf8"
+  );
+  return Buffer.from(encoded.trim(), "base64");
+}
+
+function runtimeDaoFixtureReader(): DaoFixtureReader {
+  return {
+    getGovernanceTokenFixture: vi.fn(async (input) => ({
+      confirmed: true,
+      chainId: "tDVV" as const,
+      symbol: input.symbol,
+      decimals: 8,
+      owner: input.creator,
+      issuer: input.creator,
+      balanceRaw: "100000000",
+      tokenContract: tokenAddress("T", "tDVV"),
+      observedAt: new Date().toISOString()
+    })),
+    getDaoFixture: vi.fn(async () => {
+      throw new Error("not called");
+    }),
+    resolveConfirmedCreate: vi.fn(async () => {
+      throw new Error("not called");
+    })
+  };
+}
+
+function runtimeDaoCreatePayload(): Record<string, unknown> {
+  return {
+    walletId: "runtime-dao-wallet",
+    chainId: "tDVV",
+    name: "Nyx Governance Test DAO",
+    description: "Disposable Gateway governance fixture",
+    governanceToken: "NYXGOV",
+    governanceMechanism: "REFERENDUM",
+    voteMechanism: "TOKEN_BALLOT",
+    thresholdPolicy: {
+      kind: "ONE_TOKEN_TEST",
+      proposalTokenAmount: "100000000",
+      voteTokenAmount: "100000000"
+    },
+    isTreasuryNeeded: false,
+    isNetworkDao: false,
+    descriptorHash: runtimeDaoDescriptorHash,
+    expiresAt: new Date(Date.now() + 240_000).toISOString(),
+    idempotencyKey: "runtime-dao-composition"
+  };
+}
+
+async function buildDaoCompositionFixture(input: {
+  descriptorSource?: DaoCreateDescriptorSource;
+  fixtureReader?: DaoFixtureReader;
+  daoCreateWriteEnabled: boolean;
+}): Promise<{
+  app: Awaited<ReturnType<typeof buildApp>>;
+  bundle: Awaited<ReturnType<typeof bootstrapRepositoryBundle>>;
+}> {
+  const bundle = await bootstrapRepositoryBundle({ sqlite: { filename: ":memory:" } });
+  try {
+    await bundle.walletRepository.create({
+      id: "runtime-dao-wallet",
+      ownerNyxUserId: userHeaders["x-nyxid-user-id"],
+      walletType: "EOA",
+      label: "Runtime DAO composition",
+      baseAddress: runtimeDaoCreatorBase,
+      aelfAddress: `ELF_${runtimeDaoCreatorBase}_AELF`,
+      tdvvAddress: runtimeDaoCreator,
+      storageRef: "runtime-dao://wallet",
+      active: true,
+      createdAt: new Date()
+    });
+    const runtimeConfig = productionLikeRuntimeConfig();
+    runtimeConfig.domainProviders = loadDomainProviderConfig({
+      TOMORROWDAO_PROVIDER_ENABLED: "true",
+      TOMORROWDAO_API_BASE_URL: "https://tomorrowdao.example/api/",
+      TOMORROWDAO_AUTH_BASE_URL: "https://tomorrowdao.example/auth/",
+      TOMORROWDAO_WRITE_ENABLED_TDVV: "true",
+      TOMORROWDAO_TDVV_DAO_CONTRACT: runtimeDaoContracts.dao,
+      TOMORROWDAO_TDVV_PROPOSAL_CONTRACT: runtimeDaoContracts.proposal,
+      TOMORROWDAO_TDVV_VOTE_CONTRACT: runtimeDaoContracts.vote,
+      TOMORROWDAO_PROPOSAL_TARGET_ALLOWLIST: runtimeDaoContracts.dao,
+      TOMORROWDAO_MAX_VOTE_AMOUNT: "100000000"
+    });
+    runtimeConfig.fixtureOperations = loadFixtureOperationFoundationConfig({
+      FIXTURE_DAO_CREATE_WRITE_ENABLED: String(input.daoCreateWriteEnabled),
+      FIXTURE_TDVV_CAP_RAW: "25000000"
+    });
+    const options: BuildAppOptions = {
+      runtimeConfig,
+      repositoryBundle: bundle,
+      approvalProviderConfig: { ...nyxApprovalConfig(), provider: "LOCAL" },
+      providerWorkerClient: createHealthyWorker(),
+      tomorrowDaoReadSdk: {
+        listTomorrowDaoNetworkProposals: vi.fn(async () => ({
+          success: true,
+          data: { items: [], totalCount: 0 }
+        })),
+        getTomorrowDaoNetworkProposal: vi.fn(async () => ({ success: true, data: { proposalId: "unused" } })),
+        getTomorrowDaoProposalContext: vi.fn(async () => ({ success: true, data: { proposalId: "unused" } })),
+        listTomorrowDaoProposalDiscussions: vi.fn(async () => ({
+          success: true,
+          data: { items: [], totalCount: 0 }
+        }))
+      },
+      ...(input.descriptorSource === undefined
+        ? {}
+        : { daoCreateDescriptorSource: input.descriptorSource }),
+      ...(input.fixtureReader === undefined ? {} : { daoFixtureReader: input.fixtureReader })
+    };
+    const app = await buildApp(options);
+    await app.ready();
+    return { app, bundle };
+  } catch (error) {
+    await bundle.close();
+    throw error;
+  }
 }
 
 function createHealthyWorker(): ProviderWorkerRpc {
