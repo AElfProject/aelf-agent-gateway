@@ -28,7 +28,8 @@ subtasks:
 - T009
 - T010
 assignee: ''
-agent: codex
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
@@ -145,3 +146,7 @@ Use fake descriptors/readers and the production repository/dispatch interfaces. 
 ## Reviewer Guidance
 
 Reject raw threshold objects, arbitrary contract/method inputs, zero threshold shortcuts, provider-only confirmation, mutable send payloads, signer use outside dispatch, or tests that reach a live chain. Verify that one-token semantics are atomic and tied to the exact confirmed FT decimals.
+
+## Activity Log
+
+- 2026-08-14T03:49:14Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Assigned agent via action command
