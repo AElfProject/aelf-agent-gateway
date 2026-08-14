@@ -35,7 +35,7 @@ history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
   action: Prompt generated via Spec Kitty tasks workflow
-agent_profile: reviewer-renata
+agent_profile: node-norris
 authoritative_surface: src/domain/nft-operation.ts
 create_intent:
 - src/adapters/nft-seed-reader.ts
@@ -58,7 +58,7 @@ owned_files:
 - tests/provider-contract/nft-seed-quote-provider.test.ts
 - tests/failpoint/nft-seed-exactly-once.test.ts
 - tests/security/nft-seed-redaction.test.ts
-role: reviewer
+role: implementer
 tags:
 - nft
 - eforest
