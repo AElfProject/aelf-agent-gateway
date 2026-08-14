@@ -189,7 +189,10 @@ export async function runFixtureClosureCli(
     });
     const runner = await composition.compose({ plan, repository });
     const result: FixtureRunnerResult = await runner.run({ plan, execute: parsed.execute });
-    io.stdout(`fixture-closure: mode=${result.mode} exitCode=${result.exitCode}`);
+    io.stdout(
+      `fixture-closure: mode=${result.mode} exitCode=${result.exitCode}` +
+      (result.stopCode === undefined ? "" : ` stopCode=${result.stopCode}`)
+    );
     return result.exitCode;
   } catch (error) {
     const code = error instanceof FixtureLedgerFileError ? error.code : "FIXTURE_LEDGER_FORMAT_INVALID";

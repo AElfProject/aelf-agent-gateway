@@ -189,7 +189,10 @@ function evaluateBlocker(
   if (!facts.activeWindow) return "ACTIVE_WINDOW_DRIFT";
   if (!facts.balanceSufficient) return "BALANCE_INSUFFICIENT";
   if (!facts.publicNodeConfirmed) return "PUBLIC_NODE_UNCONFIRMED";
-  if (!isFresh(checkedAt, facts.observedAt, facts.expiresAt)) return "FRESHNESS_EXPIRED";
+  if (
+    !isFresh(checkedAt, facts.observedAt, facts.expiresAt) ||
+    !isWithinReviewedExpiry(checkedAt, facts.expiresAt, step.expiresAt)
+  ) return "FRESHNESS_EXPIRED";
   if (!samePredecessors(step.predecessorStepIds, facts.predecessorBindings)) {
     return "PREDECESSOR_DRIFT";
   }
@@ -227,6 +230,17 @@ function isFresh(checkedAt: string, observedAt: string, expiresAt: string): bool
     const observed = requireUtc(observedAt, "observedAt");
     const expiry = requireUtc(expiresAt, "expiresAt");
     return Date.parse(observed) <= Date.parse(checked) && Date.parse(expiry) > Date.parse(checked);
+  } catch {
+    return false;
+  }
+}
+
+function isWithinReviewedExpiry(checkedAt: string, factsExpiry: string, reviewedExpiry: string): boolean {
+  try {
+    const checked = requireUtc(checkedAt, "checkedAt");
+    const facts = requireUtc(factsExpiry, "facts expiresAt");
+    const reviewed = requireUtc(reviewedExpiry, "reviewed expiresAt");
+    return Date.parse(checked) < Date.parse(reviewed) && Date.parse(facts) <= Date.parse(reviewed);
   } catch {
     return false;
   }

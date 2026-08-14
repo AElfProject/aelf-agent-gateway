@@ -14,7 +14,12 @@ export interface FixtureGatewayPosture {
   readonly mobileDeliveryCount: number;
 }
 
+export interface FixtureGatewayCallContext {
+  readonly signal: AbortSignal;
+}
+
 interface ExistingFixtureIntent {
+  readonly operation: string;
   readonly prepareId: string;
   readonly previewDigest: string;
   readonly requestDigest: string;
@@ -86,20 +91,23 @@ export type FixtureReconciliation =
     };
 
 export interface FixtureGatewayBoundary {
-  readPosture(): Promise<FixtureGatewayPosture>;
-  setActiveDomain(domain: FixtureDomain | null): Promise<void>;
-  findIntent(input: Pick<FixturePlanStep, "workflowId" | "idempotencyKey" | "requestDigest">): Promise<FixtureIntentRecovery>;
-  prepare(input: FixturePrepareRequest): Promise<FixturePreparedIntent>;
+  readPosture(context?: FixtureGatewayCallContext): Promise<FixtureGatewayPosture>;
+  setActiveDomain(domain: FixtureDomain | null, context?: FixtureGatewayCallContext): Promise<void>;
+  findIntent(
+    input: Pick<FixturePlanStep, "operation" | "workflowId" | "idempotencyKey" | "requestDigest">,
+    context?: FixtureGatewayCallContext
+  ): Promise<FixtureIntentRecovery>;
+  prepare(input: FixturePrepareRequest, context?: FixtureGatewayCallContext): Promise<FixturePreparedIntent>;
   approveLocal(input: {
     readonly prepareId: string;
     readonly previewDigest: string;
     readonly decisionOwner: string;
-  }): Promise<FixtureLocalApproval>;
-  send(input: { readonly prepareId: string }): Promise<FixtureSendResult>;
+  }, context?: FixtureGatewayCallContext): Promise<FixtureLocalApproval>;
+  send(input: { readonly prepareId: string }, context?: FixtureGatewayCallContext): Promise<FixtureSendResult>;
   reconcile(input: {
     readonly prepareId: string;
     readonly stepId: string;
-  }): Promise<FixtureReconciliation>;
+  }, context?: FixtureGatewayCallContext): Promise<FixtureReconciliation>;
 }
 
 /**
@@ -110,21 +118,21 @@ export function createFixtureGatewayClient(
   injected: FixtureGatewayBoundary
 ): FixtureGatewayBoundary {
   const client: FixtureGatewayBoundary = {
-    readPosture: async () => await injected.readPosture(),
-    setActiveDomain: async (domain) => await injected.setActiveDomain(domain),
-    findIntent: async (input) => await injected.findIntent(input),
-    prepare: async (input) => await injected.prepare(input),
-    approveLocal: async (input) => await injected.approveLocal(input),
-    send: async (input) => {
+    readPosture: async (context) => await injected.readPosture(context),
+    setActiveDomain: async (domain, context) => await injected.setActiveDomain(domain, context),
+    findIntent: async (input, context) => await injected.findIntent(input, context),
+    prepare: async (input, context) => await injected.prepare(input, context),
+    approveLocal: async (input, context) => await injected.approveLocal(input, context),
+    send: async (input, context) => {
       if (
         input === null || typeof input !== "object" || Array.isArray(input) ||
         Object.keys(input).length !== 1 || typeof input.prepareId !== "string"
       ) {
         throw new Error("Fixture send accepts only {prepareId}");
       }
-      return await injected.send({ prepareId: input.prepareId });
+      return await injected.send({ prepareId: input.prepareId }, context);
     },
-    reconcile: async (input) => await injected.reconcile(input)
+    reconcile: async (input, context) => await injected.reconcile(input, context)
   };
   return Object.freeze(client);
 }

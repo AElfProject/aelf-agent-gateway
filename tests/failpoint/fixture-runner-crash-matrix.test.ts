@@ -25,6 +25,7 @@ import {
 } from "../../src/services/fixture-runner-service.js";
 
 const internalFailpoints = ["AFTER_SIGN", "AFTER_BROADCAST", "AFTER_PROVIDER_RESPONSE"] as const;
+const recoverableInternalFailpoints = ["AFTER_BROADCAST", "AFTER_PROVIDER_RESPONSE"] as const;
 type InternalFailpoint = (typeof internalFailpoints)[number];
 
 describe("fixture runner crash matrix", () => {
@@ -45,7 +46,7 @@ describe("fixture runner crash matrix", () => {
     }
   );
 
-  it.each(internalFailpoints)(
+  it.each(recoverableInternalFailpoints)(
     "recovers Gateway %s uncertainty by reconciliation without replacement send",
     async (failpoint) => {
       const harness = createHarness({ internalFailpoint: failpoint });
@@ -60,6 +61,64 @@ describe("fixture runner crash matrix", () => {
       assertExactlyOnce(harness.gateway);
     }
   );
+
+  it("holds a signed-but-not-broadcast intent for reconciliation without manufacturing a broadcast", async () => {
+    const harness = createHarness({ internalFailpoint: "AFTER_SIGN" });
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED"
+    });
+    const first = harness.gateway.intents.get(harness.plan.steps[0]!.stepId)!;
+    const countersBeforeRestart = intentCounters(first);
+
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "UNKNOWN_RECONCILIATION"
+    });
+
+    expect(intentCounters(first)).toEqual(countersBeforeRestart);
+    expect(countersBeforeRestart).toEqual({ signedCount: 1, broadcastCount: 0, effectCount: 0 });
+    expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+    expect(harness.gateway.sendCallsByStep.get(harness.plan.steps[0]!.stepId)).toBe(1);
+  });
+
+  it.each(["transactionId", "effectDigest"] as const)(
+    "stops a cross-step duplicate %s before preparing the next step",
+    async (duplicateField) => {
+      const harness = createHarness({ duplicateField });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "DUPLICATE_EFFECT_IDENTITY"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[2]!.stepId)).toBeUndefined();
+    }
+  );
+
+  it("stops an observation whose effect kind differs from the reviewed closed step", async () => {
+    const harness = createHarness({ wrongEffectKind: true });
+
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "EXPECTED_EFFECT_MISMATCH"
+    });
+    expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[2]!.stepId)).toBeUndefined();
+  });
+
+  it("rejects signed or broadcast counter growth reported by reconcile-only recovery", async () => {
+    const harness = createHarness({ internalFailpoint: "AFTER_SIGN", reconciliationCounterDrift: true });
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED"
+    });
+    const first = harness.gateway.intents.get(harness.plan.steps[0]!.stepId)!;
+    const countersBeforeRestart = intentCounters(first);
+
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "RECONCILIATION_SIDE_EFFECT"
+    });
+    expect(intentCounters(first)).toEqual(countersBeforeRestart);
+    expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+  });
 
   it("keeps a completed rerun side-effect free and audits every shutdown window", async () => {
     const harness = createHarness({});
@@ -100,9 +159,12 @@ function assertExactlyOnce(gateway: FakeFixtureGateway): void {
 function createHarness(options: {
   readonly runnerFailpoint?: FixtureRunnerFailpoint;
   readonly internalFailpoint?: InternalFailpoint;
+  readonly duplicateField?: "transactionId" | "effectDigest";
+  readonly wrongEffectKind?: boolean;
+  readonly reconciliationCounterDrift?: boolean;
 }) {
   const plan = parseReviewedFixturePlan(reviewedPlanSource());
-  const gateway = new FakeFixtureGateway(plan, options.internalFailpoint);
+  const gateway = new FakeFixtureGateway(plan, options);
   const repository = memoryRepository();
   let armedRunnerFailpoint = options.runnerFailpoint;
   const runner = new FixtureRunnerService({
@@ -149,9 +211,14 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
 
   constructor(
     private readonly plan: ReviewedFixturePlan,
-    internalFailpoint: InternalFailpoint | undefined
+    private readonly options: {
+      readonly internalFailpoint?: InternalFailpoint;
+      readonly duplicateField?: "transactionId" | "effectDigest";
+      readonly wrongEffectKind?: boolean;
+      readonly reconciliationCounterDrift?: boolean;
+    }
   ) {
-    this.armedInternalFailpoint = internalFailpoint;
+    this.armedInternalFailpoint = options.internalFailpoint;
   }
 
   async readPosture(): Promise<FixtureGatewayPosture> {
@@ -178,6 +245,7 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
     const intent = [...this.intents.values()].find(({ step }) => step.workflowId === input.workflowId);
     if (intent === undefined) return { status: "NOT_FOUND" };
     const base = {
+      operation: intent.step.operation,
       prepareId: intent.prepareId,
       previewDigest: intent.previewDigest,
       requestDigest: intent.step.requestDigest,
@@ -253,6 +321,8 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
     if (this.consumeInternal("AFTER_SIGN", intent)) throw new Error("crash after signing");
     intent.broadcastCount = 1;
     intent.status = "PENDING";
+    intent.effectCount = 1;
+    intent.observation = observationFor(this.plan, intent.step, this.options);
     if (this.consumeInternal("AFTER_BROADCAST", intent)) throw new Error("crash after broadcast");
     if (this.consumeInternal("AFTER_PROVIDER_RESPONSE", intent)) throw new Error("crash after provider response");
     return { prepareId: intent.prepareId, status: "SENT" as const };
@@ -261,19 +331,29 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
   async reconcile(input: { readonly prepareId: string; readonly stepId: string }): Promise<FixtureReconciliation> {
     const intent = this.intentByPrepare(input.prepareId);
     if (intent.step.stepId !== input.stepId) return { status: "QUARANTINED" };
-    if (intent.signedCount === 1 && intent.broadcastCount === 0) intent.broadcastCount = 1;
-    intent.effectCount = 1;
-    intent.status = "CONFIRMED";
-    intent.observation = observationFor(this.plan, intent.step);
+    if (intent.broadcastCount === 0) {
+      if (!this.options.reconciliationCounterDrift) return { status: "UNKNOWN" };
+      const observation = observationFor(this.plan, intent.step, this.options);
+      return {
+        status: "CONFIRMED",
+        prepareId: intent.prepareId,
+        publicNodeConfirmed: true,
+        signedCount: intent.signedCount,
+        broadcastCount: 1,
+        effectCount: 1,
+        confirmedExposure: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1" },
+        observation
+      };
+    }
     return {
       status: "CONFIRMED",
       prepareId: intent.prepareId,
       publicNodeConfirmed: true,
       signedCount: intent.signedCount,
       broadcastCount: intent.broadcastCount,
-      effectCount: 1,
+      effectCount: intent.effectCount as 1,
       confirmedExposure: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1" },
-      observation: intent.observation
+      observation: intent.observation!
     };
   }
 
@@ -327,23 +407,40 @@ function createReadiness(
   };
 }
 
-function observationFor(plan: ReviewedFixturePlan, step: FixturePlanStep): FixturePublicObservation {
+function observationFor(
+  plan: ReviewedFixturePlan,
+  step: FixturePlanStep,
+  options: {
+    readonly duplicateField?: "transactionId" | "effectDigest";
+    readonly wrongEffectKind?: boolean;
+  } = {}
+): FixturePublicObservation {
   const index = plan.steps.indexOf(step);
-  const txId = digestFor(index + 1);
+  const duplicateSource = index === 1 ? plan.steps[0]! : step;
+  const duplicateIndex = plan.steps.indexOf(duplicateSource);
+  const txId = digestFor((options.duplicateField === "transactionId" ? duplicateIndex : index) * 3 + 1);
   return {
     symbol: step.domain === "NFT" ? "NYXART-1" : "NYXGOV",
     publicId: `fixture-${step.stepId.toLowerCase()}`,
     amountRaw: "0",
     transactionId: `tx:${txId}`,
     aelfScanUrl: `https://testnet.aelfscan.io/tx/${txId}`,
-    effectKind: step.operation,
-    effectDigest: digestFor(index + 2),
-    observedStateDigest: digestFor(index + 3)
+    effectKind: options.wrongEffectKind && index === 1 ? "WRONG_EFFECT" : step.operation,
+    effectDigest: digestFor((options.duplicateField === "effectDigest" ? duplicateIndex : index) * 3 + 2),
+    observedStateDigest: digestFor(index * 3 + 3)
   };
 }
 
 function digestFor(seed: number): string {
-  return (seed % 16).toString(16).repeat(64);
+  return seed.toString(16).padStart(64, "0");
+}
+
+function intentCounters(intent: FakeIntent) {
+  return {
+    signedCount: intent.signedCount,
+    broadcastCount: intent.broadcastCount,
+    effectCount: intent.effectCount
+  };
 }
 
 function memoryRepository(): FixtureLedgerRepository {

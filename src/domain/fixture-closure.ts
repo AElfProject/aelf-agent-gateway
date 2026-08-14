@@ -24,6 +24,7 @@ export type FixtureWalletRole = "seller" | "buyer";
 export interface FixtureStepDescriptor {
   readonly stepId: string;
   readonly operation: string;
+  readonly expectedEffectKind: string;
   readonly chainId: FixtureChainId;
   readonly domain: FixtureDomain;
   readonly walletRole: FixtureWalletRole;
@@ -67,6 +68,7 @@ function step(
   return Object.freeze({
     stepId,
     operation,
+    expectedEffectKind: operation,
     chainId,
     domain,
     walletRole,
@@ -287,11 +289,12 @@ function parsePlanStep(value: unknown, index: number): FixturePlanStep {
   if (expected === undefined) planError("Fixture step exceeds the closed catalog");
   const candidate = record(value, "fixture step");
   exactKeys(candidate, [
-    "stepId", "operation", "chainId", "domain", "walletRole", "predecessorStepIds",
+    "stepId", "operation", "expectedEffectKind", "chainId", "domain", "walletRole", "predecessorStepIds",
     "preparePath", "sendPath", "workflowId", "idempotencyKey", "requestDigest", "expiresAt"
   ]);
   if (
     candidate.stepId !== expected.stepId || candidate.operation !== expected.operation ||
+    candidate.expectedEffectKind !== expected.expectedEffectKind ||
     candidate.chainId !== expected.chainId || candidate.domain !== expected.domain ||
     candidate.walletRole !== expected.walletRole || candidate.preparePath !== expected.preparePath ||
     candidate.sendPath !== expected.sendPath ||
@@ -461,8 +464,8 @@ export function parsePrivateFixtureLedger(value: unknown): PrivateFixtureLedger 
     const postureChecks = parsePostureChecks(root.postureChecks);
     const stopCode = root.stopCode === undefined ? undefined : text(root.stopCode, "stop code", 64);
     if (mode === "STOPPED" && stopCode === undefined) stateError("Stopped fixture ledger requires a stop code");
-    if (mode === "COMPLETE" && steps.some(({ state }) => state !== "CONFIRMED")) {
-      stateError("Complete fixture ledger requires every step confirmed");
+    if (mode === "COMPLETE" && !hasCompleteFixtureEffects(steps)) {
+      stateError("Complete fixture ledger requires unique reviewed effects for every step");
     }
     const ledger: PrivateFixtureLedger = Object.freeze({
       schemaVersion: 1,
@@ -550,13 +553,14 @@ function parseConfirmation(value: unknown): FixtureExposureConfirmation {
 function parsePrivateStep(value: unknown, index: number): PrivateFixtureStep {
   const source = record(value, "private fixture step");
   exactKeys(source, [
-    "stepId", "operation", "chainId", "domain", "walletRole", "predecessorStepIds",
+    "stepId", "operation", "expectedEffectKind", "chainId", "domain", "walletRole", "predecessorStepIds",
     "preparePath", "sendPath", "workflowId", "idempotencyKey", "requestDigest", "expiresAt",
     "walletId", "ownerNyxUserId", "publicAddress", "state", "predecessorBindings"
   ], ["reservationId", "prepareId", "previewDigest", "approvalDigest", "publicObservation"]);
   const planStep = parsePlanStep({
     stepId: source.stepId,
     operation: source.operation,
+    expectedEffectKind: source.expectedEffectKind,
     chainId: source.chainId,
     domain: source.domain,
     walletRole: source.walletRole,
@@ -648,6 +652,24 @@ function assertLedgerExposureCoherence(ledger: PrivateFixtureLedger): void {
       }
     }
   }
+  if (!hasUniqueFixtureEffects(ledger.steps)) {
+    stateError("Fixture transaction and effect identities must be globally unique and reviewed");
+  }
+}
+
+function hasCompleteFixtureEffects(steps: readonly PrivateFixtureStep[]): boolean {
+  return steps.every(({ state }) => state === "CONFIRMED") && hasUniqueFixtureEffects(steps);
+}
+
+function hasUniqueFixtureEffects(steps: readonly PrivateFixtureStep[]): boolean {
+  const confirmed = steps.filter(({ state }) => state === "CONFIRMED");
+  const observations = confirmed.map(({ publicObservation }) => publicObservation);
+  if (observations.some((observation) => observation === undefined)) return false;
+  if (confirmed.some((step) => step.publicObservation?.effectKind !== step.expectedEffectKind)) return false;
+  const transactionIds = observations.map((observation) => observation!.transactionId);
+  const effectDigests = observations.map((observation) => observation!.effectDigest);
+  return new Set(transactionIds).size === transactionIds.length &&
+    new Set(effectDigests).size === effectDigests.length;
 }
 
 function emptyExposure(capRaw: string): FixtureChainExposureLedger {
@@ -723,6 +745,15 @@ export function settleFixtureExposure(
     return ledger;
   }
   if (reservation === undefined) stateError("Fixture confirmation requires a reservation");
+  const transactionId = identifier(input.transactionId, "transaction ID");
+  const effectDigest = digest(input.effectDigest, "effect digest");
+  const existingConfirmations = Object.values(ledger.exposures).flatMap(({ confirmations }) => confirmations);
+  if (existingConfirmations.some((confirmation) =>
+    confirmation.stepId !== stepId &&
+    (confirmation.transactionId === transactionId || confirmation.effectDigest === effectDigest)
+  )) {
+    stateError("Fixture transaction and effect identities must be globally unique");
+  }
   if (
     BigInt(actual.valueRaw) > BigInt(reservation.valueRaw) ||
     BigInt(actual.newAllowanceRaw) > BigInt(reservation.newAllowanceRaw) ||
@@ -734,8 +765,8 @@ export function settleFixtureExposure(
     reservationId: reservation.reservationId,
     stepId,
     ...actual,
-    transactionId: identifier(input.transactionId, "transaction ID"),
-    effectDigest: digest(input.effectDigest, "effect digest")
+    transactionId,
+    effectDigest
   });
   return Object.freeze({
     ...ledger,

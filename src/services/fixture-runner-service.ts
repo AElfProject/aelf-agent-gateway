@@ -1,4 +1,5 @@
 import type {
+  FixtureGatewayCallContext,
   FixtureGatewayBoundary,
   FixtureIntentRecovery,
   FixturePreparedIntent,
@@ -28,6 +29,8 @@ import type {
   FixtureReadinessBoundary,
   FixtureReadinessResult
 } from "./fixture-readiness-service.js";
+
+const maximumRunnerTimeoutMs = 15_000;
 
 export interface FixtureLedgerRepository {
   load(): Promise<PrivateFixtureLedger | undefined>;
@@ -65,6 +68,7 @@ export interface FixtureRunnerDependencies {
   readonly readiness: FixtureReadinessBoundary;
   readonly repository: FixtureLedgerRepository;
   readonly clock?: FixtureRunnerClock;
+  readonly timeoutMs?: number;
   readonly failpoint?: (
     point: FixtureRunnerFailpoint,
     step: FixturePlanStep
@@ -78,9 +82,14 @@ interface StepOutcome {
 
 export class FixtureRunnerService {
   private readonly clock: FixtureRunnerClock;
+  private readonly timeoutMs: number;
 
   constructor(private readonly dependencies: FixtureRunnerDependencies) {
     this.clock = dependencies.clock ?? { now: () => new Date() };
+    this.timeoutMs = dependencies.timeoutMs ?? maximumRunnerTimeoutMs;
+    if (!Number.isInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > maximumRunnerTimeoutMs) {
+      throw new Error("Fixture runner timeout must be between 1 and 15000 milliseconds");
+    }
   }
 
   async run(input: {
@@ -91,7 +100,10 @@ export class FixtureRunnerService {
     let stopCode: string | undefined;
     let lifecycleError = false;
     try {
-      const openingPosture = await this.dependencies.gateway.readPosture();
+      const openingPosture = await this.bounded(
+        "GATEWAY_POSTURE_TIMEOUT",
+        async (context) => await this.dependencies.gateway.readPosture(context)
+      );
       if (!isDisabledPosture(openingPosture)) {
         stopCode = "WRITES_NOT_DISABLED_AT_START";
       } else {
@@ -101,7 +113,12 @@ export class FixtureRunnerService {
       }
 
       if (stopCode === undefined && !input.execute) {
-        ledger = await this.persist(updateFixtureLedger(ledger, { mode: "PREFLIGHT" }));
+        const outcome = await this.preflight(input.plan, ledger);
+        ledger = outcome.ledger;
+        stopCode = outcome.stopCode;
+        if (stopCode === undefined) {
+          ledger = await this.persist(updateFixtureLedger(ledger, { mode: "PREFLIGHT" }));
+        }
       } else if (stopCode === undefined) {
         ledger = await this.persist(updateFixtureLedger(clearFixtureLedgerStop(ledger), {
           mode: "EXECUTING"
@@ -114,10 +131,16 @@ export class FixtureRunnerService {
           stopCode = outcome.stopCode;
           if (stopCode !== undefined) break;
         }
+        if (
+          stopCode === undefined && ledger.steps.every(({ state }) => state === "CONFIRMED") &&
+          !fixtureRunIsComplete(input.plan, ledger)
+        ) {
+          stopCode = "TERMINAL_EFFECT_INVALID";
+        }
       }
-    } catch {
+    } catch (error) {
       lifecycleError = true;
-      stopCode = "RUNNER_ERROR";
+      stopCode = timeoutStopCode(error) ?? "RUNNER_ERROR";
     } finally {
       const durableLedger = await this.dependencies.repository.load().catch(() => undefined);
       if (
@@ -126,15 +149,20 @@ export class FixtureRunnerService {
       ) {
         ledger = durableLedger;
       }
-      const shutdown = await this.disableAndVerify().catch(() => false);
+      let shutdown = false;
+      let shutdownStopCode: string | undefined;
+      try {
+        shutdown = await this.disableAndVerify();
+      } catch (error) {
+        shutdownStopCode = timeoutStopCode(error) ?? "WRITE_SHUTDOWN_FAILED";
+      }
       const checks = {
         ...ledger.postureChecks,
         ...(lifecycleError ? { errorDisabled: shutdown } : {}),
         exitDisabled: shutdown
       };
-      if (!shutdown) stopCode = "WRITE_SHUTDOWN_FAILED";
-      const complete = stopCode === undefined && input.execute &&
-        ledger.steps.every(({ state }) => state === "CONFIRMED");
+      if (!shutdown) stopCode = shutdownStopCode ?? "WRITE_SHUTDOWN_FAILED";
+      const complete = stopCode === undefined && input.execute && fixtureRunIsComplete(input.plan, ledger);
       ledger = updateFixtureLedger(ledger, {
         activeDomain: null,
         mode: complete ? "COMPLETE" : stopCode === undefined ? "PREFLIGHT" : "STOPPED",
@@ -153,16 +181,47 @@ export class FixtureRunnerService {
     });
   }
 
+  private async preflight(
+    plan: ReviewedFixturePlan,
+    ledger: PrivateFixtureLedger
+  ): Promise<StepOutcome> {
+    let projection = createInitialFixtureLedger(plan, now(this.clock));
+    for (const step of plan.steps) {
+      const recovered = await this.findIntent(step);
+      if (!recoveryMatches(step, recovered)) return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
+      if (recovered.status !== "NOT_FOUND") {
+        if (["SENT", "PENDING", "UNKNOWN"].includes(recovered.status)) {
+          return { ledger, stopCode: "TRANSACTION_UNCERTAIN" };
+        }
+        if (recovered.status === "FAILED") return { ledger, stopCode: "INTENT_FAILED" };
+        if (recovered.status === "QUARANTINED") return { ledger, stopCode: "INTENT_QUARANTINED" };
+        return { ledger, stopCode: "IMMUTABLE_INTENT_PRESENT" };
+      }
+      const readiness = await this.readFresh(plan, step);
+      if (readiness.status === "BLOCKED") return { ledger, stopCode: readiness.blockerCode };
+      if (!preflightReadinessMatches(plan, step, readiness)) {
+        return { ledger, stopCode: "READINESS_DRIFT" };
+      }
+      try {
+        projection = reserveFixtureExposure(projection, step.stepId, {
+          valueRaw: readiness.valueRaw,
+          newAllowanceRaw: readiness.newAllowanceRaw,
+          feeReserveRaw: readiness.feeReserveRaw
+        });
+      } catch (error) {
+        if (!(error instanceof FixtureClosureError) || error.code !== "FIXTURE_CAP_EXCEEDED") throw error;
+        return { ledger, stopCode: "CAP_EXCEEDED" };
+      }
+    }
+    return { ledger };
+  }
+
   private async executeStep(
     plan: ReviewedFixturePlan,
     ledger: PrivateFixtureLedger,
     step: FixturePlanStep
   ): Promise<StepOutcome> {
-    const recovered = await this.dependencies.gateway.findIntent({
-      workflowId: step.workflowId,
-      idempotencyKey: step.idempotencyKey,
-      requestDigest: step.requestDigest
-    });
+    const recovered = await this.findIntent(step);
     if (!recoveryMatches(step, recovered)) {
       return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
     }
@@ -240,18 +299,19 @@ export class FixtureRunnerService {
       };
     } else {
       await this.trigger("BEFORE_PREPARE", step);
-      prepared = await this.dependencies.gateway.prepare({
-        stepId: step.stepId,
-        operation: step.operation,
-        chainId: step.chainId,
-        domain: step.domain,
-        walletRole: step.walletRole,
-        walletId: plan.wallets[step.walletRole].walletId,
-        workflowId: step.workflowId,
-        idempotencyKey: step.idempotencyKey,
-        requestDigest: step.requestDigest,
-        predecessorBindings: finalRead.predecessorBindings
-      });
+      prepared = await this.bounded("GATEWAY_PREPARE_TIMEOUT", async (context) =>
+        await this.dependencies.gateway.prepare({
+          stepId: step.stepId,
+          operation: step.operation,
+          chainId: step.chainId,
+          domain: step.domain,
+          walletRole: step.walletRole,
+          walletId: plan.wallets[step.walletRole].walletId,
+          workflowId: step.workflowId,
+          idempotencyKey: step.idempotencyKey,
+          requestDigest: step.requestDigest,
+          predecessorBindings: finalRead.predecessorBindings
+        }, context));
       assertPreparedBinding(step, prepared);
       await this.trigger("AFTER_PREPARE", step);
       ledger = transitionFixtureStep(ledger, step.stepId, "PREPARED", {
@@ -264,11 +324,12 @@ export class FixtureRunnerService {
     let approvalDigest = recovered.status === "APPROVED" ? recovered.approvalDigest : undefined;
     if (approvalDigest === undefined) {
       await this.trigger("BEFORE_APPROVAL", step);
-      const approval = await this.dependencies.gateway.approveLocal({
-        prepareId: prepared.prepareId,
-        previewDigest: prepared.previewDigest,
-        decisionOwner: plan.wallets[step.walletRole].ownerNyxUserId
-      });
+      const approval = await this.bounded("GATEWAY_APPROVAL_TIMEOUT", async (context) =>
+        await this.dependencies.gateway.approveLocal({
+          prepareId: prepared.prepareId,
+          previewDigest: prepared.previewDigest,
+          decisionOwner: plan.wallets[step.walletRole].ownerNyxUserId
+        }, context));
       if (
         approval.status !== "APPROVED" || approval.provider !== "LOCAL" || !approval.durable ||
         approval.decisionOwner !== plan.wallets[step.walletRole].ownerNyxUserId ||
@@ -289,7 +350,10 @@ export class FixtureRunnerService {
 
     await this.trigger("BEFORE_SEND", step);
     await this.trigger("BEFORE_SIGN", step);
-    const sent = await this.dependencies.gateway.send({ prepareId: prepared.prepareId });
+    const sent = await this.bounded(
+      "GATEWAY_SEND_TIMEOUT",
+      async (context) => await this.dependencies.gateway.send({ prepareId: prepared.prepareId }, context)
+    );
     if (sent.prepareId !== prepared.prepareId) return { ledger, stopCode: "SEND_IDENTITY_DRIFT" };
     ledger = transitionFixtureStep(ledger, step.stepId, "SENT", {
       prepareId: prepared.prepareId,
@@ -317,18 +381,32 @@ export class FixtureRunnerService {
       ...(recovery.approvalDigest === undefined ? {} : { approvalDigest: recovery.approvalDigest })
     });
     ledger = await this.persist(withTimestamp(ledger, this.clock));
-    return await this.reconcilePrepared(plan, ledger, step, recovery.prepareId);
+    return await this.reconcilePrepared(plan, ledger, step, recovery.prepareId, {
+      signedCount: recovery.signedCount,
+      broadcastCount: recovery.broadcastCount
+    });
   }
 
   private async reconcilePrepared(
     plan: ReviewedFixturePlan,
     ledger: PrivateFixtureLedger,
     step: FixturePlanStep,
-    prepareId: string
+    prepareId: string,
+    recoveryBaseline?: { readonly signedCount: number; readonly broadcastCount: number }
   ): Promise<StepOutcome> {
     await this.trigger("BEFORE_RECONCILE", step);
-    const reconciled = await this.dependencies.gateway.reconcile({ prepareId, stepId: step.stepId });
+    const reconciled = await this.bounded(
+      "GATEWAY_RECONCILE_TIMEOUT",
+      async (context) => await this.dependencies.gateway.reconcile({ prepareId, stepId: step.stepId }, context)
+    );
     await this.trigger("AFTER_RECONCILE", step);
+    if (
+      recoveryBaseline !== undefined && reconciled.status === "CONFIRMED" &&
+      (reconciled.signedCount !== recoveryBaseline.signedCount ||
+        reconciled.broadcastCount !== recoveryBaseline.broadcastCount)
+    ) {
+      return { ledger, stopCode: "RECONCILIATION_SIDE_EFFECT" };
+    }
     if (reconciled.status !== "CONFIRMED") {
       if (reconciled.status === "FAILED") return { ledger, stopCode: "INTENT_FAILED" };
       if (reconciled.status === "QUARANTINED") return { ledger, stopCode: "INTENT_QUARANTINED" };
@@ -391,6 +469,12 @@ export class FixtureRunnerService {
     reconciled: Extract<FixtureReconciliation, { readonly status: "CONFIRMED" }>
   ): Promise<StepOutcome> {
     const current = requirePrivateStep(ledger, step.stepId);
+    if (reconciled.observation.effectKind !== step.expectedEffectKind) {
+      return { ledger, stopCode: "EXPECTED_EFFECT_MISMATCH" };
+    }
+    if (hasDuplicateEffectIdentity(ledger, step.stepId, reconciled.observation)) {
+      return { ledger, stopCode: "DUPLICATE_EFFECT_IDENTITY" };
+    }
     if (
       !reconciled.publicNodeConfirmed || reconciled.prepareId !== current.prepareId ||
       reconciled.signedCount > 1 || reconciled.broadcastCount > 1 || reconciled.effectCount !== 1
@@ -437,15 +521,26 @@ export class FixtureRunnerService {
     return { ledger };
   }
 
+  private async findIntent(step: FixturePlanStep): Promise<FixtureIntentRecovery> {
+    return await this.bounded("GATEWAY_FIND_INTENT_TIMEOUT", async (context) =>
+      await this.dependencies.gateway.findIntent({
+        operation: step.operation,
+        workflowId: step.workflowId,
+        idempotencyKey: step.idempotencyKey,
+        requestDigest: step.requestDigest
+      }, context));
+  }
+
   private async readFresh(
     plan: ReviewedFixturePlan,
     step: FixturePlanStep
   ): Promise<FixtureReadinessResult> {
-    return await this.dependencies.readiness.evaluate({
-      plan,
-      step,
-      checkedAt: now(this.clock)
-    });
+    const checkedAt = now(this.clock);
+    if (Date.parse(checkedAt) >= Date.parse(step.expiresAt)) {
+      return Object.freeze({ status: "BLOCKED", blockerCode: "FRESHNESS_EXPIRED" });
+    }
+    return await this.bounded("READINESS_TIMEOUT", async () =>
+      await this.dependencies.readiness.evaluate({ plan, step, checkedAt }));
   }
 
   private async stopBeforePrepare(
@@ -462,16 +557,28 @@ export class FixtureRunnerService {
   }
 
   private async enableAndVerify(domain: FixtureDomain): Promise<boolean> {
-    await this.dependencies.gateway.setActiveDomain(domain);
-    const posture = await this.dependencies.gateway.readPosture();
+    await this.bounded(
+      "GATEWAY_SET_DOMAIN_TIMEOUT",
+      async (context) => await this.dependencies.gateway.setActiveDomain(domain, context)
+    );
+    const posture = await this.bounded(
+      "GATEWAY_POSTURE_TIMEOUT",
+      async (context) => await this.dependencies.gateway.readPosture(context)
+    );
     return posture.writeMode === "enabled" && posture.approvalProvider === "LOCAL" &&
       posture.mobileDeliveryCount === 0 && posture.enabledDomains.length === 1 &&
       posture.enabledDomains[0] === domain;
   }
 
   private async disableAndVerify(): Promise<boolean> {
-    await this.dependencies.gateway.setActiveDomain(null);
-    return isDisabledPosture(await this.dependencies.gateway.readPosture());
+    await this.bounded(
+      "WRITE_SHUTDOWN_TIMEOUT",
+      async (context) => await this.dependencies.gateway.setActiveDomain(null, context)
+    );
+    return isDisabledPosture(await this.bounded(
+      "WRITE_SHUTDOWN_TIMEOUT",
+      async (context) => await this.dependencies.gateway.readPosture(context)
+    ));
   }
 
   private async loadOrCreate(plan: ReviewedFixturePlan): Promise<PrivateFixtureLedger> {
@@ -498,11 +605,32 @@ export class FixtureRunnerService {
   private async trigger(point: FixtureRunnerFailpoint, step: FixturePlanStep): Promise<void> {
     await this.dependencies.failpoint?.(point, step);
   }
+
+  private async bounded<Result>(
+    stopCode: string,
+    operation: (context: FixtureGatewayCallContext) => Promise<Result>
+  ): Promise<Result> {
+    const controller = new AbortController();
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_resolve, reject) => {
+      timeout = setTimeout(() => {
+        const error = new FixtureRunnerTimeoutError(stopCode);
+        controller.abort(error);
+        reject(error);
+      }, this.timeoutMs);
+    });
+    try {
+      return await Promise.race([operation({ signal: controller.signal }), timedOut]);
+    } finally {
+      if (timeout !== undefined) clearTimeout(timeout);
+    }
+  }
 }
 
 function recoveryMatches(step: FixturePlanStep, recovery: FixtureIntentRecovery): boolean {
   if (recovery.status === "NOT_FOUND") return true;
-  return recovery.workflowId === step.workflowId && recovery.idempotencyKey === step.idempotencyKey &&
+  return recovery.operation === step.operation && recovery.workflowId === step.workflowId &&
+    recovery.idempotencyKey === step.idempotencyKey &&
     recovery.requestDigest === step.requestDigest && recovery.signedCount <= 1 &&
     recovery.broadcastCount <= 1 && recovery.effectCount <= 1;
 }
@@ -541,17 +669,7 @@ function readinessMatches(
   readiness: Extract<FixtureReadinessResult, { readonly status: "READY" }>,
   ledger: PrivateFixtureLedger
 ): boolean {
-  const wallet = plan.wallets[step.walletRole];
-  if (
-    readiness.walletRole !== step.walletRole || readiness.walletAddress !== wallet.address ||
-    readiness.ownerNyxUserId !== wallet.ownerNyxUserId || readiness.chainId !== step.chainId ||
-    readiness.domain !== step.domain || readiness.contractSetHash !== plan.contractSetHashes[step.chainId] ||
-    readiness.descriptorHash !== plan.descriptorHashes[step.domain] ||
-    Date.parse(readiness.expiresAt) <= Date.parse(readiness.checkedAt)
-  ) {
-    return false;
-  }
-  if (readiness.predecessorBindings.length !== step.predecessorStepIds.length) return false;
+  if (!preflightReadinessMatches(plan, step, readiness)) return false;
   return readiness.predecessorBindings.every((binding, index) => {
     if (binding.stepId !== step.predecessorStepIds[index]) return false;
     const predecessor = ledger.steps.find(({ stepId }) => stepId === binding.stepId);
@@ -559,6 +677,30 @@ function readinessMatches(
       predecessor.publicObservation?.effectDigest === binding.effectDigest &&
       predecessor.publicObservation.observedStateDigest === binding.stateDigest;
   });
+}
+
+function preflightReadinessMatches(
+  plan: ReviewedFixturePlan,
+  step: FixturePlanStep,
+  readiness: Extract<FixtureReadinessResult, { readonly status: "READY" }>
+): boolean {
+  const wallet = plan.wallets[step.walletRole];
+  if (
+    readiness.walletRole !== step.walletRole || readiness.walletAddress !== wallet.address ||
+    readiness.ownerNyxUserId !== wallet.ownerNyxUserId || readiness.chainId !== step.chainId ||
+    readiness.domain !== step.domain || readiness.contractSetHash !== plan.contractSetHashes[step.chainId] ||
+    readiness.descriptorHash !== plan.descriptorHashes[step.domain] ||
+    !Number.isFinite(Date.parse(readiness.checkedAt)) || !Number.isFinite(Date.parse(readiness.expiresAt)) ||
+    Date.parse(readiness.expiresAt) <= Date.parse(readiness.checkedAt) ||
+    Date.parse(readiness.checkedAt) >= Date.parse(step.expiresAt) ||
+    Date.parse(readiness.expiresAt) > Date.parse(step.expiresAt) ||
+    readiness.predecessorBindings.length !== step.predecessorStepIds.length
+  ) {
+    return false;
+  }
+  return readiness.predecessorBindings.every((binding, index) =>
+    binding.stepId === step.predecessorStepIds[index] &&
+    /^[0-9a-f]{64}$/u.test(binding.effectDigest) && /^[0-9a-f]{64}$/u.test(binding.stateDigest));
 }
 
 function sameFreshRead(
@@ -569,6 +711,7 @@ function sameFreshRead(
     first.ownerNyxUserId === second.ownerNyxUserId && first.chainId === second.chainId &&
     first.domain === second.domain && first.valueRaw === second.valueRaw &&
     first.newAllowanceRaw === second.newAllowanceRaw && first.feeReserveRaw === second.feeReserveRaw &&
+    first.expiresAt === second.expiresAt &&
     first.contractSetHash === second.contractSetHash && first.descriptorHash === second.descriptorHash &&
     first.observedStateDigest === second.observedStateDigest &&
     first.predecessorBindings.length === second.predecessorBindings.length &&
@@ -577,6 +720,45 @@ function sameFreshRead(
       return other !== undefined && binding.stepId === other.stepId &&
         binding.effectDigest === other.effectDigest && binding.stateDigest === other.stateDigest;
     });
+}
+
+function hasDuplicateEffectIdentity(
+  ledger: PrivateFixtureLedger,
+  stepId: string,
+  observation: { readonly transactionId: string; readonly effectDigest: string }
+): boolean {
+  return ledger.steps.some((entry) =>
+    entry.stepId !== stepId && entry.state === "CONFIRMED" && entry.publicObservation !== undefined &&
+    (entry.publicObservation.transactionId === observation.transactionId ||
+      entry.publicObservation.effectDigest === observation.effectDigest));
+}
+
+function fixtureRunIsComplete(plan: ReviewedFixturePlan, ledger: PrivateFixtureLedger): boolean {
+  if (ledger.steps.length !== plan.steps.length) return false;
+  const observations = ledger.steps.map((step, index) => {
+    const reviewed = plan.steps[index];
+    if (
+      reviewed === undefined || step.stepId !== reviewed.stepId || step.state !== "CONFIRMED" ||
+      step.publicObservation === undefined || step.publicObservation.effectKind !== reviewed.expectedEffectKind
+    ) return undefined;
+    return step.publicObservation;
+  });
+  if (observations.some((observation) => observation === undefined)) return false;
+  const transactionIds = observations.map((observation) => observation!.transactionId);
+  const effectDigests = observations.map((observation) => observation!.effectDigest);
+  return new Set(transactionIds).size === transactionIds.length &&
+    new Set(effectDigests).size === effectDigests.length;
+}
+
+class FixtureRunnerTimeoutError extends Error {
+  constructor(readonly stopCode: string) {
+    super(stopCode);
+    this.name = "FixtureRunnerTimeoutError";
+  }
+}
+
+function timeoutStopCode(error: unknown): string | undefined {
+  return error instanceof FixtureRunnerTimeoutError ? error.stopCode : undefined;
 }
 
 function assertPreparedBinding(step: FixturePlanStep, prepared: FixturePreparedIntent): void {
