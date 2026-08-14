@@ -11,6 +11,7 @@ import {
   clearFixtureLedgerStop,
   createInitialFixtureLedger,
   fixtureDigest,
+  parseFixturePublicObservation,
   projectPublicFixtureEvidence,
   releaseFixtureExposure,
   reserveFixtureExposure,
@@ -78,6 +79,12 @@ export interface FixtureRunnerDependencies {
 interface StepOutcome {
   readonly ledger: PrivateFixtureLedger;
   readonly stopCode?: string;
+}
+
+interface ReconciliationCounters {
+  readonly signedCount: number;
+  readonly broadcastCount: number;
+  readonly effectCount: number;
 }
 
 export class FixtureRunnerService {
@@ -383,7 +390,8 @@ export class FixtureRunnerService {
     ledger = await this.persist(withTimestamp(ledger, this.clock));
     return await this.reconcilePrepared(plan, ledger, step, recovery.prepareId, {
       signedCount: recovery.signedCount,
-      broadcastCount: recovery.broadcastCount
+      broadcastCount: recovery.broadcastCount,
+      effectCount: recovery.effectCount
     });
   }
 
@@ -392,21 +400,38 @@ export class FixtureRunnerService {
     ledger: PrivateFixtureLedger,
     step: FixturePlanStep,
     prepareId: string,
-    recoveryBaseline?: { readonly signedCount: number; readonly broadcastCount: number }
+    recoveryBaseline?: ReconciliationCounters
   ): Promise<StepOutcome> {
-    await this.trigger("BEFORE_RECONCILE", step);
-    const reconciled = await this.bounded(
-      "GATEWAY_RECONCILE_TIMEOUT",
-      async (context) => await this.dependencies.gateway.reconcile({ prepareId, stepId: step.stepId }, context)
-    );
-    await this.trigger("AFTER_RECONCILE", step);
-    if (
-      recoveryBaseline !== undefined && reconciled.status === "CONFIRMED" &&
-      (reconciled.signedCount !== recoveryBaseline.signedCount ||
-        reconciled.broadcastCount !== recoveryBaseline.broadcastCount)
-    ) {
-      return { ledger, stopCode: "RECONCILIATION_SIDE_EFFECT" };
+    let reconciled: FixtureReconciliation | undefined;
+    let reconciliationError: unknown;
+    try {
+      await this.trigger("BEFORE_RECONCILE", step);
+      reconciled = await this.bounded(
+        "GATEWAY_RECONCILE_TIMEOUT",
+        async (context) => await this.dependencies.gateway.reconcile({ prepareId, stepId: step.stepId }, context)
+      );
+      await this.trigger("AFTER_RECONCILE", step);
+    } catch (error) {
+      reconciliationError = error;
     }
+    if (recoveryBaseline !== undefined) {
+      const authoritative = await this.findIntent(step);
+      if (
+        countersIncreased(recoveryBaseline, reconciled) ||
+        countersIncreased(recoveryBaseline, authoritative)
+      ) {
+        return { ledger, stopCode: "RECONCILIATION_SIDE_EFFECT" };
+      }
+      if (
+        (reconciled !== undefined && !sameCounters(recoveryBaseline, reconciled)) ||
+        authoritative.status === "NOT_FOUND" || !sameCounters(recoveryBaseline, authoritative) ||
+        !recoveryMatches(step, authoritative)
+      ) {
+        return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
+      }
+    }
+    if (reconciliationError !== undefined) throw reconciliationError;
+    if (reconciled === undefined) throw new Error("Fixture reconciliation returned no result");
     if (reconciled.status !== "CONFIRMED") {
       if (reconciled.status === "FAILED") return { ledger, stopCode: "INTENT_FAILED" };
       if (reconciled.status === "QUARANTINED") return { ledger, stopCode: "INTENT_QUARANTINED" };
@@ -468,11 +493,18 @@ export class FixtureRunnerService {
     step: FixturePlanStep,
     reconciled: Extract<FixtureReconciliation, { readonly status: "CONFIRMED" }>
   ): Promise<StepOutcome> {
+    let observation;
+    try {
+      observation = parseFixturePublicObservation(reconciled.observation, step.chainId);
+    } catch (error) {
+      if (!(error instanceof FixtureClosureError)) throw error;
+      return { ledger, stopCode: "PUBLIC_OBSERVATION_INVALID" };
+    }
     const current = requirePrivateStep(ledger, step.stepId);
-    if (reconciled.observation.effectKind !== step.expectedEffectKind) {
+    if (observation.effectKind !== step.expectedEffectKind) {
       return { ledger, stopCode: "EXPECTED_EFFECT_MISMATCH" };
     }
-    if (hasDuplicateEffectIdentity(ledger, step.stepId, reconciled.observation)) {
+    if (hasDuplicateEffectIdentity(ledger, step.stepId, observation)) {
       return { ledger, stopCode: "DUPLICATE_EFFECT_IDENTITY" };
     }
     if (
@@ -490,20 +522,20 @@ export class FixtureRunnerService {
     const confirmedRead = await this.readFresh(plan, step);
     if (
       confirmedRead.status !== "READY" || !readinessMatches(plan, step, confirmedRead, ledger) ||
-      confirmedRead.observedStateDigest !== reconciled.observation.observedStateDigest
+      confirmedRead.observedStateDigest !== observation.observedStateDigest
     ) {
       return { ledger, stopCode: "PUBLIC_STATE_DISAGREEMENT" };
     }
     ledger = settleFixtureExposure(ledger, step.stepId, {
       ...reconciled.confirmedExposure,
-      transactionId: reconciled.observation.transactionId,
-      effectDigest: reconciled.observation.effectDigest
+      transactionId: observation.transactionId,
+      effectDigest: observation.effectDigest
     });
     ledger = transitionFixtureStep(ledger, step.stepId, "CONFIRMED", {
       prepareId: current.prepareId,
       previewDigest: current.previewDigest,
       approvalDigest: current.approvalDigest,
-      publicObservation: reconciled.observation
+      publicObservation: observation
     });
     ledger = await this.persist(withTimestamp(ledger, this.clock));
     const disabled = await this.disableAndVerify();
@@ -633,6 +665,34 @@ function recoveryMatches(step: FixturePlanStep, recovery: FixtureIntentRecovery)
     recovery.idempotencyKey === step.idempotencyKey &&
     recovery.requestDigest === step.requestDigest && recovery.signedCount <= 1 &&
     recovery.broadcastCount <= 1 && recovery.effectCount <= 1;
+}
+
+function countersIncreased(
+  baseline: ReconciliationCounters,
+  candidate: FixtureReconciliation | FixtureIntentRecovery | undefined
+): boolean {
+  const counters = reconciliationCounters(candidate);
+  return counters !== undefined && (
+    counters.signedCount > baseline.signedCount ||
+    counters.broadcastCount > baseline.broadcastCount ||
+    counters.effectCount > baseline.effectCount
+  );
+}
+
+function sameCounters(
+  baseline: ReconciliationCounters,
+  candidate: FixtureReconciliation | FixtureIntentRecovery | undefined
+): boolean {
+  const counters = reconciliationCounters(candidate);
+  return counters !== undefined && counters.signedCount === baseline.signedCount &&
+    counters.broadcastCount === baseline.broadcastCount && counters.effectCount === baseline.effectCount;
+}
+
+function reconciliationCounters(
+  candidate: FixtureReconciliation | FixtureIntentRecovery | undefined
+): ReconciliationCounters | undefined {
+  if (candidate === undefined || candidate.status === "NOT_FOUND") return undefined;
+  return candidate;
 }
 
 function hydrateRecoveredState(

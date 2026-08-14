@@ -77,18 +77,23 @@ export interface FixtureSendResult {
   readonly status: "SENT" | "PENDING" | "UNKNOWN" | "CONFIRMED";
 }
 
-export type FixtureReconciliation =
+export interface FixtureReconciliationCounters {
+  readonly signedCount: number;
+  readonly broadcastCount: number;
+  readonly effectCount: number;
+}
+
+export type FixtureReconciliation = FixtureReconciliationCounters & (
   | { readonly status: "PREPARED" | "APPROVED" | "SENT" | "PENDING" | "UNKNOWN" | "FAILED" | "QUARANTINED" }
   | {
       readonly status: "CONFIRMED";
       readonly prepareId: string;
       readonly publicNodeConfirmed: true;
-      readonly signedCount: number;
-      readonly broadcastCount: number;
       readonly effectCount: 1;
       readonly confirmedExposure: FixtureExposureInput;
       readonly observation: FixturePublicObservation;
-    };
+    }
+);
 
 export interface FixtureGatewayBoundary {
   readPosture(context?: FixtureGatewayCallContext): Promise<FixtureGatewayPosture>;

@@ -5,6 +5,7 @@ import {
   FIXTURE_TDVV_CAP_RAW,
   createInitialFixtureLedger,
   fixtureExposureSnapshot,
+  parseFixturePublicObservation,
   parseReviewedFixturePlan,
   releaseFixtureExposure,
   reserveFixtureExposure,
@@ -99,6 +100,71 @@ describe("bounded fixture closed plan and exposure state", () => {
     });
     expect(fixtureExposureSnapshot(releaseFixtureExposure(releasable, second!.stepId), "AELF"))
       .toEqual(fixtureExposureSnapshot(settled, "AELF"));
+  });
+
+  it.each(["transactionId", "effectDigest"] as const)(
+    "rejects mixed-prefix duplicate %s identities across chains",
+    (duplicateField) => {
+      const plan = parseReviewedFixturePlan(reviewedPlanSource());
+      const first = plan.steps[0]!;
+      const second = plan.steps.find(({ chainId }) => chainId === "tDVV")!;
+      let ledger = createInitialFixtureLedger(plan, "2026-08-14T00:00:00.000Z");
+      ledger = reserveFixtureExposure(ledger, first.stepId, {
+        valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1"
+      });
+      ledger = settleFixtureExposure(ledger, first.stepId, {
+        valueRaw: "0",
+        newAllowanceRaw: "0",
+        feeReserveRaw: "1",
+        transactionId: `tx:${"A".repeat(64)}`,
+        effectDigest: "B".repeat(64)
+      });
+      ledger = reserveFixtureExposure(ledger, second.stepId, {
+        valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1"
+      });
+
+      expect(() => settleFixtureExposure(ledger, second.stepId, {
+        valueRaw: "0",
+        newAllowanceRaw: "0",
+        feeReserveRaw: "1",
+        transactionId: duplicateField === "transactionId" ? "a".repeat(64) : "c".repeat(64),
+        effectDigest: duplicateField === "effectDigest" ? `sha256:${"b".repeat(64)}` : "d".repeat(64)
+      })).toThrow(/globally unique/iu);
+    }
+  );
+
+  it("canonicalizes accepted public identities and binds the explorer URL", () => {
+    const transactionId = "A".repeat(64);
+    const effectDigest = "B".repeat(64);
+
+    expect(parseFixturePublicObservation({
+      transactionId: `tx:${transactionId}`,
+      aelfScanUrl: `https://testnet.aelfscan.io/AELF/tx/${transactionId}`,
+      effectKind: "TOKEN_SEED_PAYMENT_APPROVE",
+      effectDigest: `sha256:${effectDigest}`,
+      observedStateDigest: "c".repeat(64)
+    }, "AELF")).toMatchObject({
+      transactionId: transactionId.toLowerCase(),
+      aelfScanUrl: `https://testnet.aelfscan.io/AELF/tx/${transactionId.toLowerCase()}`,
+      effectDigest: effectDigest.toLowerCase()
+    });
+  });
+
+  it.each([
+    ["transactionId", `TX:${"a".repeat(64)}`],
+    ["effectDigest", `SHA256:${"b".repeat(64)}`],
+    ["aelfScanUrl", `https://testnet.aelfscan.io/AELF/tx/${"a".repeat(64)}?network=test`],
+    ["aelfScanUrl", `https://user@testnet.aelfscan.io/AELF/tx/${"a".repeat(64)}`],
+    ["aelfScanUrl", `https://testnet.aelfscan.io:443/AELF/tx/${"a".repeat(64)}`]
+  ] as const)("rejects non-canonical public %s boundary variants", (field, value) => {
+    expect(() => parseFixturePublicObservation({
+      transactionId: "a".repeat(64),
+      aelfScanUrl: `https://testnet.aelfscan.io/AELF/tx/${"a".repeat(64)}`,
+      effectKind: "TOKEN_SEED_PAYMENT_APPROVE",
+      effectDigest: "b".repeat(64),
+      observedStateDigest: "c".repeat(64),
+      [field]: value
+    }, "AELF")).toThrow(/public|transaction|effect|AElfScan/iu);
   });
 });
 

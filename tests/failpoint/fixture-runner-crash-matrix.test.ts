@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type {
+  FixtureGatewayCallContext,
   FixtureGatewayBoundary,
   FixtureGatewayPosture,
   FixtureIntentRecovery,
@@ -27,6 +28,8 @@ import {
 const internalFailpoints = ["AFTER_SIGN", "AFTER_BROADCAST", "AFTER_PROVIDER_RESPONSE"] as const;
 const recoverableInternalFailpoints = ["AFTER_BROADCAST", "AFTER_PROVIDER_RESPONSE"] as const;
 type InternalFailpoint = (typeof internalFailpoints)[number];
+type ReconciliationCounter = "signedCount" | "broadcastCount" | "effectCount";
+type ReconciliationStatus = "PENDING" | "UNKNOWN";
 
 describe("fixture runner crash matrix", () => {
   it.each(FIXTURE_RUNNER_FAILPOINTS)(
@@ -94,6 +97,32 @@ describe("fixture runner crash matrix", () => {
     }
   );
 
+  it.each(["transactionId", "effectDigest"] as const)(
+    "canonicalizes a mixed-prefix duplicate %s before preparing the next step",
+    async (mixedPrefixDuplicateField) => {
+      const harness = createHarness({ mixedPrefixDuplicateField });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "DUPLICATE_EFFECT_IDENTITY"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[2]!.stepId)).toBeUndefined();
+    }
+  );
+
+  it.each(["transaction", "chain"] as const)(
+    "rejects an AElfScan URL with a mismatched %s before confirmation",
+    async (aelfScanMismatch) => {
+      const harness = createHarness({ aelfScanMismatch });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "PUBLIC_OBSERVATION_INVALID"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+    }
+  );
+
   it("stops an observation whose effect kind differs from the reviewed closed step", async () => {
     const harness = createHarness({ wrongEffectKind: true });
 
@@ -104,21 +133,56 @@ describe("fixture runner crash matrix", () => {
     expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[2]!.stepId)).toBeUndefined();
   });
 
-  it("rejects signed or broadcast counter growth reported by reconcile-only recovery", async () => {
-    const harness = createHarness({ internalFailpoint: "AFTER_SIGN", reconciliationCounterDrift: true });
-    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
-      mode: "STOPPED"
-    });
-    const first = harness.gateway.intents.get(harness.plan.steps[0]!.stepId)!;
-    const countersBeforeRestart = intentCounters(first);
+  it.each([
+    ["PENDING", "signedCount"],
+    ["PENDING", "broadcastCount"],
+    ["PENDING", "effectCount"],
+    ["UNKNOWN", "signedCount"],
+    ["UNKNOWN", "broadcastCount"],
+    ["UNKNOWN", "effectCount"]
+  ] as const)(
+    "stops %s reconciliation when authoritative %s grows",
+    async (status, counter) => {
+      const harness = createHarness({
+        internalFailpoint: "AFTER_SIGN",
+        reconciliationMutation: { status, counter }
+      });
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED"
+      });
 
-    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
-      mode: "STOPPED",
-      stopCode: "RECONCILIATION_SIDE_EFFECT"
-    });
-    expect(intentCounters(first)).toEqual(countersBeforeRestart);
-    expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
-  });
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      await expect(harness.repository.load()).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.sendCallsByStep.get(harness.plan.steps[0]!.stepId)).toBe(1);
+    }
+  );
+
+  it.each(["throw", "timeout"] as const)(
+    "authoritatively rereads counters after reconcile mutates and then %s",
+    async (failure) => {
+      const harness = createHarness({
+        internalFailpoint: "AFTER_SIGN",
+        reconciliationMutation: { status: "UNKNOWN", counter: "effectCount", failure }
+      });
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED"
+      });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "RECONCILIATION_SIDE_EFFECT"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+      expect(harness.gateway.sendCallsByStep.get(harness.plan.steps[0]!.stepId)).toBe(1);
+    }
+  );
 
   it("keeps a completed rerun side-effect free and audits every shutdown window", async () => {
     const harness = createHarness({});
@@ -160,8 +224,14 @@ function createHarness(options: {
   readonly runnerFailpoint?: FixtureRunnerFailpoint;
   readonly internalFailpoint?: InternalFailpoint;
   readonly duplicateField?: "transactionId" | "effectDigest";
+  readonly mixedPrefixDuplicateField?: "transactionId" | "effectDigest";
+  readonly aelfScanMismatch?: "transaction" | "chain";
   readonly wrongEffectKind?: boolean;
-  readonly reconciliationCounterDrift?: boolean;
+  readonly reconciliationMutation?: {
+    readonly status: ReconciliationStatus;
+    readonly counter: ReconciliationCounter;
+    readonly failure?: "throw" | "timeout";
+  };
 }) {
   const plan = parseReviewedFixturePlan(reviewedPlanSource());
   const gateway = new FakeFixtureGateway(plan, options);
@@ -172,6 +242,7 @@ function createHarness(options: {
     readiness: createReadiness(plan, gateway),
     repository,
     clock: { now: () => new Date("2026-08-14T00:00:00.000Z") },
+    ...(options.reconciliationMutation?.failure === "timeout" ? { timeoutMs: 10 } : {}),
     failpoint: (point, step) => {
       if (step.stepId === plan.steps[0]!.stepId && point === armedRunnerFailpoint) {
         armedRunnerFailpoint = undefined;
@@ -214,8 +285,14 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
     private readonly options: {
       readonly internalFailpoint?: InternalFailpoint;
       readonly duplicateField?: "transactionId" | "effectDigest";
+      readonly mixedPrefixDuplicateField?: "transactionId" | "effectDigest";
+      readonly aelfScanMismatch?: "transaction" | "chain";
       readonly wrongEffectKind?: boolean;
-      readonly reconciliationCounterDrift?: boolean;
+      readonly reconciliationMutation?: {
+        readonly status: ReconciliationStatus;
+        readonly counter: ReconciliationCounter;
+        readonly failure?: "throw" | "timeout";
+      };
     }
   ) {
     this.armedInternalFailpoint = options.internalFailpoint;
@@ -328,22 +405,22 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
     return { prepareId: intent.prepareId, status: "SENT" as const };
   }
 
-  async reconcile(input: { readonly prepareId: string; readonly stepId: string }): Promise<FixtureReconciliation> {
+  async reconcile(
+    input: { readonly prepareId: string; readonly stepId: string },
+    context?: FixtureGatewayCallContext
+  ): Promise<FixtureReconciliation> {
     const intent = this.intentByPrepare(input.prepareId);
-    if (intent.step.stepId !== input.stepId) return { status: "QUARANTINED" };
+    if (intent.step.stepId !== input.stepId) return { status: "QUARANTINED", ...intentCounters(intent) };
+    const mutation = this.options.reconciliationMutation;
+    if (mutation !== undefined) {
+      intent[mutation.counter] += 1;
+      intent.status = mutation.status;
+      if (mutation.failure === "throw") throw new Error("reconcile failed after a side effect");
+      if (mutation.failure === "timeout") await waitForAbort(context);
+      return { status: mutation.status, ...intentCounters(intent) };
+    }
     if (intent.broadcastCount === 0) {
-      if (!this.options.reconciliationCounterDrift) return { status: "UNKNOWN" };
-      const observation = observationFor(this.plan, intent.step, this.options);
-      return {
-        status: "CONFIRMED",
-        prepareId: intent.prepareId,
-        publicNodeConfirmed: true,
-        signedCount: intent.signedCount,
-        broadcastCount: 1,
-        effectCount: 1,
-        confirmedExposure: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1" },
-        observation
-      };
+      return { status: "UNKNOWN", ...intentCounters(intent) };
     }
     return {
       status: "CONFIRMED",
@@ -412,21 +489,31 @@ function observationFor(
   step: FixturePlanStep,
   options: {
     readonly duplicateField?: "transactionId" | "effectDigest";
+    readonly mixedPrefixDuplicateField?: "transactionId" | "effectDigest";
+    readonly aelfScanMismatch?: "transaction" | "chain";
     readonly wrongEffectKind?: boolean;
   } = {}
 ): FixturePublicObservation {
   const index = plan.steps.indexOf(step);
   const duplicateSource = index === 1 ? plan.steps[0]! : step;
   const duplicateIndex = plan.steps.indexOf(duplicateSource);
-  const txId = digestFor((options.duplicateField === "transactionId" ? duplicateIndex : index) * 3 + 1);
+  const duplicateField = options.duplicateField ?? options.mixedPrefixDuplicateField;
+  const txId = digestFor((duplicateField === "transactionId" ? duplicateIndex : index) * 3 + 1);
+  const effectDigest = digestFor((duplicateField === "effectDigest" ? duplicateIndex : index) * 3 + 2);
+  const urlChainId = options.aelfScanMismatch === "chain"
+    ? step.chainId === "AELF" ? "tDVV" : "AELF"
+    : step.chainId;
+  const urlTransactionId = options.aelfScanMismatch === "transaction" ? digestFor(999) : txId;
   return {
     symbol: step.domain === "NFT" ? "NYXART-1" : "NYXGOV",
     publicId: `fixture-${step.stepId.toLowerCase()}`,
     amountRaw: "0",
-    transactionId: `tx:${txId}`,
-    aelfScanUrl: `https://testnet.aelfscan.io/tx/${txId}`,
+    transactionId: options.mixedPrefixDuplicateField === "transactionId" && index === 1 ? txId : `tx:${txId}`,
+    aelfScanUrl: `https://testnet.aelfscan.io/${urlChainId}/tx/${urlTransactionId}`,
     effectKind: options.wrongEffectKind && index === 1 ? "WRONG_EFFECT" : step.operation,
-    effectDigest: digestFor((options.duplicateField === "effectDigest" ? duplicateIndex : index) * 3 + 2),
+    effectDigest: options.mixedPrefixDuplicateField === "effectDigest" && index === 1
+      ? `sha256:${effectDigest}`
+      : effectDigest,
     observedStateDigest: digestFor(index * 3 + 3)
   };
 }
@@ -441,6 +528,17 @@ function intentCounters(intent: FakeIntent) {
     broadcastCount: intent.broadcastCount,
     effectCount: intent.effectCount
   };
+}
+
+async function waitForAbort(context?: FixtureGatewayCallContext): Promise<never> {
+  return await new Promise<never>((_resolve, reject) => {
+    const rejectForAbort = () => reject(context?.signal.reason ?? new Error("reconciliation aborted"));
+    if (context?.signal.aborted === true) {
+      rejectForAbort();
+      return;
+    }
+    context?.signal.addEventListener("abort", rejectForAbort, { once: true });
+  });
 }
 
 function memoryRepository(): FixtureLedgerRepository {

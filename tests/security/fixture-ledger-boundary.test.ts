@@ -20,6 +20,7 @@ describe("fixture private/public and write-authority boundaries", () => {
   it("projects confirmed evidence field-by-field without private ledger identifiers", () => {
     const plan = parseReviewedFixturePlan(reviewedPlanSource());
     const first = plan.steps[0]!;
+    const uppercaseTransactionId = `${"3".repeat(63)}A`;
     let ledger = createInitialFixtureLedger(plan, "2026-08-14T00:00:00.000Z");
     ledger = reserveFixtureExposure(ledger, first.stepId, {
       valueRaw: "0",
@@ -49,8 +50,8 @@ describe("fixture private/public and write-authority boundaries", () => {
       valueRaw: "0",
       newAllowanceRaw: "0",
       feeReserveRaw: "1",
-      transactionId: `tx:${"3".repeat(64)}`,
-      effectDigest: "4".repeat(64)
+      transactionId: `tx:${uppercaseTransactionId}`,
+      effectDigest: `sha256:${"B".repeat(64)}`
     });
     ledger = transitionFixtureStep(ledger, first.stepId, "CONFIRMED", {
       prepareId: "prepare-private-fixture-id",
@@ -60,13 +61,15 @@ describe("fixture private/public and write-authority boundaries", () => {
         symbol: "NYXGOV",
         publicId: "seed-payment-approval",
         amountRaw: "0",
-        transactionId: `tx:${"3".repeat(64)}`,
-        aelfScanUrl: `https://testnet.aelfscan.io/tx/${"3".repeat(64)}`,
+        transactionId: `tx:${uppercaseTransactionId}`,
+        aelfScanUrl: `https://testnet.aelfscan.io/AELF/tx/${uppercaseTransactionId}`,
         effectKind: "TOKEN_SEED_PAYMENT_APPROVE",
-        effectDigest: "4".repeat(64),
+        effectDigest: `sha256:${"B".repeat(64)}`,
         observedStateDigest: "5".repeat(64)
       }
     });
+    expect(ledger.exposures.AELF.confirmations[0]?.transactionId).toBe(uppercaseTransactionId.toLowerCase());
+    expect(ledger.steps[0]?.publicObservation?.transactionId).toBe(uppercaseTransactionId.toLowerCase());
     ledger = updateFixtureLedger(ledger, {
       mode: "STOPPED",
       stopCode: "OPERATOR_STOP",
@@ -82,7 +85,9 @@ describe("fixture private/public and write-authority boundaries", () => {
       "operation", "publicId", "stepId", "symbol", "terminalStatus", "transactionId", "walletRole"
     ]);
     expect(evidence.steps[0]).toMatchObject({
-      effect: { digest: `sha256:${"4".repeat(64)}` },
+      transactionId: `tx:${uppercaseTransactionId.toLowerCase()}`,
+      aelfScanUrl: `https://testnet.aelfscan.io/AELF/tx/${uppercaseTransactionId.toLowerCase()}`,
+      effect: { digest: `sha256:${"b".repeat(64)}` },
       observedStateDigest: `sha256:${"5".repeat(64)}`
     });
     const serialized = JSON.stringify(evidence);
@@ -124,7 +129,12 @@ describe("fixture private/public and write-authority boundaries", () => {
         throw new Error("not used");
       },
       send,
-      reconcile: async () => ({ status: "PENDING" })
+      reconcile: async () => ({
+        status: "PENDING",
+        signedCount: 0,
+        broadcastCount: 0,
+        effectCount: 0
+      })
     });
     await expect(client.send({ prepareId: "prepare-only" })).resolves.toMatchObject({
       prepareId: "prepare-only"

@@ -545,8 +545,8 @@ function parseConfirmation(value: unknown): FixtureExposureConfirmation {
   });
   return Object.freeze({
     ...reservation,
-    transactionId: identifier(source.transactionId, "transaction ID"),
-    effectDigest: digest(source.effectDigest, "effect digest")
+    transactionId: canonicalTransactionIdentity(source.transactionId, stateError),
+    effectDigest: canonicalEffectIdentity(source.effectDigest, stateError)
   });
 }
 
@@ -599,7 +599,9 @@ function parsePrivateStep(value: unknown, index: number): PrivateFixtureStep {
     ...(source.prepareId === undefined ? {} : { prepareId: identifier(source.prepareId, "prepare ID") }),
     ...(source.previewDigest === undefined ? {} : { previewDigest: digest(source.previewDigest, "preview digest") }),
     ...(source.approvalDigest === undefined ? {} : { approvalDigest: digest(source.approvalDigest, "approval digest") }),
-    ...(source.publicObservation === undefined ? {} : { publicObservation: parsePublicObservation(source.publicObservation) })
+    ...(source.publicObservation === undefined
+      ? {}
+      : { publicObservation: parseFixturePublicObservation(source.publicObservation, planStep.chainId) })
   });
   if (["PREPARED", "APPROVED", "SENT", "RECONCILING", "CONFIRMED"].includes(result.state)) {
     if (result.prepareId === undefined || result.previewDigest === undefined) stateError("Prepared state lost immutable intent fields");
@@ -734,9 +736,11 @@ export function settleFixtureExposure(
   const reservation = chainLedger.reservations.find((entry) => entry.stepId === stepId);
   const existing = chainLedger.confirmations.find((entry) => entry.stepId === stepId);
   const actual = parseExposureInput(input);
+  const transactionId = canonicalTransactionIdentity(input.transactionId, stateError);
+  const effectDigest = canonicalEffectIdentity(input.effectDigest, stateError);
   if (existing !== undefined) {
     if (
-      existing.transactionId !== input.transactionId || existing.effectDigest !== input.effectDigest ||
+      existing.transactionId !== transactionId || existing.effectDigest !== effectDigest ||
       existing.valueRaw !== actual.valueRaw || existing.newAllowanceRaw !== actual.newAllowanceRaw ||
       existing.feeReserveRaw !== actual.feeReserveRaw
     ) {
@@ -745,8 +749,6 @@ export function settleFixtureExposure(
     return ledger;
   }
   if (reservation === undefined) stateError("Fixture confirmation requires a reservation");
-  const transactionId = identifier(input.transactionId, "transaction ID");
-  const effectDigest = digest(input.effectDigest, "effect digest");
   const existingConfirmations = Object.values(ledger.exposures).flatMap(({ confirmations }) => confirmations);
   if (existingConfirmations.some((confirmation) =>
     confirmation.stepId !== stepId &&
@@ -879,7 +881,15 @@ export function transitionFixtureStep(
   if (!allowedTransitions[current.state].includes(nextState)) {
     stateError(`Fixture step cannot transition from ${current.state} to ${nextState}`);
   }
-  const next = Object.freeze({ ...current, ...transition, state: nextState });
+  const publicObservation = nextState === "CONFIRMED"
+    ? parseFixturePublicObservation(transition.publicObservation, current.chainId)
+    : transition.publicObservation;
+  const next = Object.freeze({
+    ...current,
+    ...transition,
+    ...(publicObservation === undefined ? {} : { publicObservation }),
+    state: nextState
+  });
   if (["PREPARED", "APPROVED", "SENT", "RECONCILING", "CONFIRMED"].includes(nextState)) {
     if (next.prepareId === undefined || next.previewDigest === undefined) {
       stateError("Prepared fixture state requires immutable prepare and preview bindings");
@@ -891,7 +901,6 @@ export function transitionFixtureStep(
     if (next.approvalDigest === undefined) stateError("Approved fixture state requires durable approval");
     digest(next.approvalDigest, "approval digest");
   }
-  if (nextState === "CONFIRMED") parsePublicObservation(next.publicObservation);
   return replaceLedgerStep(ledger, stepId, next);
 }
 
@@ -945,7 +954,7 @@ export function projectPublicFixtureEvidence(ledger: PrivateFixtureLedger): Publ
   const terminalStatus = ledger.mode === "EXECUTING" ? "STOPPED" : ledger.mode;
   const steps = ledger.steps.flatMap((fixtureStep): readonly PublicFixtureStepEvidence[] => {
     if (fixtureStep.state !== "CONFIRMED" || fixtureStep.publicObservation === undefined) return [];
-    const observation = parsePublicObservation(fixtureStep.publicObservation);
+    const observation = parseFixturePublicObservation(fixtureStep.publicObservation, fixtureStep.chainId);
     return [Object.freeze({
       stepId: fixtureStep.stepId,
       operation: fixtureStep.operation,
@@ -956,7 +965,7 @@ export function projectPublicFixtureEvidence(ledger: PrivateFixtureLedger): Publ
       ...(observation.publicId === undefined ? {} : { publicId: observation.publicId }),
       ...(observation.amountRaw === undefined ? {} : { amountRaw: observation.amountRaw }),
       ...(observation.quantity === undefined ? {} : { quantity: observation.quantity }),
-      transactionId: observation.transactionId,
+      transactionId: `tx:${observation.transactionId}`,
       aelfScanUrl: observation.aelfScanUrl,
       effect: Object.freeze({
         kind: observation.effectKind,
@@ -990,26 +999,24 @@ function canonicalFixtureJson(value: unknown): string {
     .join(",")}}`;
 }
 
-function parsePublicObservation(value: unknown): FixturePublicObservation {
+export function parseFixturePublicObservation(
+  value: unknown,
+  chainId: FixtureChainId
+): FixturePublicObservation {
   const observation = record(value, "public observation");
   exactKeys(
     observation,
     ["transactionId", "aelfScanUrl", "effectKind", "effectDigest", "observedStateDigest"],
     ["symbol", "publicId", "amountRaw", "quantity"]
   );
-  const transactionId = text(observation.transactionId, "transaction ID", 128);
-  if (!/^(?:[0-9a-f]{64}|tx:[0-9a-f]{64})$/u.test(transactionId)) {
-    throw new FixtureClosureError("FIXTURE_PUBLIC_BOUNDARY_INVALID", "Public transaction ID is invalid");
-  }
-  const aelfScanUrl = text(observation.aelfScanUrl, "AElfScan URL", 200);
-  if (!/^https:\/\/(?:aelfscan[.]io|testnet[.]aelfscan[.]io)\/tx\/[0-9a-f]{64}$/u.test(aelfScanUrl)) {
-    throw new FixtureClosureError("FIXTURE_PUBLIC_BOUNDARY_INVALID", "Public AElfScan URL is invalid");
-  }
+  const transactionId = canonicalTransactionIdentity(observation.transactionId, publicBoundaryError);
+  const effectDigest = canonicalEffectIdentity(observation.effectDigest, publicBoundaryError);
+  const aelfScanUrl = canonicalAelfScanUrl(observation.aelfScanUrl, chainId, transactionId);
   const result: FixturePublicObservation = {
     transactionId,
     aelfScanUrl,
     effectKind: identifier(observation.effectKind, "effect kind"),
-    effectDigest: digest(observation.effectDigest, "effect digest"),
+    effectDigest,
     observedStateDigest: digest(observation.observedStateDigest, "observed state digest"),
     ...(observation.symbol === undefined ? {} : { symbol: text(observation.symbol, "symbol", 32) }),
     ...(observation.publicId === undefined ? {} : { publicId: text(observation.publicId, "public ID", 128) }),
@@ -1017,6 +1024,59 @@ function parsePublicObservation(value: unknown): FixturePublicObservation {
     ...(observation.quantity === undefined ? {} : { quantity: raw(observation.quantity, "quantity").toString() })
   };
   return Object.freeze(result);
+}
+
+function canonicalAelfScanUrl(value: unknown, chainId: FixtureChainId, transactionId: string): string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 200) {
+    publicBoundaryError("Public AElfScan URL is invalid");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    publicBoundaryError("Public AElfScan URL is invalid");
+  }
+  const hosts = ["aelfscan.io", "testnet.aelfscan.io"];
+  const authority = /^https:\/\/([^/]+)\//u.exec(value)?.[1];
+  const path = parsed.pathname.split("/");
+  if (
+    parsed.protocol !== "https:" || !hosts.includes(parsed.hostname) || authority !== parsed.hostname ||
+    parsed.username !== "" || parsed.password !== "" || parsed.port !== "" ||
+    parsed.search !== "" || parsed.hash !== "" || path.length !== 4 || path[0] !== "" ||
+    path[1] !== chainId || path[2] !== "tx"
+  ) {
+    publicBoundaryError("Public AElfScan URL is invalid");
+  }
+  const urlTransactionId = canonicalHashIdentity(path[3], undefined, "AElfScan transaction", publicBoundaryError);
+  if (urlTransactionId !== transactionId) {
+    publicBoundaryError("Public AElfScan transaction does not match the observation");
+  }
+  return `https://${parsed.hostname}/${chainId}/tx/${transactionId}`;
+}
+
+function canonicalTransactionIdentity(value: unknown, invalid: (message: string) => never): string {
+  return canonicalHashIdentity(value, "tx", "transaction ID", invalid);
+}
+
+function canonicalEffectIdentity(value: unknown, invalid: (message: string) => never): string {
+  return canonicalHashIdentity(value, "sha256", "effect digest", invalid);
+}
+
+function canonicalHashIdentity(
+  value: unknown,
+  prefix: "tx" | "sha256" | undefined,
+  label: string,
+  invalid: (message: string) => never
+): string {
+  if (typeof value !== "string") invalid(`Fixture ${label} is invalid`);
+  const expression = prefix === undefined
+    ? /^([0-9a-f]{64})$/iu
+    : new RegExp(`^(?:${prefix}:)?([0-9a-f]{64})$`, "iu");
+  const match = expression.exec(value);
+  if (match?.[1] === undefined || (value.includes(":") && !value.startsWith(`${prefix}:`))) {
+    invalid(`Fixture ${label} is invalid`);
+  }
+  return match[1].toLowerCase();
 }
 
 function parseExposureInput(input: FixtureExposureInput) {
@@ -1158,4 +1218,8 @@ function planError(message: string): never {
 
 function stateError(message: string): never {
   throw new FixtureClosureError("FIXTURE_STATE_INVALID", message);
+}
+
+function publicBoundaryError(message: string): never {
+  throw new FixtureClosureError("FIXTURE_PUBLIC_BOUNDARY_INVALID", message);
 }

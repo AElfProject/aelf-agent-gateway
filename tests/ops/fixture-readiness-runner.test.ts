@@ -37,7 +37,12 @@ describe("fixture runner restart boundary", () => {
         intentState = uncertainStatus;
         return { prepareId, status: uncertainStatus };
       });
-      const reconcile = vi.fn(async () => ({ status: uncertainStatus }));
+      const reconcile = vi.fn(async () => ({
+        status: uncertainStatus,
+        signedCount: 1,
+        broadcastCount: 1,
+        effectCount: 0
+      }));
       const gateway = {
         readPosture: vi.fn(async () => ({
           writeMode: activeDomain === null ? "disabled" as const : "enabled" as const,
@@ -189,7 +194,12 @@ describe("fixture runner restart boundary", () => {
       prepare: vi.fn(async () => { throw new Error("not used"); }),
       approveLocal: vi.fn(async () => { throw new Error("not used"); }),
       send: vi.fn(async () => { throw new Error("not used"); }),
-      reconcile: vi.fn(async () => ({ status: "PENDING" as const }))
+      reconcile: vi.fn(async () => ({
+        status: "PENDING" as const,
+        signedCount: 0,
+        broadcastCount: 0,
+        effectCount: 0
+      }))
     };
     const runner = new FixtureRunnerService({
       gateway,
@@ -533,7 +543,12 @@ function disabledGateway(overrides: {
     prepare: overrides.prepare,
     approveLocal: vi.fn(async () => { throw new Error("not used"); }),
     send: vi.fn(async () => { throw new Error("not used"); }),
-    reconcile: vi.fn(async () => ({ status: "PENDING" as const }))
+    reconcile: vi.fn(async () => ({
+      status: "PENDING" as const,
+      signedCount: 0,
+      broadcastCount: 0,
+      effectCount: 0
+    }))
   };
 }
 
