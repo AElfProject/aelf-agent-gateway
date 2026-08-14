@@ -73,11 +73,11 @@ Risks: legacy CHECK constraints, enum drift across dispatch tables, broad approv
 **Independent test**: An authenticated seller can prepare one descriptor-bound tDVV `DAO_CREATE`, receive a safe immutable preview, approve/send by prepareId only, and reconcile a DAO whose Token/mechanism/thresholds exactly match; arbitrary/unsafe inputs fail before persistence.
 **Estimated prompt size**: 300-420 lines
 
-- [ ] T006 Capture RED DAO create route and policy behavior (WP02)
-- [ ] T007 Implement descriptor-bound CreateDAO codec and reader (WP02)
-- [ ] T008 Implement governed DAO create prepare/send routes (WP02)
-- [ ] T009 Bind DAO postconditions to harmless proposal and vote (WP02)
-- [ ] T010 Prove DAO fail-closed and exactly-once gates (WP02)
+- [x] T006 Capture RED DAO create route and policy behavior (WP02)
+- [x] T007 Implement descriptor-bound CreateDAO codec and reader (WP02)
+- [x] T008 Implement governed DAO create prepare/send routes (WP02)
+- [x] T009 Bind DAO postconditions to harmless proposal and vote (WP02)
+- [x] T010 Prove DAO fail-closed and exactly-once gates (WP02)
 
 Implementation sketch: model stable `ONE_TOKEN_TEST` policy, map it through current descriptors, encode/decode before persistence, add prepare/send, reconcile daoId/readback, and constrain the follow-on proposal to the new DAO `UpdateMetadata` path.
 
@@ -93,11 +93,11 @@ Risks: threshold ABI drift, wrong enum values, daoId log decoding, accepting pro
 **Independent test**: NFT collection symbols use an explicit `NFT` quote, exact ELF allowance if needed, one confirmed Buy and ownership proof; the existing TokenAdapter collection path accepts only matching confirmed NFT SEED evidence.
 **Estimated prompt size**: 300-420 lines
 
-- [ ] T011 Capture RED NFT-type quote and purchase behavior (WP03)
-- [ ] T012 Implement explicit NFT collection SEED quote normalization (WP03)
-- [ ] T013 Implement capped NFT SEED approval/purchase workflow (WP03)
-- [ ] T014 Bind confirmed NFT SEED to collection create/sync (WP03)
-- [ ] T015 Prove NFT identity, allowance, and dispatch gates (WP03)
+- [x] T011 Capture RED NFT-type quote and purchase behavior (WP03)
+- [x] T012 Implement explicit NFT collection SEED quote normalization (WP03)
+- [x] T013 Implement capped NFT SEED approval/purchase workflow (WP03)
+- [x] T014 Bind confirmed NFT SEED to collection create/sync (WP03)
+- [x] T015 Prove NFT identity, allowance, and dispatch gates (WP03)
 
 Implementation sketch: generalize only safe shared quote/Buy primitives, persist asset type and provider token type, add NFT-specific endpoints, reconcile SEED logs/views, then strengthen collection prerequisite binding.
 
@@ -113,12 +113,12 @@ Risks: eForest 0.4.3 defaults to FT, NFT symbol format differences, stale quote,
 **Independent test**: A synthetic two-wallet fixture plan executes through published Gateway seams with separate AELF/tDVV reservations, immutable predecessors, durable LOCAL approval, restart reconciliation, zero duplicate send, and allowlisted public output.
 **Estimated prompt size**: 360-480 lines
 
-- [ ] T016 Capture RED fixture ledger, cap, and restart behavior (WP04)
-- [ ] T017 Implement closed fixture plan, states, and exposure ledgers (WP04)
-- [ ] T018 Implement readiness and predecessor revalidation (WP04)
-- [ ] T019 Implement serialized LOCAL approval runner protocol (WP04)
-- [ ] T020 Implement positive public fixture evidence projection (WP04)
-- [ ] T021 Prove crash, duplicate, cap, and secret invariants (WP04)
+- [x] T016 Capture RED fixture ledger, cap, and restart behavior (WP04)
+- [x] T017 Implement closed fixture plan, states, and exposure ledgers (WP04)
+- [x] T018 Implement readiness and predecessor revalidation (WP04)
+- [x] T019 Implement serialized LOCAL approval runner protocol (WP04)
+- [x] T020 Implement positive public fixture evidence projection (WP04)
+- [x] T021 Prove crash, duplicate, cap, and secret invariants (WP04)
 
 Implementation sketch: build a sibling domain to exact-14, not catalog extensions. Parse a closed plan, persist a private `0600` ledger, reserve per-chain exposure, drive only injected Gateway interfaces, reconcile before progress, and project only public facts.
 
@@ -134,12 +134,12 @@ Risks: double-counted allowance/value, replay after restart, seller/buyer identi
 **Independent test**: An isolated production-like candidate composes all new readers/writers and fixture runner with writes disabled by default; CLI preflight, publisher, docs, and fresh exact-14 bridge pass black-box/security/deletion gates without a live broadcast.
 **Estimated prompt size**: 340-480 lines
 
-- [ ] T022 Compose DAO/NFT/fixture services in the production app (WP05)
-- [ ] T023 Add isolated candidate CLI, plan builder, and config doctor (WP05)
-- [ ] T024 Add fixture evidence schema and atomic publisher (WP05)
-- [ ] T025 Synchronize OpenAPI, catalogs, security, and operator docs (WP05)
-- [ ] T026 Bridge confirmed fixtures into a fresh exact-14 plan (WP05)
-- [ ] T027 Run full automated and deletion-sensitive release gates (WP05)
+- [x] T022 Compose DAO/NFT/fixture services in the production app (WP05)
+- [x] T023 Add isolated candidate CLI, plan builder, and config doctor (WP05)
+- [x] T024 Add fixture evidence schema and atomic publisher (WP05)
+- [x] T025 Synchronize OpenAPI, catalogs, security, and operator docs (WP05)
+- [x] T026 Bridge confirmed fixtures into a fresh exact-14 plan (WP05)
+- [x] T027 Run full automated and deletion-sensitive release gates (WP05)
 
 Implementation sketch: wire reviewed components into runtime config/app, add an operator CLI with preflight-only default, publish schema-bound fixture evidence, update all behavior docs, and generate rather than mutate exact-14 inputs.
 
