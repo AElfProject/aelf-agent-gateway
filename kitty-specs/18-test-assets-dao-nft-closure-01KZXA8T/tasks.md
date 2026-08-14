@@ -93,11 +93,11 @@ Risks: threshold ABI drift, wrong enum values, daoId log decoding, accepting pro
 **Independent test**: NFT collection symbols use an explicit `NFT` quote, exact ELF allowance if needed, one confirmed Buy and ownership proof; the existing TokenAdapter collection path accepts only matching confirmed NFT SEED evidence.
 **Estimated prompt size**: 300-420 lines
 
-- [ ] T011 Capture RED NFT-type quote and purchase behavior (WP03)
-- [ ] T012 Implement explicit NFT collection SEED quote normalization (WP03)
-- [ ] T013 Implement capped NFT SEED approval/purchase workflow (WP03)
-- [ ] T014 Bind confirmed NFT SEED to collection create/sync (WP03)
-- [ ] T015 Prove NFT identity, allowance, and dispatch gates (WP03)
+- [x] T011 Capture RED NFT-type quote and purchase behavior (WP03)
+- [x] T012 Implement explicit NFT collection SEED quote normalization (WP03)
+- [x] T013 Implement capped NFT SEED approval/purchase workflow (WP03)
+- [x] T014 Bind confirmed NFT SEED to collection create/sync (WP03)
+- [x] T015 Prove NFT identity, allowance, and dispatch gates (WP03)
 
 Implementation sketch: generalize only safe shared quote/Buy primitives, persist asset type and provider token type, add NFT-specific endpoints, reconcile SEED logs/views, then strengthen collection prerequisite binding.
 
