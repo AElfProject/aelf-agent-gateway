@@ -82,6 +82,98 @@ describe("NFT SEED exactly-once dispatch boundary", () => {
     expect(workerMethods(fixture.workerRequest)).toEqual(["prepareDispatch", "submitDispatch"]);
   });
 
+  it("blocks an approved NFT target before claim or worker access when writes are disabled", async () => {
+    const intent = seedPurchaseIntent("APPROVED", null);
+    const fixture = createDispatcherFixture(intent, {
+      fixtureOperationConfig: disabledFixtureConfig()
+    });
+
+    await expect(
+      fixture.dispatcher.dispatch(ownerNyxUserId, prepareId, "TOKEN_SEED_PURCHASE")
+    ).rejects.toMatchObject({
+      code: "PAYLOAD_MISMATCH",
+      message: "NFT SEED purchase dispatch is disabled",
+      statusCode: 403,
+      retriable: false
+    });
+
+    expect(fixture.claimDispatch).not.toHaveBeenCalled();
+    expect(fixture.markDispatchSigned).not.toHaveBeenCalled();
+    expect(fixture.markDispatchSubmitted).not.toHaveBeenCalled();
+    expect(fixture.transitionDispatch).not.toHaveBeenCalled();
+    expect(fixture.workerRequest).not.toHaveBeenCalled();
+  });
+
+  it("requires durable LOCAL approval for an enabled NFT target before claim", async () => {
+    const intent = seedPurchaseIntent("APPROVED", null);
+    const fixture = createDispatcherFixture(intent, {
+      approvalEventRepository: approvedNyxRepository(intent)
+    });
+
+    await expect(
+      fixture.dispatcher.dispatch(ownerNyxUserId, prepareId, "TOKEN_SEED_PURCHASE")
+    ).rejects.toMatchObject({ code: "APPROVAL_REQUIRED", statusCode: 409, retriable: false });
+
+    expect(fixture.claimDispatch).not.toHaveBeenCalled();
+    expect(fixture.workerRequest).not.toHaveBeenCalled();
+  });
+
+  it.each(["CLAIMED", "SIGNED"] as const)(
+    "keeps disabled NFT target %s recovery reconcile-only",
+    async (state) => {
+      const intent = seedPurchaseIntent("APPROVED", null);
+      const dispatch = seedDispatch(intent, state, state === "SIGNED" ? {
+        txId,
+        signedDigest,
+        signedAt: now.toISOString()
+      } : {});
+      const fixture = createDispatcherFixture(intent, {
+        fixtureOperationConfig: disabledFixtureConfig(),
+        recoveredDispatch: dispatch
+      });
+
+      await expect(fixture.dispatcher.reconcile(dispatch)).resolves.toEqual({
+        prepareId,
+        chainId: "AELF",
+        status: "SEND_IN_PROGRESS",
+        retryAfterSeconds: 1
+      });
+
+      expect(fixture.claimDispatch).not.toHaveBeenCalled();
+      expect(fixture.markDispatchSigned).not.toHaveBeenCalled();
+      expect(fixture.markDispatchSubmitted).not.toHaveBeenCalled();
+      expect(workerMethods(fixture.workerRequest)).toEqual(["getDispatch"]);
+    }
+  );
+
+  it("converges a disabled submitted NFT target without claim or worker replay", async () => {
+    const approved = seedPurchaseIntent("APPROVED", null);
+    const sent = seedPurchaseIntent("SENT", txId);
+    const submitted = seedDispatch(approved, "SUBMITTED", {
+      txId,
+      signedDigest,
+      signedAt: now.toISOString(),
+      submittedAt: now.toISOString()
+    });
+    const intents = [approved, sent];
+    const fixture = createDispatcherFixture(approved, {
+      readIntent: () => intents.shift() ?? sent,
+      fixtureOperationConfig: disabledFixtureConfig()
+    });
+
+    await expect(fixture.dispatcher.reconcile(submitted)).resolves.toEqual({
+      prepareId,
+      chainId: "AELF",
+      status: "SENT",
+      txId
+    });
+
+    expect(fixture.claimDispatch).not.toHaveBeenCalled();
+    expect(fixture.markDispatchSigned).not.toHaveBeenCalled();
+    expect(fixture.markDispatchSubmitted).not.toHaveBeenCalled();
+    expect(fixture.workerRequest).not.toHaveBeenCalled();
+  });
+
   it("quarantines UNKNOWN without replacement, signing, or broadcast", async () => {
     const intent = seedPurchaseIntent("APPROVED", null);
     const unknown = seedDispatch(intent, "UNKNOWN", { lastErrorCode: "DISPATCH_INTEGRITY_ERROR" });
@@ -107,6 +199,9 @@ function createDispatcherFixture(
     claimResult?: { outcome: "CLAIMED" | "EXISTING"; dispatch: TxDispatch };
     signed?: TxDispatch;
     submit?: () => { dispatch: TxDispatch; intent: TxIntent };
+    fixtureOperationConfig?: FixtureOperationFoundationConfig;
+    approvalEventRepository?: ApprovalEventRepository;
+    recoveredDispatch?: TxDispatch;
   } = {}
 ) {
   const readIntent = options.readIntent ?? (() => initialIntent);
@@ -115,7 +210,33 @@ function createDispatcherFixture(
     dispatch: seedDispatch(readIntent(), "CLAIMED")
   });
   const transitionDispatch = vi.fn();
+  const markDispatchSigned = vi.fn(async () => options.signed ?? seedDispatch(readIntent(), "SIGNED", {
+    txId,
+    signedDigest,
+    signedAt: now.toISOString()
+  }));
+  const markDispatchSubmitted = vi.fn(async () => options.submit?.() ?? {
+    dispatch: seedDispatch(readIntent(), "SUBMITTED", {
+      txId,
+      signedDigest,
+      signedAt: now.toISOString(),
+      submittedAt: now.toISOString()
+    }),
+    intent: { ...readIntent(), status: "SENT" as const, txId }
+  });
   const workerRequestMock = vi.fn(async (request: WorkerRequestFor<WorkerMethod>) => {
+    if (request.method === "getDispatch" && options.recoveredDispatch !== undefined) {
+      return workerSuccess(request, {
+        dispatchRef: options.recoveredDispatch.workerDispatchRef,
+        prepareId: options.recoveredDispatch.prepareId,
+        payloadHash: options.recoveredDispatch.payloadHash,
+        operation: options.recoveredDispatch.operation,
+        chainId: options.recoveredDispatch.chainId,
+        txId,
+        signedDigest,
+        state: "SIGNED"
+      });
+    }
     if (request.method === "prepareDispatch") {
       return workerSuccess(request, {
         dispatchRef: createWorkerDispatchRef(ownerNyxUserId, prepareId),
@@ -139,27 +260,15 @@ function createDispatcherFixture(
   const workerRequest = workerRequestMock as unknown as ProviderWorkerRpc["request"];
   const unitOfWork = {
     claimDispatch,
-    markDispatchSigned: vi.fn(async () => options.signed ?? seedDispatch(readIntent(), "SIGNED", {
-      txId,
-      signedDigest,
-      signedAt: now.toISOString()
-    })),
-    markDispatchSubmitted: vi.fn(async () => options.submit?.() ?? {
-      dispatch: seedDispatch(readIntent(), "SUBMITTED", {
-        txId,
-        signedDigest,
-        signedAt: now.toISOString(),
-        submittedAt: now.toISOString()
-      }),
-      intent: { ...readIntent(), status: "SENT" as const, txId }
-    })
+    markDispatchSigned,
+    markDispatchSubmitted
   } as unknown as GatewayUnitOfWork;
   const dispatcher = new DispatchService({
     unitOfWork,
     txIntentRepository: {
       getByOwner: vi.fn(async () => readIntent())
     } as unknown as TxIntentRepository,
-    approvalEventRepository: approvedLocalRepository(initialIntent),
+    approvalEventRepository: options.approvalEventRepository ?? approvedLocalRepository(initialIntent),
     walletRepository: {
       getByOwner: vi.fn(async () => seedWallet())
     } as unknown as WalletProfileRepository,
@@ -169,9 +278,16 @@ function createDispatcherFixture(
     worker: { request: workerRequest }
   }, {
     now: () => now,
-    fixtureOperationConfig: fixtureConfig()
+    fixtureOperationConfig: options.fixtureOperationConfig ?? fixtureConfig()
   });
-  return { dispatcher, claimDispatch, transitionDispatch, workerRequest: workerRequestMock };
+  return {
+    dispatcher,
+    claimDispatch,
+    markDispatchSigned,
+    markDispatchSubmitted,
+    transitionDispatch,
+    workerRequest: workerRequestMock
+  };
 }
 
 function seedPurchaseIntent(status: TxIntentStatus, persistedTxId: string | null): TxIntent {
@@ -322,6 +438,23 @@ function approvedLocalRepository(intent: TxIntent): ApprovalEventRepository {
   } as unknown as ApprovalEventRepository;
 }
 
+function approvedNyxRepository(intent: TxIntent): ApprovalEventRepository {
+  return {
+    getById: vi.fn(async () => ({
+      id: intent.approvalId,
+      txIntentId: intent.id,
+      approverNyxUserId: ownerNyxUserId,
+      provider: "NYXID",
+      channel: "NYXID",
+      status: "APPROVED",
+      approvedAt: now.toISOString(),
+      deniedAt: null,
+      expiresAt,
+      createdAt: now.toISOString()
+    }))
+  } as unknown as ApprovalEventRepository;
+}
+
 function fixtureConfig(): FixtureOperationFoundationConfig {
   return {
     daoCreateWriteEnabled: false,
@@ -329,6 +462,13 @@ function fixtureConfig(): FixtureOperationFoundationConfig {
     nftSeedWriteEnabled: true,
     allowanceMode: "exact",
     capRawByChain: { AELF: "475000000", tDVV: "0" }
+  };
+}
+
+function disabledFixtureConfig(): FixtureOperationFoundationConfig {
+  return {
+    ...fixtureConfig(),
+    nftSeedWriteEnabled: false
   };
 }
 

@@ -11,6 +11,7 @@ import {
   computeEforestNftSeedQuoteDigest,
   type EforestNftCollectionSeedQuote
 } from "../../src/adapters/eforest-adapter.js";
+import type { ProviderWorkerRpc } from "../../src/adapters/provider-worker-contract.js";
 import type { EforestProviderConfig, FixtureOperationFoundationConfig } from "../../src/config/domain-providers.js";
 import {
   buildDomainIntentMetadata,
@@ -22,6 +23,7 @@ import { registerErrorHandler } from "../../src/plugins/error-handler.js";
 import { registerTracePlugin } from "../../src/plugins/trace.js";
 import { registerNftWriteRoutes } from "../../src/routes/nft-write.js";
 import { DomainIntentService } from "../../src/services/domain-intent-service.js";
+import { DispatchService } from "../../src/services/dispatch-service.js";
 import {
   NftWriteService,
   type NftDomainSender,
@@ -62,6 +64,7 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
   let confirmedSeedEvidenceOverrides: Record<string, unknown>;
   let collectionSyncOverrides: Record<string, unknown>;
   let seedReader: NftSeedWorkflowReader;
+  let dispatchTarget: NftDomainSender["dispatch"];
 
   beforeEach(async () => {
     database = await bootstrapDatabase({ filename: ":memory:" });
@@ -114,16 +117,17 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
         ...collectionSyncOverrides
       }))
     };
+    dispatchTarget = vi.fn(async (_ownerId, prepareId, operation) => {
+      dispatched.push({ prepareId, operation });
+      return {
+        prepareId,
+        txId: "a".repeat(64),
+        status: "SENT" as const,
+        chainId: "AELF" as const
+      };
+    });
     const sender: NftDomainSender = {
-      dispatch: vi.fn(async (_ownerId, prepareId, operation) => {
-        dispatched.push({ prepareId, operation });
-        return {
-          prepareId,
-          txId: "a".repeat(64),
-          status: "SENT" as const,
-          chainId: "AELF" as const
-        };
-      })
+      dispatch: async (...args) => await dispatchTarget(...args)
     };
     const service = new NftWriteService({
       config: eforestConfig(),
@@ -222,6 +226,50 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
     });
     expect(send.statusCode, send.body).toBe(200);
     expect(dispatched).toEqual([{ prepareId: target.json().prepareId, operation: "TOKEN_SEED_PURCHASE" }]);
+  });
+
+  it("fails closed through NftWriteService before claim after a disabled restart", async () => {
+    allowanceRaw = "200000000";
+    const target = await prepare("nft-seed-disabled-after-prepare");
+    expect(target.statusCode, target.body).toBe(200);
+    await repositories.unitOfWork.decideApprovalAndIntent({
+      ownerNyxUserId: ownerId,
+      approvalId: target.json().approvalId,
+      decision: "APPROVE",
+      decidedAt: now
+    });
+
+    const claimDispatch = vi.spyOn(repositories.unitOfWork, "claimDispatch");
+    const workerRequest = vi.fn();
+    const restartedDispatcher = new DispatchService({
+      unitOfWork: repositories.unitOfWork,
+      txIntentRepository: repositories.txIntentRepository,
+      approvalEventRepository: repositories.approvalEventRepository,
+      walletRepository: repositories.walletRepository,
+      txDispatchRepository: repositories.txDispatchRepository,
+      worker: { request: workerRequest } as unknown as ProviderWorkerRpc
+    }, {
+      now: () => now,
+      fixtureOperationConfig: { ...fixtureConfig(), nftSeedWriteEnabled: false }
+    });
+    dispatchTarget = restartedDispatcher.dispatch.bind(restartedDispatcher);
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/nfts/collections/seeds/purchase/send",
+      payload: { prepareId: target.json().prepareId }
+    });
+
+    expect(response.statusCode, response.body).toBe(403);
+    expect(response.json()).toMatchObject({
+      error: {
+        code: "PAYLOAD_MISMATCH",
+        message: "NFT SEED purchase dispatch is disabled"
+      }
+    });
+    expect(claimDispatch).not.toHaveBeenCalled();
+    expect(workerRequest).not.toHaveBeenCalled();
+    expect(dispatched).toEqual([]);
   });
 
   it("does not create an approval when the existing exact-or-greater allowance is sufficient", async () => {
