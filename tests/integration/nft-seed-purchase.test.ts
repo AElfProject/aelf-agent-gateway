@@ -216,6 +216,33 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
     )).toBeUndefined();
   });
 
+  it("rejects a forged 151-day issued window before provider reads or repository access", async () => {
+    const forgedInput = {
+      ...availableQuote(),
+      quotedAt: "2030-01-01T00:00:00.000Z",
+      expiresAt: "2030-06-01T00:00:00.000Z"
+    };
+    const { quoteDigest: _quoteDigest, ...digestInput } = forgedInput;
+    const forged = Object.freeze({
+      ...digestInput,
+      quoteDigest: computeEforestNftSeedQuoteDigest(digestInput)
+    });
+    const findExisting = vi.spyOn(repositories.txIntentRepository, "findByIdempotencyKey");
+    const getWallet = vi.spyOn(repositories.walletRepository, "getByOwner");
+
+    const response = await prepare("nft-seed-forged-long-window", undefined, forged);
+
+    expect(response.statusCode, response.body).toBe(502);
+    expect(response.json()).toMatchObject({ error: { code: "NFT_SEED_QUOTE_INVALID" } });
+    expect(seedReader.getQuote).not.toHaveBeenCalled();
+    expect(findExisting).not.toHaveBeenCalled();
+    expect(getWallet).not.toHaveBeenCalled();
+    expect(await repositories.txIntentRepository.findByIdempotencyKey(
+      ownerId,
+      "nft-seed-forged-long-window"
+    )).toBeUndefined();
+  });
+
   it("prepares one exact allowance, then the immutable NFT Buy after confirmed reread", async () => {
     const prerequisite = await prepare("nft-seed-allowance");
     expect(prerequisite.statusCode, prerequisite.body).toBe(200);
@@ -552,7 +579,11 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
     expect(dispatched).toEqual([]);
   });
 
-  async function prepare(idempotencyKey: string, prerequisitePrepareId?: string) {
+  async function prepare(
+    idempotencyKey: string,
+    prerequisitePrepareId?: string,
+    issuedQuote: EforestNftCollectionSeedQuote = quote
+  ) {
     return await app.inject({
       method: "POST",
       url: "/nfts/collections/seeds/purchase/prepare",
@@ -563,8 +594,8 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
         assetType: "NFT_COLLECTION",
         issueTo: owner,
         maxPrice: "2",
-        quoteDigest,
-        issuedQuote: quote,
+        quoteDigest: issuedQuote.quoteDigest,
+        issuedQuote,
         idempotencyKey,
         ...(prerequisitePrepareId === undefined ? {} : { prerequisitePrepareId })
       }

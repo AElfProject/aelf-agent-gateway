@@ -19,7 +19,7 @@ import {
   createProviderSnapshot,
   type PublicJsonObject
 } from "../domain/domain-intent.js";
-import type { NftOperationKind } from "../domain/nft-operation.js";
+import { isFreshBoundedQuoteWindow, type NftOperationKind } from "../domain/nft-operation.js";
 import type { TxIntent, TxIntentRepository } from "../db/repositories/tx-intent-repository.js";
 import type { WalletProfile, WalletProfileRepository } from "../db/repositories/wallet-profile-repository.js";
 import type { ChainId, RiskLevel, TxIntentStatus } from "../db/schema.js";
@@ -415,7 +415,12 @@ export class NftWriteService {
   ): Promise<EforestNftCollectionSeedQuote> {
     requireOwner(identity);
     const reader = this.requireSeedReader(false);
-    return validateNftSeedQuote(await reader.getQuote({ symbol }), symbol, this.now());
+    return validateNftSeedQuote(
+      await reader.getQuote({ symbol }),
+      symbol,
+      this.now(),
+      this.nftSeedQuoteTtlMs()
+    );
   }
 
   async prepareCollectionSeedPurchase(
@@ -433,11 +438,16 @@ export class NftWriteService {
     if (context.symbolRegister === undefined) {
       throw nftError("NFT SEED contracts are unavailable", "NFT_SEED_WRITE_NOT_READY", 503, true);
     }
-    const quote = validateNftSeedQuote(await reader.getQuote({
-      symbol: request.symbol,
-      expectedQuoteDigest: request.quoteDigest,
-      expectedQuote: request.issuedQuote
-    }), request.symbol, this.now());
+    const quote = validateNftSeedQuote(
+      await reader.getQuote({
+        symbol: request.symbol,
+        expectedQuoteDigest: request.quoteDigest,
+        expectedQuote: request.issuedQuote
+      }),
+      request.symbol,
+      this.now(),
+      this.nftSeedQuoteTtlMs()
+    );
     if (quote.quoteDigest !== request.quoteDigest) {
       throw nftError("NFT SEED quote identity has changed", "NFT_SEED_QUOTE_MISMATCH", 409);
     }
@@ -1393,7 +1403,12 @@ export class NftWriteService {
     if (typeof input.issuedQuote !== "object" || input.issuedQuote === null) {
       throw nftError("issuedQuote is required", "NFT_SEED_INVALID_INPUT", 400);
     }
-    const issuedQuote = validateNftSeedQuote(input.issuedQuote, input.symbol, this.now());
+    const issuedQuote = validateNftSeedQuote(
+      input.issuedQuote,
+      input.symbol,
+      this.now(),
+      this.nftSeedQuoteTtlMs()
+    );
     if (issuedQuote.quoteDigest !== quoteDigest) {
       throw nftError("issuedQuote does not match quoteDigest", "NFT_SEED_QUOTE_MISMATCH", 409);
     }
@@ -2597,12 +2612,17 @@ export class NftWriteService {
   private now(): Date {
     return this.options.now?.() ?? new Date();
   }
+
+  private nftSeedQuoteTtlMs(): number {
+    return this.dependencies.config.token?.quoteTtlMs ?? this.dependencies.config.quoteTtlMs;
+  }
 }
 
 function validateNftSeedQuote(
   value: EforestNftCollectionSeedQuote,
   requestedSymbol: string,
-  now: Date
+  now: Date,
+  quoteTtlMs: number
 ): EforestNftCollectionSeedQuote {
   const expectedKeys = [
     "assetType",
@@ -2632,13 +2652,8 @@ function validateNftSeedQuote(
   ) {
     throw nftError("NFT collection SEED quote identity is invalid", "NFT_SEED_QUOTE_INVALID", 502);
   }
-  const quotedAt = Date.parse(value.quotedAt);
-  const expiresAt = Date.parse(value.expiresAt);
   if (
-    !Number.isFinite(quotedAt) ||
-    !Number.isFinite(expiresAt) ||
-    quotedAt > now.getTime() ||
-    expiresAt <= now.getTime() ||
+    !isFreshBoundedQuoteWindow(value, now, quoteTtlMs) ||
     decimalToAtomicAmount(value.price, 8, "quote.price") !== value.priceRaw
   ) {
     throw nftError("NFT collection SEED quote is stale or malformed", "NFT_SEED_QUOTE_INVALID", 502);

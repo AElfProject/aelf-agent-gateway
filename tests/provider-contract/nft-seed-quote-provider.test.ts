@@ -11,6 +11,7 @@ import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
 import type { DomainChainReadAdapter } from "../../src/adapters/domain-chain-read-adapter.js";
 
 const now = "2030-01-01T00:00:00.000Z";
+const quoteTtlMs = 45_000;
 const digest = /^[a-f0-9]{64}$/u;
 
 describe("eForest NFT collection SEED quote provider contract", () => {
@@ -112,7 +113,10 @@ describe("eForest NFT collection SEED quote provider contract", () => {
     const quoteReader = {
       getNftCollectionSeedQuote: vi.fn(async () => refreshed)
     };
-    const reader = new NftSeedReader(quoteReader, {} as never, { now: () => new Date(now) });
+    const reader = new NftSeedReader(quoteReader, {} as never, {
+      now: () => new Date(now),
+      quoteTtlMs
+    });
 
     await expect(reader.getQuote({
       symbol: "NYXART-0",
@@ -134,10 +138,12 @@ describe("eForest NFT collection SEED quote provider contract", () => {
     });
     const quoteReader = { getNftCollectionSeedQuote: vi.fn(async () => refreshed) };
     const firstReader = new NftSeedReader(quoteReader, {} as never, {
-      now: () => new Date("2030-01-01T00:00:02.000Z")
+      now: () => new Date("2030-01-01T00:00:02.000Z"),
+      quoteTtlMs
     });
     const secondReader = new NftSeedReader(quoteReader, {} as never, {
-      now: () => new Date("2030-01-01T00:00:02.000Z")
+      now: () => new Date("2030-01-01T00:00:02.000Z"),
+      quoteTtlMs
     });
 
     await expect(Promise.all([
@@ -155,6 +161,41 @@ describe("eForest NFT collection SEED quote provider contract", () => {
     expect(quoteReader.getNftCollectionSeedQuote).toHaveBeenCalledTimes(2);
   });
 
+  it("rejects a forged 151-day issued window on restarted concurrent instances before re-quote", async () => {
+    const forged = normalizedQuote({
+      quotedAt: "2030-01-01T00:00:00.000Z",
+      expiresAt: "2030-06-01T00:00:00.000Z"
+    });
+    const quoteReader = { getNftCollectionSeedQuote: vi.fn(async () => normalizedQuote()) };
+    const firstReader = new NftSeedReader(quoteReader, {} as never, {
+      now: () => new Date("2030-01-01T00:00:01.000Z"),
+      quoteTtlMs
+    });
+    const restartedReader = new NftSeedReader(quoteReader, {} as never, {
+      now: () => new Date("2030-01-01T00:00:01.000Z"),
+      quoteTtlMs
+    });
+
+    const results = await Promise.allSettled([
+      firstReader.getQuote({
+        symbol: "NYXART-0",
+        expectedQuote: forged,
+        expectedQuoteDigest: forged.quoteDigest
+      }),
+      restartedReader.getQuote({
+        symbol: "NYXART-0",
+        expectedQuote: forged,
+        expectedQuoteDigest: forged.quoteDigest
+      })
+    ]);
+
+    expect(results).toEqual([
+      expect.objectContaining({ status: "rejected" }),
+      expect.objectContaining({ status: "rejected" })
+    ]);
+    expect(quoteReader.getNftCollectionSeedQuote).not.toHaveBeenCalled();
+  });
+
   it.each([
     ["symbol", { symbol: "NYXARTA-0" }],
     ["token type", { providerTokenType: "FT" as never }],
@@ -167,7 +208,10 @@ describe("eForest NFT collection SEED quote provider contract", () => {
     const quoteReader = {
       getNftCollectionSeedQuote: vi.fn(async () => normalizedQuote(drift))
     };
-    const reader = new NftSeedReader(quoteReader, {} as never, { now: () => new Date(now) });
+    const reader = new NftSeedReader(quoteReader, {} as never, {
+      now: () => new Date(now),
+      quoteTtlMs
+    });
 
     await expect(reader.getQuote({
       symbol: "NYXART-0",
@@ -180,7 +224,8 @@ describe("eForest NFT collection SEED quote provider contract", () => {
     const issued = normalizedQuote({ expiresAt: "2030-01-01T00:00:01.000Z" });
     const quoteReader = { getNftCollectionSeedQuote: vi.fn(async () => issued) };
     const reader = new NftSeedReader(quoteReader, {} as never, {
-      now: () => new Date("2030-01-01T00:00:01.001Z")
+      now: () => new Date("2030-01-01T00:00:01.001Z"),
+      quoteTtlMs
     });
 
     await expect(reader.getQuote({
@@ -194,7 +239,10 @@ describe("eForest NFT collection SEED quote provider contract", () => {
   it("rejects expected quote identity or digest mismatch before provider re-quote", async () => {
     const issued = normalizedQuote();
     const quoteReader = { getNftCollectionSeedQuote: vi.fn(async () => issued) };
-    const reader = new NftSeedReader(quoteReader, {} as never, { now: () => new Date(now) });
+    const reader = new NftSeedReader(quoteReader, {} as never, {
+      now: () => new Date(now),
+      quoteTtlMs
+    });
 
     await expect(reader.getQuote({
       symbol: "NYXARTA-0",

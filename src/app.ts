@@ -572,7 +572,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     txIntentRepository,
     domainIntentService,
     reader: createNftWriteReader(eforestAdapter),
-    seedReader: new NftSeedReader(eforestAdapter, domainChainReadAdapter),
+    seedReader: new NftSeedReader(eforestAdapter, domainChainReadAdapter, {
+      quoteTtlMs: domainProviderConfig.eforest.token?.quoteTtlMs ??
+        domainProviderConfig.eforest.quoteTtlMs
+    }),
     allowanceReader: domainChainReadAdapter,
     sender: dispatchService
   });

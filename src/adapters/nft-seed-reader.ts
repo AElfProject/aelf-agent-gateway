@@ -3,6 +3,7 @@ import type {
   EforestNftCollectionSeedQuote
 } from "./eforest-adapter.js";
 import { computeEforestNftSeedQuoteDigest } from "./eforest-adapter.js";
+import { isFreshBoundedQuoteWindow } from "../domain/nft-operation.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 import type {
   ConfirmedSeedEvidence,
@@ -10,6 +11,7 @@ import type {
 } from "../services/nft-write-service.js";
 
 export interface NftSeedReaderOptions {
+  quoteTtlMs: number;
   now?: () => Date;
 }
 
@@ -26,7 +28,7 @@ export class NftSeedReader implements NftSeedWorkflowReader {
   constructor(
     private readonly quoteReader: Pick<EforestAdapter, "getNftCollectionSeedQuote">,
     private readonly evidenceSource: NftSeedEvidenceSource,
-    private readonly options: NftSeedReaderOptions = {}
+    private readonly options: NftSeedReaderOptions
   ) {}
 
   async getQuote(
@@ -40,14 +42,12 @@ export class NftSeedReader implements NftSeedWorkflowReader {
     }
 
     const issued = validateExpectedQuote(input.expectedQuote, input.symbol, input.expectedQuoteDigest);
-    const now = (this.options.now?.() ?? new Date()).getTime();
-    const expiresAt = Date.parse(issued.expiresAt);
-    const quotedAt = Date.parse(issued.quotedAt);
-    if (!Number.isFinite(now) || !Number.isFinite(quotedAt) || !Number.isFinite(expiresAt)) {
-      throw quoteChanged("NFT collection SEED issued quote clock is invalid");
-    }
-    if (quotedAt > now || expiresAt <= quotedAt || expiresAt <= now) {
-      throw quoteChanged("NFT collection SEED issued quote has expired");
+    if (!isFreshBoundedQuoteWindow(
+      issued,
+      this.options.now?.() ?? new Date(),
+      this.options.quoteTtlMs
+    )) {
+      throw quoteChanged("NFT collection SEED issued quote window is invalid or expired");
     }
 
     const refreshed = await this.quoteReader.getNftCollectionSeedQuote({ symbol: input.symbol });
