@@ -43,7 +43,8 @@ subtasks:
 - T020
 - T021
 assignee: ''
-agent: codex
+agent: "codex:gpt-5.6-sol:implementer-ivan:implementer"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
@@ -168,3 +169,7 @@ Use deterministic in-memory/fake Gateway interfaces plus filesystem temp directo
 ## Reviewer Guidance
 
 Reject catalog changes to exact-14, direct signer/skill calls, a single combined cap, self-buy fallback, replay on pending/unknown, negative-list redaction, non-atomic ledger writes, permissive file modes, or any test/live path capable of broadcasting in this WP.
+
+## Activity Log
+
+- 2026-08-14T03:49:29Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Assigned agent via action command
