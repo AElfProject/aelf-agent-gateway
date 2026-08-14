@@ -35,7 +35,7 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -180,3 +180,5 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-14T09:34:05Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
 - 2026-08-14T09:42:07Z – user – shell_pid=92425 – Moved to planned
 - 2026-08-14T09:43:42Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T09:57:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 4 ready for review: removed exported deletion test seam and unchecked cast; public renderers always parse before production serializer/table-builder output and independent scanners. RED 2/4; JSON deletion 1/5; Markdown deletion 1/5; restored focused 19/19 and full 2446/19 skipped; static gates passed; no live call/sign/send/broadcast; ruff diff-scoped not applicable (no Python).
+- 2026-08-14T09:58:32Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
