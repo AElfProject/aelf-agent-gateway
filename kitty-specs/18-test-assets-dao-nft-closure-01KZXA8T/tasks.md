@@ -134,12 +134,12 @@ Risks: double-counted allowance/value, replay after restart, seller/buyer identi
 **Independent test**: An isolated production-like candidate composes all new readers/writers and fixture runner with writes disabled by default; CLI preflight, publisher, docs, and fresh exact-14 bridge pass black-box/security/deletion gates without a live broadcast.
 **Estimated prompt size**: 340-480 lines
 
-- [ ] T022 Compose DAO/NFT/fixture services in the production app (WP05)
-- [ ] T023 Add isolated candidate CLI, plan builder, and config doctor (WP05)
-- [ ] T024 Add fixture evidence schema and atomic publisher (WP05)
-- [ ] T025 Synchronize OpenAPI, catalogs, security, and operator docs (WP05)
-- [ ] T026 Bridge confirmed fixtures into a fresh exact-14 plan (WP05)
-- [ ] T027 Run full automated and deletion-sensitive release gates (WP05)
+- [x] T022 Compose DAO/NFT/fixture services in the production app (WP05)
+- [x] T023 Add isolated candidate CLI, plan builder, and config doctor (WP05)
+- [x] T024 Add fixture evidence schema and atomic publisher (WP05)
+- [x] T025 Synchronize OpenAPI, catalogs, security, and operator docs (WP05)
+- [x] T026 Bridge confirmed fixtures into a fresh exact-14 plan (WP05)
+- [x] T027 Run full automated and deletion-sensitive release gates (WP05)
 
 Implementation sketch: wire reviewed components into runtime config/app, add an operator CLI with preflight-only default, publish schema-bound fixture evidence, update all behavior docs, and generate rather than mutate exact-14 inputs.
 
