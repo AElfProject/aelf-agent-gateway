@@ -43,7 +43,7 @@ subtasks:
 - T020
 - T021
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -191,3 +191,5 @@ Reject catalog changes to exact-14, direct signer/skill calls, a single combined
 - 2026-08-14T07:23:50Z – user – shell_pid=92425 – Cycle 4 review passed: fresh and restart reconciliation capture authoritative pre/post baselines for signed, broadcast, and effect counters; all eight deletion-sensitive fresh-path cases, transaction normalization, chain-bound AElfScan validation, focused, exact-14, full, and static gates passed.
 - 2026-08-16T19:44:44Z – user – shell_pid=92425 – Live T028 rejected double-counted exact allowance exposure; hard cap unchanged
 - 2026-08-16T19:45:46Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-16T19:56:53Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Ready for review: realistic 18-step preflight nets exact payment allowances against their reviewed ELF consumption; focused 76/76, adjacent 291/291, typecheck/lint/build/security gates passed; diff-scoped ruff N/A (no Python files).
+- 2026-08-16T19:57:32Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
