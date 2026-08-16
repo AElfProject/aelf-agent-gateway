@@ -35,7 +35,7 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -210,3 +210,5 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-16T21:08:08Z – user – shell_pid=92425 – Moved to planned
 - 2026-08-16T21:08:52Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
 - 2026-08-16T21:32:45Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 11 ready for review: commit 3e2986a unwraps worker contract-view results at the owning Portkey EOA runtime boundary; adapter and production buildApp regressions prove bare contract results, /balances 200, and typed ELF-to-USDT Awaken quote with worker-backed decimals. Focused 38/38, full 2471 passed/19 skipped, and exact-revision verify:release 22/22 passed. No live prepare, approval, sign, send, submission, or broadcast; no WP06 changes. Diff-scoped ruff not applicable (no Python changes).
+- 2026-08-16T21:35:01Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-16T21:41:15Z – user – shell_pid=92425 – Review passed (Cycle 11, exact diff c6dbafb..3e2986a): Portkey EOA viewContract alone unwraps the validated worker result.value; production buildApp regressions prove bare contract results, balances 200, and typed Awaken quote decimals without changing other RPC contracts. Independent gates: focused 38/38, full 2471 passed/19 skipped, typecheck, lint, build, six-provider smoke, security 133/133, health-secret 2 passed/6 skipped, secret scan, and diff checks. Disposable removal mutation produced the required RED (2 failed/36 passed); restoration returned 38/38 GREEN with zero tracked diff. Worker protocol still rejects missing/malformed/secret-shaped result values. No network, wallet, Keychain, 8787, WP06, or live prepare/approval/sign/send/submission/broadcast. Anti-pattern PASS: dead code, synthetic fixture, silent empty return, FR coverage, frozen surface, locked decision, shared-file ownership, production fragility. Non-blocking governance warning: charter lacks section:code-review-checklist; prompt-inline checklist was applied.
