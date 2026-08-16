@@ -9,6 +9,10 @@ reviewed_at: '2026-08-14T14:55:30+08:00'
 reviewer_agent: codex:gpt-5.6-sol:reviewer-renata:reviewer
 verdict: rejected
 wp_id: WP04
+review_artifact_override_at: "2026-08-14T07:23:49Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP04"
+review_artifact_override_reason: "Cycle 4 review passed: fresh and restart reconciliation capture authoritative pre/post baselines for signed, broadcast, and effect counters; all eight deletion-sensitive fresh-path cases, transaction normalization, chain-bound AElfScan validation, focused, exact-14, full, and static gates passed."
 ---
 
 # WP04 Review Cycle 3

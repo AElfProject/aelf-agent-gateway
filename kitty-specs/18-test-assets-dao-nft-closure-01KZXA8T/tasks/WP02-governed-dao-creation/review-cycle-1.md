@@ -13,6 +13,10 @@ reviewed_at: '2026-08-14T13:00:00+08:00'
 reviewer_agent: codex:gpt-5.6-sol:reviewer-renata:reviewer
 verdict: rejected
 wp_id: WP02
+review_artifact_override_at: "2026-08-14T06:34:39Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP02"
+review_artifact_override_reason: "Cycle 2 supersedes the rejected cycle-1 artifact: reviewed descriptor-backed implementation and fail-closed production composition now satisfy the prior blockers. Review passed: 93 focused tests and all static gates passed."
 ---
 
 # WP02 review feedback, cycle 1

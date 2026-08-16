@@ -10,6 +10,10 @@ reviewed_at: '2026-08-14T09:40:33Z'
 reviewer_agent: codex:gpt-5.6-sol:reviewer-renata:reviewer
 verdict: rejected
 wp_id: WP05
+review_artifact_override_at: "2026-08-14T10:05:31Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP05"
+review_artifact_override_reason: "Cycle 4 reviewer override of review-cycle-3.md: commit 342e1a1 removes the exported deletion-test seam and unchecked cast. Public renderers always parse before the production-used serializer/table-builder and output scanner. Independent mutations: JSON scanner deletion failed only JSON test (1 failed/5 passed); Markdown deletion failed only Markdown test (1 failed/5 passed); restored contract/security 19/19 and focused 28/28. Full 2446 passed/19 skipped; typecheck, lint, build, worker, security, secret, dependency, docs exact-77, catalog, completion, approval architecture, and exact-14/77 gates passed. No live call, signing, send, broadcast, or implementation mutation by review."
 ---
 
 # WP05 Review Cycle 3
