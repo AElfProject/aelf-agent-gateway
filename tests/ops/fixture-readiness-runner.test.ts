@@ -4,10 +4,15 @@ import {
   FIXTURE_AELF_CAP_RAW,
   FIXTURE_STEP_CATALOG,
   FIXTURE_TDVV_CAP_RAW,
+  createInitialFixtureLedger,
   parseReviewedFixturePlan,
+  reserveFixtureExposure,
+  settleFixtureExposure,
+  transitionFixtureStep,
   type FixtureDomain,
   type FixturePlanStep,
-  type PrivateFixtureLedger
+  type PrivateFixtureLedger,
+  type ReviewedFixturePlan
 } from "../../src/domain/fixture-closure.js";
 import {
   FixtureReadinessService,
@@ -16,6 +21,7 @@ import {
 } from "../../src/services/fixture-readiness-service.js";
 import {
   FixtureRunnerService,
+  projectFixturePreflightExposure,
   type FixtureLedgerRepository
 } from "../../src/services/fixture-runner-service.js";
 
@@ -167,6 +173,43 @@ describe("fixture runner restart boundary", () => {
     });
     expect(prepare).not.toHaveBeenCalled();
     expect((await repository.load())?.exposures.AELF.reservations).toEqual([]);
+  });
+
+  it("persists the fresh readiness exposure unchanged before prepare", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const consumer = plan.steps[1]!;
+    const repository = memoryRepository(ledgerWithConfirmedFirstStep(plan));
+    const gateway = operationalGateway(plan);
+    const readinessValues = {
+      valueRaw: "101",
+      newAllowanceRaw: "202",
+      feeReserveRaw: "303"
+    } as const;
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness: {
+        evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt, readinessValues))
+      },
+      repository,
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") },
+      failpoint: (point, step) => {
+        if (point === "BEFORE_PREPARE" && step.stepId === consumer.stepId) {
+          throw new Error("stop after reservation");
+        }
+      }
+    });
+
+    await expect(runner.run({ plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "RUNNER_ERROR"
+    });
+    const reservation = (await repository.load())?.exposures.AELF.reservations.find(
+      ({ stepId }) => stepId === consumer.stepId
+    );
+    expect(reservation).toMatchObject(readinessValues);
+    expect(gateway.prepare).not.toHaveBeenCalled();
+    expect(gateway.approveLocal).not.toHaveBeenCalled();
+    expect(gateway.send).not.toHaveBeenCalled();
   });
 
   it("rejects when the final disabled-posture ledger snapshot cannot be persisted", async () => {
@@ -376,6 +419,119 @@ describe("fixture read-only preflight", () => {
     expect(readiness.evaluate).toHaveBeenCalledTimes(FIXTURE_STEP_CATALOG.length);
     expect(gateway.findIntent).toHaveBeenCalledTimes(FIXTURE_STEP_CATALOG.length);
     assertZeroPreflightWrites(gateway);
+  });
+
+  it("counts one immediately adjacent exact allowance and consumer once at the cap", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const gateway = operationalGateway(plan);
+    const approval = plan.steps[0]!;
+    const consumer = plan.steps[1]!;
+    const readiness: FixtureReadinessBoundary = {
+      evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt, {
+        valueRaw: step.stepId === consumer.stepId ? FIXTURE_AELF_CAP_RAW : "0",
+        newAllowanceRaw: step.stepId === approval.stepId ? FIXTURE_AELF_CAP_RAW : "0",
+        feeReserveRaw: "0"
+      }))
+    };
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness,
+      repository: memoryRepository(),
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: false })).resolves.toMatchObject({
+      mode: "PREFLIGHT",
+      exitCode: 0
+    });
+    assertZeroPreflightWrites(gateway);
+  });
+
+  it("keeps every fee reserve when exact allowance netting crosses the cap", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const gateway = operationalGateway(plan);
+    const approval = plan.steps[0]!;
+    const consumer = plan.steps[1]!;
+    const paymentRaw = (BigInt(FIXTURE_AELF_CAP_RAW) - 1n).toString();
+    const readiness: FixtureReadinessBoundary = {
+      evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt, {
+        valueRaw: step.stepId === consumer.stepId ? paymentRaw : "0",
+        newAllowanceRaw: step.stepId === approval.stepId ? paymentRaw : "0",
+        feeReserveRaw: step.stepId === consumer.stepId ? "2" : "0"
+      }))
+    };
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness,
+      repository: memoryRepository(),
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: false })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "CAP_EXCEEDED"
+    });
+    assertZeroPreflightWrites(gateway);
+  });
+
+  it("does not reuse a non-adjacent exact allowance for a second consumer", async () => {
+    const parsed = parseReviewedFixturePlan(reviewedPlanSource());
+    const approval = parsed.steps[0]!;
+    const firstConsumer = parsed.steps[1]!;
+    const secondConsumer = parsed.steps[2]!;
+    const plan = planWithStep(parsed, secondConsumer.stepId, {
+      operation: "TOKEN_SEED_PURCHASE",
+      predecessorStepIds: [approval.stepId]
+    });
+    const gateway = operationalGateway(plan);
+    const readiness: FixtureReadinessBoundary = {
+      evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt, {
+        valueRaw: step.stepId === firstConsumer.stepId
+          ? FIXTURE_AELF_CAP_RAW
+          : step.stepId === secondConsumer.stepId ? "1" : "0",
+        newAllowanceRaw: step.stepId === approval.stepId ? FIXTURE_AELF_CAP_RAW : "0",
+        feeReserveRaw: "0"
+      }))
+    };
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness,
+      repository: memoryRepository(),
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: false })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "CAP_EXCEEDED"
+    });
+    assertZeroPreflightWrites(gateway);
+  });
+
+  it("does not net an adjacent allowance across operation, chain, or wallet-role mismatch", () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const approval = plan.steps[0]!;
+    const consumer = plan.steps[1]!;
+    const mismatches: readonly {
+      readonly label: string;
+      readonly approval: FixturePlanStep;
+      readonly consumer: FixturePlanStep;
+    }[] = [
+      { label: "operation", approval: { ...approval, operation: "TOKEN_SEED_APPROVE" }, consumer },
+      { label: "chain", approval, consumer: { ...consumer, chainId: "tDVV" } },
+      { label: "wallet role", approval, consumer: { ...consumer, walletRole: "buyer" } }
+    ];
+    const approvalReadiness = { valueRaw: "0", newAllowanceRaw: "100", feeReserveRaw: "0" };
+    const consumerReadiness = { valueRaw: "100", newAllowanceRaw: "0", feeReserveRaw: "7" };
+
+    for (const mismatch of mismatches) {
+      expect(projectFixturePreflightExposure({
+        adjacentApprovalStep: mismatch.approval,
+        adjacentApprovalReadiness: approvalReadiness,
+        consumerStep: mismatch.consumer,
+        consumerReadiness,
+        approvalAlreadyConsumed: false
+      }), mismatch.label).toEqual({ exposure: consumerReadiness });
+    }
   });
 
   it("reports a pending immutable workflow before any write", async () => {
@@ -749,8 +905,8 @@ function readyFacts(
   };
 }
 
-function memoryRepository(): FixtureLedgerRepository {
-  let ledger: PrivateFixtureLedger | undefined;
+function memoryRepository(initial?: PrivateFixtureLedger): FixtureLedgerRepository {
+  let ledger = initial === undefined ? undefined : structuredClone(initial);
   return {
     load: async () => ledger,
     create: async (value) => {
@@ -760,6 +916,65 @@ function memoryRepository(): FixtureLedgerRepository {
       ledger = structuredClone(value);
     }
   };
+}
+
+function planWithStep(
+  plan: ReviewedFixturePlan,
+  stepId: string,
+  overrides: Partial<FixturePlanStep>
+): ReviewedFixturePlan {
+  return {
+    ...plan,
+    steps: plan.steps.map((step) => step.stepId === stepId
+      ? { ...step, ...overrides }
+      : step)
+  } as ReviewedFixturePlan;
+}
+
+function ledgerWithConfirmedFirstStep(plan: ReviewedFixturePlan): PrivateFixtureLedger {
+  const first = plan.steps[0]!;
+  const transactionId = "1".repeat(64);
+  const effectDigest = "a".repeat(64);
+  const observedStateDigest = "b".repeat(64);
+  let ledger = createInitialFixtureLedger(plan, "2026-08-14T00:00:00.000Z");
+  ledger = reserveFixtureExposure(ledger, first.stepId, {
+    valueRaw: "0",
+    newAllowanceRaw: "0",
+    feeReserveRaw: "0"
+  });
+  ledger = transitionFixtureStep(ledger, first.stepId, "PREPARED", {
+    prepareId: "prepare-confirmed-predecessor",
+    previewDigest: "c".repeat(64)
+  });
+  ledger = transitionFixtureStep(ledger, first.stepId, "APPROVED", {
+    prepareId: "prepare-confirmed-predecessor",
+    previewDigest: "c".repeat(64),
+    approvalDigest: "d".repeat(64)
+  });
+  ledger = transitionFixtureStep(ledger, first.stepId, "SENT", {
+    prepareId: "prepare-confirmed-predecessor",
+    previewDigest: "c".repeat(64),
+    approvalDigest: "d".repeat(64)
+  });
+  ledger = settleFixtureExposure(ledger, first.stepId, {
+    valueRaw: "0",
+    newAllowanceRaw: "0",
+    feeReserveRaw: "0",
+    transactionId,
+    effectDigest
+  });
+  return transitionFixtureStep(ledger, first.stepId, "CONFIRMED", {
+    prepareId: "prepare-confirmed-predecessor",
+    previewDigest: "c".repeat(64),
+    approvalDigest: "d".repeat(64),
+    publicObservation: {
+      transactionId,
+      aelfScanUrl: `https://testnet.aelfscan.io/AELF/tx/${transactionId}`,
+      effectKind: first.expectedEffectKind,
+      effectDigest,
+      observedStateDigest
+    }
+  });
 }
 
 function reviewedPlanSource() {

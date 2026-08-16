@@ -19,6 +19,7 @@ import {
   transitionFixtureStep,
   updateFixtureLedger,
   type FixtureDomain,
+  type FixtureExposureInput,
   type FixturePlanStep,
   type FixturePredecessorBinding,
   type PrivateFixtureLedger,
@@ -194,7 +195,8 @@ export class FixtureRunnerService {
   ): Promise<StepOutcome> {
     let projection = createInitialFixtureLedger(plan, now(this.clock));
     const readinessByStep = new Map<string, ReadyFixtureReadiness>();
-    for (const step of plan.steps) {
+    const consumedApprovalStepIds = new Set<string>();
+    for (const [stepIndex, step] of plan.steps.entries()) {
       const recovered = await this.findIntent(step);
       if (!recoveryMatches(step, recovered)) return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
       if (recovered.status !== "NOT_FOUND") {
@@ -211,11 +213,26 @@ export class FixtureRunnerService {
         return { ledger, stopCode: "READINESS_DRIFT" };
       }
       try {
+        const adjacentApprovalStep = plan.steps[stepIndex - 1];
+        const projectedExposure = projectFixturePreflightExposure({
+          adjacentApprovalStep,
+          adjacentApprovalReadiness: adjacentApprovalStep === undefined
+            ? undefined
+            : readinessByStep.get(adjacentApprovalStep.stepId),
+          consumerStep: step,
+          consumerReadiness: readiness,
+          approvalAlreadyConsumed: adjacentApprovalStep === undefined
+            ? false
+            : consumedApprovalStepIds.has(adjacentApprovalStep.stepId)
+        });
         projection = reserveFixtureExposure(
           projection,
           step.stepId,
-          preflightExposure(plan, step, readiness, readinessByStep)
+          projectedExposure.exposure
         );
+        if (projectedExposure.consumedApprovalStepId !== undefined) {
+          consumedApprovalStepIds.add(projectedExposure.consumedApprovalStepId);
+        }
         readinessByStep.set(step.stepId, readiness);
       } catch (error) {
         if (!(error instanceof FixtureClosureError) || error.code !== "FIXTURE_CAP_EXCEEDED") throw error;
@@ -687,36 +704,48 @@ const exactElfAllowanceConsumerByApproval = Object.freeze({
   NFT_BUY_APPROVE: "NFT_BUY"
 } as const);
 
-function preflightExposure(
-  plan: ReviewedFixturePlan,
-  step: FixturePlanStep,
-  readiness: ReadyFixtureReadiness,
-  readinessByStep: ReadonlyMap<string, ReadyFixtureReadiness>
-): { readonly valueRaw: string; readonly newAllowanceRaw: string; readonly feeReserveRaw: string } {
-  let valueRaw = BigInt(readiness.valueRaw);
-  const predecessorId = step.predecessorStepIds.at(-1);
-  const predecessor = predecessorId === undefined
-    ? undefined
-    : plan.steps.find(({ stepId }) => stepId === predecessorId);
-  const predecessorReadiness = predecessorId === undefined
-    ? undefined
-    : readinessByStep.get(predecessorId);
+export interface FixturePreflightExposureInput {
+  readonly adjacentApprovalStep: FixturePlanStep | undefined;
+  readonly adjacentApprovalReadiness: FixtureExposureInput | undefined;
+  readonly consumerStep: FixturePlanStep;
+  readonly consumerReadiness: FixtureExposureInput;
+  readonly approvalAlreadyConsumed: boolean;
+}
+
+export interface FixturePreflightExposureProjection {
+  readonly exposure: FixtureExposureInput;
+  readonly consumedApprovalStepId?: string;
+}
+
+export function projectFixturePreflightExposure(
+  input: FixturePreflightExposureInput
+): FixturePreflightExposureProjection {
+  const { adjacentApprovalStep, adjacentApprovalReadiness, consumerStep, consumerReadiness } = input;
+  let valueRaw = BigInt(consumerReadiness.valueRaw);
   const consumesExactElfAllowance =
-    predecessor !== undefined && predecessorReadiness !== undefined &&
+    !input.approvalAlreadyConsumed && adjacentApprovalStep !== undefined &&
+    adjacentApprovalReadiness !== undefined &&
+    consumerStep.predecessorStepIds.includes(adjacentApprovalStep.stepId) &&
     exactElfAllowanceConsumerByApproval[
-      predecessor.operation as keyof typeof exactElfAllowanceConsumerByApproval
-    ] === step.operation &&
-    predecessor.chainId === step.chainId && predecessor.walletRole === step.walletRole;
+      adjacentApprovalStep.operation as keyof typeof exactElfAllowanceConsumerByApproval
+    ] === consumerStep.operation &&
+    adjacentApprovalStep.chainId === consumerStep.chainId &&
+    adjacentApprovalStep.walletRole === consumerStep.walletRole;
 
   // The full-graph projection counts an exact payment allowance until its reviewed spend consumes it.
   if (consumesExactElfAllowance) {
-    const allowanceRaw = BigInt(predecessorReadiness.newAllowanceRaw);
+    const allowanceRaw = BigInt(adjacentApprovalReadiness.newAllowanceRaw);
     valueRaw = valueRaw > allowanceRaw ? valueRaw - allowanceRaw : 0n;
   }
   return Object.freeze({
-    valueRaw: valueRaw.toString(),
-    newAllowanceRaw: readiness.newAllowanceRaw,
-    feeReserveRaw: readiness.feeReserveRaw
+    exposure: Object.freeze({
+      valueRaw: valueRaw.toString(),
+      newAllowanceRaw: consumerReadiness.newAllowanceRaw,
+      feeReserveRaw: consumerReadiness.feeReserveRaw
+    }),
+    ...(consumesExactElfAllowance
+      ? { consumedApprovalStepId: adjacentApprovalStep.stepId }
+      : {})
   });
 }
 
