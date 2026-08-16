@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../../src/app.js";
+import { allGovernedApprovalOperations } from "../../src/domain/approval-projection.js";
 import {
   nyxIdForbiddenOperationIds,
   nyxIdV030RequiredCatalogOperations,
@@ -146,6 +147,38 @@ describe("OpenAPI contract boundary: NyxID discovers implemented routes by stabl
     for (const forbidden of ["nyxRequestId", "ownerNyxUserId", "accessToken", "refreshToken", "deviceToken"]) {
       expect(JSON.stringify(approvalSchema)).not.toContain(forbidden);
     }
+  });
+
+  it("publishes the exact closed operation set for projected approval summaries", async () => {
+    const response = await app.inject({ method: "GET", url: "/openapi.json" });
+    const document = response.json();
+    const approvalSchema = document.paths["/approvals/{approvalId}"].get.responses["200"]
+      .content["application/json"].schema;
+    const projectionSchema = approvalSchema.properties.summary.oneOf.find(
+      (candidate: Record<string, any>) => candidate.required?.includes("version") === true
+    );
+    const specializedOperations = new Set([
+      "TRANSFER",
+      "CONTRACT_WRITE",
+      "CA_RECOVER",
+      "CA_GUARDIAN_MUTATION"
+    ]);
+    const projectedOperations = allGovernedApprovalOperations.filter(
+      (operation) => !specializedOperations.has(operation)
+    );
+
+    expect(projectionSchema?.properties.operation.enum).toEqual(projectedOperations);
+    expect(projectedOperations).toHaveLength(19);
+    expect(projectionSchema?.properties.operation.enum).toEqual(expect.arrayContaining([
+      "DAO_CREATE",
+      "NFT_SEED_PAYMENT_APPROVE",
+      "TOKEN_SEED_PAYMENT_APPROVE",
+      "TOKEN_SEED_PURCHASE",
+      "TOKEN_SEED_APPROVE",
+      "TOKEN_CREATE",
+      "TOKEN_ISSUE"
+    ]));
+    expect(projectionSchema?.properties.operation.enum).not.toContain("UNKNOWN_OPERATION");
   });
 
   it("declares bearer security for the protected chains operation", async () => {

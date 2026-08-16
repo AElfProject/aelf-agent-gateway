@@ -178,16 +178,7 @@ export function createAllApprovalProjectionRegistry(
 const installedApprovalProjectors = createAllApprovalProjectionRegistry(allApprovalProjectors);
 
 export function createApprovalDeliveryProjection(context: AllPersistedApprovalContext): DeliveryProjection {
-  const prepared = prepareProjection(context);
-  const expectedAuthorizationHash = computeApprovalAuthorizationHash({
-    subjectType: context.subject.kind,
-    subjectId: context.subject.subjectId,
-    operation: context.operation,
-    payloadHash: context.payloadHash,
-    projectionVersion: 1,
-    projectionHash: prepared.projectionHash
-  });
-  assertAuthorizationHashMatches(context.subject.authorizationHash, expectedAuthorizationHash);
+  const prepared = prepareAuthorizedProjection(context);
   return {
     projectionVersion: 1,
     projectionHash: prepared.projectionHash,
@@ -197,6 +188,10 @@ export function createApprovalDeliveryProjection(context: AllPersistedApprovalCo
     isDestructive: true,
     approvalMode: "per_request"
   };
+}
+
+export function createApprovalProjection(context: AllPersistedApprovalContext): ApprovalProjectionV1 {
+  return prepareAuthorizedProjection(context).projection;
 }
 
 export function createApprovalAuthorizationHash(context: AllPersistedApprovalContext): string {
@@ -235,6 +230,7 @@ export function normalizeApprovalSummary(summary: string): string {
 }
 
 function prepareProjection(context: AllPersistedApprovalContext): Readonly<{
+  projection: ApprovalProjectionV1;
   argumentsJson: string;
   projectionHash: string;
 }> {
@@ -247,9 +243,24 @@ function prepareProjection(context: AllPersistedApprovalContext): Readonly<{
   const projection = projector(context);
   const argumentsJson = canonicalizeApprovalProjection(projection);
   return {
+    projection,
     projectionHash: sha256(argumentsJson),
     argumentsJson
   };
+}
+
+function prepareAuthorizedProjection(context: AllPersistedApprovalContext): ReturnType<typeof prepareProjection> {
+  const prepared = prepareProjection(context);
+  const expectedAuthorizationHash = computeApprovalAuthorizationHash({
+    subjectType: context.subject.kind,
+    subjectId: context.subject.subjectId,
+    operation: context.operation,
+    payloadHash: context.payloadHash,
+    projectionVersion: prepared.projection.version,
+    projectionHash: prepared.projectionHash
+  });
+  assertAuthorizationHashMatches(context.subject.authorizationHash, expectedAuthorizationHash);
+  return prepared;
 }
 
 export function canonicalizeApprovalProjection(value: unknown): string {

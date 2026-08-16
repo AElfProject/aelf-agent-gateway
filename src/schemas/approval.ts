@@ -1,3 +1,4 @@
+import { allGovernedApprovalOperations } from "../domain/approval-projection.js";
 import { chainIdSchema } from "./common.js";
 import { caOperationIntentResponseSchema } from "./ca-operations.js";
 import { contractWriteIntentResponseSchema } from "./contract-write.js";
@@ -12,6 +13,16 @@ const approvalTransferIntentResponseSchema = {
   }
 } as const;
 
+const specializedApprovalSummaryOperations: ReadonlySet<string> = new Set([
+  "TRANSFER",
+  "CONTRACT_WRITE",
+  "CA_RECOVER",
+  "CA_GUARDIAN_MUTATION"
+]);
+const approvalSummaryProjectionOperations = allGovernedApprovalOperations.filter(
+  (operation) => !specializedApprovalSummaryOperations.has(operation)
+);
+
 const approvalProjectionResponseSchema = {
   type: "object",
   required: ["version", "operation", "chainId", "riskLevel", "expiresAt", "payloadHash", "summary", "details"],
@@ -19,20 +30,7 @@ const approvalProjectionResponseSchema = {
     version: { type: "integer", const: 1 },
     operation: {
       type: "string",
-      enum: [
-        "AWAKEN_SWAP_APPROVE",
-        "AWAKEN_SWAP",
-        "DAO_PROPOSAL_CREATE",
-        "DAO_VOTE",
-        "NFT_COLLECTION_CREATE_APPROVE",
-        "NFT_COLLECTION_CREATE",
-        "NFT_ITEM_CREATE",
-        "NFT_LIST_APPROVE",
-        "NFT_LIST",
-        "NFT_BUY_APPROVE",
-        "NFT_BUY",
-        "NFT_TRANSFER"
-      ]
+      enum: approvalSummaryProjectionOperations
     },
     chainId: chainIdSchema,
     riskLevel: { type: "string", enum: ["LOW", "MEDIUM", "HIGH", "CRITICAL", "FORBIDDEN"] },

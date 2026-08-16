@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,7 +11,7 @@ import { loadGatewayPolicyConfig } from "../../src/config/policy.js";
 import { closeDatabaseClient, createSqliteRepositoryBundle, type SqliteDatabase } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
 import { createWalletProfileRepository } from "../../src/db/repositories/wallet-profile-repository.js";
-import { createProviderSnapshot } from "../../src/domain/domain-intent.js";
+import { canonicalizePublicJson, createProviderSnapshot } from "../../src/domain/domain-intent.js";
 import { createApprovalDeliveryProjection } from "../../src/domain/approval-projection.js";
 import type { ApprovalProvider } from "../../src/domain/approval-provider.js";
 import { ApprovalService } from "../../src/services/approval-service.js";
@@ -339,6 +340,54 @@ describe("HTTP integration boundary: local approval browser UI", () => {
     );
     expect(result.summary).not.toHaveProperty("from");
     expect(result.summary).not.toHaveProperty("to");
+  });
+
+  it("returns valid GET and durable decision responses for a persisted LOCAL DAO create approval", async () => {
+    const wallet = await createWallet();
+    const prepared = await prepareLocalDaoCreate(wallet.walletId);
+
+    const pending = await app.inject({
+      method: "GET",
+      url: `/approvals/${prepared.approval.id}`,
+      headers: aliceHeaders
+    });
+    const approved = await app.inject({
+      method: "POST",
+      url: `/approvals/${prepared.approval.id}`,
+      headers: aliceHeaders,
+      payload: { decision: "APPROVE" }
+    });
+    const persisted = await createSqliteRepositoryBundle(db).approvalEventRepository.getById(
+      prepared.approval.id
+    );
+
+    expect(pending.statusCode, pending.body).toBe(200);
+    expect(pending.json()).toMatchObject({
+      status: "PENDING",
+      provider: "LOCAL",
+      summary: {
+        version: 1,
+        operation: "DAO_CREATE",
+        chainId: "tDVV",
+        summary: "DAO creation",
+        details: {
+          workflowStage: "TARGET",
+          creator: `ELF_${baseAddress}_tDVV`,
+          governanceToken: "NYXGOV"
+        }
+      }
+    });
+    expect(approved.statusCode, approved.body).toBe(200);
+    expect(approved.json()).toMatchObject({
+      status: "APPROVED",
+      summary: { version: 1, operation: "DAO_CREATE" }
+    });
+    expect(persisted?.status).toBe("APPROVED");
+    expect(signer.signAndBroadcastTransfer).not.toHaveBeenCalled();
+    expect(contractWriteSender.signAndBroadcastContractWrite).not.toHaveBeenCalled();
+    expect(portkeyCaProvider.recoverWallet).not.toHaveBeenCalled();
+    expect(portkeyCaProvider.mutateGuardian).not.toHaveBeenCalled();
+    expect(providerWorkerClient.request).not.toHaveBeenCalled();
   });
 
   it("omits approval URLs containing credentials, query secrets, or fragments", async () => {
@@ -709,6 +758,82 @@ describe("HTTP integration boundary: local approval browser UI", () => {
     return {
       body: response.json()
     };
+  }
+
+  async function prepareLocalDaoCreate(walletId: string) {
+    const repositories = createSqliteRepositoryBundle(db);
+    const createdAt = "2030-01-01T00:00:00.000Z";
+    const expiresAt = "2030-01-01T00:10:00.000Z";
+    const daoContract = "ELF_DAO_CREATE_tDVV";
+    const descriptorHash = "b".repeat(64);
+    const contractSetHash = "c".repeat(64);
+    const contractInput = {
+      metadata: { name: "Approval schema DAO", description: "LOCAL response contract" },
+      governanceToken: "NYXGOV",
+      governanceMechanism: 0,
+      isTreasuryNeeded: false,
+      isNetworkDao: false
+    } as const;
+    const typedRequestDigest = createHash("sha256")
+      .update(canonicalizePublicJson(contractInput))
+      .digest("hex");
+    const packedInputDigest = typedRequestDigest;
+    const approvalEvidence = {
+      workflowStage: "TARGET",
+      creator: `ELF_${baseAddress}_tDVV`,
+      daoName: "Approval schema DAO",
+      governanceToken: "NYXGOV",
+      governanceMechanism: "REFERENDUM",
+      voteMechanism: "TOKEN_BALLOT",
+      proposalTokenAmount: "100000000",
+      voteTokenAmount: "100000000",
+      daoContract,
+      descriptorHash,
+      contractSetHash,
+      expiry: expiresAt
+    } as const;
+
+    return await new DomainIntentService(repositories.unitOfWork, {
+      now: () => new Date(createdAt)
+    }).prepare({
+      ownerNyxUserId: aliceHeaders["x-nyxid-user-id"],
+      walletId,
+      chainId: "tDVV",
+      fromAddress: `ELF_${baseAddress}_tDVV`,
+      toAddress: daoContract,
+      kind: "DAO_CREATE",
+      idempotencyKey: "approval-ui-local-dao-create",
+      workflowId: typedRequestDigest,
+      workflowStage: "TARGET",
+      payload: {
+        contract: daoContract,
+        method: "CreateDAO",
+        contractInput,
+        typedRequestDigest,
+        packedInputDigest
+      },
+      summary: approvalEvidence,
+      approvalEvidence,
+      providerSnapshot: createProviderSnapshot({
+        provider: "tomorrowdao",
+        packageVersion: "test",
+        chainId: "tDVV",
+        contracts: { dao: daoContract },
+        observedAt: createdAt,
+        expiresAt,
+        simulation: {
+          chainId: "tDVV",
+          contractAddress: daoContract,
+          methodName: "CreateDAO",
+          paramsDigest: typedRequestDigest,
+          typedRequestDigest,
+          packedInputDigest
+        }
+      }),
+      riskLevel: "HIGH",
+      expiresAt,
+      createdAt
+    });
   }
 
   async function prepareContractWrite(walletId: string, idempotencyKey: string) {
