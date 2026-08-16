@@ -35,7 +35,7 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -198,3 +198,6 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-14T17:53:19Z – user – shell_pid=92425 – Review passed (Cycle 8): focused 129/129, full suite 2468 passed/19 skipped, global coverage 86.98% lines and 81.63% branches, approval coverage/typecheck/lint/build/smoke/security/docs/catalog/completion/dependency/secret/diff checks passed; disposable mutations proved quote forwarding and typed provider-error mapping are behaviorally covered; merge resolution preserves WP03 quote invariants plus WP05 error sanitization. Anti-pattern review PASS: dead code, synthetic fixture, silent empty return, FR coverage, frozen surface, locked decision, shared ownership, production fragility. Non-blocking governance warnings: generic Python gate reported no_coverage with block_enabled=false, and checklist section was absent.
 - 2026-08-16T17:22:58Z – user – shell_pid=92425 – Live T028 rejected production Awaken URL composition; owning WP correction required before WP06 continues
 - 2026-08-16T17:23:09Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-16T17:47:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 9 implementation 0ab7615 fixes Live T028 production Awaken URL composition only at src/app.ts:createAwakenAdapter by stripping the trailing slash before the pinned bundle appends /api paths; shared readEndpoint, eForest contracts, third-party skills, dist, 8787, and WP06 remain unchanged. RED: fixture-runtime composition received https://awaken.example/provider-root/ (1 failed/3 passed). GREEN: focused 4/4; adjacent 4 files 46/46; test-local bearer literal scanner correction validated 20/20 plus secret scan. typecheck, lint, build, official provider smoke, and exact-revision verify:release 22/22 passed; PostgreSQL cleanup remaining=0. No live prepare, approval, sign, send, submission, or broadcast. ruff diff-scoped: not applicable (no Python changes).
+- 2026-08-16T17:47:48Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 9 ready for review: 0ab7615 normalizes only the production-composed Awaken API base URL before the pinned bundle appends /api. RED 1 failed/3 passed; GREEN 4/4; adjacent 46/46; security correction 20/20 and secret scan passed. typecheck, lint, build, official provider smoke, and exact-revision verify:release 22/22 passed with PostgreSQL cleanup remaining=0. No 8787 mutation, WP06 change, or live prepare/approval/sign/send/submission/broadcast; ruff diff-scoped not applicable.
+- 2026-08-16T17:49:42Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
