@@ -40,7 +40,8 @@ subtasks:
 - T030
 - T031
 assignee: ''
-agent: codex
+agent: "codex:gpt-5.6-sol:implementer-ivan:orchestrator"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
@@ -155,3 +156,9 @@ A typed blocker, insufficient balance, cap excess, descriptor/provider drift, au
 ## Reviewer Guidance
 
 Verify every public tx/effect against public-node truth and AElfScan, cap arithmetic from fresh facts, distinct seller/buyer roles, exact allowances, zero Mobile deliveries, no replay, 14-row parity, and final disabled posture. Reject any code workaround added directly in WP06, any PASS based only on provider/readiness output, or any attempt to exceed scope without operator confirmation.
+
+## Activity Log
+
+- 2026-08-14T10:07:20Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Assigned agent via action command
+- 2026-08-14T14:02:08Z – codex:gpt-5.6-sol:implementer-ivan:orchestrator – shell_pid=92425 – Moved to planned
+- 2026-08-14T17:56:30Z – codex:gpt-5.6-sol:implementer-ivan:orchestrator – shell_pid=92425 – Started implementation via action command

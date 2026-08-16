@@ -29,11 +29,15 @@ const expectedGuardedMutationRouteKeys = [
   "POST /approvals/:approvalId/decision",
   "POST /defi/awaken/swaps/prepare",
   "POST /defi/awaken/swaps/send",
+  "POST /dao/organizations/prepare",
+  "POST /dao/organizations/send",
   "POST /dao/proposals/prepare",
   "POST /dao/proposals/send",
   "POST /dao/votes/prepare",
   "POST /dao/votes/send",
   "POST /nfts/collections/prepare",
+  "POST /nfts/collections/seeds/purchase/prepare",
+  "POST /nfts/collections/seeds/purchase/send",
   "POST /nfts/collections/send",
   "POST /nfts/items/prepare",
   "POST /nfts/items/send",
@@ -66,10 +70,10 @@ describe("global write mode completeness", () => {
     await Promise.all([disabledApp.close(), enabledApp.close()]);
   });
 
-  it("freezes an exact, unique and well-formed inventory of 37 mutation route keys", async () => {
+  it("freezes an exact, unique and well-formed inventory of 41 mutation route keys", async () => {
     expect(guardedMutationRouteKeys).toEqual(expectedGuardedMutationRouteKeys);
-    expect(guardedMutationRouteKeys).toHaveLength(37);
-    expect(new Set(guardedMutationRouteKeys)).toHaveLength(37);
+    expect(guardedMutationRouteKeys).toHaveLength(41);
+    expect(new Set(guardedMutationRouteKeys)).toHaveLength(41);
     expect(Object.isFrozen(guardedMutationRouteKeys)).toBe(true);
 
     for (const routeKey of guardedMutationRouteKeys) {

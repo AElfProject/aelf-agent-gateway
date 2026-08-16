@@ -3,10 +3,16 @@ import type {
   EforestActiveListingAllowance,
   EforestItem,
   EforestMarketDetail,
+  EforestNftCollectionSeedQuote,
   EforestPriceQuote,
   EforestTotalOfferAmount
 } from "../adapters/eforest-adapter.js";
-import type { EforestProviderConfig } from "../config/domain-providers.js";
+import { computeEforestNftSeedQuoteDigest } from "../adapters/eforest-adapter.js";
+import { DomainReadProviderError } from "../adapters/domain-provider-types.js";
+import type {
+  EforestProviderConfig,
+  FixtureOperationFoundationConfig
+} from "../config/domain-providers.js";
 import { resolveAelfAddressForChain } from "../domain/address.js";
 import {
   assertPersistedDomainIntentMetadata,
@@ -14,7 +20,7 @@ import {
   createProviderSnapshot,
   type PublicJsonObject
 } from "../domain/domain-intent.js";
-import type { NftOperationKind } from "../domain/nft-operation.js";
+import { isFreshBoundedQuoteWindow, type NftOperationKind } from "../domain/nft-operation.js";
 import type { TxIntent, TxIntentRepository } from "../db/repositories/tx-intent-repository.js";
 import type { WalletProfile, WalletProfileRepository } from "../db/repositories/wallet-profile-repository.js";
 import type { ChainId, RiskLevel, TxIntentStatus } from "../db/schema.js";
@@ -57,6 +63,7 @@ interface PrepareNftCreateInput {
 export interface PrepareNftCollectionInput extends PrepareNftCreateInput {
   issueChainId: ChainId;
   seedSymbol: string;
+  purchasePrepareId?: string;
   prerequisitePrepareId?: string;
 }
 
@@ -97,8 +104,74 @@ export interface PrepareNftTransferInput {
   idempotencyKey: string;
 }
 
+export interface PrepareNftSeedPurchaseInput {
+  walletId: string;
+  chainId: "AELF";
+  symbol: string;
+  assetType: "NFT_COLLECTION";
+  issueTo: string;
+  maxPrice: string;
+  quoteDigest: string;
+  issuedQuote: EforestNftCollectionSeedQuote;
+  idempotencyKey: string;
+  prerequisitePrepareId?: string;
+}
+
 export interface SendNftInput {
   prepareId: string;
+}
+
+export type NftSeedDispatchOperation = "NFT_SEED_PAYMENT_APPROVE" | "TOKEN_SEED_PURCHASE";
+export type NftDispatchOperation = NftOperationKind | NftSeedDispatchOperation;
+
+export interface ConfirmedSeedEvidence extends PublicJsonObject {
+  assetType: "NFT_COLLECTION";
+  providerTokenType: "NFT";
+  tokenSymbol: string;
+  seedSymbol: string;
+  owner: string;
+  purchasePrepareId: string;
+  purchaseTxId: string;
+  purchaseEffectDigest: string;
+  balanceRaw: "1";
+  observedAt: string;
+  contractSetHash: string;
+}
+
+export interface ConfirmedCollectionSyncEvidence extends PublicJsonObject {
+  assetType: "NFT_COLLECTION";
+  symbol: string;
+  owner: string;
+  totalSupplyRaw: "1";
+  decimals: 0;
+  chainId: "tDVV";
+  observedAt: string;
+}
+
+export interface NftSeedWorkflowReader {
+  getQuote(input: {
+    symbol: string;
+    expectedQuoteDigest?: string;
+    expectedQuote?: EforestNftCollectionSeedQuote;
+  }): Promise<EforestNftCollectionSeedQuote>;
+  resolveConfirmedSeed(input: {
+    owner: string;
+    walletId: string;
+    workflowId: string;
+    purchasePrepareId: string;
+    purchaseTxId: string;
+    tokenSymbol: string;
+    purchaseContract: string;
+    seedTokenContract: string;
+    tokenAdapterContract: string;
+    contractSetHash: string;
+  }): Promise<ConfirmedSeedEvidence>;
+  resolveSyncedCollection(input: {
+    chainId: "tDVV";
+    owner: string;
+    symbol: string;
+    tokenContract: string;
+  }): Promise<ConfirmedCollectionSyncEvidence>;
 }
 
 export interface NftWriteReader {
@@ -177,16 +250,18 @@ export interface NftDomainSender {
   dispatch(
     ownerNyxUserId: string,
     prepareId: string,
-    operation: NftOperationKind
+    operation: NftDispatchOperation
   ): Promise<DispatchPublicResult>;
 }
 
 export interface NftWriteServiceDependencies {
   config: EforestProviderConfig;
+  fixtureOperationConfig?: FixtureOperationFoundationConfig;
   walletRepository: WalletProfileRepository;
   txIntentRepository: TxIntentRepository;
   domainIntentService: DomainIntentService;
   reader: NftWriteReader;
+  seedReader?: NftSeedWorkflowReader;
   allowanceReader: NftPaymentAllowanceReader;
   sender: NftDomainSender;
 }
@@ -202,7 +277,7 @@ export interface NftIntentPublic {
   approvalId?: string;
   approvalUrl?: string;
   status: TxIntentStatus;
-  operation: NftOperationKind;
+  operation: NftDispatchOperation;
   stage: "PREREQUISITE" | "TARGET";
   workflowId?: string;
   walletId: string;
@@ -211,7 +286,7 @@ export interface NftIntentPublic {
   approvalRequired: boolean;
   expiresAt: string;
   preview: {
-    operation: NftOperationKind;
+    operation: NftDispatchOperation;
     stage: "PREREQUISITE" | "TARGET";
     chainId: ChainId;
     summary: PublicJsonObject;
@@ -233,6 +308,20 @@ interface NftWriteContext {
   collectionContract: string;
   multiTokenContract: string;
   marketContract: string;
+  symbolRegister?: string;
+}
+
+interface NormalizedSeedPurchaseRequest {
+  walletId: string;
+  chainId: "AELF";
+  symbol: "NYXART-0" | "NYXARTA-0";
+  assetType: "NFT_COLLECTION";
+  issueTo: string;
+  maxPrice: string;
+  quoteDigest: string;
+  issuedQuote: EforestNftCollectionSeedQuote;
+  idempotencyKey: string;
+  prerequisitePrepareId?: string;
 }
 
 interface NormalizedCreateRequest {
@@ -247,6 +336,7 @@ interface NormalizedCreateRequest {
   metadata: Record<string, string>;
   metadataDigest: string;
   seedSymbol?: string;
+  purchasePrepareId?: string;
   prerequisitePrepareId?: string;
   royaltyBps?: number;
   feeSymbol: string;
@@ -307,6 +397,11 @@ interface CollectionSeedState {
   allowance: string;
 }
 
+interface ResolvedSeedEvidence {
+  evidence: ConfirmedSeedEvidence;
+  workflowId: string;
+}
+
 type ExistingRequestAssertion = (intent: TxIntent) => void;
 
 export class NftWriteService {
@@ -314,6 +409,175 @@ export class NftWriteService {
     private readonly dependencies: NftWriteServiceDependencies,
     private readonly options: NftWriteServiceOptions = {}
   ) {}
+
+  async getCollectionSeedQuote(
+    identity: NyxIdentityContext,
+    symbol: string
+  ): Promise<EforestNftCollectionSeedQuote> {
+    requireOwner(identity);
+    const reader = this.requireSeedReader(false);
+    return await this.readSeedQuote(reader, symbol);
+  }
+
+  async prepareCollectionSeedPurchase(
+    identity: NyxIdentityContext,
+    input: PrepareNftSeedPurchaseInput
+  ): Promise<NftIntentPublic> {
+    const ownerNyxUserId = requireOwner(identity);
+    const request = this.normalizeSeedPurchaseRequest(input);
+    const assertExisting = (intent: TxIntent): void => this.assertExistingSeedPurchase(intent, request);
+    const existing = await this.findExisting(ownerNyxUserId, request.idempotencyKey, assertExisting);
+    if (existing !== undefined) return existing;
+
+    const reader = this.requireSeedReader(true);
+    const context = await this.resolveWriteContext(ownerNyxUserId, request.walletId, "AELF");
+    if (context.symbolRegister === undefined) {
+      throw nftError("NFT SEED contracts are unavailable", "NFT_SEED_WRITE_NOT_READY", 503, true);
+    }
+    const quote = await this.readSeedQuote(reader, request.symbol, {
+      digest: request.quoteDigest,
+      quote: request.issuedQuote
+    });
+    if (quote.quoteDigest !== request.quoteDigest) {
+      throw nftError("NFT SEED quote identity has changed", "NFT_SEED_QUOTE_MISMATCH", 409);
+    }
+    const priceRaw = requiredNftSeedPriceRaw(quote);
+    const maxPriceRaw = decimalToAtomicAmount(request.maxPrice, 8, "maxPrice");
+    const capRaw = this.dependencies.fixtureOperationConfig!.capRawByChain.AELF;
+    if (priceRaw !== maxPriceRaw || BigInt(priceRaw) > BigInt(capRaw)) {
+      throw nftError("NFT SEED quote exceeds the reviewed cap", "NFT_SEED_PRICE_EXCEEDS_CAP", 409);
+    }
+    const issueTo = resolveAddress(request.issueTo, "AELF", "issueTo");
+    if (issueTo !== context.ownerAddress) {
+      throw nftError("NFT SEED issueTo must be the owned seller wallet", "NFT_SEED_OWNER_MISMATCH", 409);
+    }
+    const [tokenInfo, balance, allowance] = await Promise.all([
+      this.readPaymentTokenInfo("AELF", "ELF", context),
+      this.readTokenBalance("AELF", "ELF", context),
+      this.readSeedPaymentAllowance(context)
+    ]);
+    if (tokenInfo.decimals !== 8 || BigInt(balance.amount) < BigInt(priceRaw)) {
+      throw nftError("NFT SEED payment funding is insufficient", "NFT_SEED_FUNDING_REQUIRED", 409);
+    }
+    let workflowId = this.createWorkflowId();
+    let prerequisitePrepareId: string | null = null;
+    if (request.prerequisitePrepareId !== undefined) {
+      const prerequisite = await this.resolveConfirmedSeedPaymentPrerequisite(
+        ownerNyxUserId,
+        request,
+        context,
+        quote,
+        priceRaw
+      );
+      workflowId = prerequisite.workflowId;
+      prerequisitePrepareId = prerequisite.prepareId;
+      if (BigInt(allowance.amount) < BigInt(priceRaw)) {
+        throw nftError("Confirmed NFT SEED allowance is not reflected on chain", "NFT_SEED_ALLOWANCE_NOT_UPDATED", 409);
+      }
+    }
+    const allowanceSufficient = BigInt(allowance.amount) >= BigInt(priceRaw);
+    const operation: NftSeedDispatchOperation = allowanceSufficient
+      ? "TOKEN_SEED_PURCHASE"
+      : "NFT_SEED_PAYMENT_APPROVE";
+    const stage = allowanceSufficient ? "TARGET" : "PREREQUISITE";
+    const contractInput: PublicJsonObject = allowanceSufficient
+      ? { symbol: request.symbol, issueTo }
+      : { symbol: "ELF", spender: context.symbolRegister, amount: priceRaw };
+    const contract = allowanceSufficient ? context.symbolRegister : context.multiTokenContract;
+    const payload: PublicJsonObject = allowanceSufficient
+      ? {
+          assetType: "NFT_COLLECTION",
+          providerTokenType: "NFT",
+          contract,
+          method: "Buy",
+          contractInput,
+          symbol: request.symbol,
+          issueTo,
+          priceRaw,
+          maxPriceRaw,
+          paymentApprovalPrepareId: prerequisitePrepareId
+        }
+      : {
+          assetType: "NFT_COLLECTION",
+          providerTokenType: "NFT",
+          contract,
+          method: "Approve",
+          contractInput,
+          symbol: "ELF",
+          spender: context.symbolRegister,
+          amountRaw: priceRaw,
+          maxAmountRaw: priceRaw
+        };
+    const summary: PublicJsonObject = allowanceSufficient
+      ? {
+          workflowStage: "TARGET",
+          assetType: "NFT_COLLECTION",
+          providerTokenType: "NFT",
+          symbol: request.symbol,
+          priceSymbol: "ELF",
+          priceAtomic: priceRaw,
+          maxPriceAtomic: maxPriceRaw,
+          issueTo,
+          quoteDigest: quote.quoteDigest,
+          quoteExpiresAt: quote.expiresAt,
+          contractSetHash: quote.contractSetHash
+        }
+      : {
+          workflowStage: "PREREQUISITE",
+          assetType: "NFT_COLLECTION",
+          providerTokenType: "NFT",
+          symbol: request.symbol,
+          priceSymbol: "ELF",
+          amountAtomic: priceRaw,
+          maxAmountAtomic: priceRaw,
+          spender: context.symbolRegister,
+          tokenContract: context.multiTokenContract,
+          quoteDigest: quote.quoteDigest,
+          quoteExpiresAt: quote.expiresAt,
+          contractSetHash: quote.contractSetHash
+        };
+    const snapshot = createProviderSnapshot({
+      provider: "eforest",
+      packageVersion: eforestPackageVersion,
+      chainId: "AELF",
+      contracts: { multiToken: context.multiTokenContract, symbolRegister: context.symbolRegister },
+      observedAt: quote.quotedAt,
+      expiresAt: quote.expiresAt,
+      quote: {
+        assetType: "NFT_COLLECTION",
+        providerTokenType: "NFT",
+        symbol: quote.symbol,
+        available: true,
+        priceSymbol: "ELF",
+        priceRaw,
+        quotedAt: quote.quotedAt,
+        expiresAt: quote.expiresAt,
+        contractSetHash: quote.contractSetHash
+      },
+      simulation: {
+        chainId: "AELF",
+        contractAddress: contract,
+        methodName: allowanceSufficient ? "Buy" : "Approve",
+        paramsDigest: digestPublic(contractInput)
+      }
+    });
+    return await this.persistIntent({
+      ownerNyxUserId,
+      context,
+      chainId: "AELF",
+      operation,
+      idempotencyKey: request.idempotencyKey,
+      toAddress: contract,
+      payload,
+      summary,
+      snapshot,
+      expiresAt: quote.expiresAt,
+      observedAt: this.now(),
+      workflowId,
+      workflowStage: stage,
+      assertExisting
+    });
+  }
 
   async prepareCollection(
     identity: NyxIdentityContext,
@@ -328,9 +592,22 @@ export class NftWriteService {
     }
 
     const context = await this.resolveWriteContext(ownerNyxUserId, request.walletId, "AELF");
-    const prerequisite = await this.resolveConfirmedCollectionPrerequisite(ownerNyxUserId, request, context);
+    const seedEvidence = await this.resolveConfirmedNftSeedEvidence(
+      ownerNyxUserId,
+      request,
+      context
+    );
+    const prerequisite = await this.resolveConfirmedCollectionPrerequisite(
+      ownerNyxUserId,
+      request,
+      context,
+      seedEvidence
+    );
     const seedState = await this.readCollectionSeedState(request, context);
-    if (compareNftDecimalStrings(seedState.balance, "1") < 0) {
+    if (
+      compareNftDecimalStrings(seedState.balance, "1") < 0 ||
+      (seedEvidence !== undefined && seedState.balance !== "1")
+    ) {
       throw nftError("NFT collection creation requires one SEED token", "NFT_SEED_BALANCE_INSUFFICIENT", 409);
     }
     const allowanceSufficient = compareNftDecimalStrings(seedState.allowance, "1") >= 0;
@@ -346,7 +623,7 @@ export class NftWriteService {
     const expiresAt = calculateNftIntentExpiry(observedAt, this.dependencies.config.quoteTtlMs);
     const targetRequestDigest = digestCollectionTargetRequest(request);
     if (!allowanceSufficient) {
-      const workflowId = this.createWorkflowId();
+      const workflowId = seedEvidence?.workflowId ?? this.createWorkflowId();
       const summary: PublicJsonObject = {
         action: "APPROVE_NFT_COLLECTION_SEED",
         walletId: request.walletId,
@@ -371,6 +648,12 @@ export class NftWriteService {
         targetRequestDigest,
         workflowId,
         deadline: expiresAt,
+        ...(request.purchasePrepareId === undefined
+          ? {}
+          : { purchasePrepareId: request.purchasePrepareId }),
+        ...(seedEvidence === undefined
+          ? {}
+          : { confirmedSeedEvidence: seedEvidence.evidence }),
         ...(request.royaltyBps === undefined ? {} : { royaltyBps: request.royaltyBps })
       };
       const snapshot = this.createSnapshot(context, "AELF", observedAt, expiresAt, {
@@ -384,7 +667,10 @@ export class NftWriteService {
           spender: context.collectionContract,
           executionChainId: "AELF",
           issueChainId: request.issueChainId,
-          targetRequestDigest
+          targetRequestDigest,
+          ...(seedEvidence === undefined
+            ? {}
+            : { confirmedSeedEvidence: seedEvidence.evidence })
         }
       });
       return await this.persistIntent({
@@ -419,6 +705,7 @@ export class NftWriteService {
       expiresAt,
       observedAt,
       targetRequestDigest,
+      ...(seedEvidence === undefined ? {} : { seedEvidence }),
       ...(prerequisite === undefined ? {} : { prerequisite }),
       assertExisting
     });
@@ -768,6 +1055,13 @@ export class NftWriteService {
     return await this.send(identity, input, ["NFT_COLLECTION_CREATE_APPROVE", "NFT_COLLECTION_CREATE"]);
   }
 
+  async sendCollectionSeedPurchase(
+    identity: NyxIdentityContext,
+    input: SendNftInput
+  ): Promise<DispatchPublicResult> {
+    return await this.send(identity, input, ["NFT_SEED_PAYMENT_APPROVE", "TOKEN_SEED_PURCHASE"]);
+  }
+
   async sendItem(identity: NyxIdentityContext, input: SendNftInput): Promise<DispatchPublicResult> {
     return await this.send(identity, input, ["NFT_ITEM_CREATE"]);
   }
@@ -797,6 +1091,7 @@ export class NftWriteService {
     }
 
     const context = await this.resolveWriteContext(ownerNyxUserId, request.walletId, request.chainId);
+    const collectionSyncEvidence = await this.resolveMissionCollectionSync(request, context);
     const observedAt = this.now();
     const expiresAt = calculateNftIntentExpiry(observedAt, this.dependencies.config.quoteTtlMs);
     const workflowPayload: PublicJsonObject = {
@@ -841,6 +1136,7 @@ export class NftWriteService {
         executionPolicy,
         createInput
       },
+      ...(collectionSyncEvidence === undefined ? {} : { collectionSyncEvidence }),
       ...(request.royaltyBps === undefined ? {} : { royaltyBps: request.royaltyBps })
     };
     const summary: PublicJsonObject = {
@@ -861,6 +1157,7 @@ export class NftWriteService {
       createInput,
       executionPolicy,
       parentSymbol: request.parentSymbol,
+      ...(collectionSyncEvidence === undefined ? {} : { collectionSyncEvidence }),
       ...(request.royaltyBps === undefined ? {} : { royaltyBps: request.royaltyBps })
     };
     const snapshot = this.createSnapshot(context, request.chainId, observedAt, expiresAt, {
@@ -875,6 +1172,7 @@ export class NftWriteService {
         workflowPayload,
         createInput,
         executionPolicy,
+        ...(collectionSyncEvidence === undefined ? {} : { collectionSyncEvidence }),
         ...(request.royaltyBps === undefined ? {} : { royaltyBps: request.royaltyBps })
       }
     });
@@ -903,14 +1201,16 @@ export class NftWriteService {
     expiresAt: string;
     observedAt: Date;
     targetRequestDigest: string;
+    seedEvidence?: ResolvedSeedEvidence;
     prerequisite?: { prepareId: string; workflowId: string };
     assertExisting: ExistingRequestAssertion;
   }): Promise<NftIntentPublic> {
     const { context, request } = input;
-    if (input.prerequisite !== undefined) {
+    const workflowId = input.prerequisite?.workflowId ?? input.seedEvidence?.workflowId;
+    if (workflowId !== undefined) {
       const recovered = await this.findCollectionTargetByWorkflow(
         input.ownerNyxUserId,
-        input.prerequisite.workflowId,
+        workflowId,
         input.assertExisting
       );
       if (recovered !== undefined) {
@@ -958,6 +1258,9 @@ export class NftWriteService {
         executionPolicy,
         createInput
       },
+      ...(input.seedEvidence === undefined
+        ? {}
+        : { confirmedSeedEvidence: input.seedEvidence.evidence }),
       ...(request.royaltyBps === undefined ? {} : { royaltyBps: request.royaltyBps })
     };
     const summary: PublicJsonObject = {
@@ -985,9 +1288,16 @@ export class NftWriteService {
       deadline: input.expiresAt,
       createInput,
       executionPolicy,
+      ...(request.purchasePrepareId === undefined
+        ? {}
+        : { purchasePrepareId: request.purchasePrepareId }),
+      ...(input.seedEvidence === undefined
+        ? {}
+        : { confirmedSeedEvidence: input.seedEvidence.evidence }),
+      ...(workflowId === undefined ? {} : { workflowId }),
       ...(input.prerequisite === undefined
         ? {}
-        : { prerequisitePrepareId: input.prerequisite.prepareId, workflowId: input.prerequisite.workflowId }),
+        : { prerequisitePrepareId: input.prerequisite.prepareId }),
       ...(request.royaltyBps === undefined ? {} : { royaltyBps: request.royaltyBps })
     };
     const snapshot = this.createSnapshot(context, "AELF", input.observedAt, input.expiresAt, {
@@ -1006,7 +1316,10 @@ export class NftWriteService {
         metadataDigest: request.metadataDigest,
         workflowPayload,
         createInput,
-        executionPolicy
+        executionPolicy,
+        ...(input.seedEvidence === undefined
+          ? {}
+          : { confirmedSeedEvidence: input.seedEvidence.evidence })
       }
     });
 
@@ -1022,7 +1335,7 @@ export class NftWriteService {
       snapshot,
       expiresAt: input.expiresAt,
       observedAt: input.observedAt,
-      ...(input.prerequisite === undefined ? {} : { workflowId: input.prerequisite.workflowId }),
+      ...(workflowId === undefined ? {} : { workflowId }),
       workflowStage: "TARGET",
       assertExisting: input.assertExisting
     });
@@ -1031,7 +1344,7 @@ export class NftWriteService {
   private async send(
     identity: NyxIdentityContext,
     input: SendNftInput,
-    allowedOperations: readonly NftOperationKind[]
+    allowedOperations: readonly NftDispatchOperation[]
   ): Promise<DispatchPublicResult> {
     const ownerNyxUserId = requireOwner(identity);
     const prepareId = normalizeIdentifier(input.prepareId, "prepareId");
@@ -1039,10 +1352,10 @@ export class NftWriteService {
     if (intent === undefined) {
       throw nftError("NFT prepared transaction was not found", "NFT_PREPARE_NOT_FOUND", 404);
     }
-    if (!allowedOperations.includes(intent.operation as NftOperationKind)) {
+    if (!allowedOperations.includes(intent.operation as NftDispatchOperation)) {
       throw nftError("Send route does not match the prepared NFT operation", "UNSUPPORTED_OPERATION", 400);
     }
-    const operation = intent.operation as NftOperationKind;
+    const operation = intent.operation as NftDispatchOperation;
     const terminal = toTerminalResult(intent);
     if (terminal !== undefined) {
       return terminal;
@@ -1057,11 +1370,53 @@ export class NftWriteService {
       throw nftError("NFT intent wallet or target does not match current policy", "NFT_INTENT_INVALID", 409);
     }
     const metadata = assertDomainMetadata(intent);
-    this.assertSnapshotContracts(metadata.providerSnapshotJson, context);
+    this.assertSnapshotContracts(metadata.providerSnapshotJson, context, operation);
     assertNftExpiryBinding(intent, metadata);
     assertNftCreateInputBinding(intent, metadata, context);
     assertNftContractCallBinding(intent, metadata, context);
     return await this.dependencies.sender.dispatch(ownerNyxUserId, prepareId, operation);
+  }
+
+  private normalizeSeedPurchaseRequest(
+    input: PrepareNftSeedPurchaseInput
+  ): NormalizedSeedPurchaseRequest {
+    if (input.chainId !== "AELF" || input.assetType !== "NFT_COLLECTION") {
+      throw nftError("NFT collection SEED purchase requires AELF/NFT_COLLECTION", "NFT_SEED_INVALID_INPUT", 400);
+    }
+    if (input.symbol !== "NYXART-0" && input.symbol !== "NYXARTA-0") {
+      throw nftError("NFT collection symbol is outside the reviewed fallback set", "NFT_SEED_INVALID_SYMBOL", 400);
+    }
+    const quoteDigest = normalizeText(input.quoteDigest, "quoteDigest", 64);
+    if (!/^[a-f0-9]{64}$/u.test(quoteDigest)) {
+      throw nftError("quoteDigest must be a lowercase SHA-256 digest", "NFT_SEED_INVALID_INPUT", 400);
+    }
+    if (typeof input.issuedQuote !== "object" || input.issuedQuote === null) {
+      throw nftError("issuedQuote is required", "NFT_SEED_INVALID_INPUT", 400);
+    }
+    const issuedQuote = validateNftSeedQuote(
+      input.issuedQuote,
+      input.symbol,
+      this.now(),
+      this.nftSeedQuoteTtlMs()
+    );
+    if (issuedQuote.quoteDigest !== quoteDigest) {
+      throw nftError("issuedQuote does not match quoteDigest", "NFT_SEED_QUOTE_MISMATCH", 409);
+    }
+    const request: NormalizedSeedPurchaseRequest = {
+      walletId: normalizeIdentifier(input.walletId, "walletId"),
+      chainId: "AELF",
+      symbol: input.symbol,
+      assetType: "NFT_COLLECTION",
+      issueTo: normalizeText(input.issueTo, "issueTo", 160),
+      maxPrice: normalizePositiveDecimal(input.maxPrice, "maxPrice"),
+      quoteDigest,
+      issuedQuote,
+      idempotencyKey: normalizePrepareIdempotencyKey(input.idempotencyKey)
+    };
+    if (input.prerequisitePrepareId !== undefined) {
+      request.prerequisitePrepareId = normalizeIdentifier(input.prerequisitePrepareId, "prerequisitePrepareId");
+    }
+    return request;
   }
 
   private normalizeCreateRequest(
@@ -1122,10 +1477,35 @@ export class NftWriteService {
     if (request.chainId !== "AELF" || request.seedSymbol === undefined) {
       throw nftError("NFT collection request is incomplete", "NFT_INVALID_INPUT", 400);
     }
+    if (input.purchasePrepareId !== undefined) {
+      request.purchasePrepareId = normalizeIdentifier(input.purchasePrepareId, "purchasePrepareId");
+    }
     if (input.prerequisitePrepareId !== undefined) {
       request.prerequisitePrepareId = normalizeIdentifier(
         input.prerequisitePrepareId,
         "prerequisitePrepareId"
+      );
+    }
+    if (isMissionNftCollectionSymbol(request.symbol)) {
+      if (request.purchasePrepareId === undefined) {
+        throw nftError(
+          "Mission NFT collection creation requires confirmed SEED purchase evidence",
+          "NFT_SEED_EVIDENCE_REQUIRED",
+          400
+        );
+      }
+      if (request.issueChainId !== "tDVV" || request.totalSupply !== "1") {
+        throw nftError(
+          "Mission NFT collection requires tDVV issue chain and total supply 1",
+          "NFT_COLLECTION_POLICY_MISMATCH",
+          409
+        );
+      }
+    } else if (request.purchasePrepareId !== undefined) {
+      throw nftError(
+        "Confirmed NFT SEED purchase evidence is limited to the reviewed mission symbols",
+        "NFT_SEED_EVIDENCE_MISMATCH",
+        409
       );
     }
     return request as NormalizedCollectionRequest;
@@ -1135,6 +1515,15 @@ export class NftWriteService {
     const request = this.normalizeCreateRequest(input, "NFT_ITEM_CREATE");
     if (request.parentSymbol === undefined) {
       throw nftError("parentSymbol is required", "NFT_INVALID_SYMBOL", 400);
+    }
+    if (isMissionNftCollectionSymbol(request.parentSymbol)) {
+      if (request.chainId !== "tDVV" || request.totalSupply !== "1") {
+        throw nftError(
+          "Mission NFT item creation requires synchronized tDVV collection state and total supply 1",
+          "NFT_COLLECTION_SYNC_MISMATCH",
+          409
+        );
+      }
     }
     return request as NormalizedItemRequest;
   }
@@ -1219,7 +1608,15 @@ export class NftWriteService {
         ownerAddress: resolveAelfAddressForChain(rawAddress ?? wallet.baseAddress, chainId).address,
         collectionContract: resolveAelfAddressForChain(contracts.collection, chainId).address,
         multiTokenContract: resolveAelfAddressForChain(contracts.multiToken, chainId).address,
-        marketContract: resolveAelfAddressForChain(contracts.market, chainId).address
+        marketContract: resolveAelfAddressForChain(contracts.market, chainId).address,
+        ...(chainId !== "AELF" || this.dependencies.config.token?.chains.AELF.contracts === undefined
+          ? {}
+          : {
+              symbolRegister: resolveAelfAddressForChain(
+                this.dependencies.config.token.chains.AELF.contracts.symbolRegister,
+                "AELF"
+              ).address
+            })
       };
     } catch {
       throw nftError("NFT write address configuration is invalid", "NFT_WRITE_NOT_READY", 503, true);
@@ -1265,6 +1662,30 @@ export class NftWriteService {
       allowance.tokenContract !== expected.tokenContract
     ) {
       throw nftError("NFT allowance response does not match the request", "NFT_ALLOWANCE_INVALID", 502);
+    }
+    return { ...allowance, amount: normalizeAtomicProviderAmount(allowance.amount, "allowance", true) };
+  }
+
+  private async readSeedPaymentAllowance(context: NftWriteContext): Promise<NftPaymentAllowanceResult> {
+    if (context.symbolRegister === undefined) {
+      throw nftError("NFT SEED symbol register is unavailable", "NFT_SEED_WRITE_NOT_READY", 503, true);
+    }
+    const expected: NftPaymentAllowanceInput = {
+      chainId: "AELF",
+      owner: context.ownerAddress,
+      spender: context.symbolRegister,
+      paymentSymbol: "ELF",
+      tokenContract: context.multiTokenContract
+    };
+    const allowance = await this.dependencies.allowanceReader.getAllowance(expected);
+    if (
+      allowance.chainId !== expected.chainId ||
+      allowance.owner !== expected.owner ||
+      allowance.spender !== expected.spender ||
+      allowance.paymentSymbol !== expected.paymentSymbol ||
+      allowance.tokenContract !== expected.tokenContract
+    ) {
+      throw nftError("NFT SEED allowance response does not match the request", "NFT_ALLOWANCE_INVALID", 502);
     }
     return { ...allowance, amount: normalizeAtomicProviderAmount(allowance.amount, "allowance", true) };
   }
@@ -1458,10 +1879,131 @@ export class NftWriteService {
     };
   }
 
-  private async resolveConfirmedCollectionPrerequisite(
+  private async resolveConfirmedNftSeedEvidence(
     ownerNyxUserId: string,
     request: NormalizedCollectionRequest,
     context: NftWriteContext
+  ): Promise<ResolvedSeedEvidence | undefined> {
+    if (!isMissionNftCollectionSymbol(request.symbol)) {
+      return undefined;
+    }
+    const purchasePrepareId = request.purchasePrepareId!;
+    const purchase = await this.dependencies.txIntentRepository.getByOwner(
+      ownerNyxUserId,
+      purchasePrepareId
+    );
+    if (
+      purchase === undefined ||
+      purchase.operation !== "TOKEN_SEED_PURCHASE" ||
+      purchase.status !== "CONFIRMED" ||
+      purchase.txId === null ||
+      purchase.txId === undefined ||
+      purchase.workflowId === null ||
+      purchase.workflowId === undefined ||
+      purchase.workflowStage !== "TARGET" ||
+      purchase.walletId !== request.walletId ||
+      purchase.chainId !== "AELF" ||
+      purchase.fromAddress !== context.ownerAddress ||
+      purchase.toAddress !== context.symbolRegister
+    ) {
+      throw nftError(
+        "NFT collection SEED purchase is not confirmed",
+        "NFT_SEED_EVIDENCE_NOT_CONFIRMED",
+        409
+      );
+    }
+    if (context.symbolRegister === undefined) {
+      throw nftError("NFT SEED contracts are unavailable", "NFT_SEED_WRITE_NOT_READY", 503, true);
+    }
+    const metadata = assertDomainMetadata(purchase);
+    this.assertSnapshotContracts(metadata.providerSnapshotJson, context, "TOKEN_SEED_PURCHASE");
+    const payload = parsePublicRecord(metadata.domainPayloadJson);
+    const summary = parsePublicRecord(metadata.summaryJson);
+    const snapshot = parsePublicRecord(metadata.providerSnapshotJson);
+    const quote = isRecord(snapshot.quote) ? snapshot.quote : undefined;
+    const contractInput = isRecord(payload.contractInput) ? payload.contractInput : undefined;
+    const contractSetHash = typeof summary.contractSetHash === "string"
+      ? summary.contractSetHash
+      : undefined;
+    if (
+      payload.assetType !== "NFT_COLLECTION" ||
+      payload.providerTokenType !== "NFT" ||
+      payload.contract !== context.symbolRegister ||
+      payload.method !== "Buy" ||
+      payload.symbol !== request.symbol ||
+      payload.issueTo !== context.ownerAddress ||
+      contractInput?.symbol !== request.symbol ||
+      contractInput.issueTo !== context.ownerAddress ||
+      summary.assetType !== "NFT_COLLECTION" ||
+      summary.providerTokenType !== "NFT" ||
+      summary.symbol !== request.symbol ||
+      summary.issueTo !== context.ownerAddress ||
+      contractSetHash === undefined ||
+      !/^[a-f0-9]{64}$/u.test(contractSetHash) ||
+      quote?.assetType !== "NFT_COLLECTION" ||
+      quote.providerTokenType !== "NFT" ||
+      quote.symbol !== request.symbol ||
+      quote.contractSetHash !== contractSetHash
+    ) {
+      throw nftError(
+        "Confirmed NFT SEED purchase binding is invalid",
+        "NFT_SEED_EVIDENCE_MISMATCH",
+        409
+      );
+    }
+    const findTarget = this.dependencies.txIntentRepository.findNftCollectionTargetByWorkflow;
+    if (findTarget === undefined) {
+      throw nftError("NFT SEED consumption lookup is unavailable", "NFT_SEED_WRITE_NOT_READY", 503, true);
+    }
+    const consumed = await findTarget.call(
+      this.dependencies.txIntentRepository,
+      ownerNyxUserId,
+      purchase.workflowId
+    );
+    if (consumed !== undefined) {
+      throw nftError("Confirmed NFT SEED is already consumed", "NFT_SEED_ALREADY_CONSUMED", 409);
+    }
+
+    let evidence: ConfirmedSeedEvidence;
+    try {
+      evidence = await this.requireSeedReader(true).resolveConfirmedSeed({
+        owner: context.ownerAddress,
+        walletId: request.walletId,
+        workflowId: purchase.workflowId,
+        purchasePrepareId,
+        purchaseTxId: purchase.txId,
+        tokenSymbol: request.symbol,
+        purchaseContract: context.symbolRegister,
+        seedTokenContract: context.multiTokenContract,
+        tokenAdapterContract: context.collectionContract,
+        contractSetHash
+      });
+    } catch {
+      throw nftError(
+        "Confirmed NFT SEED public-chain evidence is unavailable",
+        "NFT_SEED_EVIDENCE_NOT_READY",
+        409,
+        true
+      );
+    }
+    return {
+      evidence: validateConfirmedSeedEvidence(evidence, {
+        owner: context.ownerAddress,
+        tokenSymbol: request.symbol,
+        seedSymbol: request.seedSymbol,
+        purchasePrepareId,
+        purchaseTxId: purchase.txId,
+        contractSetHash
+      }, this.now(), this.dependencies.config.quoteTtlMs),
+      workflowId: purchase.workflowId
+    };
+  }
+
+  private async resolveConfirmedCollectionPrerequisite(
+    ownerNyxUserId: string,
+    request: NormalizedCollectionRequest,
+    context: NftWriteContext,
+    seedEvidence?: ResolvedSeedEvidence
   ): Promise<{ prepareId: string; workflowId: string } | undefined> {
     if (request.prerequisitePrepareId === undefined) {
       return undefined;
@@ -1499,6 +2041,9 @@ export class NftWriteService {
     const payload = parsePublicRecord(metadata.domainPayloadJson);
     const summary = parsePublicRecord(metadata.summaryJson);
     const targetRequestDigest = digestCollectionTargetRequest(request);
+    const persistedEvidence = isRecord(summary.confirmedSeedEvidence)
+      ? summary.confirmedSeedEvidence
+      : undefined;
     if (
       payload.symbol !== request.seedSymbol ||
       payload.amount !== "1" ||
@@ -1523,7 +2068,14 @@ export class NftWriteService {
       summary.maxFee !== request.maxFee ||
       summary.royaltyBps !== request.royaltyBps ||
       summary.targetRequestDigest !== targetRequestDigest ||
-      summary.workflowId !== prerequisite.workflowId
+      summary.workflowId !== prerequisite.workflowId ||
+      (seedEvidence === undefined
+        ? summary.purchasePrepareId !== undefined || persistedEvidence !== undefined
+        : prerequisite.workflowId !== seedEvidence.workflowId ||
+          summary.purchasePrepareId !== request.purchasePrepareId ||
+          persistedEvidence === undefined ||
+          canonicalizePublicJson(persistedEvidence as PublicJsonObject) !==
+            canonicalizePublicJson(seedEvidence.evidence as unknown as PublicJsonObject))
     ) {
       throw nftError("NFT collection SEED prerequisite does not match this request", "NFT_PREREQUISITE_MISMATCH", 409);
     }
@@ -1594,6 +2146,155 @@ export class NftWriteService {
     return { workflowId: prerequisite.workflowId, targetAllowanceRaw: prerequisiteAmount };
   }
 
+  private requireSeedReader(write: boolean): NftSeedWorkflowReader {
+    const fixture = this.dependencies.fixtureOperationConfig;
+    if (
+      fixture === undefined ||
+      fixture.nftSeedQuoteEnabled !== true ||
+      (write && fixture.nftSeedWriteEnabled !== true) ||
+      this.dependencies.seedReader === undefined ||
+      (write && BigInt(fixture.capRawByChain.AELF) <= 0n)
+    ) {
+      throw nftError(
+        write ? "NFT collection SEED writes are disabled" : "NFT collection SEED quotes are disabled",
+        write ? "NFT_SEED_WRITE_DISABLED" : "NFT_SEED_QUOTE_DISABLED",
+        503,
+        true
+      );
+    }
+    return this.dependencies.seedReader;
+  }
+
+  private async readSeedQuote(
+    reader: NftSeedWorkflowReader,
+    symbol: string,
+    expected?: {
+      readonly digest: string;
+      readonly quote: EforestNftCollectionSeedQuote;
+    }
+  ): Promise<EforestNftCollectionSeedQuote> {
+    try {
+      return validateNftSeedQuote(
+        await reader.getQuote({
+          symbol,
+          ...(expected === undefined
+            ? {}
+            : {
+                expectedQuoteDigest: expected.digest,
+                expectedQuote: expected.quote
+              })
+        }),
+        symbol,
+        this.now(),
+        this.nftSeedQuoteTtlMs()
+      );
+    } catch (error) {
+      if (error instanceof GatewayHttpError) throw error;
+      if (error instanceof DomainReadProviderError) {
+        const unavailable = error.code === "UNAVAILABLE" ||
+          error.code === "TIMEOUT" ||
+          error.code === "CIRCUIT_OPEN";
+        throw nftError(
+          unavailable
+            ? "NFT collection SEED quote provider is unavailable"
+            : "NFT collection SEED quote provider returned an invalid response",
+          unavailable
+            ? "NFT_SEED_QUOTE_PROVIDER_UNAVAILABLE"
+            : "NFT_SEED_QUOTE_PROVIDER_INVALID_RESPONSE",
+          unavailable ? 503 : 502,
+          unavailable
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async resolveMissionCollectionSync(
+    request: NormalizedItemRequest,
+    context: NftWriteContext
+  ): Promise<ConfirmedCollectionSyncEvidence | undefined> {
+    if (!isMissionNftCollectionSymbol(request.parentSymbol)) {
+      return undefined;
+    }
+    let evidence: ConfirmedCollectionSyncEvidence;
+    try {
+      evidence = await this.requireSeedReader(true).resolveSyncedCollection({
+        chainId: "tDVV",
+        owner: context.ownerAddress,
+        symbol: request.parentSymbol,
+        tokenContract: context.multiTokenContract
+      });
+    } catch {
+      throw nftError(
+        "NFT collection is not yet synchronized on tDVV",
+        "NFT_COLLECTION_SYNC_NOT_READY",
+        409,
+        true
+      );
+    }
+    return validateCollectionSyncEvidence(
+      evidence,
+      {
+        owner: context.ownerAddress,
+        symbol: request.parentSymbol
+      },
+      this.now(),
+      this.dependencies.config.quoteTtlMs
+    );
+  }
+
+  private async resolveConfirmedSeedPaymentPrerequisite(
+    ownerNyxUserId: string,
+    request: NormalizedSeedPurchaseRequest,
+    context: NftWriteContext,
+    quote: EforestNftCollectionSeedQuote,
+    priceRaw: string
+  ): Promise<{ prepareId: string; workflowId: string }> {
+    const prepareId = request.prerequisitePrepareId!;
+    const prerequisite = await this.dependencies.txIntentRepository.getByOwner(ownerNyxUserId, prepareId);
+    if (
+      prerequisite === undefined ||
+      prerequisite.operation !== "NFT_SEED_PAYMENT_APPROVE" ||
+      prerequisite.status !== "CONFIRMED" ||
+      prerequisite.txId === null ||
+      prerequisite.txId === undefined ||
+      prerequisite.workflowId === null ||
+      prerequisite.workflowId === undefined ||
+      prerequisite.workflowStage !== "PREREQUISITE" ||
+      prerequisite.walletId !== request.walletId ||
+      prerequisite.chainId !== "AELF" ||
+      prerequisite.fromAddress !== context.ownerAddress ||
+      prerequisite.toAddress !== context.multiTokenContract
+    ) {
+      throw nftError("NFT SEED allowance prerequisite is not confirmed", "NFT_SEED_PREREQUISITE_INVALID", 409);
+    }
+    const metadata = assertDomainMetadata(prerequisite);
+    this.assertSnapshotContracts(metadata.providerSnapshotJson, context, "NFT_SEED_PAYMENT_APPROVE");
+    const payload = parsePublicRecord(metadata.domainPayloadJson);
+    const summary = parsePublicRecord(metadata.summaryJson);
+    const contractInput = isRecord(payload.contractInput) ? payload.contractInput : undefined;
+    if (
+      payload.assetType !== "NFT_COLLECTION" ||
+      payload.providerTokenType !== "NFT" ||
+      payload.contract !== context.multiTokenContract ||
+      payload.method !== "Approve" ||
+      payload.symbol !== "ELF" ||
+      payload.spender !== context.symbolRegister ||
+      payload.amountRaw !== priceRaw ||
+      payload.maxAmountRaw !== priceRaw ||
+      contractInput?.symbol !== "ELF" ||
+      contractInput.spender !== context.symbolRegister ||
+      contractInput.amount !== priceRaw ||
+      summary.symbol !== request.symbol ||
+      summary.quoteDigest !== quote.quoteDigest ||
+      summary.quoteExpiresAt !== quote.expiresAt ||
+      summary.contractSetHash !== quote.contractSetHash
+    ) {
+      throw nftError("NFT SEED allowance prerequisite binding changed", "NFT_SEED_PREREQUISITE_MISMATCH", 409);
+    }
+    return { prepareId: prerequisite.id, workflowId: prerequisite.workflowId };
+  }
+
   private createSnapshot(
     context: NftWriteContext,
     chainId: ChainId,
@@ -1621,7 +2322,7 @@ export class NftWriteService {
     ownerNyxUserId: string;
     context: NftWriteContext;
     chainId: ChainId;
-    operation: NftOperationKind;
+    operation: NftDispatchOperation;
     idempotencyKey: string;
     toAddress: string;
     payload: PublicJsonObject;
@@ -1646,7 +2347,9 @@ export class NftWriteService {
         workflowStage: input.workflowStage ?? "TARGET",
         payload: input.payload,
         summary: input.summary,
-        approvalEvidence: buildNftApprovalEvidence(input.operation, input.summary),
+        approvalEvidence: isLegacyNftOperation(input.operation)
+          ? buildNftApprovalEvidence(input.operation, input.summary)
+          : input.summary,
         providerSnapshot: input.snapshot,
         riskLevel,
         expiresAt: input.expiresAt,
@@ -1737,6 +2440,7 @@ export class NftWriteService {
       summary.feeSymbol !== request.feeSymbol ||
       summary.maxFee !== request.maxFee ||
       summary.targetRequestDigest !== digestCollectionTargetRequest(request) ||
+      summary.purchasePrepareId !== request.purchasePrepareId ||
       summary.prerequisitePrepareId !== request.prerequisitePrepareId ||
       (intent.operation === "NFT_COLLECTION_CREATE" && (
         createInput?.issueChainId !== numericChainIds[request.issueChainId] ||
@@ -1744,6 +2448,28 @@ export class NftWriteService {
         createInput.totalSupply !== request.totalSupply ||
         createInput.seedSymbol !== request.seedSymbol
       ))
+    ) {
+      throw idempotencyMismatch();
+    }
+  }
+
+  private assertExistingSeedPurchase(intent: TxIntent, request: NormalizedSeedPurchaseRequest): void {
+    if (intent.operation !== "NFT_SEED_PAYMENT_APPROVE" && intent.operation !== "TOKEN_SEED_PURCHASE") {
+      throw idempotencyMismatch();
+    }
+    const summary = persistedSummary(intent);
+    const maxPriceRaw = decimalToAtomicAmount(request.maxPrice, 8, "maxPrice");
+    if (
+      intent.walletId !== request.walletId ||
+      intent.chainId !== "AELF" ||
+      intent.fromAddress !== resolveAddress(request.issueTo, "AELF", "issueTo") ||
+      summary.assetType !== "NFT_COLLECTION" ||
+      summary.providerTokenType !== "NFT" ||
+      summary.symbol !== request.symbol ||
+      summary.quoteDigest !== request.quoteDigest ||
+      summary.contractSetHash === undefined ||
+      (intent.operation === "TOKEN_SEED_PURCHASE" && summary.maxPriceAtomic !== maxPriceRaw) ||
+      (intent.operation === "NFT_SEED_PAYMENT_APPROVE" && summary.maxAmountAtomic !== maxPriceRaw)
     ) {
       throw idempotencyMismatch();
     }
@@ -1840,9 +2566,26 @@ export class NftWriteService {
     }
   }
 
-  private assertSnapshotContracts(providerSnapshotJson: string, context: NftWriteContext): void {
+  private assertSnapshotContracts(
+    providerSnapshotJson: string,
+    context: NftWriteContext,
+    operation?: NftDispatchOperation
+  ): void {
     const snapshot = parsePublicRecord(providerSnapshotJson);
     const contracts = isRecord(snapshot.contracts) ? snapshot.contracts : undefined;
+    if (operation === "NFT_SEED_PAYMENT_APPROVE" || operation === "TOKEN_SEED_PURCHASE") {
+      if (
+        snapshot.provider !== "eforest" ||
+        snapshot.packageVersion !== eforestPackageVersion ||
+        contracts === undefined ||
+        Object.keys(contracts).length !== 2 ||
+        contracts.multiToken !== context.multiTokenContract ||
+        contracts.symbolRegister !== context.symbolRegister
+      ) {
+        throw nftError("NFT SEED snapshot no longer matches configured contracts", "NFT_SNAPSHOT_MISMATCH", 409);
+      }
+      return;
+    }
     if (
       snapshot.provider !== "eforest" ||
       snapshot.packageVersion !== eforestPackageVersion ||
@@ -1855,7 +2598,7 @@ export class NftWriteService {
   }
 
   private toPublic(intent: TxIntent): NftIntentPublic {
-    if (!isNftOperation(intent.operation)) {
+    if (!isNftDispatchOperation(intent.operation)) {
       throw nftError("Persisted intent is not an NFT operation", "NFT_INTENT_INVALID", 500, true);
     }
     const metadata = assertDomainMetadata(intent);
@@ -1903,6 +2646,161 @@ export class NftWriteService {
   private now(): Date {
     return this.options.now?.() ?? new Date();
   }
+
+  private nftSeedQuoteTtlMs(): number {
+    return this.dependencies.config.token?.quoteTtlMs ?? this.dependencies.config.quoteTtlMs;
+  }
+}
+
+function validateNftSeedQuote(
+  value: EforestNftCollectionSeedQuote,
+  requestedSymbol: string,
+  now: Date,
+  quoteTtlMs: number
+): EforestNftCollectionSeedQuote {
+  const expectedKeys = [
+    "assetType",
+    "available",
+    "contractSetHash",
+    "expiresAt",
+    "price",
+    "priceRaw",
+    "priceSymbol",
+    "providerTokenType",
+    "quoteDigest",
+    "quotedAt",
+    "symbol"
+  ];
+  if (
+    Object.keys(value).sort().join("\0") !== expectedKeys.sort().join("\0") ||
+    value.assetType !== "NFT_COLLECTION" ||
+    value.providerTokenType !== "NFT" ||
+    value.available !== true ||
+    value.symbol !== requestedSymbol ||
+    (value.symbol !== "NYXART-0" && value.symbol !== "NYXARTA-0") ||
+    value.priceSymbol !== "ELF" ||
+    typeof value.price !== "string" ||
+    typeof value.priceRaw !== "string" ||
+    !/^[a-f0-9]{64}$/u.test(value.contractSetHash) ||
+    !/^[a-f0-9]{64}$/u.test(value.quoteDigest)
+  ) {
+    throw nftError("NFT collection SEED quote identity is invalid", "NFT_SEED_QUOTE_INVALID", 502);
+  }
+  if (
+    !isFreshBoundedQuoteWindow(value, now, quoteTtlMs) ||
+    decimalToAtomicAmount(value.price, 8, "quote.price") !== value.priceRaw
+  ) {
+    throw nftError("NFT collection SEED quote is stale or malformed", "NFT_SEED_QUOTE_INVALID", 502);
+  }
+  const { quoteDigest: _quoteDigest, ...digestInput } = value;
+  if (computeEforestNftSeedQuoteDigest(digestInput) !== value.quoteDigest) {
+    throw nftError("NFT collection SEED quote digest is invalid", "NFT_SEED_QUOTE_INVALID", 502);
+  }
+  return Object.freeze({ ...value });
+}
+
+function validateConfirmedSeedEvidence(
+  value: ConfirmedSeedEvidence,
+  expected: {
+    owner: string;
+    tokenSymbol: string;
+    seedSymbol: string;
+    purchasePrepareId: string;
+    purchaseTxId: string;
+    contractSetHash: string;
+  },
+  now: Date,
+  freshnessMs: number
+): ConfirmedSeedEvidence {
+  const keys = [
+    "assetType",
+    "balanceRaw",
+    "contractSetHash",
+    "observedAt",
+    "owner",
+    "providerTokenType",
+    "purchaseEffectDigest",
+    "purchasePrepareId",
+    "purchaseTxId",
+    "seedSymbol",
+    "tokenSymbol"
+  ];
+  const observedAt = Date.parse(value.observedAt);
+  if (
+    Object.keys(value).sort().join("\0") !== keys.sort().join("\0") ||
+    value.assetType !== "NFT_COLLECTION" ||
+    value.providerTokenType !== "NFT" ||
+    value.tokenSymbol !== expected.tokenSymbol ||
+    value.seedSymbol !== expected.seedSymbol ||
+    value.owner !== expected.owner ||
+    value.purchasePrepareId !== expected.purchasePrepareId ||
+    value.purchaseTxId !== expected.purchaseTxId ||
+    value.contractSetHash !== expected.contractSetHash ||
+    value.balanceRaw !== "1" ||
+    !/^[a-f0-9]{64}$/u.test(value.purchaseEffectDigest) ||
+    !Number.isFinite(observedAt) ||
+    observedAt > now.getTime() ||
+    observedAt < now.getTime() - freshnessMs
+  ) {
+    throw nftError(
+      "Confirmed NFT SEED evidence does not match the collection request",
+      "NFT_SEED_EVIDENCE_MISMATCH",
+      409
+    );
+  }
+  return Object.freeze({ ...value });
+}
+
+function validateCollectionSyncEvidence(
+  value: ConfirmedCollectionSyncEvidence,
+  expected: { owner: string; symbol: string },
+  now: Date,
+  freshnessMs: number
+): ConfirmedCollectionSyncEvidence {
+  const keys = [
+    "assetType",
+    "chainId",
+    "decimals",
+    "observedAt",
+    "owner",
+    "symbol",
+    "totalSupplyRaw"
+  ];
+  const observedAt = Date.parse(value.observedAt);
+  if (
+    Object.keys(value).sort().join("\0") !== keys.sort().join("\0") ||
+    value.assetType !== "NFT_COLLECTION" ||
+    value.chainId !== "tDVV" ||
+    value.symbol !== expected.symbol ||
+    value.owner !== expected.owner ||
+    value.totalSupplyRaw !== "1" ||
+    value.decimals !== 0 ||
+    !Number.isFinite(observedAt) ||
+    observedAt > now.getTime() ||
+    observedAt < now.getTime() - freshnessMs
+  ) {
+    throw nftError(
+      "tDVV NFT collection sync evidence does not match the item request",
+      "NFT_COLLECTION_SYNC_MISMATCH",
+      409
+    );
+  }
+  return Object.freeze({ ...value });
+}
+
+function requiredNftSeedPriceRaw(value: EforestNftCollectionSeedQuote): string {
+  if (value.priceRaw === undefined || !/^[1-9][0-9]*$/u.test(value.priceRaw)) {
+    throw nftError("NFT collection SEED quote has no exact price", "NFT_SEED_QUOTE_INVALID", 502);
+  }
+  return value.priceRaw;
+}
+
+function isMissionNftCollectionSymbol(value: string): value is "NYXART-0" | "NYXARTA-0" {
+  return value === "NYXART-0" || value === "NYXARTA-0";
+}
+
+function digestPublic(value: PublicJsonObject): string {
+  return createHash("sha256").update(canonicalizePublicJson(value)).digest("hex");
 }
 
 function buildNftApprovalEvidence(
@@ -2105,6 +3003,9 @@ function digestCollectionTargetRequest(request: NormalizedCollectionRequest): st
     metadataDigest: request.metadataDigest,
     feeSymbol: request.feeSymbol,
     maxFee: request.maxFee,
+    ...(request.purchasePrepareId === undefined
+      ? {}
+      : { purchasePrepareId: request.purchasePrepareId }),
     ...(request.royaltyBps === undefined ? {} : { royaltyBps: request.royaltyBps })
   })).digest("hex");
 }
@@ -2551,7 +3452,14 @@ function assertBoundPurchaseQuote(
   }
 }
 
-function targetForOperation(operation: NftOperationKind, context: NftWriteContext): string {
+function targetForOperation(operation: NftDispatchOperation, context: NftWriteContext): string {
+  if (operation === "TOKEN_SEED_PURCHASE") {
+    if (context.symbolRegister === undefined) throw new Error("NFT SEED symbol register is unavailable");
+    return context.symbolRegister;
+  }
+  if (operation === "NFT_SEED_PAYMENT_APPROVE") {
+    return context.multiTokenContract;
+  }
   if (operation === "NFT_LIST" || operation === "NFT_BUY") {
     return context.marketContract;
   }
@@ -2660,6 +3568,33 @@ function assertNftCreateInputBinding(
   }
 
   if (intent.operation === "NFT_COLLECTION_CREATE") {
+    const missionCollection = isMissionNftCollectionSymbol(String(createInput.symbol));
+    const payloadSeedEvidence = isRecord(payload.confirmedSeedEvidence)
+      ? payload.confirmedSeedEvidence
+      : undefined;
+    const summarySeedEvidence = isRecord(summary.confirmedSeedEvidence)
+      ? summary.confirmedSeedEvidence
+      : undefined;
+    const simulatedSeedEvidence = isRecord(simulation?.confirmedSeedEvidence)
+      ? simulation.confirmedSeedEvidence
+      : undefined;
+    const missionEvidenceBound =
+      intent.workflowId !== null &&
+      intent.workflowId !== undefined &&
+      summary.workflowId === intent.workflowId &&
+      typeof summary.purchasePrepareId === "string" &&
+      payloadSeedEvidence !== undefined &&
+      summarySeedEvidence !== undefined &&
+      simulatedSeedEvidence !== undefined &&
+      canonicalizePublicJson(payloadSeedEvidence as PublicJsonObject) ===
+        canonicalizePublicJson(summarySeedEvidence as PublicJsonObject) &&
+      canonicalizePublicJson(payloadSeedEvidence as PublicJsonObject) ===
+        canonicalizePublicJson(simulatedSeedEvidence as PublicJsonObject) &&
+      payloadSeedEvidence.purchasePrepareId === summary.purchasePrepareId &&
+      payloadSeedEvidence.seedSymbol === createInput.seedSymbol &&
+      payloadSeedEvidence.tokenSymbol === createInput.symbol &&
+      payloadSeedEvidence.owner === context.ownerAddress &&
+      payloadSeedEvidence.balanceRaw === "1";
     if (
       intent.chainId !== "AELF" ||
       payload.tokenAdapterContract !== context.collectionContract ||
@@ -2672,9 +3607,11 @@ function assertNftCreateInputBinding(
       createInput.seedSymbol !== workflowPayload.seedSymbol ||
       createInput.seedSymbol !== summary.seedSymbol ||
       summary.requiredAllowance !== "1" ||
-      (intent.workflowId === null || intent.workflowId === undefined
-        ? summary.workflowId !== undefined || summary.prerequisitePrepareId !== undefined
-        : summary.workflowId !== intent.workflowId || typeof summary.prerequisitePrepareId !== "string") ||
+      (missionCollection
+        ? !missionEvidenceBound
+        : intent.workflowId === null || intent.workflowId === undefined
+          ? summary.workflowId !== undefined || summary.prerequisitePrepareId !== undefined
+          : summary.workflowId !== intent.workflowId || typeof summary.prerequisitePrepareId !== "string") ||
       workflowPayload.parentSymbol !== undefined ||
       executionPolicy.seedCost !== undefined ||
       simulation?.method !== "CreateToken" ||
@@ -2686,6 +3623,30 @@ function assertNftCreateInputBinding(
   }
 
   const parentSymbol = typeof payload.parentSymbol === "string" ? payload.parentSymbol : undefined;
+  const missionItem = parentSymbol !== undefined && isMissionNftCollectionSymbol(parentSymbol);
+  const payloadSync = isRecord(payload.collectionSyncEvidence)
+    ? payload.collectionSyncEvidence
+    : undefined;
+  const summarySync = isRecord(summary.collectionSyncEvidence)
+    ? summary.collectionSyncEvidence
+    : undefined;
+  const simulatedSync = isRecord(simulation?.collectionSyncEvidence)
+    ? simulation.collectionSyncEvidence
+    : undefined;
+  const missionSyncBound =
+    payloadSync !== undefined &&
+    summarySync !== undefined &&
+    simulatedSync !== undefined &&
+    canonicalizePublicJson(payloadSync as PublicJsonObject) ===
+      canonicalizePublicJson(summarySync as PublicJsonObject) &&
+    canonicalizePublicJson(payloadSync as PublicJsonObject) ===
+      canonicalizePublicJson(simulatedSync as PublicJsonObject) &&
+    payloadSync.assetType === "NFT_COLLECTION" &&
+    payloadSync.chainId === "tDVV" &&
+    payloadSync.symbol === parentSymbol &&
+    payloadSync.owner === context.ownerAddress &&
+    payloadSync.totalSupplyRaw === "1" &&
+    payloadSync.decimals === 0;
   if (
     payload.nftContract !== context.multiTokenContract ||
     summary.nftContract !== context.multiTokenContract ||
@@ -2695,7 +3656,10 @@ function assertNftCreateInputBinding(
     symbolPrefix(parentSymbol) !== symbolPrefix(String(createInput.symbol)) ||
     createInput.parentSymbol !== undefined ||
     createInput.seedSymbol !== undefined ||
-    workflowPayload.seedSymbol !== undefined
+    workflowPayload.seedSymbol !== undefined ||
+    (missionItem
+      ? !missionSyncBound
+      : payloadSync !== undefined || summarySync !== undefined || simulatedSync !== undefined)
   ) {
     throw nftError("NFT item parent binding is invalid", "NFT_CREATE_INPUT_MISMATCH", 409);
   }
@@ -2710,6 +3674,22 @@ function assertCollectionApproveBinding(
   const summary = parsePublicRecord(metadata.summaryJson);
   const snapshot = parsePublicRecord(metadata.providerSnapshotJson);
   const simulation = isRecord(snapshot.simulation) ? snapshot.simulation : undefined;
+  const summaryEvidence = isRecord(summary.confirmedSeedEvidence)
+    ? summary.confirmedSeedEvidence
+    : undefined;
+  const simulationEvidence = isRecord(simulation?.confirmedSeedEvidence)
+    ? simulation.confirmedSeedEvidence
+    : undefined;
+  const missionEvidenceValid = summary.purchasePrepareId === undefined
+    ? summaryEvidence === undefined && simulationEvidence === undefined
+    : summaryEvidence !== undefined &&
+      simulationEvidence !== undefined &&
+      canonicalizePublicJson(summaryEvidence as PublicJsonObject) ===
+        canonicalizePublicJson(simulationEvidence as PublicJsonObject) &&
+      summaryEvidence.purchasePrepareId === summary.purchasePrepareId &&
+      summaryEvidence.seedSymbol === summary.seedSymbol &&
+      summaryEvidence.owner === context.ownerAddress &&
+      summaryEvidence.balanceRaw === "1";
   if (
     intent.chainId !== "AELF" ||
     metadata.workflowStage !== "PREREQUISITE" ||
@@ -2735,7 +3715,8 @@ function assertCollectionApproveBinding(
     simulation.spender !== payload.spender ||
     simulation.executionChainId !== "AELF" ||
     simulation.issueChainId !== payload.issueChainId ||
-    simulation.targetRequestDigest !== summary.targetRequestDigest
+    simulation.targetRequestDigest !== summary.targetRequestDigest ||
+    !missionEvidenceValid
   ) {
     throw nftError("NFT collection SEED approval binding is invalid", "NFT_CREATE_INPUT_MISMATCH", 409);
   }
@@ -2864,7 +3845,11 @@ function assertNftExpiryBinding(intent: TxIntent, metadata: ReturnType<typeof as
   const snapshot = parsePublicRecord(metadata.providerSnapshotJson);
   const intentExpiry = canonicalTimestamp(intent.expiresAt);
   const snapshotExpiry = canonicalTimestamp(snapshot.expiresAt);
-  const approvedDeadline = canonicalTimestamp(summary.deadline);
+  const approvedDeadline = canonicalTimestamp(
+    intent.operation === "NFT_SEED_PAYMENT_APPROVE" || intent.operation === "TOKEN_SEED_PURCHASE"
+      ? summary.quoteExpiresAt
+      : summary.deadline
+  );
   if (snapshotExpiry !== intentExpiry || approvedDeadline !== intentExpiry) {
     throw nftError("NFT intent expiry binding is invalid", "NFT_EXPIRY_MISMATCH", 409);
   }
@@ -2957,18 +3942,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isNftOperation(value: string): value is NftOperationKind {
-  return [
-    "NFT_COLLECTION_CREATE_APPROVE",
-    "NFT_COLLECTION_CREATE",
-    "NFT_ITEM_CREATE",
-    "NFT_LIST_APPROVE",
-    "NFT_LIST",
-    "NFT_BUY_APPROVE",
-    "NFT_BUY",
-    "NFT_TRANSFER"
-  ].includes(value);
+function isLegacyNftOperation(value: NftDispatchOperation): value is NftOperationKind {
+  return nftOperationValues.includes(value as NftOperationKind);
 }
+
+function isNftDispatchOperation(value: string): value is NftDispatchOperation {
+  return value === "NFT_SEED_PAYMENT_APPROVE" ||
+    value === "TOKEN_SEED_PURCHASE" ||
+    nftOperationValues.includes(value as NftOperationKind);
+}
+
+const nftOperationValues: readonly NftOperationKind[] = [
+  "NFT_COLLECTION_CREATE_APPROVE",
+  "NFT_COLLECTION_CREATE",
+  "NFT_ITEM_CREATE",
+  "NFT_LIST_APPROVE",
+  "NFT_LIST",
+  "NFT_BUY_APPROVE",
+  "NFT_BUY",
+  "NFT_TRANSFER"
+] as const;
 
 function assertSendStatus(status: TxIntentStatus): void {
   if (status === "DENIED") {

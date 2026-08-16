@@ -24,6 +24,7 @@ const frozenCatalogOperationIds = [
   "getAelfDaoProposalContext",
   "getAelfGatewayHealth",
   "getAelfNftCollection",
+  "getAelfNftCollectionSeedQuote",
   "getAelfNftItem",
   "getAelfNftMarketDetail",
   "getAelfNftPriceQuote",
@@ -49,10 +50,12 @@ const frozenCatalogOperationIds = [
   "prepareAelfAwakenSwap",
   "prepareAelfCaRecover",
   "prepareAelfContractWrite",
+  "prepareAelfDaoOrganization",
   "prepareAelfDaoProposal",
   "prepareAelfDaoVote",
   "prepareAelfGuardianMutation",
   "prepareAelfNftCollectionCreate",
+  "prepareAelfNftCollectionSeedPurchase",
   "prepareAelfNftItemCreate",
   "prepareAelfNftListing",
   "prepareAelfNftPurchase",
@@ -66,10 +69,12 @@ const frozenCatalogOperationIds = [
   "sendAelfCaChallenge",
   "sendAelfCaRecover",
   "sendAelfContractWrite",
+  "sendAelfDaoOrganization",
   "sendAelfDaoProposal",
   "sendAelfDaoVote",
   "sendAelfGuardianMutation",
   "sendAelfNftCollectionCreate",
+  "sendAelfNftCollectionSeedPurchase",
   "sendAelfNftItemCreate",
   "sendAelfNftListing",
   "sendAelfNftPurchase",
@@ -85,15 +90,15 @@ const frozenCatalogOperationIds = [
 ] as const;
 
 describe("NyxID catalog contract validation", () => {
-  it("pins the literal sorted 72-operation catalog independently of the generator", () => {
+  it("pins the literal sorted 77-operation catalog independently of the generator", () => {
     const generated = nyxIdV030RequiredCatalogOperations
       .map((operation) => operation.operationId)
       .sort();
 
-    expect(frozenCatalogOperationIds).toHaveLength(72);
+    expect(frozenCatalogOperationIds).toHaveLength(77);
     expect([...frozenCatalogOperationIds]).toEqual([...frozenCatalogOperationIds].sort());
     expect(generated).toEqual(frozenCatalogOperationIds);
-    expect(new Set(generated).size).toBe(72);
+    expect(new Set(generated).size).toBe(77);
     expect(generated.some((operationId) =>
       /Nyx|ApprovalProfile|ApprovalToken|SessionRefresh|DeviceManagement|ExternalRequest|GenericTool/u.test(operationId)
     )).toBe(false);
@@ -102,7 +107,7 @@ describe("NyxID catalog contract validation", () => {
   it("accepts a catalog containing the approved Gateway operationIds and safe send body", () => {
     const result = validateNyxIdCatalogContract(buildCatalogDocument());
 
-    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(72);
+    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(77);
 
     expect(nyxIdV030RequiredCatalogOperations).toContainEqual({
       method: "get",
@@ -123,6 +128,21 @@ describe("NyxID catalog contract validation", () => {
           operationId: "listAelfscanContractEvents"
         },
         { method: "get", path: "/admin/audit-events/export", operationId: "exportAelfAuditEvents" },
+        {
+          method: "get",
+          path: "/nfts/collections/seed-quotes/{symbol}",
+          operationId: "getAelfNftCollectionSeedQuote"
+        },
+        {
+          method: "post",
+          path: "/nfts/collections/seeds/purchase/prepare",
+          operationId: "prepareAelfNftCollectionSeedPurchase"
+        },
+        {
+          method: "post",
+          path: "/nfts/collections/seeds/purchase/send",
+          operationId: "sendAelfNftCollectionSeedPurchase"
+        },
         { method: "get", path: "/tokens/seeds/quote", operationId: "getAelfTokenSeedQuote" },
         { method: "post", path: "/tokens/seeds/purchase/prepare", operationId: "prepareAelfTokenSeedPurchase" },
         { method: "post", path: "/tokens/seeds/purchase/send", operationId: "sendAelfTokenSeedPurchase" },

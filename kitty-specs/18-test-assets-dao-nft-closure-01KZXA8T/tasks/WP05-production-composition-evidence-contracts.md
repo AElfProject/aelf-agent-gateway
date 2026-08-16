@@ -35,12 +35,13 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: codex
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
   action: Prompt generated via Spec Kitty tasks workflow
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: src/app.ts
 create_intent:
 - src/config/fixture-closure.ts
@@ -72,7 +73,7 @@ owned_files:
 - tests/contract/fixture-docs-sync.test.ts
 - tests/ops/fixture-candidate-preflight.test.ts
 - tests/security/fixture-evidence-boundary.test.ts
-role: implementer
+role: reviewer
 tags:
 - composition
 - evidence
@@ -163,3 +164,40 @@ Use the production composition with fake/inert providers and isolated temporary 
 ## Reviewer Guidance
 
 Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for this fixture, direct official write skills, extra exact-14 rows, PASS without confirmed effect, non-atomic evidence publication, schema/docs drift, or any network broadcast in WP05.
+
+## Activity Log
+
+- 2026-08-14T07:29:47Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T08:18:29Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Ready for review: fail-closed production candidate composition, deterministic preflight/plan tooling, strict JSON/Markdown evidence contracts, exact-14 bridge, and exact-77 docs/catalog sync. Full code gates passed before handoff; pnpm verify:release remains environment-blocked only because GATEWAY_POSTGRES_TEST_DSN is unavailable. diff-scoped ruff: not applicable (no Python files changed).
+- 2026-08-14T08:20:54Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T08:32:57Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T08:37:06Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T09:04:11Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 2 ready for review: shipped pnpm fixture:closure now runs isolated read-only production preflight through buildApp fixtureCandidate readiness (18 checks; ENDPOINT blocked; prepare/sign/send/broadcast all zero); canonical exact-14 predecessor evidence is parsed and fail-closed; scanner deletion caused 6 required failures and schema drift caused 1 required failure before restoration. Focused 21/21, broader fixture 30/30, full 2444 passed/19 skipped, typecheck/lint/build/worker/docs/catalog/completion/security/dependency gates passed. Residual: coverage tests all pass but existing thresholds remain dispatch-service lines 94.79% and live-acceptance lines 94.70%/branches 85.88%; verify:release cannot satisfy real Postgres gate because GATEWAY_POSTGRES_TEST_DSN is unavailable. ruff diff-scoped: not applicable (no Python).
+- 2026-08-14T09:05:50Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T09:21:42Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T09:23:36Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T09:31:45Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 3 ready for review: source, JSON renderer output, and Markdown renderer output scanner contracts are independent. Deleting only JSON scanner caused exactly JSON test failure (1 failed/5 passed); deleting only Markdown scanner caused exactly Markdown test failure (1 failed/5 passed); both calls restored. Focused contract/security 19/19 passed; full 2446 passed/19 skipped after one unrelated aelf-node timeout passed targeted and clean full rerun; typecheck/lint/build/worker/docs77/catalog77/completion/dependency/secret/approval-architecture/diff gates passed. No live call/sign/send/broadcast. Existing coverage threshold and missing GATEWAY_POSTGRES_TEST_DSN residuals unchanged from cycle 2. ruff diff-scoped: not applicable (no Python).
+- 2026-08-14T09:34:05Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T09:42:07Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T09:43:42Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T09:57:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 4 ready for review: removed exported deletion test seam and unchecked cast; public renderers always parse before production serializer/table-builder output and independent scanners. RED 2/4; JSON deletion 1/5; Markdown deletion 1/5; restored focused 19/19 and full 2446/19 skipped; static gates passed; no live call/sign/send/broadcast; ruff diff-scoped not applicable (no Python).
+- 2026-08-14T09:58:32Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T10:05:32Z – user – shell_pid=92425 – Cycle 4 reviewer override of review-cycle-3.md: commit 342e1a1 removes the exported deletion-test seam and unchecked cast. Public renderers always parse before the production-used serializer/table-builder and output scanner. Independent mutations: JSON scanner deletion failed only JSON test (1 failed/5 passed); Markdown deletion failed only Markdown test (1 failed/5 passed); restored contract/security 19/19 and focused 28/28. Full 2446 passed/19 skipped; typecheck, lint, build, worker, security, secret, dependency, docs exact-77, catalog, completion, approval architecture, and exact-14/77 gates passed. No live call, signing, send, broadcast, or implementation mutation by review.
+- 2026-08-14T11:19:40Z – user – shell_pid=92425 – Post-approval coverage implementation e50d657 requires independent re-review; production unchanged and live-acceptance thresholds now pass.
+- 2026-08-14T11:19:50Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T11:38:51Z – user – shell_pid=92425 – Review passed: e50d657 adds mutation-sensitive behavior coverage; live-acceptance reaches 95.05% lines and 90.14% branches; focused, full and static gates passed
+- 2026-08-14T11:42:40Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-14T11:44:40Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T12:24:06Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 6 ready for review: commits 6519bb2 and 65d0712 restore the built AElf contract-view Node runtime and isolate LOCAL approval config to the NyxID doctor gate. Deterministic RED/GREEN and deletion mutation passed; bounded public GetBalance read succeeded; integrated coverage passed both sensitive targets; full verify:release passed all 22 gates with temporary PostgreSQL cleanup remaining=0; no prepare, send, or broadcast.
+- 2026-08-14T12:25:12Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T12:40:28Z – user – shell_pid=92425 – Cycle 6 arbiter approval supersedes rejected review-cycle-5.md: commits 6519bb2 and 65d0712 restore built AElf contract views and isolate LOCAL approval config; focused 28/28, integrated 2449/19 skipped, coverage and static gates passed; independent mutations proved both fixes; shared build/release files carry explicit coordination notes; no prepare, sign, send, broadcast, or WP06 evidence/status mutation
+- 2026-08-14T14:02:19Z – codex:gpt-5.6-sol:implementer-ivan:orchestrator – shell_pid=92425 – Moved to planned
+- 2026-08-14T14:05:00Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-14T17:34:18Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 8 ready for review: commits 008586e and c962596 close production DAO/balance/NFT composition regressions and merge approved WP03 quote semantics. Focused 129/129; full 2468 passed/19 skipped; global coverage lines 86.98% branches 81.63%; live-acceptance lines 95.05% branches 90.14%; complete verify:release 22/22 passed against exact temporary PostgreSQL with cleanup remaining=0. lint, typecheck, build, worker build, security, provider runtime, exact-14/exact-77, docs/catalog/completion/dependency/secret gates passed. No live prepare, approval, sign, send, submission, or broadcast. ruff diff-scoped: not applicable (no Python changes).
+- 2026-08-14T17:37:51Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-14T17:53:19Z – user – shell_pid=92425 – Review passed (Cycle 8): focused 129/129, full suite 2468 passed/19 skipped, global coverage 86.98% lines and 81.63% branches, approval coverage/typecheck/lint/build/smoke/security/docs/catalog/completion/dependency/secret/diff checks passed; disposable mutations proved quote forwarding and typed provider-error mapping are behaviorally covered; merge resolution preserves WP03 quote invariants plus WP05 error sanitization. Anti-pattern review PASS: dead code, synthetic fixture, silent empty return, FR coverage, frozen surface, locked decision, shared ownership, production fragility. Non-blocking governance warnings: generic Python gate reported no_coverage with block_enabled=false, and checklist section was absent.
+- 2026-08-16T17:22:58Z – user – shell_pid=92425 – Live T028 rejected production Awaken URL composition; owning WP correction required before WP06 continues
+- 2026-08-16T17:23:09Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-16T17:47:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 9 implementation 0ab7615 fixes Live T028 production Awaken URL composition only at src/app.ts:createAwakenAdapter by stripping the trailing slash before the pinned bundle appends /api paths; shared readEndpoint, eForest contracts, third-party skills, dist, 8787, and WP06 remain unchanged. RED: fixture-runtime composition received https://awaken.example/provider-root/ (1 failed/3 passed). GREEN: focused 4/4; adjacent 4 files 46/46; test-local bearer literal scanner correction validated 20/20 plus secret scan. typecheck, lint, build, official provider smoke, and exact-revision verify:release 22/22 passed; PostgreSQL cleanup remaining=0. No live prepare, approval, sign, send, submission, or broadcast. ruff diff-scoped: not applicable (no Python changes).
+- 2026-08-16T17:47:48Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 9 ready for review: 0ab7615 normalizes only the production-composed Awaken API base URL before the pinned bundle appends /api. RED 1 failed/3 passed; GREEN 4/4; adjacent 46/46; security correction 20/20 and secret scan passed. typecheck, lint, build, official provider smoke, and exact-revision verify:release 22/22 passed with PostgreSQL cleanup remaining=0. No 8787 mutation, WP06 change, or live prepare/approval/sign/send/submission/broadcast; ruff diff-scoped not applicable.
+- 2026-08-16T17:49:42Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command

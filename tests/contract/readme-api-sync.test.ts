@@ -20,7 +20,7 @@ const mission12TokenOperations = [
 ] as const;
 
 describe("README runtime API catalog synchronization", () => {
-  it("matches the exact generated 72-operation v0.3 runtime OpenAPI catalog in both languages", async () => {
+  it("matches the exact generated 77-operation runtime OpenAPI catalog in both languages", async () => {
     const readmes = await Promise.all(authoritativeReadmePaths.map((path) => readFile(path, "utf8")));
     const generated = await generateRuntimeApiSection();
 
@@ -35,7 +35,7 @@ describe("README runtime API catalog synchronization", () => {
     expect(generated.match(/^\| (?:GET|POST|PUT|PATCH|DELETE) \|/gmu)).toHaveLength(
       nyxIdV030RequiredCatalogOperations.length
     );
-    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(72);
+    expect(nyxIdV030RequiredCatalogOperations).toHaveLength(77);
     for (const [method, path, operationId] of mission12TokenOperations) {
       const row = `| ${method} | \`${path}\` | \`${operationId}\` |`;
       expect(generated.split(row)).toHaveLength(2);

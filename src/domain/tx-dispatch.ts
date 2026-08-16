@@ -342,7 +342,12 @@ export function assertFixtureDispatchEnabled(
   immutablePayload: Readonly<Record<string, unknown>>,
   config: FixtureOperationFoundationConfig = loadFixtureOperationFoundationConfig({})
 ): void {
-  if (intent.operation !== "DAO_CREATE" && intent.operation !== "NFT_SEED_PAYMENT_APPROVE") {
+  const nftSeedPurchase = isNftSeedFixtureDispatch(intent, immutablePayload);
+  if (
+    intent.operation !== "DAO_CREATE" &&
+    intent.operation !== "NFT_SEED_PAYMENT_APPROVE" &&
+    !nftSeedPurchase
+  ) {
     return;
   }
   if (intent.operation === "DAO_CREATE") {
@@ -366,9 +371,28 @@ export function assertFixtureDispatchEnabled(
     !config.nftSeedWriteEnabled ||
     config.allowanceMode !== "exact"
   ) {
-    throw new DispatchIntegrityError("NFT SEED payment dispatch is disabled");
+    throw new DispatchIntegrityError(
+      nftSeedPurchase
+        ? "NFT SEED purchase dispatch is disabled"
+        : "NFT SEED payment dispatch is disabled"
+    );
   }
   const payload = requireImmutableDomainPayload(immutablePayload);
+  if (nftSeedPurchase) {
+    assertFixtureFoundation({
+      operation: "TOKEN_SEED_PURCHASE",
+      assetType: payload.assetType,
+      providerTokenType: payload.providerTokenType,
+      chainId: intent.chainId,
+      workflowStage: intent.workflowStage,
+      atomicAmount: payload.priceRaw,
+      decimals: 8,
+      allowanceAmount: "0",
+      maxAmount: payload.maxPriceRaw,
+      capRaw: config.capRawByChain.AELF
+    });
+    return;
+  }
   assertFixtureFoundation({
     operation: "NFT_SEED_PAYMENT_APPROVE",
     assetType: payload.assetType,
@@ -381,6 +405,26 @@ export function assertFixtureDispatchEnabled(
     maxAmount: payload.maxAmountRaw,
     capRaw: config.capRawByChain.AELF
   });
+}
+
+export function isNftSeedFixtureDispatch(
+  intent: DispatchIntentSnapshot,
+  immutablePayload: Readonly<Record<string, unknown>>
+): boolean {
+  if (
+    intent.operation !== "TOKEN_SEED_PURCHASE" ||
+    intent.domainKind !== "TOKEN_SEED_PURCHASE" ||
+    intent.chainId !== "AELF" ||
+    intent.workflowStage !== "TARGET"
+  ) {
+    return false;
+  }
+  const payload = immutablePayload.domainPayload;
+  return payload !== null &&
+    typeof payload === "object" &&
+    !Array.isArray(payload) &&
+    (payload as Readonly<Record<string, unknown>>).assetType === "NFT_COLLECTION" &&
+    (payload as Readonly<Record<string, unknown>>).providerTokenType === "NFT";
 }
 
 function assertFixtureFoundation(value: unknown): void {

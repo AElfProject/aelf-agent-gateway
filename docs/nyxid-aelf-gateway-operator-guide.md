@@ -197,9 +197,9 @@ listAelfGatewayMetrics
 getAelfOperatorReadiness
 ```
 
-The list above is the legacy v0.2 38-operation baseline. The current Mission 15 contract retains the exact generated 72-operation list in `README.md` and `README.zh-CN.md`; `README_EN.md` is a compatibility entry only. Validate the current contract with `pnpm verify:catalog` and `pnpm docs:api:check`. Historical 65-operation evidence remains bound to its recorded revision. Registration must fail on a missing, duplicate, unexpected, or forbidden operationId.
+The list above is the legacy v0.2 38-operation baseline. The current Mission 18 contract retains the exact generated 77-operation list in `README.md` and `README.zh-CN.md`; `README_EN.md` is a compatibility entry only. Validate the current contract with `pnpm verify:catalog` and `pnpm docs:api:check`. Historical 65- and 72-operation evidence remains bound to its recorded revision. Registration must fail on a missing, duplicate, unexpected, or forbidden operationId.
 
-Forbidden operations must remain absent: wallet backup/import/delete through the agent, private key export, mnemonic display, raw arbitrary transfer, raw contract call/send, raw portfolio/write portfolio, raw Portkey CA forward call, raw CA recover/guardian mutation operation IDs, unbounded audit export, unlimited approve, bridge operations, provider-native generic swap/DAO/NFT/Token dispatch, `runAelfTxPoller`, `configureAelfPolicy`, and `configureAelfStorage`. Only the curated Gateway operation IDs in the generated exact 72-operation catalog are permitted.
+Forbidden operations must remain absent: wallet backup/import/delete through the agent, private key export, mnemonic display, raw arbitrary transfer, raw contract call/send, raw portfolio/write portfolio, raw Portkey CA forward call, raw CA recover/guardian mutation operation IDs, unbounded audit export, unlimited approve, bridge operations, provider-native generic swap/DAO/NFT/Token dispatch, `runAelfTxPoller`, `configureAelfPolicy`, and `configureAelfStorage`. Only the curated Gateway operation IDs in the generated exact 77-operation catalog are permitted.
 
 ## 5. Credential Node Routing
 
@@ -235,7 +235,7 @@ Required preflight result:
 
 - Gateway host is `127.0.0.1`, `localhost`, or a private network address.
 - Public Gateway binding is not used unless there is a separate human-approved exception.
-- OpenAPI matches the exact generated 72-operation catalog in `README.md` and `README.zh-CN.md`; both `pnpm verify:catalog` and `pnpm docs:api:check` pass.
+- OpenAPI matches the exact generated 77-operation catalog in `README.md` and `README.zh-CN.md`; both `pnpm verify:catalog` and `pnpm docs:api:check` pass.
 - `sendAelfTransfer` accepts only `prepareId`.
 - `sendAelfContractWrite` accepts only `prepareId`.
 - `sendAelfCaRecover` accepts only `prepareId`.
@@ -302,7 +302,7 @@ nyxid service catalog aelf-agent-gateway
 
 Expected proof:
 
-- Catalog operation IDs match the exact generated 72-operation catalog in `README.md` and `README.zh-CN.md`; the section 4 list remains a historical 38-operation claim only.
+- Catalog operation IDs match the exact generated 77-operation catalog in `README.md` and `README.zh-CN.md`; the section 4 list remains a historical 38-operation claim only.
 - Forbidden operation IDs remain absent.
 - Contract write send is listed only as `sendAelfContractWrite({ prepareId })`.
 - MCP client configuration points at the NyxID service slug `aelf-agent-gateway`.
@@ -919,14 +919,14 @@ If any item is unavailable, record `BLOCKED_EXTERNAL` and the exact prerequisite
 3. Stop the isolated worker, then stop the Gateway. Preserve the database, encrypted journal, audit records, and Trace IDs.
 4. Restore the last reviewed provider endpoints/contracts/caps, or leave the provider disabled. Restart in read-only mode and rerun the doctor plus operator readiness.
 5. Deny or let outstanding unapproved preparations expire. Do not delete wallet, intent, dispatch, or evidence records.
-6. On-chain approvals already confirmed survive service rollback. The exact 72-operation Gateway catalog has no standalone allowance-revoke operation. If revocation is required, an operator must perform it out of band with a separately approved wallet/tool and monitor that external transaction; do not represent it as a Gateway prepare/send action.
+6. On-chain approvals already confirmed survive service rollback. The exact 77-operation Gateway catalog has no standalone allowance-revoke operation. If revocation is required, an operator must perform it out of band with a separately approved wallet/tool and monitor that external transaction; do not represent it as a Gateway prepare/send action.
 
 1. 设置 `GATEWAY_WRITE_MODE=disabled`，并关闭所有 domain per-chain write flag；确认新的 prepare/send fail closed。
 2. 停止接受 approval。完成已确认 dispatch；`UNKNOWN` 必须按 incident 处理，不能创建替代 prepare 猜测结果。
 3. 先停止隔离 worker，再停止 Gateway；保留 database、encrypted journal、audit record 与 Trace ID。
 4. 恢复最近一次 reviewed endpoint/contract/cap，或保持 provider disabled；以 read-only mode 重启并重新运行 doctor 与 operator readiness。
 5. Deny 未审批 preparation 或等待其过期；不得删除 wallet、intent、dispatch 或 evidence record。
-6. 已在链上确认的 approval 不会因 service rollback 消失。Exact 72-operation Gateway catalog 不提供 standalone allowance-revoke operation。需要撤销时，operator 必须使用另行批准的 wallet/tool 在带外完成并监控该 external transaction；不得将其表述为 Gateway prepare/send action。
+6. 已在链上确认的 approval 不会因 service rollback 消失。Exact 77-operation Gateway catalog 不提供 standalone allowance-revoke operation。需要撤销时，operator 必须使用另行批准的 wallet/tool 在带外完成并监控该 external transaction；不得将其表述为 Gateway prepare/send action。
 
 ## 14. NyxID Mobile Approval Operations / NyxID Mobile Approval 运维
 
@@ -1006,7 +1006,7 @@ Read-only doctor 使用独立的可选 runtime-readiness source 契约：
    For a hosted proxy, construct or copy the exact readiness URL from the approved service slug route and verify the fixed suffix before use. Do not blindly reuse a service-list `proxy_url` UUID template: in the observed hosted environment that template returned `404`, while the verified slug-based exact endpoint succeeded. Keep the actual host, slug, URL, caller token, and node/service identifiers out of evidence.
 4. Run `pnpm doctor:nyxid-approval`; the command is read-only and performs only bounded profile reads and GET requests. A missing source reports runtime readiness unavailable; malformed/ambiguous source configuration fails closed.
 5. Require `PASS` for `CONFIG_PROVIDER`, `PROFILE_SAFETY`, `SESSION_REACHABILITY`, `OWNER_MATCH`, `PUSH_READY`, `RUNTIME_WORKER`, `RUNTIME_POLLER`, `CATALOG_COVERAGE`, and `AMBIGUITY`. The final report must be `ready` with exit `0`.
-6. In redacted operator readiness, verify the delivery worker and poller are current, catalog coverage is exactly 72 operations, queued/retry counts are bounded and draining, and ambiguity count is zero. Preserve only Trace correlation and bounded counts. The historical Mission 11 65-operation readiness result remains historical and is not current attestation.
+6. In redacted operator readiness, verify the delivery worker and poller are current, catalog coverage is exactly 77 operations, queued/retry counts are bounded and draining, and ambiguity count is zero. Preserve only Trace correlation and bounded counts. Historical 65- and 72-operation readiness results remain historical and are not current attestation.
 7. Verify the local signer worker, transaction poller, Postgres, target chain routing, domain feature flags, wallet funding/authority, and rollback controls separately; approval readiness does not prove broadcast readiness.
 8. Enable a controlled write window only after every prerequisite is explicitly approved. If any check is `warn`/`fail`, the report is `degraded`, or the doctor exits `2`, leave writes disabled and keep read-only routes available.
 
@@ -1016,7 +1016,7 @@ Read-only doctor 使用独立的可选 runtime-readiness source 契约：
    Hosted proxy 必须从已批准的 service slug route 构造或复制 exact readiness URL，并在使用前核对固定 suffix。不要盲用 service-list `proxy_url` UUID template：已观察的 hosted 环境中该 template 返回 `404`，而已验证的 slug-based exact endpoint 成功。Evidence 不得记录实际 host、slug、URL、caller token 或 node/service identifier。
 4. 运行 `pnpm doctor:nyxid-approval`；该命令严格只读，只执行 bounded profile read 与 GET。未配置 source 时报告 runtime readiness unavailable；source malformed/ambiguous 时 fail closed。
 5. `CONFIG_PROVIDER`、`PROFILE_SAFETY`、`SESSION_REACHABILITY`、`OWNER_MATCH`、`PUSH_READY`、`RUNTIME_WORKER`、`RUNTIME_POLLER`、`CATALOG_COVERAGE`、`AMBIGUITY` 必须全部 `PASS`，最终为 `ready`、exit `0`。
-6. 在脱敏 operator readiness 中确认 delivery worker/poller current、catalog coverage 精确为 72、queued/retry count bounded 且持续 drain、ambiguity 为零；只保留 Trace correlation 与 bounded count。Mission 11 的 65-operation readiness result 保持历史属性，不是当前 attestation。
+6. 在脱敏 operator readiness 中确认 delivery worker/poller current、catalog coverage 精确为 77、queued/retry count bounded 且持续 drain、ambiguity 为零；只保留 Trace correlation 与 bounded count。历史 65/72-operation readiness result 保持历史属性，不是当前 attestation。
 7. 另行核验本地 signer worker、transaction poller、Postgres、target chain routing、domain feature flag、wallet funding/authority 与 rollback control；approval readiness 不等于 broadcast readiness。
 8. 只有全部 prerequisite 明确获批后才能开启 controlled write window。任何 check 为 `warn`/`fail`、report 为 `degraded` 或 doctor exit `2` 时，都必须保持 writes disabled，read-only route 继续可用。
 
@@ -1093,9 +1093,9 @@ This section preserves the Mission 12 operating baseline for its recorded revisi
 
 本节保留 Mission 12 对应 revision 的 operating baseline。Mission 15 以第 16 节和当前 [live-transaction acceptance runbook](live-transaction-acceptance.md) 为准；历史文字不授权当前 live write。
 
-The current public contract is the exact 72-operation catalog generated in [English](../README.md#openapi--mcp-operations) and [简体中文](../README.zh-CN.md#openapi--mcp-operations). Historical 38- and 65-operation records remain evidence for their recorded revisions; they are not Mission 12 live proof.
+The current public contract is the exact 77-operation catalog generated in [English](../README.md#openapi--mcp-operations) and [简体中文](../README.zh-CN.md#openapi--mcp-operations). Historical 38-, 65-, and 72-operation records remain evidence for their recorded revisions; they are not Mission 18 live proof.
 
-当前公开 contract 是在[英文](../README.md#openapi--mcp-operations)与[简体中文](../README.zh-CN.md#openapi--mcp-operations)中生成的 exact 72-operation catalog。历史 38/65-operation record 继续绑定其记录 revision，不是 Mission 12 live proof。
+当前公开 contract 是在[英文](../README.md#openapi--mcp-operations)与[简体中文](../README.zh-CN.md#openapi--mcp-operations)中生成的 exact 77-operation catalog。历史 38/65/72-operation record 继续绑定其记录 revision，不是 Mission 18 live proof。
 
 ### 15.1 Read-only entry / 只读进入
 

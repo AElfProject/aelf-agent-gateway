@@ -22,7 +22,8 @@ const bundles = [
   {
     entryPoint: "scripts/provider-skill-entrypoints/aelf-node.ts",
     outputFile: "aelf-node-skill.cjs",
-    format: "cjs"
+    format: "cjs",
+    plugins: [aelfNodeRuntimePlugin()]
   },
   {
     entryPoint: "scripts/provider-skill-entrypoints/awaken.ts",
@@ -93,6 +94,18 @@ async function removeUnexpectedOutputs(expectedOutputs) {
   await Promise.all(entries
     .filter((entry) => !expectedOutputs.has(entry.name))
     .map((entry) => rm(resolve(outputDirectory, entry.name), { recursive: true, force: true })));
+}
+
+function aelfNodeRuntimePlugin() {
+  return {
+    name: "aelf-node-runtime",
+    setup(buildContext) {
+      buildContext.onResolve({ filter: /^aelf-sdk$/ }, () => ({
+        path: "aelf-sdk",
+        external: true
+      }));
+    }
+  };
 }
 
 function portkeyReadOnlyAddressPlugin() {

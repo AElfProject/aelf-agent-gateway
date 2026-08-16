@@ -35,7 +35,11 @@ export interface EforestReadSdk {
     apiBaseUrl: string,
     input: { chainId: ChainId; buyer: string; paymentSymbol: string }
   ): Promise<unknown>;
-  getTokenSeedQuote?(apiBaseUrl: string, symbol: string, tokenType: "FT"): Promise<unknown>;
+  getTokenSeedQuote?(
+    apiBaseUrl: string,
+    symbol: string,
+    tokenType: "FT" | "NFT"
+  ): Promise<unknown>;
 }
 
 export interface EforestCollectionReadInput {
@@ -64,6 +68,31 @@ export interface EforestTokenSeedQuote {
   contractSetHash: string;
   quotedAt: string;
   expiresAt: string;
+}
+
+export interface EforestNftCollectionSeedQuote {
+  assetType: "NFT_COLLECTION";
+  providerTokenType: "NFT";
+  symbol: "NYXART-0" | "NYXARTA-0";
+  available: boolean;
+  priceSymbol?: "ELF";
+  price?: string;
+  priceRaw?: string;
+  quotedAt: string;
+  expiresAt: string;
+  contractSetHash: string;
+  quoteDigest: string;
+}
+
+export type EforestNftCollectionSeedQuoteDigestInput = Omit<
+  EforestNftCollectionSeedQuote,
+  "quoteDigest"
+>;
+
+export function computeEforestNftSeedQuoteDigest(
+  input: EforestNftCollectionSeedQuoteDigestInput
+): string {
+  return sha256(input);
 }
 
 export type EforestTokenQuoteReadinessStatus =
@@ -157,6 +186,7 @@ export interface EforestAdapterOptions extends DomainProviderExecutorOptions {
   apiBaseUrl: string;
   sdk: EforestReadSdk;
   tokenLifecycle?: EforestTokenLifecycleConfig;
+  nftSeedQuoteEnabled?: boolean;
   now?: () => Date;
 }
 
@@ -288,7 +318,8 @@ export class EforestAdapter {
     const record = await this.call("token-seed-quote", "AELF", async () => {
       try {
         return await this.options.sdk.getTokenSeedQuote!(this.options.apiBaseUrl, input.symbol, "FT");
-      } catch {
+      } catch (error) {
+        if (error instanceof DomainReadProviderError) throw error;
         throw new Error("eForest Token quote request failed");
       }
     });
@@ -351,6 +382,80 @@ export class EforestAdapter {
       ? { status: "unknown", contractSetHash }
       : { status: "fresh", expiresAtMs: Date.parse(expiresAt), contractSetHash };
     return Object.freeze(quote);
+  }
+
+  async getNftCollectionSeedQuote(input: {
+    symbol: string;
+  }): Promise<EforestNftCollectionSeedQuote> {
+    let providerSymbol: "NYXART" | "NYXARTA";
+    if (input.symbol === "NYXART-0") {
+      providerSymbol = "NYXART";
+    } else if (input.symbol === "NYXARTA-0") {
+      providerSymbol = "NYXARTA";
+    } else {
+      throw new Error("NFT collection symbol must use the NYXART-0, NYXARTA-0 fallback set");
+    }
+    const token = this.requireNftSeedQuoteConfig();
+    if (this.options.sdk.getTokenSeedQuote === undefined) {
+      throw tokenQuoteUnavailable("eForest NFT collection SEED quote reader is unavailable");
+    }
+    const record = await this.call("nft-collection-seed-quote", "AELF", async () => {
+      try {
+        return await this.options.sdk.getTokenSeedQuote!(
+          this.options.apiBaseUrl,
+          providerSymbol,
+          "NFT"
+        );
+      } catch (error) {
+        if (error instanceof DomainReadProviderError) throw error;
+        throw new Error("eForest NFT collection SEED quote request failed");
+      }
+    });
+    const quotedAtDate = this.options.now?.() ?? new Date();
+    if (!Number.isFinite(quotedAtDate.getTime())) {
+      throw malformed("eforest", "NFT collection SEED quote clock is invalid");
+    }
+    const symbol = matchingSymbol(record, input.symbol) as EforestNftCollectionSeedQuote["symbol"];
+    if (record.tokenType !== "NFT") {
+      throw malformed("eforest", "Provider tokenType must explicitly equal NFT");
+    }
+    const quotedAt = quotedAtDate.toISOString();
+    const expiresAt = boundedQuoteExpiry(undefined, quotedAtDate, token.quoteTtlMs);
+    const available = record.status === 0;
+    const contractSetHash = sha256({
+      ...token.contractSet,
+      assetType: "NFT_COLLECTION",
+      tokenType: "NFT"
+    });
+
+    let priceSymbol: "ELF" | undefined;
+    let price: string | undefined;
+    let priceRaw: string | undefined;
+    if (available) {
+      const providerPrice = providerRecord("eforest", record.tokenPrice, "tokenPrice");
+      if (requiredProviderText("eforest", providerPrice.symbol, "tokenPrice.symbol", 16) !== "ELF") {
+        throw malformed("eforest", "NFT collection SEED quote payment symbol must be ELF");
+      }
+      priceSymbol = "ELF";
+      price = canonicalPositivePrice(providerPrice.amount);
+      priceRaw = decimalPriceToAtomic(price, 8);
+    }
+    const normalized = {
+      assetType: "NFT_COLLECTION",
+      providerTokenType: "NFT",
+      symbol,
+      available,
+      ...(priceSymbol === undefined ? {} : { priceSymbol }),
+      ...(price === undefined ? {} : { price }),
+      ...(priceRaw === undefined ? {} : { priceRaw }),
+      quotedAt,
+      expiresAt,
+      contractSetHash
+    } as const;
+    return Object.freeze({
+      ...normalized,
+      quoteDigest: computeEforestNftSeedQuoteDigest(normalized)
+    });
   }
 
   getTokenReadinessAttestation(): EforestTokenReadinessAttestation {
@@ -436,6 +541,15 @@ export class EforestAdapter {
     return token as EforestTokenLifecycleConfig & {
       contractSet: NonNullable<EforestTokenLifecycleConfig["contractSet"]>;
     };
+  }
+
+  private requireNftSeedQuoteConfig(): EforestTokenLifecycleConfig & {
+    contractSet: NonNullable<EforestTokenLifecycleConfig["contractSet"]>;
+  } {
+    if (this.options.nftSeedQuoteEnabled !== true) {
+      throw tokenQuoteUnavailable("eForest NFT collection SEED quotes are disabled");
+    }
+    return this.requireTokenQuoteConfig();
   }
 
   private tokenContractsStatus(): EforestTokenReadinessAttestation["contracts"]["status"] {
@@ -578,6 +692,18 @@ function canonicalPositivePrice(value: unknown): string {
     throw malformed("eforest", "tokenPrice.amount must be greater than zero");
   }
   return canonical;
+}
+
+function decimalPriceToAtomic(value: string, decimals: number): string {
+  const [whole, fraction = ""] = value.split(".");
+  if (fraction.length > decimals) {
+    throw malformed("eforest", "NFT collection SEED price exceeds ELF precision");
+  }
+  const raw = `${whole!}${fraction.padEnd(decimals, "0")}`.replace(/^0+(?=\d)/u, "");
+  if (!/^[1-9][0-9]*$/u.test(raw) || BigInt(raw) > 9_223_372_036_854_775_807n) {
+    throw malformed("eforest", "NFT collection SEED price must fit signed int64");
+  }
+  return raw;
 }
 
 function boundedQuoteExpiry(value: unknown, quotedAt: Date, quoteTtlMs: number): string {

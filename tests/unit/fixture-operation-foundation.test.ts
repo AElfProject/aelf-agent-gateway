@@ -255,13 +255,15 @@ describe("Mission 18 fail-closed configuration", () => {
 });
 
 describe("Mission 18 immutable dispatch catalog", () => {
-  it("includes both new operations in the production send closed set", () => {
+  it("includes the NFT SEED prerequisite and target in the production send closed set", () => {
     expect(txDispatchOperations).toEqual(expect.arrayContaining([
       "DAO_CREATE",
-      "NFT_SEED_PAYMENT_APPROVE"
+      "NFT_SEED_PAYMENT_APPROVE",
+      "TOKEN_SEED_PURCHASE"
     ]));
     expect(isDispatchOperation("DAO_CREATE")).toBe(true);
     expect(isDispatchOperation("NFT_SEED_PAYMENT_APPROVE")).toBe(true);
+    expect(isDispatchOperation("TOKEN_SEED_PURCHASE")).toBe(true);
   });
 
   it("reaches the immutable send boundary but remains default-disabled", () => {
@@ -403,6 +405,52 @@ describe("Mission 18 immutable dispatch catalog", () => {
       ...enabled,
       capRawByChain: { ...enabled.capRawByChain, AELF: "199999999" }
     })).toThrow(/policy validation/iu);
+  });
+
+  it("gates only the NFT-classified TOKEN_SEED_PURCHASE target with exact cap policy", () => {
+    const intent = {
+      id: "prepare-fixture-nft-seed-target",
+      ownerNyxUserId: "nyx-fixture-owner",
+      walletId: "fixture-wallet",
+      operation: "TOKEN_SEED_PURCHASE",
+      chainId: "AELF" as const,
+      fromAddress: "ELF_FIXTURE_OWNER_AELF",
+      toAddress: "configured-symbol-register-contract",
+      symbol: null,
+      humanAmount: null,
+      rawAmount: null,
+      memo: null,
+      payloadHash: "a".repeat(64),
+      domainKind: "TOKEN_SEED_PURCHASE" as const,
+      workflowId: "fixture-nft-workflow",
+      workflowStage: "TARGET" as const
+    };
+    const immutablePayload = {
+      domainPayload: {
+        assetType: "NFT_COLLECTION",
+        providerTokenType: "NFT",
+        priceRaw: "200000000",
+        maxPriceRaw: "200000000"
+      }
+    };
+    const enabled = loadFixtureOperationFoundationConfig({
+      FIXTURE_NFT_SEED_QUOTE_ENABLED: "true",
+      FIXTURE_NFT_SEED_WRITE_ENABLED: "true",
+      FIXTURE_AELF_CAP_RAW: "475000000"
+    });
+
+    expect(() => assertFixtureDispatchEnabled(intent, immutablePayload)).toThrow(/disabled/iu);
+    expect(() => assertFixtureDispatchEnabled(intent, immutablePayload, enabled)).not.toThrow();
+    expect(() => assertFixtureDispatchEnabled(intent, immutablePayload, {
+      ...enabled,
+      capRawByChain: { ...enabled.capRawByChain, AELF: "199999999" }
+    })).toThrow(/policy validation/iu);
+    expect(() => assertFixtureDispatchEnabled(intent, {
+      domainPayload: {
+        symbol: "AGENT",
+        issueTo: "ELF_FIXTURE_OWNER_AELF"
+      }
+    })).not.toThrow();
   });
 });
 

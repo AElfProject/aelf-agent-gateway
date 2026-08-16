@@ -19,6 +19,7 @@ import {
   assertSubmittedDispatchMatches,
   buildImmutableDispatchPayload,
   createWorkerDispatchRef,
+  isNftSeedFixtureDispatch,
   isDispatchOperation,
   type DispatchFailpoint
 } from "../domain/tx-dispatch.js";
@@ -158,14 +159,14 @@ export class DispatchService {
     if (!isDispatchOperation(dispatch.operation)) {
       throw this.integrityError();
     }
-    const fixtureReconciliation = isFixtureReconciliationOperation(dispatch.operation);
+    const fixtureCandidate = isFixtureReconciliationCandidate(dispatch.operation);
     const context = await this.loadContext(
       dispatch.ownerNyxUserId,
       dispatch.prepareId,
       dispatch.operation,
-      fixtureReconciliation ? "RECOVERY" : "SEND"
+      fixtureCandidate ? "RECOVERY" : "SEND"
     );
-    if (fixtureReconciliation) {
+    if (isFixtureDispatchContext(context)) {
       return await this.reconcileExistingFixture(context, dispatch);
     }
     return await this.execute(context, true);
@@ -313,8 +314,9 @@ export class DispatchService {
 
   private async authorizeForSend(context: DispatchContext): Promise<DispatchContext> {
     const approvalRepository = this.dependencies.approvalEventRepository;
+    const fixtureDispatch = isFixtureDispatchContext(context);
     if (approvalRepository === undefined) {
-      if (context.operation === "DAO_CREATE" || context.operation === "NFT_SEED_PAYMENT_APPROVE") {
+      if (fixtureDispatch) {
         throw approvalRequired();
       }
       return await this.authorizeLegacyLocalContext(context);
@@ -325,7 +327,7 @@ export class DispatchService {
     const approval = await approvalRepository.getById(context.intent.approvalId);
     assertApprovalBinding(context.intent, approval);
     if (
-      (context.operation === "DAO_CREATE" || context.operation === "NFT_SEED_PAYMENT_APPROVE") &&
+      fixtureDispatch &&
       approval.provider !== "LOCAL"
     ) {
       throw approvalRequired();
@@ -937,8 +939,16 @@ function isTerminalIntentStatus(
   return status === "SENT" || status === "TX_PENDING" || status === "CONFIRMED" || status === "FAILED";
 }
 
-function isFixtureReconciliationOperation(operation: TxDispatchOperation): boolean {
-  return operation === "DAO_CREATE" || operation === "NFT_SEED_PAYMENT_APPROVE";
+function isFixtureReconciliationCandidate(operation: TxDispatchOperation): boolean {
+  return operation === "DAO_CREATE" ||
+    operation === "NFT_SEED_PAYMENT_APPROVE" ||
+    operation === "TOKEN_SEED_PURCHASE";
+}
+
+function isFixtureDispatchContext(context: DispatchContext): boolean {
+  return context.operation === "DAO_CREATE" ||
+    context.operation === "NFT_SEED_PAYMENT_APPROVE" ||
+    isNftSeedFixtureDispatch(context.intent, context.immutablePayload);
 }
 
 function assertDispatchContextBinding(context: DispatchContext, dispatch: TxDispatch): void {
