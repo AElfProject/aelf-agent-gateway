@@ -428,7 +428,7 @@ describe("HTTP integration boundary: wallet and balance read path", () => {
     });
     expect(contractCalls).toEqual([{
       chainId: "AELF",
-      contractAddress: multiTokenContract,
+      contractAddress: "C".repeat(48),
       methodName: "GetBalance",
       params: { owner: `ELF_${baseAddress}_AELF`, symbol: "ELF" }
     }]);

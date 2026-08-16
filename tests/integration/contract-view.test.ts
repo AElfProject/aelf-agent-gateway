@@ -6,7 +6,8 @@ import {
 import { buildApp } from "../../src/app.js";
 import { loadGatewayPolicyConfig } from "../../src/config/policy.js";
 
-const contractAddress = "ELF_CONTRACT_ALLOWED_tDVV";
+const contractBaseAddress = "C".repeat(48);
+const contractAddress = `ELF_${contractBaseAddress}_tDVV`;
 
 describe("HTTP integration boundary: configured official contract view provider", () => {
   const apps: Array<Awaited<ReturnType<typeof buildApp>>> = [];
@@ -84,7 +85,11 @@ describe("HTTP integration boundary: configured official contract view provider"
       result: { symbol: "ELF", balance: "100000000" }
     });
     expect(callContractView).toHaveBeenCalledWith(
-      expect.objectContaining({ chainId: "tDVV", rpcUrl: "https://tdvv-node.example/" })
+      expect.objectContaining({
+        chainId: "tDVV",
+        rpcUrl: "https://tdvv-node.example/",
+        contractAddress: contractBaseAddress
+      })
     );
     expect(JSON.stringify(callContractView.mock.calls)).not.toContain("https://aelf-node.example");
     expect(writeProvider.prepareContractWrite).not.toHaveBeenCalled();

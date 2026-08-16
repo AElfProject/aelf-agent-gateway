@@ -31,7 +31,7 @@ const gatewayConfig = {
   nodeEnv: "test" as const,
   gatewayBearerToken: gatewayToken
 };
-const contractAddress = "ELF_CONTRACT_ALLOWED_AELF";
+const contractAddress = `ELF_${"C".repeat(48)}_AELF`;
 const ownerAddress = `ELF_${"A".repeat(48)}_AELF`;
 
 function createWriteProviderSpy() {
