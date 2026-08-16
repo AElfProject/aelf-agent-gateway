@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import type { ApprovalProjectionV1 } from "../domain/approval-projection.js";
 import { requireUser } from "../plugins/auth.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 import {
@@ -120,29 +121,23 @@ export async function registerApprovalRoutes(app: FastifyInstance, approvalServi
 }
 
 function renderApprovalHtml(approval: ApprovalSummary): string {
-  return isProjectedApprovalSummary(approval.summary)
-    ? renderProjectedApprovalPage(approval, approval.summary)
-    : renderApprovalPage(approval);
+  const summary = approval.summary;
+  return isProjectedApprovalSummary(summary)
+    ? renderProjectedApprovalPage(approval, summary)
+    : renderApprovalPage({ ...approval, summary });
 }
 
-function isProjectedApprovalSummary(value: unknown): value is Readonly<{
-  version: 1;
-  operation: string;
-  summary: string;
-  details: Readonly<Record<string, unknown>>;
-}> {
-  if (value === null || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-  const candidate = value as Record<string, unknown>;
-  return candidate.version === 1 && typeof candidate.operation === "string" &&
-    typeof candidate.summary === "string" && candidate.details !== null &&
-    typeof candidate.details === "object" && !Array.isArray(candidate.details);
+function isProjectedApprovalSummary(value: ApprovalSummary["summary"]): value is ApprovalProjectionV1 {
+  return "version" in value && value.version === 1 &&
+    "operation" in value && typeof value.operation === "string" &&
+    "summary" in value && typeof value.summary === "string" &&
+    "details" in value && value.details !== null &&
+    typeof value.details === "object" && !Array.isArray(value.details);
 }
 
 function renderProjectedApprovalPage(
   approval: ApprovalSummary,
-  projection: Readonly<{ operation: string; summary: string; details: Readonly<Record<string, unknown>> }>
+  projection: ApprovalProjectionV1
 ): string {
   return renderHtmlDocument({
     title: `${projection.summary} Approval`,

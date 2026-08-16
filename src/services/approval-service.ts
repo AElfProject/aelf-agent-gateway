@@ -9,7 +9,10 @@ import type {
 import type { TxIntent, TxIntentRepository } from "../db/repositories/tx-intent-repository.js";
 import type { ExternalApprovalDeliveryRepository } from "../db/repositories/external-approval-delivery-repository.js";
 import type { ExternalApprovalDelivery } from "../domain/external-approval.js";
-import { createApprovalDeliveryProjection } from "../domain/approval-projection.js";
+import {
+  createApprovalProjection,
+  type ApprovalProjectionV1
+} from "../domain/approval-projection.js";
 import type { GatewayUnitOfWork } from "../db/unit-of-work.js";
 import { ApprovalProviderError } from "../domain/approval-provider.js";
 import { GatewayHttpError } from "../schemas/errors.js";
@@ -28,13 +31,19 @@ export interface ApprovalDecisionInput {
   decision: ApprovalDecision;
 }
 
-export interface ApprovalSummary {
+export type ApprovalIntentPublic =
+  | ApprovalTransferIntentPublic
+  | ContractWriteIntentPublic
+  | CaOperationIntentPublic;
+export type ApprovalSummaryPublic = ApprovalIntentPublic | ApprovalProjectionV1;
+
+export interface ApprovalSummary<Summary extends ApprovalSummaryPublic = ApprovalSummaryPublic> {
   approvalId: string;
   prepareId: string;
   status: ApprovalEvent["status"];
   expiresAt: string;
   decidedAt?: string;
-  summary: ApprovalTransferIntentPublic | ContractWriteIntentPublic | CaOperationIntentPublic;
+  summary: Summary;
   riskLevel: TxIntent["riskLevel"];
   chainId: TxIntent["chainId"];
   walletId: string;
@@ -219,7 +228,7 @@ function toApprovalIntentPublic(
   approval: ApprovalEvent,
   delivery: ExternalApprovalDelivery | undefined,
   approvalUrl: string | undefined
-): ApprovalTransferIntentPublic | ContractWriteIntentPublic | CaOperationIntentPublic {
+): ApprovalSummaryPublic {
   if (intent.operation === "CONTRACT_WRITE") {
     return toContractWriteIntentPublic(intent, approvalUrl);
   }
@@ -227,10 +236,9 @@ function toApprovalIntentPublic(
     return toCaOperationIntentPublic(intent, approvalUrl);
   }
   if (intent.operation !== "TRANSFER") {
-    const projection = createApprovalDeliveryProjection(
+    return createApprovalProjection(
       rehydrateApprovalContext(intent, approval, delivery)
     );
-    return JSON.parse(projection.arguments) as ApprovalTransferIntentPublic;
   }
 
   const publicIntent: ApprovalTransferIntentPublic = toTransferIntentPublic(intent, approvalUrl);

@@ -1,4 +1,5 @@
 import type {
+  ApprovalIntentPublic,
   ApprovalSummary,
   ApprovalTransferIntentPublic
 } from "../services/approval-service.js";
@@ -6,9 +7,9 @@ import type { CaOperationIntentPublic } from "../services/ca-operation-service.j
 import type { ContractWriteIntentPublic } from "../services/contract-write-service.js";
 import { html, joinHtml, redactedText, renderHtmlDocument, type HtmlFragment } from "./html.js";
 
-type ApprovalIntentSummary = ApprovalTransferIntentPublic | ContractWriteIntentPublic | CaOperationIntentPublic;
+type ApprovalIntentSummary = ApprovalIntentPublic;
 
-export function renderApprovalPage(approval: ApprovalSummary): string {
+export function renderApprovalPage(approval: ApprovalSummary<ApprovalIntentSummary>): string {
   const summary = approval.summary;
   const title = approvalTitle(summary);
   const preview = readPreview(summary);
