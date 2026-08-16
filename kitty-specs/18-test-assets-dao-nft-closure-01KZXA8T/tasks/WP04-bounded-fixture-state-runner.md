@@ -43,7 +43,7 @@ subtasks:
 - T020
 - T021
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -195,3 +195,5 @@ Reject catalog changes to exact-14, direct signer/skill calls, a single combined
 - 2026-08-16T19:57:32Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
 - 2026-08-16T20:05:57Z – user – shell_pid=92425 – Moved to planned
 - 2026-08-16T20:09:06Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-16T20:18:52Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 6 ready for review: RED proved non-adjacent allowance reuse returned PREFLIGHT; GREEN enforces plan-position adjacency, mapped operation, same chain/role, and one-time consumption while preserving all fees and execute reservations. New boundaries 5/5; focused 81/81; adjacent/live 325/325; canonical supplemental 48/48; typecheck/lint/build/secret scan/dependency audit/catalog/diff check passed; ruff N/A (no Python); code-review-checklist selector unavailable in current charter.
+- 2026-08-16T20:19:18Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
