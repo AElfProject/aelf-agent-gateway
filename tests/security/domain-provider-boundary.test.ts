@@ -151,6 +151,14 @@ describe("domain provider security architecture", () => {
 
   it("uses only narrow contract views for domain allowance, market and DAO vote context", async () => {
     const calls: string[] = [];
+    const contracts = {
+      collection: "C".repeat(48),
+      dao: "D".repeat(48),
+      market: "M".repeat(48),
+      multiToken: "T".repeat(48),
+      proposal: "P".repeat(48),
+      vote: "V".repeat(48)
+    };
     const contractView = new ContractViewAdapter({
       async viewContract(input) {
         calls.push(input.methodName);
@@ -161,7 +169,7 @@ describe("domain provider security architecture", () => {
           GetTotalEffectiveListedNFTAmount: { value: "3" },
           GetTotalOfferAmount: { amount: "4" },
           GetVotingItem: {
-            tokenContract: "token-contract",
+            tokenContract: contracts.multiToken,
             acceptedSymbol: "ELF",
             votingStartAt: "2029-12-31T00:00:00.000Z",
             votingEndAt: "2030-01-02T00:00:00.000Z",
@@ -183,7 +191,7 @@ describe("domain provider security architecture", () => {
           chains: {
             AELF: {
               writeEnabled: true,
-              contracts: { dao: "dao-contract", proposal: "proposal-contract", vote: "vote-contract" }
+              contracts: { dao: contracts.dao, proposal: contracts.proposal, vote: contracts.vote }
             },
             tDVV: { writeEnabled: false }
           }
@@ -194,9 +202,9 @@ describe("domain provider security architecture", () => {
             AELF: {
               writeEnabled: true,
               contracts: {
-                collection: "collection-contract",
-                multiToken: "multi-token-contract",
-                market: "market-contract"
+                collection: contracts.collection,
+                multiToken: contracts.multiToken,
+                market: contracts.market
               }
             },
             tDVV: { writeEnabled: false }
@@ -206,16 +214,16 @@ describe("domain provider security architecture", () => {
     });
 
     await expect(adapter.getAllowance({
-      chainId: "AELF", owner: "owner", spender: "spender", symbol: "ELF", tokenContract: "token"
+      chainId: "AELF", owner: "owner", spender: "spender", symbol: "ELF", tokenContract: contracts.multiToken
     })).resolves.toMatchObject({ amount: "7", symbol: "ELF" });
     await expect(adapter.getAllowance({
-      chainId: "AELF", owner: "owner", spender: "spender", paymentSymbol: "ELF", tokenContract: "token"
+      chainId: "AELF", owner: "owner", spender: "spender", paymentSymbol: "ELF", tokenContract: contracts.multiToken
     })).resolves.toMatchObject({ amount: "7", paymentSymbol: "ELF" });
     await expect(adapter.getBalance({
-      chainId: "AELF", owner: "owner", symbol: "ART-1", tokenContract: "token"
+      chainId: "AELF", owner: "owner", symbol: "ART-1", tokenContract: contracts.multiToken
     })).resolves.toMatchObject({ amount: "11" });
     await expect(adapter.getTokenInfo({
-      chainId: "AELF", symbol: "ELF", tokenContract: "token"
+      chainId: "AELF", symbol: "ELF", tokenContract: contracts.multiToken
     })).resolves.toMatchObject({ decimals: 8 });
     await expect(adapter.getActiveListingAllowance({
       chainId: "AELF", symbol: "ART-1", owner: "owner"
@@ -231,12 +239,12 @@ describe("domain provider security architecture", () => {
       walletId: "wallet-id",
       address: "owner",
       assertedVotingToken: "ELF",
-      voteContract: "vote-contract"
+      voteContract: contracts.vote
     })).resolves.toMatchObject({ canVote: true, hasVoted: false, voteMechanism: "UNIQUE_VOTE" });
     await expect(adapter.simulateVote({
       chainId: "AELF",
       fromAddress: "owner",
-      voteContract: "vote-contract",
+      voteContract: contracts.vote,
       votingItemId: "voting-item-id",
       voteOptionValue: 1,
       voteAmount: "1",
@@ -244,7 +252,7 @@ describe("domain provider security architecture", () => {
     })).resolves.toMatchObject({ methodName: "Vote", paramsDigest: "a".repeat(64) });
     await expect(adapter.createAwakenViewInvoker()({
       rpcUrl: "https://rpc.test/",
-      contractAddress: "token",
+      contractAddress: contracts.multiToken,
       methodName: "GetBalance",
       args: { owner: "owner" }
     })).resolves.toEqual({ balance: "11" });

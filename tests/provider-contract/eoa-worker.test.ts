@@ -802,6 +802,7 @@ describe("Gateway EOA worker adapter", () => {
   it("composes worker-backed portfolio and contract view providers into Gateway routes", async () => {
     const methods: string[] = [];
     const tokenDecimals: number[] = [];
+    const viewContractAddresses: string[] = [];
     const baseAddress = "A".repeat(48);
     const aelfAddress = `ELF_${baseAddress}_AELF`;
     const contractAddress = `ELF_${"B".repeat(48)}_AELF`;
@@ -828,6 +829,11 @@ describe("Gateway EOA worker adapter", () => {
         } else if (request.method === "viewContract") {
           const methodName = String(request.payload.methodName);
           const params = request.payload.params as Record<string, unknown>;
+          const contractAddress = String(request.payload.contractAddress);
+          viewContractAddresses.push(contractAddress);
+          if (contractAddress.startsWith("ELF_")) {
+            throw new Error("Official contract views require a base contract address");
+          }
           result = {
             value: methodName === "GetTokenInfo"
               ? { symbol: params.symbol, decimals: params.symbol === "ELF" ? 8 : 6 }
@@ -998,6 +1004,12 @@ describe("Gateway EOA worker adapter", () => {
       });
       expect(quote.json()).not.toHaveProperty("error.code", "DOMAIN_PROVIDER_UNAVAILABLE");
       expect(tokenDecimals).toEqual([8, 6]);
+      expect(viewContractAddresses).toEqual([
+        "B".repeat(48),
+        "B".repeat(48),
+        "C".repeat(48),
+        "C".repeat(48)
+      ]);
       expect(methods).toEqual([
         "getPortfolio",
         "viewContract",

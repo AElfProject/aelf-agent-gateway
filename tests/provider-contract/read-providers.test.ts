@@ -418,8 +418,8 @@ describe("official read-provider anti-corruption adapters", () => {
     expect(breaker.size).toBe(0);
   });
 
-  it("selects the configured chain RPC for an official contract view without signer input", async () => {
-    const callContractView = vi.fn(async () => ({
+  it("normalizes base and chain-formatted contracts before calling the official contract view SDK", async () => {
+    const callContractView = vi.fn(async (_input: Parameters<AelfNodeContractViewSdk["callContractView"]>[0]) => ({
       ok: true,
       data: { value: "42" },
       traceId: "node-sdk-trace"
@@ -432,23 +432,72 @@ describe("official read-provider anti-corruption adapters", () => {
       tdvvRpcUrl: "https://tdvv-node.example",
       sdk
     });
+    const adapter = new ContractViewAdapter(provider);
+    const baseContract = "B".repeat(48);
 
     await expect(
-      provider.viewContract({
-        chainId: "tDVV",
-        contractAddress: "ELF_CONTRACT_tDVV",
+      adapter.viewContract({
+        chainId: "AELF",
+        contractAddress: baseContract,
         methodName: "GetValue",
-        params: { key: "answer" }
+        params: { key: "base" }
       })
     ).resolves.toEqual({ value: "42" });
-    expect(callContractView).toHaveBeenCalledWith({
-      chainId: "tDVV",
-      rpcUrl: "https://tdvv-node.example/",
-      contractAddress: "ELF_CONTRACT_tDVV",
-      methodName: "GetValue",
-      params: { key: "answer" }
-    });
+    await expect(
+      adapter.viewContract({
+        chainId: "AELF",
+        contractAddress: `ELF_${baseContract}_AELF`,
+        methodName: "GetValue",
+        params: { key: "aelf" }
+      })
+    ).resolves.toEqual({ value: "42" });
+    await expect(
+      adapter.viewContract({
+        chainId: "tDVV",
+        contractAddress: `ELF_${baseContract}_tDVV`,
+        methodName: "GetValue",
+        params: { key: "tdvv" }
+      })
+    ).resolves.toEqual({ value: "42" });
+    expect(callContractView.mock.calls.map(([input]) => input)).toEqual([
+      {
+        chainId: "AELF",
+        rpcUrl: "https://aelf-node.example/",
+        contractAddress: baseContract,
+        methodName: "GetValue",
+        params: { key: "base" }
+      },
+      {
+        chainId: "AELF",
+        rpcUrl: "https://aelf-node.example/",
+        contractAddress: baseContract,
+        methodName: "GetValue",
+        params: { key: "aelf" }
+      },
+      {
+        chainId: "tDVV",
+        rpcUrl: "https://tdvv-node.example/",
+        contractAddress: baseContract,
+        methodName: "GetValue",
+        params: { key: "tdvv" }
+      }
+    ]);
     expect(JSON.stringify(callContractView.mock.calls)).not.toMatch(/privateKey|signer|password/iu);
+  });
+
+  it("fails closed before provider invocation when a contract suffix mismatches the requested chain", async () => {
+    const viewContract = vi.fn(async () => ({ value: "must-not-run" }));
+    const adapter = new ContractViewAdapter({ viewContract });
+
+    await expect(
+      adapter.viewContract({
+        chainId: "tDVV",
+        contractAddress: `ELF_${"B".repeat(48)}_AELF`,
+        methodName: "GetValue",
+        params: {}
+      })
+    ).rejects.toMatchObject({ code: "CONTRACT_PROVIDER_UNAVAILABLE", statusCode: 503 });
+    expect(viewContract).not.toHaveBeenCalled();
   });
 
   it("fails closed for missing and failed contract-view nodes with safe provider diagnostics", async () => {

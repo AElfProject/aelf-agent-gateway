@@ -11,6 +11,7 @@ const address = (marker: string, chainId: "AELF" | "tDVV") =>
   `ELF_${marker.repeat(48)}_${chainId}`;
 const ownerAelf = address("A", "AELF");
 const ownerTdvv = address("A", "tDVV");
+const multiTokenAelfBase = "B".repeat(48);
 const multiTokenAelf = address("B", "AELF");
 const symbolRegister = address("C", "AELF");
 const tokenAdapter = address("D", "AELF");
@@ -39,13 +40,13 @@ describe("NFT collection SEED public-chain policy", () => {
     expect(harness.views).toEqual([
       expect.objectContaining({
         chainId: "AELF",
-        contractAddress: multiTokenAelf,
+        contractAddress: multiTokenAelfBase,
         methodName: "GetTokenInfo",
         params: { symbol: "SEED-321" }
       }),
       expect.objectContaining({
         chainId: "AELF",
-        contractAddress: multiTokenAelf,
+        contractAddress: multiTokenAelfBase,
         methodName: "GetBalance",
         params: { owner: ownerAelf, symbol: "SEED-321" }
       })

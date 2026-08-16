@@ -6,6 +6,7 @@ import {
   type AelfNodeRoutingConfig,
   type SanitizedChainReadiness
 } from "../config/provider-endpoints.js";
+import { resolveAelfAddressForChain } from "../domain/address.js";
 import type { ChainId } from "../schemas/common.js";
 import { GatewayHttpError } from "../schemas/errors.js";
 import {
@@ -210,7 +211,8 @@ export class ContractViewAdapter {
     }
 
     try {
-      return await this.provider.viewContract(input);
+      const contractAddress = resolveAelfAddressForChain(input.contractAddress, input.chainId).baseAddress;
+      return await this.provider.viewContract({ ...input, contractAddress });
     } catch {
       throw providerUnavailableError();
     }

@@ -18,11 +18,14 @@ const ownerAelf = `ELF_${ownerBaseAddress}_AELF`;
 const ownerTdvv = `ELF_${ownerBaseAddress}_tDVV`;
 const otherOwnerAelf = `ELF_${AElf.utils.encodeAddressRep(Buffer.alloc(32, 2).toString("hex"))}_AELF`;
 const proxyIssuerBaseAddress = AElf.utils.encodeAddressRep(Buffer.alloc(32, 8).toString("hex"));
+const multiTokenAelfBase = "B".repeat(48);
 const multiTokenAelf = address("B", "AELF");
 const symbolRegister = address("C", "AELF");
 const tokenAdapter = address("D", "AELF");
 const proxyAelf = address("E", "AELF");
+const multiTokenTdvvBase = "F".repeat(48);
 const multiTokenTdvv = address("F", "tDVV");
+const proxyTdvvBase = "G".repeat(48);
 const proxyTdvv = address("G", "tDVV");
 const proxyIssuer = `ELF_${proxyIssuerBaseAddress}_tDVV`;
 const purchaseTxId = "1".repeat(64);
@@ -82,13 +85,13 @@ describe("production Token chain prerequisite reader", () => {
     expect(harness.views).toEqual([
       {
         chainId: "AELF",
-        contractAddress: multiTokenAelf,
+        contractAddress: multiTokenAelfBase,
         methodName: "GetTokenInfo",
         params: { symbol: "SEED-321" }
       },
       {
         chainId: "AELF",
-        contractAddress: multiTokenAelf,
+        contractAddress: multiTokenAelfBase,
         methodName: "GetBalance",
         params: { owner: ownerAelf, symbol: "SEED-321" }
       }
@@ -146,13 +149,13 @@ describe("production Token chain prerequisite reader", () => {
     expect(harness.views).toEqual([
       {
         chainId: "tDVV",
-        contractAddress: multiTokenTdvv,
+        contractAddress: multiTokenTdvvBase,
         methodName: "GetTokenInfo",
         params: { symbol: "AGENT" }
       },
       {
         chainId: "tDVV",
-        contractAddress: proxyTdvv,
+        contractAddress: proxyTdvvBase,
         methodName: "GetProxyAccountByProxyAccountAddress",
         params: { value: Buffer.alloc(32, 8) }
       }
@@ -270,7 +273,7 @@ describe("production Token chain prerequisite reader", () => {
     ).resolves.toMatchObject({ proxyAccountHash: expectedHash });
     expect(harness.views.at(-1)).toEqual({
       chainId: "tDVV",
-      contractAddress: proxyTdvv,
+      contractAddress: proxyTdvvBase,
       methodName: "GetProxyAccountByProxyAccountAddress",
       params: { value: Buffer.alloc(32, 8) }
     });
