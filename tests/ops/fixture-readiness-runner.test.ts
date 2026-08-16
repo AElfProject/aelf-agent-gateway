@@ -327,6 +327,57 @@ describe("fixture read-only preflight", () => {
     assertZeroPreflightWrites(gateway);
   });
 
+  it("does not double-count exact zero-current allowances and their later ELF spend", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const gateway = operationalGateway(plan);
+    const aelfFeeReservePerStep = 8_125_000n;
+    const tdvvFeeReservePerStep = 1_000_000n;
+    const aelfSteps = plan.steps.filter(({ chainId }) => chainId === "AELF");
+    const tdvvSteps = plan.steps.filter(({ chainId }) => chainId === "tDVV");
+    expect(aelfSteps).toHaveLength(8);
+    expect(tdvvSteps).toHaveLength(10);
+    expect(
+      aelfFeeReservePerStep * BigInt(aelfSteps.length) +
+      tdvvFeeReservePerStep * BigInt(tdvvSteps.length)
+    ).toBe(75_000_000n);
+
+    const readiness: FixtureReadinessBoundary = {
+      evaluate: vi.fn(async ({ step, checkedAt }) => {
+        const isSeedPaymentApproval =
+          step.operation === "TOKEN_SEED_PAYMENT_APPROVE" ||
+          step.operation === "NFT_SEED_PAYMENT_APPROVE";
+        const isSeedPurchase = step.operation === "TOKEN_SEED_PURCHASE";
+        const isNftBuyApproval = step.operation === "NFT_BUY_APPROVE";
+        const isNftBuy = step.operation === "NFT_BUY";
+        return readyResult(plan, step, checkedAt, {
+          valueRaw: isSeedPurchase ? "200000000" : isNftBuy ? "100000" : "0",
+          newAllowanceRaw: isSeedPaymentApproval
+            ? "200000000"
+            : isNftBuyApproval
+              ? "100000"
+              : "0",
+          feeReserveRaw: (step.chainId === "AELF"
+            ? aelfFeeReservePerStep
+            : tdvvFeeReservePerStep).toString()
+        });
+      })
+    };
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness,
+      repository: memoryRepository(),
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: false })).resolves.toMatchObject({
+      mode: "PREFLIGHT",
+      exitCode: 0
+    });
+    expect(readiness.evaluate).toHaveBeenCalledTimes(FIXTURE_STEP_CATALOG.length);
+    expect(gateway.findIntent).toHaveBeenCalledTimes(FIXTURE_STEP_CATALOG.length);
+    assertZeroPreflightWrites(gateway);
+  });
+
   it("reports a pending immutable workflow before any write", async () => {
     const plan = parseReviewedFixturePlan(reviewedPlanSource());
     const first = plan.steps[0]!;

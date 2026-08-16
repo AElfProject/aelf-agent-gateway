@@ -193,6 +193,7 @@ export class FixtureRunnerService {
     ledger: PrivateFixtureLedger
   ): Promise<StepOutcome> {
     let projection = createInitialFixtureLedger(plan, now(this.clock));
+    const readinessByStep = new Map<string, ReadyFixtureReadiness>();
     for (const step of plan.steps) {
       const recovered = await this.findIntent(step);
       if (!recoveryMatches(step, recovered)) return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
@@ -210,11 +211,12 @@ export class FixtureRunnerService {
         return { ledger, stopCode: "READINESS_DRIFT" };
       }
       try {
-        projection = reserveFixtureExposure(projection, step.stepId, {
-          valueRaw: readiness.valueRaw,
-          newAllowanceRaw: readiness.newAllowanceRaw,
-          feeReserveRaw: readiness.feeReserveRaw
-        });
+        projection = reserveFixtureExposure(
+          projection,
+          step.stepId,
+          preflightExposure(plan, step, readiness, readinessByStep)
+        );
+        readinessByStep.set(step.stepId, readiness);
       } catch (error) {
         if (!(error instanceof FixtureClosureError) || error.code !== "FIXTURE_CAP_EXCEEDED") throw error;
         return { ledger, stopCode: "CAP_EXCEEDED" };
@@ -675,6 +677,47 @@ export class FixtureRunnerService {
       if (timeout !== undefined) clearTimeout(timeout);
     }
   }
+}
+
+type ReadyFixtureReadiness = Extract<FixtureReadinessResult, { readonly status: "READY" }>;
+
+const exactElfAllowanceConsumerByApproval = Object.freeze({
+  TOKEN_SEED_PAYMENT_APPROVE: "TOKEN_SEED_PURCHASE",
+  NFT_SEED_PAYMENT_APPROVE: "TOKEN_SEED_PURCHASE",
+  NFT_BUY_APPROVE: "NFT_BUY"
+} as const);
+
+function preflightExposure(
+  plan: ReviewedFixturePlan,
+  step: FixturePlanStep,
+  readiness: ReadyFixtureReadiness,
+  readinessByStep: ReadonlyMap<string, ReadyFixtureReadiness>
+): { readonly valueRaw: string; readonly newAllowanceRaw: string; readonly feeReserveRaw: string } {
+  let valueRaw = BigInt(readiness.valueRaw);
+  const predecessorId = step.predecessorStepIds.at(-1);
+  const predecessor = predecessorId === undefined
+    ? undefined
+    : plan.steps.find(({ stepId }) => stepId === predecessorId);
+  const predecessorReadiness = predecessorId === undefined
+    ? undefined
+    : readinessByStep.get(predecessorId);
+  const consumesExactElfAllowance =
+    predecessor !== undefined && predecessorReadiness !== undefined &&
+    exactElfAllowanceConsumerByApproval[
+      predecessor.operation as keyof typeof exactElfAllowanceConsumerByApproval
+    ] === step.operation &&
+    predecessor.chainId === step.chainId && predecessor.walletRole === step.walletRole;
+
+  // The full-graph projection counts an exact payment allowance until its reviewed spend consumes it.
+  if (consumesExactElfAllowance) {
+    const allowanceRaw = BigInt(predecessorReadiness.newAllowanceRaw);
+    valueRaw = valueRaw > allowanceRaw ? valueRaw - allowanceRaw : 0n;
+  }
+  return Object.freeze({
+    valueRaw: valueRaw.toString(),
+    newAllowanceRaw: readiness.newAllowanceRaw,
+    feeReserveRaw: readiness.feeReserveRaw
+  });
 }
 
 function recoveryMatches(step: FixturePlanStep, recovery: FixtureIntentRecovery): boolean {
