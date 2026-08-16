@@ -1044,13 +1044,14 @@ function createAwakenAdapter(
   sdk?: AwakenReadSdk
 ): AwakenAdapter {
   const disabledEndpoint = "http://provider-disabled.invalid/";
+  const apiBaseUrl = (config.awaken.apiBaseUrl ?? disabledEndpoint).replace(/\/+$/u, "");
   const networks = Object.fromEntries(
     (["AELF", "tDVV"] as const).map((chainId) => {
       const contracts = config.awaken.chains[chainId].contracts;
       const network: AwakenNetworkConfig = {
         chainId,
         rpcUrl: resolveAelfNodeRpcUrl(endpoints.node, chainId) ?? disabledEndpoint,
-        apiBaseUrl: config.awaken.apiBaseUrl ?? disabledEndpoint,
+        apiBaseUrl,
         tokenContract: contracts?.token ?? "UNCONFIGURED_TOKEN_CONTRACT",
         swapHookContract: contracts?.swapHook ?? "UNCONFIGURED_SWAP_HOOK_CONTRACT",
         router: {},

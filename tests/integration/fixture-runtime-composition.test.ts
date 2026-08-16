@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { AwakenReadSdk } from "../../src/adapters/awaken-adapter.js";
 import {
+  buildApp,
   composeFixtureCandidateRuntime,
   composeFixtureCandidateServices
 } from "../../src/app.js";
@@ -78,5 +80,59 @@ describe("fixture candidate production composition", () => {
     expect(ready.status).toBe("READY");
     if (ready.status !== "READY") throw new Error("Fixture candidate should be ready");
     expect(ready.createRunner({} as never)).toBeInstanceOf(Object);
+  });
+
+  it("composes an Awaken API base URL that cannot produce a double-slash provider path", async () => {
+    const gatewayToken = "fixture-awaken-composition-token";
+    const seenApiBaseUrls: string[] = [];
+    const runtimeConfig = loadRuntimeConfig({
+      NODE_ENV: "test",
+      HOME: "/tmp/fixture-candidate-home",
+      GATEWAY_BEARER_TOKEN: gatewayToken,
+      AWAKEN_PROVIDER_ENABLED: "true",
+      AWAKEN_API_BASE_URL: "https://awaken.example/provider-root///"
+    });
+    runtimeConfig.identity = { mode: "trusted_headers", adminSubjectIds: new Set() };
+    const awakenReadSdk: AwakenReadSdk = {
+      async getAwakenSwapQuote() {
+        throw new Error("not used");
+      },
+      async getAwakenPair(config) {
+        seenApiBaseUrls.push(config.apiBaseUrl);
+        return {
+          id: "fixture-awaken-pair",
+          address: `ELF_${"B".repeat(48)}_tDVV`,
+          token0: { symbol: "ELF", decimals: 8 },
+          token1: { symbol: "USDT", decimals: 6 },
+          feeRate: "0.003",
+          price: "1",
+          tvl: "1",
+          valueLocked0: "1",
+          valueLocked1: "1"
+        };
+      },
+      async getAwakenLiquidityPositions() {
+        throw new Error("not used");
+      }
+    };
+    const app = await buildApp({ runtimeConfig, awakenReadSdk });
+
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/defi/awaken/pairs?chainId=tDVV&token0=ELF&token1=USDT",
+        headers: {
+          authorization: `Bearer ${gatewayToken}`,
+          "x-nyxid-user-id": "fixture-awaken-user"
+        }
+      });
+
+      expect(response.statusCode, response.body).toBe(200);
+      expect(seenApiBaseUrls).toEqual(["https://awaken.example/provider-root"]);
+      expect(new URL(`${seenApiBaseUrls[0]}/api/app/trade-pairs`).pathname)
+        .toBe("/provider-root/api/app/trade-pairs");
+    } finally {
+      await app.close();
+    }
   });
 });
