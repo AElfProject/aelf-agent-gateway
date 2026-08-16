@@ -40,7 +40,7 @@ subtasks:
 - T030
 - T031
 assignee: ''
-agent: "codex:gpt-5.6-sol:implementer-ivan:implementer"
+agent: "codex:gpt-5.6-sol:implementer-ivan:orchestrator"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -160,3 +160,5 @@ Verify every public tx/effect against public-node truth and AElfScan, cap arithm
 ## Activity Log
 
 - 2026-08-14T10:07:20Z – codex:gpt-5.6-sol:implementer-ivan:implementer – shell_pid=92425 – Assigned agent via action command
+- 2026-08-14T14:02:08Z – codex:gpt-5.6-sol:implementer-ivan:orchestrator – shell_pid=92425 – Moved to planned
+- 2026-08-14T17:56:30Z – codex:gpt-5.6-sol:implementer-ivan:orchestrator – shell_pid=92425 – Started implementation via action command
