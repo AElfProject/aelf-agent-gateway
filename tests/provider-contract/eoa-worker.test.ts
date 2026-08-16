@@ -10,13 +10,16 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { AwakenReadSdk } from "../../src/adapters/awaken-adapter.js";
 import type {
   PrepareDispatchRequest,
   ProviderWorkerRpc
 } from "../../src/adapters/provider-worker-contract.js";
 import { PortkeyEoaRuntimeProvider } from "../../src/adapters/portkey-eoa-runtime-provider.js";
 import { buildApp } from "../../src/app.js";
+import { loadDomainProviderConfig } from "../../src/config/domain-providers.js";
 import { loadGatewayPolicyConfig } from "../../src/config/policy.js";
+import { loadReadProviderEndpointConfig } from "../../src/config/provider-endpoints.js";
 import { closeDatabaseClient } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
 import { createWalletProfileRepository } from "../../src/db/repositories/wallet-profile-repository.js";
@@ -798,9 +801,13 @@ describe("Gateway EOA worker adapter", () => {
 
   it("composes worker-backed portfolio and contract view providers into Gateway routes", async () => {
     const methods: string[] = [];
+    const tokenDecimals: number[] = [];
     const baseAddress = "A".repeat(48);
     const aelfAddress = `ELF_${baseAddress}_AELF`;
     const contractAddress = `ELF_${"B".repeat(48)}_AELF`;
+    const awakenTokenContract = `ELF_${"C".repeat(48)}_AELF`;
+    const awakenSwapHookContract = `ELF_${"D".repeat(48)}_AELF`;
+    const awakenRpcUrl = "https://aelf-node.example/rpc/";
     const worker = {
       request: async (request: {
         requestId: string;
@@ -819,13 +826,55 @@ describe("Gateway EOA worker adapter", () => {
               updatedAt: "2030-01-01T00:00:00.000Z"
             };
         } else if (request.method === "viewContract") {
-          result = { value: { balance: "125000000" } };
+          const methodName = String(request.payload.methodName);
+          const params = request.payload.params as Record<string, unknown>;
+          result = {
+            value: methodName === "GetTokenInfo"
+              ? { symbol: params.symbol, decimals: params.symbol === "ELF" ? 8 : 6 }
+              : { balance: "125000000" }
+          };
         } else {
           throw new Error(`Unexpected composed worker method: ${request.method}`);
         }
         return { version: 1, requestId: request.requestId, ok: true, result };
       }
     } as ProviderWorkerRpc;
+    const awakenReadSdk: AwakenReadSdk = {
+      async getAwakenSwapQuote(config, params, viewInvoker) {
+        if (viewInvoker === undefined) throw new Error("Awaken view invoker is required");
+        const symbols = [String(params.symbolIn), String(params.symbolOut)];
+        for (const symbol of symbols) {
+          const tokenInfo = await viewInvoker({
+            rpcUrl: config.rpcUrl,
+            contractAddress: config.tokenContract,
+            methodName: "GetTokenInfo",
+            args: { symbol }
+          }) as Record<string, unknown>;
+          if (typeof tokenInfo.decimals !== "number") {
+            throw new Error("Worker contract view leaked its transport wrapper");
+          }
+          tokenDecimals.push(tokenInfo.decimals);
+        }
+        return {
+          amountIn: params.amountIn,
+          amountOut: "0.5",
+          splits: 1,
+          distributions: [{
+            percent: 100,
+            amountIn: params.amountIn,
+            amountOut: "0.5",
+            tokens: symbols.map((symbol) => ({ symbol })),
+            feeRates: [0.003]
+          }]
+        };
+      },
+      async getAwakenPair() {
+        throw new Error("not used");
+      },
+      async getAwakenLiquidityPositions() {
+        throw new Error("not used");
+      }
+    };
     const db = await bootstrapDatabase({ filename: ":memory:" });
     await createWalletProfileRepository(db).create({
       id: "wallet_composed_worker",
@@ -858,6 +907,21 @@ describe("Gateway EOA worker adapter", () => {
         }
       },
       portkeyEoaRuntimeProviderOptions: { worker },
+      domainProviderConfig: loadDomainProviderConfig({
+        AWAKEN_PROVIDER_ENABLED: "true",
+        AWAKEN_API_BASE_URL: "https://awaken.example/api/",
+        AWAKEN_AELF_TOKEN_CONTRACT: awakenTokenContract,
+        AWAKEN_AELF_SWAP_HOOK_CONTRACT: awakenSwapHookContract,
+        EFOREST_PROVIDER_ENABLED: "true",
+        EFOREST_API_BASE_URL: "https://forest.example/api/",
+        EFOREST_AELF_COLLECTION_CONTRACT: `ELF_${"E".repeat(48)}_AELF`,
+        EFOREST_AELF_MULTITOKEN_CONTRACT: contractAddress,
+        EFOREST_AELF_MARKET_CONTRACT: `ELF_${"F".repeat(48)}_AELF`
+      }),
+      readProviderEndpointConfig: loadReadProviderEndpointConfig({
+        AELF_NODE_AELF_RPC_URL: awakenRpcUrl
+      }),
+      awakenReadSdk,
       policy: loadGatewayPolicyConfig({
         CONTRACT_ALLOWLIST_JSON: JSON.stringify([
           {
@@ -894,6 +958,16 @@ describe("Gateway EOA worker adapter", () => {
           params: { symbol: "ELF", owner: aelfAddress }
         }
       });
+      const balance = await app.inject({
+        method: "GET",
+        url: `/balances?address=${encodeURIComponent(aelfAddress)}&chainId=AELF&symbol=ELF`,
+        headers
+      });
+      const quote = await app.inject({
+        method: "GET",
+        url: "/defi/awaken/quotes?chainId=AELF&symbolIn=ELF&symbolOut=USDT&amountIn=0.001",
+        headers
+      });
 
       expect(portfolio.statusCode).toBe(200);
       expect(portfolio.json()).toMatchObject({
@@ -901,8 +975,36 @@ describe("Gateway EOA worker adapter", () => {
         nfts: [{ collection: "Forest", tokenId: "42", amountRaw: "1" }]
       });
       expect(view.statusCode).toBe(200);
-      expect(view.json()).toMatchObject({ result: { value: { balance: "125000000" } } });
-      expect(methods).toEqual(["getPortfolio", "viewContract"]);
+      expect(view.json()).toMatchObject({ result: { balance: "125000000" } });
+      expect(view.json()).not.toHaveProperty("result.value");
+      expect(balance.statusCode, balance.body).toBe(200);
+      expect(balance.json()).toMatchObject({
+        symbol: "ELF",
+        amount: "1.25",
+        rawAmount: "125000000",
+        decimals: 8
+      });
+      expect(quote.statusCode, quote.body).toBe(200);
+      expect(quote.json()).toMatchObject({
+        ok: true,
+        quote: {
+          chainId: "AELF",
+          symbolIn: "ELF",
+          symbolOut: "USDT",
+          amountIn: "0.001",
+          amountOut: "0.5",
+          splits: 1
+        }
+      });
+      expect(quote.json()).not.toHaveProperty("error.code", "DOMAIN_PROVIDER_UNAVAILABLE");
+      expect(tokenDecimals).toEqual([8, 6]);
+      expect(methods).toEqual([
+        "getPortfolio",
+        "viewContract",
+        "viewContract",
+        "viewContract",
+        "viewContract"
+      ]);
     } finally {
       await app.close();
       await closeDatabaseClient(db);

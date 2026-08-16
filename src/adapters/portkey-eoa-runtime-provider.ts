@@ -362,7 +362,8 @@ export class PortkeyEoaRuntimeProvider
         retriable: true
       });
     }
-    return await this.requestWorker("viewContract", { ...input });
+    const result = await this.requestWorker("viewContract", { ...input });
+    return result.value;
   }
 
   private async requestWorker<M extends WorkerMethod>(

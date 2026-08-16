@@ -278,6 +278,7 @@ describe("Portkey EOA runtime provider bridge", () => {
 
   it("routes curated operations through worker RPC with normalized correlation ids", async () => {
     const requests: Array<Record<string, unknown>> = [];
+    const contractResult = { balance: "125000000", decimals: 8 };
     const worker = {
       async request(request: Record<string, unknown>) {
         requests.push(request);
@@ -286,7 +287,7 @@ describe("Portkey EOA runtime provider bridge", () => {
           getBalance: { balance: "99", decimals: 8 },
           estimateTransferFee: { rawAmount: "100", decimals: 8 },
           getPortfolio: { assets: [] },
-          viewContract: { value: "ok" }
+          viewContract: { value: contractResult }
         };
         return {
           version: 1,
@@ -321,14 +322,14 @@ describe("Portkey EOA runtime provider bridge", () => {
         chainId: "AELF"
       })
     ).resolves.toEqual({ assets: [] });
-    await expect(
-      provider.viewContract({
-        chainId: "AELF",
-        contractAddress: "ELF_CONTRACT_AELF",
-        methodName: "GetValue",
-        params: {}
-      })
-    ).resolves.toEqual({ value: "ok" });
+    const viewResult = await provider.viewContract({
+      chainId: "AELF",
+      contractAddress: "ELF_CONTRACT_AELF",
+      methodName: "GetBalance",
+      params: { symbol: "ELF" }
+    });
+    expect(viewResult).toEqual(contractResult);
+    expect(viewResult).not.toHaveProperty("value");
     await expect(
       provider.signAndBroadcastTransfer({
         ...preparedPayload(),
