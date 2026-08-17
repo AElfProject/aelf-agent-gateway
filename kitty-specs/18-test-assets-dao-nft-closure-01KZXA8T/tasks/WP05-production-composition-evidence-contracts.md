@@ -35,7 +35,7 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -227,3 +227,4 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-17T10:26:07Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Implementation 6e494a4 passed focused, full, coverage, static/security/docs, mutation-sensitive, and isolated PostgreSQL release 22/22 gates; cleanup remaining=0.
 - 2026-08-17T10:27:20Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
 - 2026-08-17T10:42:59Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-17T10:48:44Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
