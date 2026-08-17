@@ -43,7 +43,7 @@ subtasks:
 - T020
 - T021
 assignee: ''
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -202,3 +202,5 @@ Reject catalog changes to exact-14, direct signer/skill calls, a single combined
 - 2026-08-17T00:25:17Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
 - 2026-08-17T01:53:23Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Ready for review: code revision 20d73ec; focused 122/122, full 2515 passed/19 skipped, release 22/22; deletion mutations RED for resolved binding (42 failures) and canonical payload-hash compare (1 failure); isolated PostgreSQL candidate/listeners/temp path cleaned to zero and 8787 untouched; secret/diff/git-clean gates passed; diff-scoped ruff N/A (no Python files); charter code-review-checklist selector unavailable.
 - 2026-08-17T01:54:07Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-17T02:15:15Z – user – shell_pid=92425 – Cycle 7 rejected: real Gateway payloadHash is incompatible with the runner route/body hash contract; durable resolved request recovery and three declared binding provenances require correction.
+- 2026-08-17T02:20:18Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
