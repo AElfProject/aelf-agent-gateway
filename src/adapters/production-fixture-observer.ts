@@ -4,6 +4,7 @@ import type {
   FixtureStepId,
   ReviewedFixturePlan
 } from "../domain/fixture-closure.js";
+import { fixtureDigest } from "../domain/fixture-closure.js";
 import {
   createFixtureConfirmedPublicReadbackReader,
   type FixtureConfirmedPublicReadbackReader,
@@ -25,8 +26,7 @@ export type FixtureConfirmedIdentityKind =
   | "tokenSymbol"
   | "daoId"
   | "proposalId"
-  | "itemSymbol"
-  | "listingId";
+  | "itemSymbol";
 
 type FixtureContractFamily = "TOKEN" | "NFT";
 type FixtureAllowanceSpender = "SYMBOL_REGISTER" | "TOKEN_ADAPTER" | "COLLECTION" | "MARKET";
@@ -92,7 +92,7 @@ export const PRODUCTION_FIXTURE_CONFIRMED_OBSERVER_STRATEGIES = Object.freeze({
     stateKind: "ALLOWANCE", stateChainId: "tDVV", contractFamily: "NFT",
     allowance: { spender: "MARKET", symbol: "EVENT_SYMBOL" }
   }),
-  "NFT-LIST": strategy({ stateKind: "NFT_MARKET", identityKind: "listingId", stateChainId: "tDVV" }),
+  "NFT-LIST": strategy({ stateKind: "NFT_MARKET", identityKind: "itemSymbol", stateChainId: "tDVV" }),
   "NFT-BUY-APPROVE": strategy({
     stateKind: "ALLOWANCE", stateChainId: "tDVV", contractFamily: "NFT",
     allowance: { spender: "MARKET", symbol: "ELF" }
@@ -106,7 +106,7 @@ interface FixtureReaderRouteResponse {
   readonly body: Record<string, unknown>;
 }
 
-interface ProductionFixtureObserverInput {
+export interface ProductionFixtureObserverInput {
   readonly plan: ReviewedFixturePlan;
   readonly runtimeConfig: RuntimeConfig;
   readonly injectGateway: (
@@ -117,14 +117,26 @@ interface ProductionFixtureObserverInput {
   ) => Promise<FixtureReaderRouteResponse>;
 }
 
+export interface ProductionFixturePredecessorPublicFact {
+  readonly stepId: FixtureStepId;
+  readonly transactionId: string;
+  readonly effectDigest: string;
+  readonly observedStateDigest: string;
+  readonly symbol?: string;
+  readonly publicId?: string;
+  readonly amountRaw?: string;
+  readonly quantity?: string;
+}
+
 export function createProductionFixtureConfirmedPublicReadbackReader(
   input: ProductionFixtureObserverInput
 ): FixtureConfirmedPublicReadbackReader {
   return createFixtureConfirmedPublicReadbackReader({
     async read(readInput: Parameters<FixtureConfirmedPublicStateSource["read"]>[0]) {
+      const balanceCoordinates = productionBalanceCoordinates(input.plan, readInput);
       const balanceQuery = new URLSearchParams({
-        address: readInput.walletAddress,
-        symbol: "ELF",
+        address: balanceCoordinates.address,
+        symbol: balanceCoordinates.symbol,
         chainId: readInput.chainId
       });
       const [balance, state] = await Promise.all([
@@ -135,10 +147,8 @@ export function createProductionFixtureConfirmedPublicReadbackReader(
         throw new Error("Fixture confirmed public balance readback is unavailable");
       }
       const event = record(readInput.transactionEvent, "transaction event");
-      const feeChargedRaw = firstRawField(event, "feeReserveRaw", "feeChargedRaw", "feeRaw");
-      if (feeChargedRaw === undefined) {
-        throw new Error("Fixture confirmed transaction fee event is unavailable");
-      }
+      const feeChargedRaw = readInput.feeRaw;
+      assertProductionFixturePostcondition(input.plan, readInput, state, balance.body);
       return Object.freeze({
         chainId: readInput.chainId,
         transactionId: readInput.transactionId,
@@ -154,6 +164,44 @@ export function createProductionFixtureConfirmedPublicReadbackReader(
       });
     }
   });
+}
+
+export async function verifyProductionFixturePredecessorPublicFact(
+  input: ProductionFixtureObserverInput,
+  fact: ProductionFixturePredecessorPublicFact,
+  signal: AbortSignal
+): Promise<string> {
+  const step = input.plan.steps.find(({ stepId }) => stepId === fact.stepId);
+  if (step === undefined) throw new Error("Fixture production predecessor step is unavailable");
+  const readInput = {
+    stepId: fact.stepId,
+    chainId: step.chainId,
+    transactionId: fact.transactionId,
+    walletAddress: input.plan.wallets[step.walletRole].address,
+    checkedAt: new Date().toISOString(),
+    signal,
+    transactionEvent: Object.freeze({}),
+    feeRaw: "0",
+    ...(fact.symbol === undefined ? {} : { symbol: fact.symbol }),
+    ...(fact.publicId === undefined ? {} : { publicId: fact.publicId }),
+    ...(fact.amountRaw === undefined ? {} : { amountRaw: fact.amountRaw }),
+    ...(fact.quantity === undefined ? {} : { quantity: fact.quantity })
+  } satisfies Parameters<FixtureConfirmedPublicStateSource["read"]>[0];
+  const balanceCoordinates = productionBalanceCoordinates(input.plan, readInput);
+  const balanceQuery = new URLSearchParams({
+    address: balanceCoordinates.address,
+    symbol: balanceCoordinates.symbol,
+    chainId: step.chainId
+  });
+  const [balance, state] = await Promise.all([
+    input.injectGateway("GET", `/balances?${balanceQuery.toString()}`, undefined, signal),
+    readConfirmedStepState(input, readInput)
+  ]);
+  if (!routeSucceeded(balance) || firstRawField(balance.body, "rawAmount") === undefined) {
+    throw new Error("Fixture production predecessor balance readback is unavailable");
+  }
+  assertProductionFixturePostcondition(input.plan, readInput, state, balance.body);
+  return fixtureDigest({ balance: balance.body, state });
 }
 
 async function readConfirmedStepState(
@@ -177,7 +225,7 @@ async function readConfirmedStepState(
     case "NFT_ITEM":
       return await readNftState(input, readInput, observerStrategy, "item");
     case "NFT_MARKET":
-      return await readNftState(input, readInput, observerStrategy, "market");
+      return await readNftMarketState(input, readInput, observerStrategy);
   }
 }
 
@@ -310,34 +358,322 @@ async function readNftState(
   input: ProductionFixtureObserverInput,
   readInput: Parameters<FixtureConfirmedPublicStateSource["read"]>[0],
   observerStrategy: FixtureConfirmedObserverStrategy,
-  kind: "collection" | "item" | "market"
+  kind: "collection" | "item"
 ): Promise<Record<string, unknown>> {
   const symbol = requiredText(readInput.symbol, "transaction NFT symbol");
   const suffix = kind === "collection"
     ? "collections"
-    : kind === "item"
-      ? "items"
-      : "items";
-  const marketSuffix = kind === "market" ? "/market" : "";
+    : "items";
   const query = new URLSearchParams({ chainId: observerStrategy.stateChainId });
   const response = await input.injectGateway(
     "GET",
-    `/nfts/${suffix}/${encodeURIComponent(symbol)}${marketSuffix}?${query.toString()}`,
+    `/nfts/${suffix}/${encodeURIComponent(symbol)}?${query.toString()}`,
     undefined,
     readInput.signal
   );
   if (!routeSucceeded(response)) throw new Error("Fixture confirmed public NFT readback is unavailable");
   const state = record(response.body[kind], `NFT ${kind} state`);
   const observedSymbol = requiredText(state.symbol, "public NFT symbol");
-  const observedIdentity = observerStrategy.identityKind === "listingId"
-    ? requiredText(state.listingId, "public listing identity")
-    : observedSymbol;
-  assertIdentity(observerStrategy, readInput, observedIdentity);
+  assertIdentity(observerStrategy, readInput, observedSymbol);
+  let collectionSync: Record<string, unknown> | undefined;
+  if (kind === "collection") {
+    const syncQuery = new URLSearchParams({ chainId: "tDVV" });
+    const syncResponse = await input.injectGateway(
+      "GET",
+      `/nfts/collections/${encodeURIComponent(symbol)}?${syncQuery.toString()}`,
+      undefined,
+      readInput.signal
+    );
+    if (!routeSucceeded(syncResponse)) {
+      throw new Error("Fixture confirmed NFT collection tDVV sync readback is unavailable");
+    }
+    collectionSync = record(syncResponse.body.collection, "NFT collection tDVV sync state");
+    if (requiredText(collectionSync.symbol, "synced NFT collection symbol") !== observedSymbol) {
+      throw new Error("Fixture confirmed NFT collection sync identity drifted");
+    }
+  }
   return {
     symbol: observedSymbol,
-    ...(observerStrategy.identityKind === "listingId" ? { publicId: observedIdentity } : {}),
-    [kind]: state
+    [kind]: state,
+    ...(collectionSync === undefined ? {} : { collectionSync })
   };
+}
+
+async function readNftMarketState(
+  input: ProductionFixtureObserverInput,
+  readInput: Parameters<FixtureConfirmedPublicStateSource["read"]>[0],
+  observerStrategy: FixtureConfirmedObserverStrategy
+): Promise<Record<string, unknown>> {
+  const symbol = requiredText(readInput.symbol, "transaction NFT symbol");
+  const owner = input.plan.wallets.seller.address;
+  const contracts = contractsFor(input.runtimeConfig, "NFT", observerStrategy.stateChainId);
+  if (contracts.market === undefined) {
+    throw new Error("Fixture confirmed NFT market contract is unavailable");
+  }
+  const response = await input.injectGateway("POST", "/contracts/view", {
+    chainId: observerStrategy.stateChainId,
+    contractAddress: contracts.market,
+    methodName: "GetListedNFTInfoList",
+    params: { symbol, owner }
+  }, readInput.signal);
+  const result = routeResult(response, "NFT listing list");
+  const values = result.value;
+  if (!Array.isArray(values) || values.length > 64) {
+    throw new Error("Fixture confirmed public NFT listing composite is unavailable");
+  }
+  const matches = values
+    .map((value) => record(value, "NFT listing state"))
+    .filter((value) => value.symbol === symbol && value.owner === owner);
+  if (matches.length !== 1) {
+    throw new Error("Fixture confirmed public NFT listing composite is unavailable");
+  }
+  assertIdentity(observerStrategy, readInput, symbol);
+  return { symbol, market: matches[0]! };
+}
+
+function productionBalanceCoordinates(
+  plan: ReviewedFixturePlan,
+  readInput: Parameters<FixtureConfirmedPublicStateSource["read"]>[0]
+): { readonly address: string; readonly symbol: string } {
+  if (readInput.stepId === "NFT-RETURN") {
+    return { address: plan.wallets.seller.address, symbol: readInput.symbol ?? "NYXART-1" };
+  }
+  if (["FT-ISSUE", "NFT-ITEM-CREATE", "NFT-BUY"].includes(readInput.stepId)) {
+    return {
+      address: readInput.walletAddress,
+      symbol: readInput.symbol ?? (readInput.stepId === "FT-ISSUE" ? plan.symbolFallbacks.ft[0] : "NYXART-1")
+    };
+  }
+  return { address: readInput.walletAddress, symbol: "ELF" };
+}
+
+function assertProductionFixturePostcondition(
+  plan: ReviewedFixturePlan,
+  readInput: Parameters<FixtureConfirmedPublicStateSource["read"]>[0],
+  state: Record<string, unknown>,
+  balance: Record<string, unknown>
+): void {
+  const seller = plan.wallets.seller.address;
+  const buyer = plan.wallets.buyer.address;
+  switch (readInput.stepId) {
+    case "FT-SEED-PAYMENT-APPROVE":
+    case "FT-SEED-APPROVE":
+    case "NFT-SEED-PAYMENT-APPROVE":
+    case "NFT-COLLECTION-APPROVE":
+    case "NFT-LIST-APPROVE":
+    case "NFT-BUY-APPROVE":
+      assertExactPostcondition(
+        firstRawField(state, "allowanceRaw"),
+        requiredRawPostcondition(readInput.amountRaw, "transaction allowance"),
+        "allowance"
+      );
+      return;
+    case "FT-SEED-PURCHASE":
+    case "NFT-SEED-PURCHASE": {
+      const tokenInfo = postconditionRecord(state.tokenInfo, "SEED token info");
+      assertExactPostcondition(tokenInfo.owner, seller, "SEED owner");
+      assertExactPostcondition(tokenInfo.issuer, seller, "SEED issuer");
+      return;
+    }
+    case "FT-CREATE":
+    case "FT-ISSUE": {
+      const tokenInfo = postconditionRecord(state.tokenInfo, "governance token info");
+      assertExactPostcondition(tokenInfo.tokenName ?? tokenInfo.name, plan.assets.governanceToken.name, "token name");
+      assertExactPostcondition(tokenInfo.decimals, plan.assets.governanceToken.decimals, "token decimals");
+      assertExactPostcondition(
+        firstRawField(tokenInfo, "totalSupply", "supply"),
+        plan.assets.governanceToken.atomicSupply,
+        "token total supply"
+      );
+      assertExactPostcondition(tokenInfo.issuer, seller, "token issuer");
+      assertExactPostcondition(tokenInfo.owner, seller, "token owner");
+      assertExactPostcondition(tokenInfo.issueChainId ?? tokenInfo.targetIssueChain, "tDVV", "token issue chain");
+      if (readInput.stepId === "FT-ISSUE") {
+        assertExactPostcondition(
+          firstRawField(balance, "rawAmount"),
+          plan.assets.governanceToken.issueAtomicAmount,
+          "issued seller balance"
+        );
+      }
+      return;
+    }
+    case "DAO-CREATE": {
+      const dao = postconditionRecord(state.daoInfo, "DAO info");
+      assertExactPostcondition(dao.governanceToken, readInput.symbol ?? plan.symbolFallbacks.ft[0], "DAO governance token");
+      assertExactPostcondition(dao.governanceMechanism, "REFERENDUM", "DAO governance mechanism");
+      assertExactPostcondition(dao.schemeType ?? dao.voteMechanism, "TOKEN_BALLOT", "DAO vote scheme");
+      assertExactPostcondition(
+        firstRawField(dao, "proposalThresholdRaw", "proposalThreshold", "proposalTokenAmount"),
+        "100000000",
+        "DAO proposal threshold"
+      );
+      assertExactPostcondition(
+        firstRawField(dao, "voteThresholdRaw", "voteTokenAmount", "minimalVoteThreshold"),
+        "100000000",
+        "DAO vote threshold"
+      );
+      assertExactPostcondition(dao.creator, seller, "DAO creator");
+      if (dao.status !== undefined) assertExactPostcondition(dao.status, "ACTIVE", "DAO status");
+      return;
+    }
+    case "DAO-PROPOSAL": {
+      const proposal = postconditionRecord(state.proposal, "DAO proposal");
+      assertExactPostcondition(proposal.title ?? proposal.proposalTitle, "Start Gateway Governance Test", "proposal title");
+      assertExactPostcondition(proposal.status, "ACTIVE", "proposal active state");
+      const action = postconditionRecord(proposal.action ?? proposal.transaction, "proposal action");
+      assertExactPostcondition(action.kind, "READ_ONLY", "harmless proposal action");
+      assertExactPostcondition(action.methodName ?? action.contractMethodName, "GetDAOInfo", "harmless proposal method");
+      return;
+    }
+    case "DAO-VOTE": {
+      const vote = postconditionRecord(state.voteRecord, "vote record");
+      const transactionVoteAmount = requiredRawPostcondition(
+        readInput.amountRaw,
+        "transaction vote amount"
+      );
+      assertExactPostcondition(transactionVoteAmount, "100000000", "transaction vote amount");
+      assertExactPostcondition(vote.voter, seller, "vote voter");
+      assertExactPostcondition(vote.option, "APPROVED", "vote option");
+      assertExactPostcondition(
+        firstRawField(vote, "amountRaw", "amount"),
+        transactionVoteAmount,
+        "vote amount"
+      );
+      assertExactPostcondition(vote.token ?? vote.votingToken, plan.symbolFallbacks.ft[0], "vote token");
+      assertExactPostcondition(vote.effectCount, 1, "vote unique effect");
+      return;
+    }
+    case "NFT-COLLECTION-CREATE": {
+      const collection = postconditionRecord(state.collection, "NFT collection");
+      const sync = postconditionRecord(state.collectionSync, "NFT collection sync");
+      const event = postconditionRecord(readInput.transactionEvent, "NFT collection event");
+      if (event.name === "ManagerTokenCreated") {
+        assertExactPostcondition(
+          requiredRawPostcondition(readInput.amountRaw, "transaction collection supply"),
+          plan.assets.nft.collectionSupply,
+          "transaction collection supply"
+        );
+      }
+      assertExactPostcondition(collection.owner, seller, "collection owner");
+      assertExactPostcondition(collection.issuer, seller, "collection issuer");
+      assertExactPostcondition(
+        firstRawField(collection, "supply", "totalSupply"),
+        plan.assets.nft.collectionSupply,
+        "collection supply"
+      );
+      if (collection.decimals !== undefined) {
+        assertExactPostcondition(collection.decimals, plan.assets.nft.decimals, "collection decimals");
+      }
+      if (collection.issueChainId !== undefined) {
+        assertExactPostcondition(collection.issueChainId, "tDVV", "collection issue chain");
+      }
+      if (collection.contractSetHash !== undefined) {
+        assertExactPostcondition(collection.contractSetHash, plan.contractSetHashes.AELF, "collection contract set");
+      }
+      if (collection.syncConfirmed !== undefined) {
+        assertExactPostcondition(collection.syncConfirmed, true, "collection sync confirmation");
+      }
+      if (sync.syncConfirmed !== undefined) {
+        assertExactPostcondition(sync.syncConfirmed, true, "tDVV collection sync confirmation");
+      }
+      assertExactPostcondition(sync.symbol, collection.symbol, "tDVV collection identity");
+      return;
+    }
+    case "NFT-ITEM-CREATE":
+    case "NFT-BUY":
+    case "NFT-RETURN": {
+      const item = postconditionRecord(state.item, "NFT item");
+      const event = postconditionRecord(readInput.transactionEvent, "NFT item event");
+      const expectedOwner = readInput.stepId === "NFT-BUY" ? buyer : seller;
+      const transactionQuantity = requiredRawPostcondition(
+        readInput.quantity,
+        "transaction NFT quantity"
+      );
+      assertExactPostcondition(
+        transactionQuantity,
+        plan.assets.nft.itemQuantity,
+        "transaction NFT quantity"
+      );
+      if (event.name === "Sold") {
+        assertExactPostcondition(event.from, seller, "NFT sale seller");
+        assertExactPostcondition(event.to, buyer, "NFT sale buyer");
+        assertExactPostcondition(event.purchaseSymbol, plan.assets.nft.priceSymbol, "NFT sale payment symbol");
+        assertExactPostcondition(event.purchaseAmountRaw, plan.assets.nft.priceRaw, "NFT sale payment amount");
+      }
+      if (event.name === "Transferred" && (event.from !== undefined || event.to !== undefined)) {
+        assertExactPostcondition(event.from, buyer, "NFT return sender");
+        assertExactPostcondition(event.to, seller, "NFT return recipient");
+      }
+      assertExactPostcondition(item.owner, expectedOwner, "NFT owner");
+      const itemSymbol = requiredText(readInput.symbol, "NFT item symbol");
+      assertExactPostcondition(
+        item.collectionSymbol ?? item.parentSymbol,
+        `${itemSymbol.slice(0, -1)}0`,
+        "NFT parent symbol"
+      );
+      assertExactPostcondition(
+        firstRawField(item, "quantity", "supply", "totalSupply"),
+        plan.assets.nft.itemQuantity,
+        "NFT quantity"
+      );
+      if (item.decimals !== undefined) {
+        assertExactPostcondition(item.decimals, plan.assets.nft.decimals, "NFT decimals");
+      }
+      if (item.contractSetHash !== undefined) {
+        assertExactPostcondition(item.contractSetHash, plan.contractSetHashes.tDVV, "NFT contract set");
+      }
+      assertExactPostcondition(firstRawField(balance, "rawAmount"), plan.assets.nft.itemQuantity, "NFT owner balance");
+      return;
+    }
+    case "NFT-LIST": {
+      const market = postconditionRecord(state.market, "NFT listing");
+      const event = postconditionRecord(readInput.transactionEvent, "NFT listing event");
+      const eventQuantity = requiredRawPostcondition(readInput.quantity, "transaction listing quantity");
+      assertExactPostcondition(eventQuantity, plan.assets.nft.itemQuantity, "transaction listing quantity");
+      assertExactPostcondition(market.symbol, readInput.symbol, "listing symbol");
+      assertExactPostcondition(market.owner, seller, "listing seller");
+      assertExactPostcondition(firstRawField(market, "quantity"), eventQuantity, "listing quantity");
+      const marketPrice = postconditionRecord(market.price, "listing price");
+      assertExactPostcondition(marketPrice.symbol, plan.assets.nft.priceSymbol, "listing payment symbol");
+      assertExactPostcondition(firstRawField(marketPrice, "amount"), plan.assets.nft.priceRaw, "listing price");
+      if (event.name === "FixedPriceNFTListed") {
+        assertExactPostcondition(event.owner, seller, "transaction listing owner");
+        assertExactPostcondition(event.priceSymbol, marketPrice.symbol, "transaction listing payment symbol");
+        assertExactPostcondition(
+          event.priceRaw,
+          firstRawField(marketPrice, "amount"),
+          "transaction listing price"
+        );
+        const eventDuration = durationMinutes(event, "transaction listing duration");
+        const marketDuration = durationMinutes(
+          postconditionRecord(market.duration, "listing duration"),
+          "listing duration"
+        );
+        assertExactPostcondition(eventDuration, 60n, "transaction listing duration");
+        assertExactPostcondition(marketDuration, eventDuration, "listing duration");
+      }
+      return;
+    }
+  }
+}
+
+function postconditionRecord(value: unknown, label: string): Record<string, unknown> {
+  try {
+    return record(value, label);
+  } catch {
+    throw new Error(`Fixture confirmed ${label} postcondition is unavailable`);
+  }
+}
+
+function requiredRawPostcondition(value: unknown, label: string): string {
+  if (typeof value !== "string" || !isRaw(value)) {
+    throw new Error(`Fixture confirmed ${label} postcondition is unavailable`);
+  }
+  return value;
+}
+
+function assertExactPostcondition(actual: unknown, expected: unknown, label: string): void {
+  if (actual !== expected) throw new Error(`Fixture confirmed ${label} postcondition drifted`);
 }
 
 function contractsFor(
@@ -361,12 +697,20 @@ function assertIdentity(
   observedIdentity: string
 ): void {
   const transactionIdentity = observerStrategy.identityKind === "daoId" ||
-    observerStrategy.identityKind === "proposalId" || observerStrategy.identityKind === "listingId"
+    observerStrategy.identityKind === "proposalId"
     ? readInput.publicId
     : readInput.symbol;
   if (transactionIdentity === undefined || observedIdentity !== transactionIdentity) {
     throw new Error("Fixture confirmed event and public state identity drifted");
   }
+}
+
+function durationMinutes(value: Record<string, unknown>, label: string): bigint {
+  const hours = firstRawField(value, "durationHours", "duration_hours") ?? "0";
+  const minutes = firstRawField(value, "durationMinutes", "duration_minutes") ?? "0";
+  const total = BigInt(hours) * 60n + BigInt(minutes);
+  if (total > 525_600n) throw new Error(`Fixture confirmed ${label} is invalid`);
+  return total;
 }
 
 function routeResult(response: FixtureReaderRouteResponse, label: string): Record<string, unknown> {

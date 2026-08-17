@@ -60,6 +60,12 @@ export interface DuplicateTransactionOutcome {
   readonly additionalEffectCount: 0;
 }
 
+export interface AelfProtobufField {
+  readonly field: number;
+  readonly wire: number;
+  readonly value: bigint | Buffer;
+}
+
 export function assertAelfTransactionResultEvidence(
   transactionReference: string,
   providerPayload: unknown
@@ -140,10 +146,10 @@ export function projectAelfConfirmedTransactionEffect(
     throw new Error("Confirmed transfer effect is unavailable");
   }
   for (const transfer of transfers) {
-    const fields = mergeEventFragments(transfer);
+    const fields = decodeAelfEventFragments(transfer);
     if (
-      requireSingleProtoString(fields, 3) !== "ELF" ||
-      requireSingleProtoVarint(fields, 4) !== valueRaw
+      requireAelfProtobufString(fields, 3) !== "ELF" ||
+      requireAelfProtobufVarint(fields, 4) !== valueRaw
     ) {
       throw new Error("Confirmed transfer effect does not match the transaction input");
     }
@@ -251,11 +257,11 @@ function sumEffectAmounts(
 ): bigint {
   let total = 0n;
   for (const log of logs) {
-    const fields = mergeEventFragments(log);
-    if (requireSingleProtoString(fields, symbolField) !== "ELF") {
+    const fields = decodeAelfEventFragments(log);
+    if (requireAelfProtobufString(fields, symbolField) !== "ELF") {
       throw new Error(errorMessage);
     }
-    total = checkedRawAdd(total, requireSingleProtoVarint(fields, amountField));
+    total = checkedRawAdd(total, requireAelfProtobufVarint(fields, amountField));
   }
   return total;
 }
@@ -263,12 +269,6 @@ function sumEffectAmounts(
 interface TransferInput {
   readonly symbol: "ELF";
   readonly amountRaw: bigint;
-}
-
-interface ProtoField {
-  readonly field: number;
-  readonly wire: number;
-  readonly value: bigint | Buffer;
 }
 
 function decodeTransferParams(value: string): TransferInput {
@@ -314,17 +314,19 @@ function decodeJsonTransferParams(value: string): TransferInput {
 }
 
 function decodeProtobufTransferParams(value: string): TransferInput {
-  const fields = parseProtoFields(value);
-  if (requireSingleProtoString(fields, 2) !== "ELF") {
+  const fields = decodeAelfProtobuf(value);
+  if (requireAelfProtobufString(fields, 2) !== "ELF") {
     throw new Error("Confirmed transfer input unit is unavailable");
   }
   return {
     symbol: "ELF",
-    amountRaw: requireSingleProtoVarint(fields, 3)
+    amountRaw: requireAelfProtobufVarint(fields, 3)
   };
 }
 
-function mergeEventFragments(log: Record<string, unknown>): readonly ProtoField[] {
+export function decodeAelfEventFragments(
+  log: Readonly<Record<string, unknown>>
+): readonly AelfProtobufField[] {
   const indexedValue = optionalVariantValue(log, "Indexed", "indexed");
   const fragments: string[] = [];
   if (indexedValue !== undefined) {
@@ -349,7 +351,7 @@ function mergeEventFragments(log: Record<string, unknown>): readonly ProtoField[
     throw new Error("Observed event fragments are unavailable");
   }
 
-  const fields = fragments.flatMap((fragment) => parseProtoFields(fragment));
+  const fields = fragments.flatMap((fragment) => decodeAelfProtobuf(fragment));
   const observedFields = new Set<number>();
   for (const field of fields) {
     if (observedFields.has(field.field)) {
@@ -360,7 +362,7 @@ function mergeEventFragments(log: Record<string, unknown>): readonly ProtoField[
   return fields;
 }
 
-function parseProtoFields(encoded: string): readonly ProtoField[] {
+export function decodeAelfProtobuf(encoded: string): readonly AelfProtobufField[] {
   if (
     Buffer.byteLength(encoded, "utf8") > maxEncodedPayloadBytes ||
     !/^[A-Za-z0-9+/]+={0,2}$/u.test(encoded) ||
@@ -376,7 +378,7 @@ function parseProtoFields(encoded: string): readonly ProtoField[] {
   ) {
     throw new Error("Observed protobuf is invalid");
   }
-  const fields: ProtoField[] = [];
+  const fields: AelfProtobufField[] = [];
   let offset = 0;
   while (offset < bytes.length) {
     const tag = readProtoVarint(bytes, offset);
@@ -410,8 +412,23 @@ function parseProtoFields(encoded: string): readonly ProtoField[] {
   return fields;
 }
 
-function requireSingleProtoVarint(fields: readonly ProtoField[], field: number): bigint {
+export function requireAelfProtobufVarint(
+  fields: readonly AelfProtobufField[],
+  field: number
+): bigint {
+  const value = optionalAelfProtobufVarint(fields, field);
+  if (value === undefined) {
+    throw new Error("Observed protobuf integer is unavailable");
+  }
+  return value;
+}
+
+export function optionalAelfProtobufVarint(
+  fields: readonly AelfProtobufField[],
+  field: number
+): bigint | undefined {
   const matches = fields.filter((entry) => entry.field === field);
+  if (matches.length === 0) return undefined;
   if (
     matches.length !== 1 ||
     matches[0]?.wire !== 0 ||
@@ -423,16 +440,65 @@ function requireSingleProtoVarint(fields: readonly ProtoField[], field: number):
   return matches[0].value;
 }
 
-function requireSingleProtoString(fields: readonly ProtoField[], field: number): string {
+export function requireAelfProtobufString(
+  fields: readonly AelfProtobufField[],
+  field: number
+): string {
   const matches = fields.filter((entry) => entry.field === field);
   if (matches.length !== 1 || matches[0]?.wire !== 2 || !Buffer.isBuffer(matches[0]?.value)) {
     throw new Error("Observed protobuf text is unavailable");
   }
   const value = matches[0].value.toString("utf8");
-  if (!/^[A-Z][A-Z0-9]{1,15}$/u.test(value)) {
+  if (!/^[A-Z][A-Z0-9]{0,15}(?:-[0-9]{1,16})?$/u.test(value)) {
     throw new Error("Observed protobuf text is invalid");
   }
   return value;
+}
+
+export function requireAelfProtobufIdentity(
+  fields: readonly AelfProtobufField[],
+  field: number
+): string {
+  const bytes = requireAelfProtobufBytes(fields, field);
+  const text = bytes.toString("utf8");
+  if (/^[A-Fa-f0-9]{64}$/u.test(text)) return text.toLowerCase();
+  if (bytes.length === 32) return bytes.toString("hex");
+  throw new Error("Observed protobuf identity is invalid");
+}
+
+export function requireAelfProtobufBytes(
+  fields: readonly AelfProtobufField[],
+  field: number
+): Buffer {
+  const matches = fields.filter((entry) => entry.field === field);
+  if (matches.length !== 1 || matches[0]?.wire !== 2 || !Buffer.isBuffer(matches[0]?.value)) {
+    throw new Error("Observed protobuf bytes are unavailable");
+  }
+  return Buffer.from(matches[0].value);
+}
+
+export function requireAelfProtobufNestedIdentity(
+  fields: readonly AelfProtobufField[],
+  field: number,
+  nestedField = 1
+): string {
+  const bytes = requireAelfProtobufBytes(
+    requireAelfProtobufMessage(fields, field),
+    nestedField
+  );
+  if (bytes.length !== 32) throw new Error("Observed nested protobuf identity is invalid");
+  return bytes.toString("hex");
+}
+
+export function requireAelfProtobufMessage(
+  fields: readonly AelfProtobufField[],
+  field: number
+): readonly AelfProtobufField[] {
+  const matches = fields.filter((entry) => entry.field === field);
+  if (matches.length !== 1 || matches[0]?.wire !== 2 || !Buffer.isBuffer(matches[0]?.value)) {
+    throw new Error("Observed nested protobuf message is unavailable");
+  }
+  return decodeAelfProtobuf(matches[0].value.toString("base64"));
 }
 
 function readProtoVarint(

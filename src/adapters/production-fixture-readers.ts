@@ -1,8 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import type { RuntimeConfig } from "../config/env.js";
+import { resolveAelfAddressForChain } from "../domain/address.js";
 import {
   fixtureDigest,
+  type FixtureFreshPrepareFacts,
   type FixturePlanStep,
+  type FixtureStepId,
   type ReviewedFixturePlan
 } from "../domain/fixture-closure.js";
 import { parseFixtureFreshPrepareFacts } from "../services/fixture-prepare-resolver.js";
@@ -15,7 +18,11 @@ import type {
 import {
   type FixtureConfirmedPublicReadbackReader
 } from "./fixture-observation-projector.js";
-import { createProductionFixtureConfirmedPublicReadbackReader } from "./production-fixture-observer.js";
+import {
+  createProductionFixtureConfirmedPublicReadbackReader,
+  verifyProductionFixturePredecessorPublicFact,
+  type ProductionFixturePredecessorPublicFact
+} from "./production-fixture-observer.js";
 import { FileTokenBudgetAuthorizationAdapter } from "./token-budget-authorization-adapter.js";
 
 export interface FixtureReaderRouteResponse {
@@ -108,8 +115,11 @@ export function createProductionFixtureReaders(
       newAllowanceRaw: decimalToRaw(authorization.paymentAmount, 8),
       feeReserveRaw: decimalSumToRaw([authorization.expectedFee, authorization.reserve], 8)
     });
+    const kind = step.stepId === "FT-SEED-PURCHASE"
+      ? "FT-SEED-PURCHASE" as const
+      : "FT-SEED-PAYMENT-APPROVE" as const;
     const prepareFacts = parseFixtureFreshPrepareFacts({
-      kind: "FT-SEED-PAYMENT-APPROVE",
+      kind,
       symbol: quote.symbol,
       quoteId: quote.quoteId,
       maximumPayment: authorization.paymentAmount,
@@ -122,7 +132,7 @@ export function createProductionFixtureReaders(
         expectedPrerequisiteCount: authorization.expectedPrerequisiteCount,
         expiresAt: authorization.expiresAt
       }
-    }, "FT-SEED-PAYMENT-APPROVE");
+    }, kind);
     return { quote, authorization, expiresAt, exposure, prepareFacts };
   };
 
@@ -131,7 +141,7 @@ export function createProductionFixtureReaders(
       context: Parameters<FixtureReadinessReader["read"]>[0]
     ): Promise<FixtureReadinessFacts> {
       if (context.step.stepId !== "FT-SEED-PAYMENT-APPROVE") {
-        throw new Error("Fixture production successor readiness requires confirmed predecessor public facts");
+        return await readProductionSuccessorReadiness(input, context, readRootFacts);
       }
       const wallet = context.plan.wallets[context.step.walletRole];
       const query = new URLSearchParams({
@@ -146,7 +156,7 @@ export function createProductionFixtureReaders(
       ]);
       const balanceRaw = typeof balance.body.rawAmount === "string" ? balance.body.rawAmount : "0";
       const observedAddress = typeof balance.body.address === "string" ? balance.body.address : "";
-      const identityMatches = observedAddress === wallet.address || observedAddress.includes(wallet.address);
+      const identityMatches = walletIdentityMatches(observedAddress, wallet.address, context.step.chainId);
       const endpointReady = routeSucceeded(posture) && routeSucceeded(balance);
       const totalExposure = BigInt(rootFacts.exposure.valueRaw) +
         BigInt(rootFacts.exposure.newAllowanceRaw) + BigInt(rootFacts.exposure.feeReserveRaw);
@@ -231,6 +241,292 @@ export function createProductionFixtureReaders(
   const confirmedPublicReadbackReader = createProductionFixtureConfirmedPublicReadbackReader(input);
 
   return Object.freeze({ readinessReader, exposureForecastReader, confirmedPublicReadbackReader });
+}
+
+async function readProductionSuccessorReadiness(
+  input: ProductionFixtureReadersInput,
+  context: Parameters<FixtureReadinessReader["read"]>[0],
+  readRootFacts: (
+    step: FixturePlanStep,
+    checkedAt: string,
+    signal: AbortSignal
+  ) => Promise<{
+    readonly expiresAt: string;
+    readonly exposure: {
+      readonly valueRaw: string;
+      readonly newAllowanceRaw: string;
+      readonly feeReserveRaw: string;
+    };
+    readonly prepareFacts: FixtureFreshPrepareFacts;
+  }>
+): Promise<FixtureReadinessFacts> {
+  const predecessorFacts = context.predecessorPublicFacts;
+  if (
+    predecessorFacts.length !== context.step.predecessorStepIds.length ||
+    predecessorFacts.length !== context.predecessorProjection.length
+  ) {
+    throw new Error("Fixture production successor readiness requires confirmed predecessor public facts");
+  }
+  const verifiedStateDigests = await Promise.all(predecessorFacts.map(async (fact, index) => {
+    const binding = context.predecessorProjection[index];
+    if (
+      binding === undefined || fact.stepId !== binding.stepId ||
+      fact.effectDigest !== binding.effectDigest || fact.observedStateDigest !== binding.stateDigest
+    ) {
+      throw new Error("Fixture production predecessor public fact binding drifted");
+    }
+    return await verifyProductionFixturePredecessorPublicFact(
+      input,
+      fact as ProductionFixturePredecessorPublicFact,
+      context.signal
+    );
+  }));
+  const wallet = context.plan.wallets[context.step.walletRole];
+  const balanceQuery = new URLSearchParams({
+    address: wallet.address,
+    symbol: "ELF",
+    chainId: context.step.chainId
+  });
+  const [posture, balance, prepared] = await Promise.all([
+    input.injectGateway("GET", "/admin/operator-readiness", undefined, context.signal),
+    input.injectGateway("GET", `/balances?${balanceQuery.toString()}`, undefined, context.signal),
+    readProductionSuccessorPrepareFacts(input, context, readRootFacts)
+  ]);
+  const observedAddress = typeof balance.body.address === "string" ? balance.body.address : "";
+  const balanceRaw = typeof balance.body.rawAmount === "string" ? balance.body.rawAmount : "0";
+  const exposure = context.step.stepId === "FT-SEED-PURCHASE"
+    ? prepared.exposure
+    : forecastFixtureExposure(context.plan, context.step);
+  const totalExposure = BigInt(exposure.valueRaw) + BigInt(exposure.newAllowanceRaw) +
+    BigInt(exposure.feeReserveRaw);
+  const endpointReady = routeSucceeded(posture) && routeSucceeded(balance);
+  return Object.freeze({
+    stepId: context.step.stepId,
+    chainId: context.step.chainId,
+    domain: context.step.domain,
+    walletRole: context.step.walletRole,
+    walletAddress: wallet.address,
+    ownerNyxUserId: wallet.ownerNyxUserId,
+    observedAt: context.checkedAt,
+    expiresAt: prepared.expiresAt,
+    contractSetHash: context.plan.contractSetHashes[context.step.chainId],
+    descriptorHash: context.plan.descriptorHashes[context.step.domain],
+    predecessorBindings: Object.freeze([...context.predecessorProjection]),
+    ...exposure,
+    endpointReady,
+    walletAccessible: routeSucceeded(balance),
+    identityMatches: walletIdentityMatches(observedAddress, wallet.address, context.step.chainId),
+    symbolMatches: true,
+    quoteCurrent: true,
+    feeCurrent: true,
+    authorityMatches: true,
+    syncConfirmed: true,
+    allowanceExact: true,
+    listingMatches: true,
+    transactionClear: true,
+    activeWindow: true,
+    balanceSufficient: isRaw(balanceRaw) && BigInt(balanceRaw) >= totalExposure,
+    publicNodeConfirmed: endpointReady,
+    observedStateDigest: fixtureDigest({
+      stepId: context.step.stepId,
+      balanceRaw,
+      predecessorFacts,
+      verifiedStateDigests,
+      prepareFacts: prepared.prepareFacts
+    }),
+    prepareFacts: prepared.prepareFacts
+  });
+}
+
+async function readProductionSuccessorPrepareFacts(
+  input: ProductionFixtureReadersInput,
+  context: Parameters<FixtureReadinessReader["read"]>[0],
+  readRootFacts: (
+    step: FixturePlanStep,
+    checkedAt: string,
+    signal: AbortSignal
+  ) => Promise<{
+    readonly expiresAt: string;
+    readonly exposure: {
+      readonly valueRaw: string;
+      readonly newAllowanceRaw: string;
+      readonly feeReserveRaw: string;
+    };
+    readonly prepareFacts: FixtureFreshPrepareFacts;
+  }>
+): Promise<{
+  readonly expiresAt: string;
+  readonly exposure: {
+    readonly valueRaw: string;
+    readonly newAllowanceRaw: string;
+    readonly feeReserveRaw: string;
+  };
+  readonly prepareFacts: FixtureFreshPrepareFacts;
+}> {
+  const stepId = context.step.stepId as FixtureStepId;
+  const zeroExposure = Object.freeze({ valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "0" });
+  if (stepId === "FT-SEED-PURCHASE") {
+    const embedded = context.predecessorPublicFacts[0] as unknown as {
+      readonly prepareFacts?: Readonly<Record<string, unknown>>;
+    };
+    if (embedded.prepareFacts !== undefined) {
+      const prepareFacts = parseFixtureFreshPrepareFacts({
+        ...embedded.prepareFacts,
+        kind: stepId
+      }, stepId);
+      return { expiresAt: context.step.expiresAt, exposure: zeroExposure, prepareFacts };
+    }
+    const root = await readRootFacts(context.step, context.checkedAt, context.signal);
+    return {
+      expiresAt: root.expiresAt,
+      exposure: Object.freeze({
+        valueRaw: root.exposure.newAllowanceRaw,
+        newAllowanceRaw: "0",
+        feeReserveRaw: root.exposure.feeReserveRaw
+      }),
+      prepareFacts: root.prepareFacts
+    };
+  }
+  if (["FT-SEED-APPROVE", "FT-CREATE", "FT-ISSUE", "DAO-CREATE", "NFT-RETURN"].includes(stepId)) {
+    return {
+      expiresAt: context.step.expiresAt,
+      exposure: zeroExposure,
+      prepareFacts: parseFixtureFreshPrepareFacts({ kind: stepId }, stepId)
+    };
+  }
+  const predecessor = context.predecessorPublicFacts[0];
+  if (predecessor === undefined) {
+    throw new Error("Fixture production successor prepare facts require a predecessor");
+  }
+  if (stepId === "DAO-PROPOSAL") {
+    const daoId = requiredReaderText(predecessor.publicId, "predecessor DAO identity");
+    const contracts = input.runtimeConfig.domainProviders.tomorrowDao.chains.tDVV.contracts;
+    if (contracts === undefined) throw new Error("Fixture production DAO contracts are unavailable");
+    const response = await input.injectGateway("POST", "/contracts/view", {
+      chainId: "tDVV",
+      contractAddress: contracts.dao,
+      methodName: "GetDAOInfo",
+      params: { daoId }
+    }, context.signal);
+    const dao = routeBodyResult(response, "DAO info");
+    const prepareFacts = parseFixtureFreshPrepareFacts({
+      kind: stepId,
+      daoId,
+      schemeAddress: requiredReaderText(dao.schemeAddress ?? dao.proposalSchemeAddress, "DAO scheme"),
+      voteSchemeId: requiredReaderDigest(dao.voteSchemeId, "DAO vote scheme"),
+      activeTimePeriod: requiredReaderRaw(dao.activeTimePeriod ?? "3600", "DAO active period"),
+      activeStartTime: requiredReaderRaw(dao.activeStartTime ?? "0", "DAO active start"),
+      activeEndTime: requiredReaderRaw(dao.activeEndTime ?? "0", "DAO active end"),
+      daoContract: contracts.dao,
+      proposalToken: requiredReaderDigest(dao.proposalToken, "DAO proposal token")
+    }, stepId);
+    return { expiresAt: context.step.expiresAt, exposure: zeroExposure, prepareFacts };
+  }
+  if (stepId === "DAO-VOTE") {
+    const proposalId = requiredReaderDigest(predecessor.publicId, "predecessor proposal identity");
+    const response = await input.injectGateway(
+      "GET",
+      `/dao/network/proposals/${encodeURIComponent(proposalId)}?chainId=tDVV`,
+      undefined,
+      context.signal
+    );
+    if (!routeSucceeded(response)) throw new Error("Fixture production proposal is unavailable");
+    const proposal = fixtureRecord(response.body.proposal, "proposal");
+    const prepareFacts = parseFixtureFreshPrepareFacts({
+      kind: stepId,
+      daoId: requiredReaderDigest(proposal.daoId, "proposal DAO identity"),
+      votingItemId: requiredReaderDigest(proposal.votingItemId ?? proposalId, "proposal voting item"),
+      votingToken: requiredReaderText(proposal.votingToken ?? proposal.token, "proposal voting token")
+    }, stepId);
+    return { expiresAt: context.step.expiresAt, exposure: zeroExposure, prepareFacts };
+  }
+  if (stepId === "NFT-SEED-PAYMENT-APPROVE" || stepId === "NFT-SEED-PURCHASE") {
+    const symbol = context.plan.symbolFallbacks.nftCollection[0];
+    const response = await input.injectGateway(
+      "GET",
+      `/nfts/collections/seed-quotes/${encodeURIComponent(symbol)}?chainId=AELF`,
+      undefined,
+      context.signal
+    );
+    if (!routeSucceeded(response)) throw new Error("Fixture production NFT SEED quote is unavailable");
+    const quote = fixtureRecord(response.body.quote ?? response.body, "NFT SEED quote");
+    const prepareFacts = parseFixtureFreshPrepareFacts({
+      kind: stepId,
+      symbol,
+      maxPrice: requiredReaderText(quote.price, "NFT SEED price"),
+      quoteDigest: requiredReaderDigest(quote.quoteDigest, "NFT SEED quote digest"),
+      issuedQuote: quote
+    }, stepId);
+    return {
+      expiresAt: requiredReaderText(quote.expiresAt, "NFT SEED quote expiry"),
+      exposure: zeroExposure,
+      prepareFacts
+    };
+  }
+  if (stepId === "NFT-COLLECTION-APPROVE" || stepId === "NFT-COLLECTION-CREATE") {
+    const symbol = requiredReaderText(predecessor.symbol, "predecessor collection symbol");
+    const contracts = input.runtimeConfig.domainProviders.eforest.chains.AELF.contracts;
+    if (contracts === undefined) throw new Error("Fixture production NFT contracts are unavailable");
+    const response = await input.injectGateway("POST", "/contracts/view", {
+      chainId: "AELF",
+      contractAddress: contracts.multiToken,
+      methodName: "GetTokenInfo",
+      params: { symbol }
+    }, context.signal);
+    const token = routeBodyResult(response, "NFT SEED token info");
+    const prepareFacts = parseFixtureFreshPrepareFacts({
+      kind: stepId,
+      seedSymbol: requiredReaderText(token.seedSymbol, "NFT SEED symbol"),
+      maxFee: requiredReaderText(token.maxFee ?? "0.1", "NFT collection max fee")
+    }, stepId);
+    return { expiresAt: context.step.expiresAt, exposure: zeroExposure, prepareFacts };
+  }
+  if (stepId === "NFT-ITEM-CREATE") {
+    const collectionSymbol = requiredReaderText(predecessor.symbol, "predecessor collection symbol");
+    const prepareFacts = parseFixtureFreshPrepareFacts({
+      kind: stepId,
+      symbol: `${collectionSymbol.slice(0, -1)}1`,
+      maxFee: "0.1"
+    }, stepId);
+    return { expiresAt: context.step.expiresAt, exposure: zeroExposure, prepareFacts };
+  }
+  if (stepId === "NFT-LIST-APPROVE" || stepId === "NFT-LIST") {
+    const prepareFacts = parseFixtureFreshPrepareFacts({
+      kind: stepId,
+      paymentAmount: "0.001",
+      listingDurationSeconds: 3600
+    }, stepId);
+    return { expiresAt: context.step.expiresAt, exposure: zeroExposure, prepareFacts };
+  }
+  if (stepId === "NFT-BUY-APPROVE" || stepId === "NFT-BUY") {
+    const prepareFacts = parseFixtureFreshPrepareFacts({ kind: stepId, maxPayment: "0.001" }, stepId);
+    return { expiresAt: context.step.expiresAt, exposure: zeroExposure, prepareFacts };
+  }
+  throw new Error("Fixture production successor prepare facts are outside the closed catalog");
+}
+
+function routeBodyResult(response: FixtureReaderRouteResponse, label: string): Record<string, unknown> {
+  if (!routeSucceeded(response)) throw new Error(`Fixture production ${label} is unavailable`);
+  return fixtureRecord(response.body.result, label);
+}
+
+function requiredReaderText(value: unknown, label: string): string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 256) {
+    throw new Error(`Fixture production ${label} is invalid`);
+  }
+  return value;
+}
+
+function requiredReaderDigest(value: unknown, label: string): string {
+  const text = requiredReaderText(value, label);
+  if (!/^[A-Fa-f0-9]{64}$/u.test(text)) throw new Error(`Fixture production ${label} is invalid`);
+  return text.toLowerCase();
+}
+
+function requiredReaderRaw(value: unknown, label: string): string {
+  const text = requiredReaderText(value, label);
+  if (!isRaw(text)) throw new Error(`Fixture production ${label} is invalid`);
+  return text;
 }
 
 export function productionFixtureReaderHeaders(
@@ -374,6 +670,19 @@ function decimalSumToRaw(values: readonly string[], decimals: number): string {
 
 function routeSucceeded(response: FixtureReaderRouteResponse): boolean {
   return response.statusCode >= 200 && response.statusCode < 300;
+}
+
+function walletIdentityMatches(
+  observedAddress: string,
+  walletAddress: string,
+  chainId: FixturePlanStep["chainId"]
+): boolean {
+  try {
+    return resolveAelfAddressForChain(observedAddress, chainId).baseAddress ===
+      resolveAelfAddressForChain(walletAddress, chainId).baseAddress;
+  } catch {
+    return false;
+  }
 }
 
 function fixtureRecord(value: unknown, label: string): Record<string, unknown> {

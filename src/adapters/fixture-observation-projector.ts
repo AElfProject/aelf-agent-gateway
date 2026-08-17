@@ -1,9 +1,24 @@
+import { createRequire } from "node:module";
 import type {
   FixtureChainId,
   FixtureExposureInput,
   FixtureStepId
 } from "../domain/fixture-closure.js";
 import { fixtureDigest } from "../domain/fixture-closure.js";
+import {
+  assertAelfTransactionResultEvidence,
+  decodeAelfEventFragments,
+  requireAelfProtobufIdentity,
+  requireAelfProtobufMessage,
+  requireAelfProtobufNestedIdentity,
+  requireAelfProtobufString,
+  requireAelfProtobufVarint,
+  optionalAelfProtobufVarint
+} from "../domain/transaction-effect.js";
+
+const aelfAddressCodec = (createRequire(import.meta.url)("aelf-sdk") as {
+  utils: { encodeAddressRep(value: string): string };
+}).utils;
 
 export interface FixtureObservationFields {
   readonly symbol?: string;
@@ -52,6 +67,7 @@ export interface FixtureConfirmedPublicStateSource {
     readonly publicId?: string;
     readonly amountRaw?: string;
     readonly quantity?: string;
+    readonly feeRaw: string;
   }): Promise<{
     readonly chainId: FixtureChainId;
     readonly transactionId: string;
@@ -62,31 +78,63 @@ export interface FixtureConfirmedPublicStateSource {
 
 interface FixtureTransactionEventRule {
   readonly names: readonly string[];
+  readonly productionNames?: readonly string[];
   readonly symbolKeys?: readonly string[];
   readonly publicIdKeys?: readonly string[];
   readonly amountKeys?: readonly string[];
   readonly quantityKeys?: readonly string[];
 }
 
+interface AelfEventSchema {
+  readonly symbolField?: number;
+  readonly publicIdField?: number;
+  readonly publicIdNestedField?: number;
+  readonly amountField?: number;
+  readonly quantityField?: number;
+  readonly ownerField?: number;
+  readonly fromField?: number;
+  readonly toField?: number;
+  readonly priceField?: number;
+  readonly durationField?: number;
+  readonly purchaseSymbolField?: number;
+  readonly purchaseAmountField?: number;
+}
+
 const eventRules: Readonly<Partial<Record<FixtureStepId, FixtureTransactionEventRule>>> = Object.freeze({
-  "FT-SEED-PAYMENT-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"]),
+  "FT-SEED-PAYMENT-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"], undefined, ["amountRaw", "amount"]),
   "FT-SEED-PURCHASE": eventRule(["SeedCreated", "TokenCreated"], ["symbol", "seedSymbol", "tokenSymbol"]),
-  "FT-SEED-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"]),
-  "FT-CREATE": eventRule(["TokenCreated"], ["symbol", "tokenSymbol"]),
-  "FT-ISSUE": eventRule(["Issued", "TokenIssued"], ["symbol", "tokenSymbol"]),
+  "FT-SEED-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"], undefined, ["amountRaw", "amount"]),
+  "FT-CREATE": eventRule(["TokenCreated", "ManagerTokenCreated"], ["symbol", "tokenSymbol"]),
+  "FT-ISSUE": eventRule(["Issued", "TokenIssued"], ["symbol", "tokenSymbol"], undefined, ["amountRaw", "amount"]),
   "DAO-CREATE": eventRule(["DAOCreated", "OrganizationCreated"], undefined, ["daoId", "organizationId"]),
   "DAO-PROPOSAL": eventRule(["ProposalCreated"], undefined, ["proposalId"]),
-  "DAO-VOTE": eventRule(["Voted", "VoteRecorded"], undefined, ["voteId", "votingItemId"]),
-  "NFT-SEED-PAYMENT-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"]),
+  "DAO-VOTE": eventRule(["Voted", "VoteRecorded"], undefined, ["votingItemId", "voteId"], ["amountRaw", "amount"]),
+  "NFT-SEED-PAYMENT-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"], undefined, ["amountRaw", "amount"]),
   "NFT-SEED-PURCHASE": eventRule(["SeedCreated", "TokenCreated"], ["symbol", "seedSymbol", "tokenSymbol"]),
-  "NFT-COLLECTION-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"]),
-  "NFT-COLLECTION-CREATE": eventRule(["CollectionCreated", "TokenCreated"], ["symbol", "collectionSymbol"]),
-  "NFT-ITEM-CREATE": eventRule(["ItemCreated", "NFTCreated", "TokenCreated"], ["symbol", "itemSymbol"]),
-  "NFT-LIST-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"]),
-  "NFT-LIST": eventRule(["Listed", "NFTListed"], ["symbol", "itemSymbol"], ["listingId"]),
-  "NFT-BUY-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"]),
-  "NFT-BUY": eventRule(["Bought", "NFTBought", "Transferred"], ["symbol", "itemSymbol"], ["listingId"]),
-  "NFT-RETURN": eventRule(["Transferred", "NFTTransferred"], ["symbol", "itemSymbol"])
+  "NFT-COLLECTION-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"], undefined, ["amountRaw", "amount"]),
+  "NFT-COLLECTION-CREATE": eventRule(
+    ["ManagerTokenCreated", "CollectionCreated", "TokenCreated"],
+    ["symbol", "collectionSymbol"], undefined, ["amountRaw", "amount"], undefined,
+    ["ManagerTokenCreated"]
+  ),
+  "NFT-ITEM-CREATE": eventRule(
+    ["TokenCreated", "ItemCreated", "NFTCreated"],
+    ["symbol", "itemSymbol"], undefined, undefined, ["quantity"],
+    ["TokenCreated"]
+  ),
+  "NFT-LIST-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"], undefined, ["amountRaw", "amount"]),
+  "NFT-LIST": eventRule(
+    ["FixedPriceNFTListed", "Listed", "NFTListed"],
+    ["symbol", "itemSymbol"], undefined, undefined, ["quantity"],
+    ["FixedPriceNFTListed"]
+  ),
+  "NFT-BUY-APPROVE": eventRule(["Approved", "AllowanceChanged"], ["symbol", "tokenSymbol"], undefined, ["amountRaw", "amount"]),
+  "NFT-BUY": eventRule(
+    ["Sold", "Bought", "NFTBought", "Transferred"],
+    ["symbol", "itemSymbol"], undefined, undefined, ["quantity"],
+    ["Sold"]
+  ),
+  "NFT-RETURN": eventRule(["Transferred", "NFTTransferred"], ["symbol", "itemSymbol"], undefined, undefined, ["quantity"])
 });
 
 export function createFixtureConfirmedPublicReadbackReader(
@@ -94,10 +142,15 @@ export function createFixtureConfirmedPublicReadbackReader(
 ): FixtureConfirmedPublicReadbackReader {
   return Object.freeze({
     async read(context: FixtureConfirmedPublicReadbackContext) {
-      const event = requireTransactionEvent(
-        context.coordinates.stepId,
+      const logs = strictTransactionLogs(
+        context.transaction.transactionId,
         context.transaction.details
       );
+      const event = requireTransactionEvent(
+        context.coordinates.stepId,
+        logs
+      );
+      const feeRaw = projectTransactionFee(logs, event);
       const eventFields = projectFixtureObservationFields({
         stepId: context.coordinates.stepId,
         publicReadback: {},
@@ -111,6 +164,7 @@ export function createFixtureConfirmedPublicReadbackReader(
         checkedAt: context.checkedAt,
         signal: context.signal,
         transactionEvent: event,
+        feeRaw,
         ...eventFields
       });
       if (
@@ -165,11 +219,12 @@ export function projectFixtureObservationFields(input: {
 }): FixtureObservationFields {
   const readback = requireRecord(input.publicReadback, "public readback");
   const rule = eventRules[input.stepId];
-  const event = rule === undefined
+  const rawEvent = rule === undefined
     ? undefined
-    : transactionLogs(input.transactionDetails).find((candidate) =>
-      rule.names.includes(eventName(candidate))
-    );
+    : findTransactionEvent(transactionLogs(input.transactionDetails), rule);
+  const event = rawEvent === undefined || rule === undefined
+    ? undefined
+    : normalizeTransactionEvent(rawEvent, rule);
   const symbol = event === undefined
     ? firstText(readback, "symbol")
     : firstText(event, ...(rule?.symbolKeys ?? [])) ?? firstText(readback, "symbol");
@@ -195,10 +250,14 @@ function eventRule(
   symbolKeys?: readonly string[],
   publicIdKeys?: readonly string[],
   amountKeys?: readonly string[],
-  quantityKeys?: readonly string[]
+  quantityKeys?: readonly string[],
+  productionNames?: readonly string[]
 ): FixtureTransactionEventRule {
   return Object.freeze({
     names: Object.freeze([...names]),
+    ...(productionNames === undefined
+      ? {}
+      : { productionNames: Object.freeze([...productionNames]) }),
     ...(symbolKeys === undefined ? {} : { symbolKeys: Object.freeze([...symbolKeys]) }),
     ...(publicIdKeys === undefined ? {} : { publicIdKeys: Object.freeze([...publicIdKeys]) }),
     ...(amountKeys === undefined ? {} : { amountKeys: Object.freeze([...amountKeys]) }),
@@ -221,16 +280,214 @@ function transactionLogs(value: unknown): readonly Record<string, unknown>[] {
   return [];
 }
 
+function strictTransactionLogs(
+  transactionId: string,
+  value: unknown
+): readonly Record<string, unknown>[] {
+  const result = assertAelfTransactionResultEvidence(transactionId, value);
+  const logs = result.Logs ?? result.logs;
+  if (!Array.isArray(logs) || logs.length > 64) {
+    throw new Error("Fixture confirmed transaction logs are unavailable");
+  }
+  return logs.map((entry) => requireRecord(entry, "transaction log"));
+}
+
+function normalizeTransactionEvent(
+  event: Record<string, unknown>,
+  rule: FixtureTransactionEventRule
+): Record<string, unknown> {
+  if (!hasAelfProtobufFragments(event)) return event;
+  const name = eventName(event);
+  const protobuf = provenAelfEventSchema(name);
+  const fields = decodeAelfEventFragments(event);
+  const price = protobuf.priceField === undefined
+    ? undefined
+    : requireAelfProtobufMessage(fields, protobuf.priceField);
+  const duration = protobuf.durationField === undefined
+    ? undefined
+    : requireAelfProtobufMessage(fields, protobuf.durationField);
+  return Object.freeze({
+    name,
+    ...(protobuf.symbolField === undefined
+      ? {}
+      : { symbol: requireAelfProtobufString(fields, protobuf.symbolField) }),
+    ...(protobuf.publicIdField === undefined
+      ? {}
+      : {
+          [rule.publicIdKeys?.[0] ?? "publicId"]:
+            protobuf.publicIdNestedField === undefined
+              ? requireAelfProtobufIdentity(fields, protobuf.publicIdField)
+              : requireAelfProtobufNestedIdentity(
+                  fields,
+                  protobuf.publicIdField,
+                  protobuf.publicIdNestedField
+                )
+        }),
+    ...(protobuf.amountField === undefined
+      ? {}
+      : { amountRaw: requireAelfProtobufVarint(fields, protobuf.amountField).toString() }),
+    ...(protobuf.quantityField === undefined
+      ? {}
+      : { quantity: requireAelfProtobufVarint(fields, protobuf.quantityField).toString() }),
+    ...(protobuf.ownerField === undefined
+      ? {}
+      : { owner: requireAelfProtobufAddress(fields, protobuf.ownerField) }),
+    ...(protobuf.fromField === undefined
+      ? {}
+      : { from: requireAelfProtobufAddress(fields, protobuf.fromField) }),
+    ...(protobuf.toField === undefined
+      ? {}
+      : { to: requireAelfProtobufAddress(fields, protobuf.toField) }),
+    ...(price === undefined
+      ? {}
+      : {
+          priceSymbol: requireAelfProtobufString(price, 1),
+          priceRaw: requireAelfProtobufVarint(price, 2).toString()
+        }),
+    ...(duration === undefined
+      ? {}
+      : {
+          durationHours: (optionalAelfProtobufVarint(duration, 3) ?? 0n).toString(),
+          durationMinutes: (optionalAelfProtobufVarint(duration, 4) ?? 0n).toString()
+        }),
+    ...(protobuf.purchaseSymbolField === undefined
+      ? {}
+      : { purchaseSymbol: requireAelfProtobufString(fields, protobuf.purchaseSymbolField) }),
+    ...(protobuf.purchaseAmountField === undefined
+      ? {}
+      : {
+          purchaseAmountRaw:
+            requireAelfProtobufVarint(fields, protobuf.purchaseAmountField).toString()
+        })
+  });
+}
+
+function provenAelfEventSchema(
+  name: string
+): AelfEventSchema {
+  switch (name) {
+    case "Approved":
+      return Object.freeze({ symbolField: 3, amountField: 4 });
+    case "SeedCreated":
+      return Object.freeze({ symbolField: 1 });
+    case "TokenCreated":
+      return Object.freeze({ symbolField: 1, quantityField: 3 });
+    case "ManagerTokenCreated":
+      return Object.freeze({ symbolField: 1, amountField: 2 });
+    case "Issued":
+      return Object.freeze({ symbolField: 1, amountField: 2 });
+    case "DAOCreated":
+      return Object.freeze({ publicIdField: 3, publicIdNestedField: 1 });
+    case "ProposalCreated":
+      return Object.freeze({ publicIdField: 2, publicIdNestedField: 1 });
+    case "Voted":
+      return Object.freeze({ publicIdField: 1, publicIdNestedField: 1, amountField: 3 });
+    case "Transferred":
+      return Object.freeze({
+        symbolField: 3, quantityField: 4, fromField: 1, toField: 2
+      });
+    case "FixedPriceNFTListed":
+      return Object.freeze({
+        symbolField: 1,
+        ownerField: 3,
+        quantityField: 4,
+        priceField: 5,
+        durationField: 6
+      });
+    case "Sold":
+      return Object.freeze({
+        fromField: 1,
+        toField: 2,
+        symbolField: 3,
+        quantityField: 5,
+        purchaseSymbolField: 6,
+        purchaseAmountField: 7
+      });
+    default:
+      throw new Error(
+        `Fixture confirmed ${name || "unknown"} protobuf schema is not authoritative`
+      );
+  }
+}
+
+function projectTransactionFee(
+  logs: readonly Record<string, unknown>[],
+  businessEvent: Record<string, unknown>
+): string {
+  if (!logs.some(hasAelfProtobufFragments)) {
+    const flattened = firstRaw(businessEvent, "feeReserveRaw", "feeChargedRaw", "feeRaw");
+    if (flattened === undefined) throw new Error("Fixture confirmed transaction fee event is unavailable");
+    return requiredRaw(flattened, "fee event");
+  }
+  const feeLogs = logs.filter((event) => eventName(event) === "TransactionFeeCharged");
+  if (feeLogs.length < 1 || feeLogs.length > 16) {
+    throw new Error("Fixture confirmed transaction fee event is unavailable");
+  }
+  let total = 0n;
+  for (const feeLog of feeLogs) {
+    const fields = decodeAelfEventFragments(feeLog);
+    if (requireAelfProtobufString(fields, 1) !== "ELF") {
+      throw new Error("Fixture confirmed transaction fee unit is invalid");
+    }
+    total += requireAelfProtobufVarint(fields, 2);
+    if (total > 9_223_372_036_854_775_807n) {
+      throw new Error("Fixture confirmed transaction fee overflowed");
+    }
+  }
+  return total.toString();
+}
+
+function hasAelfProtobufFragments(event: Record<string, unknown>): boolean {
+  return Object.hasOwn(event, "Indexed") || Object.hasOwn(event, "indexed") ||
+    Object.hasOwn(event, "NonIndexed") || Object.hasOwn(event, "nonIndexed");
+}
+
+function eventMatchesRule(
+  event: Record<string, unknown>,
+  rule: FixtureTransactionEventRule
+): boolean {
+  const names = hasAelfProtobufFragments(event)
+    ? rule.productionNames ?? rule.names
+    : rule.names;
+  return names.includes(eventName(event));
+}
+
+function findTransactionEvent(
+  logs: readonly Record<string, unknown>[],
+  rule: FixtureTransactionEventRule
+): Record<string, unknown> | undefined {
+  const event = logs.find((candidate) => eventMatchesRule(candidate, rule));
+  if (event !== undefined) return event;
+  const unproven = logs.find((candidate) =>
+    hasAelfProtobufFragments(candidate) && rule.names.includes(eventName(candidate))
+  );
+  if (unproven !== undefined) {
+    throw new Error(
+      `Fixture confirmed ${eventName(unproven) || "unknown"} protobuf schema is not authoritative`
+    );
+  }
+  return undefined;
+}
+
+function requireAelfProtobufAddress(
+  fields: ReturnType<typeof decodeAelfEventFragments>,
+  field: number
+): string {
+  return aelfAddressCodec.encodeAddressRep(requireAelfProtobufNestedIdentity(fields, field, 1));
+}
+
 function requireTransactionEvent(
   stepId: FixtureStepId,
-  transactionDetails: unknown
+  logs: readonly Record<string, unknown>[]
 ): Record<string, unknown> {
   const rule = eventRules[stepId];
   const event = rule === undefined
     ? undefined
-    : transactionLogs(transactionDetails).find((candidate) => rule.names.includes(eventName(candidate)));
-  if (event === undefined) throw new Error("Fixture confirmed transaction event is unavailable");
-  return event;
+    : findTransactionEvent(logs, rule);
+  if (event === undefined || rule === undefined) {
+    throw new Error("Fixture confirmed transaction event is unavailable");
+  }
+  return normalizeTransactionEvent(event, rule);
 }
 
 function projectConfirmedExposure(

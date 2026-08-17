@@ -38,6 +38,7 @@ import type {
   FixtureExposureForecastResult,
   FixtureReadinessBoundary,
   FixtureReadinessPhase,
+  FixturePredecessorPublicFact,
   FixtureReadinessResult
 } from "./fixture-readiness-service.js";
 
@@ -218,7 +219,13 @@ export class FixtureRunnerService {
         return { ledger, stopCode: "IMMUTABLE_INTENT_PRESENT" };
       }
       const predecessorProjection = durablePredecessorProjection(ledger, step);
-      const readiness = await this.readFresh(plan, step, "PREFLIGHT", predecessorProjection);
+      const readiness = await this.readFresh(
+        plan,
+        step,
+        "PREFLIGHT",
+        predecessorProjection,
+        durablePredecessorPublicFacts(ledger, step)
+      );
       if (readiness.status === "BLOCKED") return { ledger, stopCode: readiness.blockerCode };
       if (
         readiness.status === "DEFERRED"
@@ -297,7 +304,14 @@ export class FixtureRunnerService {
     }
 
     const predecessorProjection = durablePredecessorProjection(ledger, step);
-    const firstRead = await this.readFresh(plan, step, "PREPARE_FRONTIER", predecessorProjection);
+    const predecessorPublicFacts = durablePredecessorPublicFacts(ledger, step);
+    const firstRead = await this.readFresh(
+      plan,
+      step,
+      "PREPARE_FRONTIER",
+      predecessorProjection,
+      predecessorPublicFacts
+    );
     if (firstRead.status === "BLOCKED") {
       return await this.stopBeforePrepare(ledger, step, firstRead.blockerCode);
     }
@@ -324,7 +338,13 @@ export class FixtureRunnerService {
       updatedAt: now(this.clock)
     }));
 
-    const finalRead = await this.readFresh(plan, step, "PREPARE_FRONTIER", predecessorProjection);
+    const finalRead = await this.readFresh(
+      plan,
+      step,
+      "PREPARE_FRONTIER",
+      predecessorProjection,
+      predecessorPublicFacts
+    );
     if (
       finalRead.status !== "READY" ||
       !readinessMatches(plan, step, finalRead, ledger) ||
@@ -675,7 +695,8 @@ export class FixtureRunnerService {
     plan: ReviewedFixturePlan,
     step: FixturePlanStep,
     phase: FixtureReadinessPhase,
-    predecessorProjection: readonly FixturePredecessorBinding[]
+    predecessorProjection: readonly FixturePredecessorBinding[],
+    predecessorPublicFacts: readonly FixturePredecessorPublicFact[]
   ): Promise<FixtureReadinessResult> {
     const checkedAt = now(this.clock);
     if (Date.parse(checkedAt) >= Date.parse(step.expiresAt)) {
@@ -687,7 +708,8 @@ export class FixtureRunnerService {
         step,
         checkedAt,
         phase,
-        predecessorProjection
+        predecessorProjection,
+        predecessorPublicFacts
       }));
   }
 
@@ -860,6 +882,29 @@ function durablePredecessorProjection(
     }));
   }
   return Object.freeze(projection);
+}
+
+function durablePredecessorPublicFacts(
+  ledger: PrivateFixtureLedger,
+  step: FixturePlanStep
+): readonly FixturePredecessorPublicFact[] {
+  const facts: FixturePredecessorPublicFact[] = [];
+  for (const predecessorStepId of step.predecessorStepIds) {
+    const predecessor = ledger.steps.find(({ stepId }) => stepId === predecessorStepId);
+    if (predecessor?.state !== "CONFIRMED" || predecessor.publicObservation === undefined) break;
+    const observation = predecessor.publicObservation;
+    facts.push(Object.freeze({
+      stepId: predecessorStepId,
+      transactionId: observation.transactionId,
+      effectDigest: observation.effectDigest,
+      observedStateDigest: observation.observedStateDigest,
+      ...(observation.symbol === undefined ? {} : { symbol: observation.symbol }),
+      ...(observation.publicId === undefined ? {} : { publicId: observation.publicId }),
+      ...(observation.amountRaw === undefined ? {} : { amountRaw: observation.amountRaw }),
+      ...(observation.quantity === undefined ? {} : { quantity: observation.quantity })
+    }));
+  }
+  return Object.freeze(facts);
 }
 
 function validDeferredReadiness(

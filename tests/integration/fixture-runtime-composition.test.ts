@@ -1,8 +1,10 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AwakenReadSdk } from "../../src/adapters/awaken-adapter.js";
+import { HttpAelfNodeAdapter } from "../../src/adapters/aelf-node-adapter.js";
 import { EforestAdapter, type EforestReadSdk } from "../../src/adapters/eforest-adapter.js";
 import {
   providerWorkerProtocolVersion,
@@ -58,6 +60,33 @@ import { createProductionFixtureClosureComposition } from "../../scripts/fixture
 import { buildReviewedFixturePlan } from "../../scripts/fixture-plan-builder.js";
 
 const temporaryRoots: string[] = [];
+const aelfAddressCodec = (createRequire(import.meta.url)("aelf-sdk") as {
+  utils: {
+    encodeAddressRep(value: string): string;
+    decodeAddressRep(value: string): string;
+  };
+}).utils;
+
+const PRODUCTION_POSTCONDITION_MUTATIONS = [
+  ["FT-SEED-PAYMENT-APPROVE", "allowance"],
+  ["FT-SEED-PURCHASE", "token owner"],
+  ["FT-SEED-APPROVE", "allowance"],
+  ["FT-CREATE", "token decimals"],
+  ["FT-ISSUE", "issued seller balance"],
+  ["DAO-CREATE", "governance token"],
+  ["DAO-PROPOSAL", "harmless proposal action"],
+  ["DAO-VOTE", "vote option"],
+  ["NFT-SEED-PAYMENT-APPROVE", "allowance"],
+  ["NFT-SEED-PURCHASE", "token owner"],
+  ["NFT-COLLECTION-APPROVE", "allowance"],
+  ["NFT-COLLECTION-CREATE", "tDVV collection sync"],
+  ["NFT-ITEM-CREATE", "item parent symbol"],
+  ["NFT-LIST-APPROVE", "allowance"],
+  ["NFT-LIST", "listing price"],
+  ["NFT-BUY-APPROVE", "allowance"],
+  ["NFT-BUY", "buyer ownership"],
+  ["NFT-RETURN", "seller return ownership"]
+] as const;
 
 afterEach(async () => {
   await Promise.all(temporaryRoots.splice(0).map(async (root) =>
@@ -467,13 +496,652 @@ describe("fixture candidate production composition", () => {
       ]);
   });
 
+  it("preserves production AElf protobuf logs through the transaction route and shipped reader", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-production-aelf-logs-"));
+    temporaryRoots.push(root);
+    const runtimeConfig = loadRuntimeConfig(fixtureObserverEnvironment(root));
+    const plan = productionFixturePlan();
+    const step = plan.steps.find(({ stepId }) => stepId === "FT-SEED-PAYMENT-APPROVE")!;
+    const gatewayToken = "fixture-production-aelf-log-token";
+    const transactionId = "7".repeat(64);
+    const logs = [
+      productionAelfLog("Approved", [
+        protoStringField(3, "ELF"),
+        protoVarintField(4, 200000000n)
+      ]),
+      productionAelfLog("TransactionFeeCharged", [
+        protoStringField(1, "ELF"),
+        protoVarintField(2, 317500n)
+      ]),
+      productionAelfLog("TransactionFeeCharged", [
+        protoStringField(1, "ELF"),
+        protoVarintField(2, 2500n)
+      ])
+    ];
+    const fetchFn = vi.fn(async () => Response.json({
+      TransactionId: transactionId,
+      Status: "MINED",
+      Transaction: {
+        From: plan.wallets.seller.address,
+        To: `ELF_${"C".repeat(48)}_AELF`,
+        MethodName: "Approve",
+        Params: ""
+      },
+      Logs: logs
+    }));
+    const aelfNodeAdapter = new HttpAelfNodeAdapter({
+      aelfRpcUrl: "https://aelf-node.example.invalid",
+      tdvvRpcUrl: "https://tdvv-node.example.invalid",
+      fetchFn
+    });
+    const app = await buildApp({
+      config: {
+        host: "127.0.0.1",
+        port: 8788,
+        logLevel: "silent",
+        nodeEnv: "test",
+        gatewayBearerToken: gatewayToken
+      },
+      aelfNodeAdapter
+    });
+    const injectGateway = vi.fn(async (
+      method: "GET" | "POST",
+      url: string,
+      payload?: Readonly<Record<string, unknown>>
+    ) => {
+      if (method === "GET" && url.startsWith("/balances?")) {
+        return { statusCode: 200, body: { rawAmount: "900000000" } };
+      }
+      if (method === "POST" && url === "/contracts/view" && payload?.methodName === "GetAllowance") {
+        return { statusCode: 200, body: { result: { allowance: "200000000" } } };
+      }
+      throw new Error(`Unexpected observer route ${method} ${url}`);
+    });
+    const reader = createProductionFixtureReaders({
+      plan,
+      runtimeConfig,
+      tokenBudgetAuthorizationId: "fixture-ft-budget",
+      requiredCapabilities: ["confirmedPublicReadback"],
+      injectGateway
+    }).confirmedPublicReadbackReader;
+    try {
+      const transactionResponse = await app.inject({
+        method: "GET",
+        url: `/transactions/${transactionId}?chainId=AELF`,
+        headers: {
+          authorization: `Bearer ${gatewayToken}`,
+          "x-nyxid-user-id": "fixture-owner",
+          "x-nyxid-agent-id": "fixture-agent"
+        }
+      });
+      expect(transactionResponse.statusCode).toBe(200);
+      const transaction = transactionResponse.json() as Record<string, unknown>;
+      expect(transaction.rawDetails).toMatchObject({ Logs: logs });
+      await expect(reader.read({
+        transaction: {
+          chainId: step.chainId,
+          transactionId,
+          details: transaction.rawDetails as Record<string, unknown>
+        },
+        coordinates: {
+          stepId: step.stepId,
+          walletAddress: plan.wallets[step.walletRole].address
+        },
+        checkedAt: "2026-08-17T00:00:00.000Z",
+        signal: new AbortController().signal
+      })).resolves.toMatchObject({
+        symbol: "ELF",
+        confirmedExposure: {
+          valueRaw: "0",
+          newAllowanceRaw: "200000000",
+          feeReserveRaw: "320000"
+        }
+      });
+      expect(fetchFn).toHaveBeenCalledOnce();
+    } finally {
+      await app.close();
+      aelfNodeAdapter.dispose();
+    }
+  });
+
+  it("decodes DAOCreated field 3 as a nested aelf.Hash identity", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-production-dao-created-log-"));
+    temporaryRoots.push(root);
+    const runtimeConfig = loadRuntimeConfig(fixtureObserverEnvironment(root));
+    const plan = productionFixturePlan();
+    const step = plan.steps.find(({ stepId }) => stepId === "DAO-CREATE")!;
+    const daoId = "2".repeat(64);
+    const state = validProductionPostconditionState(plan, step.stepId);
+    const reader = createProductionFixtureReaders({
+      plan,
+      runtimeConfig,
+      tokenBudgetAuthorizationId: "fixture-ft-budget",
+      requiredCapabilities: ["confirmedPublicReadback"],
+      injectGateway: async (method, url, payload) =>
+        productionPostconditionResponse(method, url, payload, state)
+    }).confirmedPublicReadbackReader;
+
+    await expect(reader.read({
+      transaction: {
+        chainId: step.chainId,
+        transactionId: "7".repeat(64),
+        details: {
+          Logs: [
+            {
+              Name: "DAOCreated",
+              Indexed: [protoBytesField(
+                3,
+                protoBytesField(1, Buffer.from(daoId, "hex"))
+              ).toString("base64")]
+            },
+            productionAelfLog("TransactionFeeCharged", [
+              protoStringField(1, "ELF"),
+              protoVarintField(2, 1n)
+            ])
+          ]
+        }
+      },
+      coordinates: {
+        stepId: step.stepId,
+        walletAddress: plan.wallets[step.walletRole].address
+      },
+      checkedAt: "2026-08-17T00:00:00.000Z",
+      signal: new AbortController().signal
+    })).resolves.toMatchObject({ publicId: daoId });
+  });
+
+  it.each([
+    [
+      "FT-SEED-PURCHASE",
+      "SeedCreated",
+      [protoStringField(1, "NYXGOV")],
+      { symbol: "NYXGOV" }
+    ],
+    [
+      "FT-CREATE",
+      "TokenCreated",
+      [protoStringField(1, "NYXGOV"), protoVarintField(3, 100000000000000000n)],
+      { symbol: "NYXGOV" }
+    ],
+    [
+      "FT-CREATE",
+      "ManagerTokenCreated",
+      [protoStringField(1, "NYXGOV"), protoVarintField(2, 100000000000n)],
+      { symbol: "NYXGOV" }
+    ],
+    [
+      "FT-ISSUE",
+      "Issued",
+      [protoStringField(1, "NYXGOV"), protoVarintField(2, 100000000000n)],
+      { symbol: "NYXGOV", amountRaw: "100000000000" }
+    ],
+    [
+      "DAO-PROPOSAL",
+      "ProposalCreated",
+      [protoBytesField(2, protoBytesField(1, Buffer.from("3".repeat(64), "hex")))],
+      { publicId: "3".repeat(64) }
+    ],
+    [
+      "DAO-VOTE",
+      "Voted",
+      [
+        protoBytesField(1, protoBytesField(1, Buffer.from("3".repeat(64), "hex"))),
+        protoVarintField(3, 100000000n)
+      ],
+      { publicId: "3".repeat(64), amountRaw: "100000000" }
+    ]
+  ] as const)(
+    "decodes authoritative %s %s protobuf fields",
+    (stepId, eventName, fields, expected) => {
+      expect(projectFixtureObservationFields({
+        stepId,
+        publicReadback: {},
+        transactionDetails: { Logs: [productionAelfNonIndexedLog(eventName, fields)] }
+      })).toEqual(expected);
+    }
+  );
+
+  it.each([
+    ["FT-SEED-PAYMENT-APPROVE", "AllowanceChanged"],
+    ["FT-ISSUE", "TokenIssued"],
+    ["DAO-CREATE", "OrganizationCreated"],
+    ["DAO-VOTE", "VoteRecorded"],
+    ["NFT-ITEM-CREATE", "NFTCreated"],
+    ["NFT-RETURN", "NFTTransferred"]
+  ] as const)(
+    "rejects unproven production protobuf alias %s %s while retaining flattened compatibility",
+    (stepId, eventName) => {
+      expect(() => projectFixtureObservationFields({
+        stepId,
+        publicReadback: {},
+        transactionDetails: {
+          Logs: [productionAelfNonIndexedLog(eventName, [protoStringField(1, "ELF")])]
+        }
+      })).toThrow(/protobuf schema is not authoritative/iu);
+      expect(() => projectFixtureObservationFields({
+        stepId,
+        publicReadback: {},
+        transactionDetails: { logs: [{ name: eventName, symbol: "ELF", feeRaw: "1" }] }
+      })).not.toThrow();
+    }
+  );
+
+  it.each([
+    [
+      "DAO-CREATE",
+      productionAelfNonIndexedLog("DAOCreated", [
+        protoBytesField(3, protoBytesField(1, Buffer.from("2".repeat(64), "utf8")))
+      ])
+    ],
+    [
+      "NFT-LIST",
+      productionAelfNonIndexedLog("FixedPriceNFTListed", [
+        protoStringField(1, "NYXART-1"),
+        protoBytesField(3, protoBytesField(1, Buffer.from("1".repeat(64), "utf8"))),
+        protoVarintField(4, 1n),
+        protoBytesField(5, Buffer.concat([
+          protoStringField(1, "ELF"),
+          protoVarintField(2, 100000n)
+        ])),
+        protoBytesField(6, protoVarintField(3, 1n))
+      ])
+    ]
+  ] as const)("rejects non-canonical 64-byte nested identity for %s", (stepId, event) => {
+    expect(() => projectFixtureObservationFields({
+      stepId,
+      publicReadback: {},
+      transactionDetails: { Logs: [event] }
+    })).toThrow(/identity|address|32|nested/iu);
+  });
+
+  it("binds Voted field 1 and field 3 to the public vote record", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-production-voted-log-"));
+    temporaryRoots.push(root);
+    const runtimeConfig = loadRuntimeConfig(fixtureObserverEnvironment(root));
+    const plan = productionFixturePlan();
+    const step = plan.steps.find(({ stepId }) => stepId === "DAO-VOTE")!;
+    const votingItemId = "3".repeat(64);
+    const state = validProductionPostconditionState(plan, step.stepId);
+    const reader = createProductionFixtureReaders({
+      plan,
+      runtimeConfig,
+      tokenBudgetAuthorizationId: "fixture-ft-budget",
+      requiredCapabilities: ["confirmedPublicReadback"],
+      injectGateway: async (method, url, payload) =>
+        productionPostconditionResponse(method, url, payload, state)
+    }).confirmedPublicReadbackReader;
+    const context = (amount: bigint) => ({
+      transaction: {
+        chainId: step.chainId,
+        transactionId: "7".repeat(64),
+        details: {
+          Logs: [
+            productionAelfNonIndexedLog("Voted", [
+              protoBytesField(1, protoBytesField(1, Buffer.from(votingItemId, "hex"))),
+              protoVarintField(3, amount)
+            ]),
+            productionAelfLog("TransactionFeeCharged", [
+              protoStringField(1, "ELF"),
+              protoVarintField(2, 1n)
+            ])
+          ]
+        }
+      },
+      coordinates: {
+        stepId: step.stepId,
+        walletAddress: plan.wallets[step.walletRole].address
+      },
+      checkedAt: "2026-08-17T00:00:00.000Z",
+      signal: new AbortController().signal
+    } as const);
+
+    await expect(reader.read(context(100000000n))).resolves.toMatchObject({
+      publicId: votingItemId,
+      amountRaw: "100000000"
+    });
+    await expect(reader.read(context(99999999n))).rejects.toThrow(/vote amount|postcondition|drift/iu);
+  });
+
+  it.each([
+    [
+      "NFT-COLLECTION-CREATE",
+      "ManagerTokenCreated",
+      [protoStringField(1, "NYXART-0"), protoVarintField(2, 1n)],
+      { symbol: "NYXART-0", amountRaw: "1" }
+    ],
+    [
+      "NFT-ITEM-CREATE",
+      "TokenCreated",
+      [protoStringField(1, "NYXART-1"), protoVarintField(3, 1n)],
+      { symbol: "NYXART-1", quantity: "1" }
+    ]
+  ] as const)(
+    "decodes authoritative NFT create event %s %s",
+    (stepId, eventName, fields, expected) => {
+      expect(projectFixtureObservationFields({
+        stepId,
+        publicReadback: {},
+        transactionDetails: { Logs: [productionAelfNonIndexedLog(eventName, fields)] }
+      })).toEqual(expected);
+    }
+  );
+
+  it("binds FixedPriceNFTListed to the unique symbol-owner public listing composite", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-production-nft-list-log-"));
+    temporaryRoots.push(root);
+    const runtimeConfig = loadRuntimeConfig(fixtureObserverEnvironment(root));
+    const plan = productionFixturePlan({}, validProductionWalletAddresses());
+    const step = plan.steps.find(({ stepId }) => stepId === "NFT-LIST")!;
+    const market = {
+      symbol: "NYXART-1",
+      owner: plan.wallets.seller.address,
+      quantity: "1",
+      listType: "FIXED_PRICE",
+      price: { symbol: "ELF", amount: "100000" },
+      duration: { durationHours: "1", durationMinutes: "0" }
+    };
+    const injectGateway = vi.fn(async (
+      method: "GET" | "POST",
+      url: string,
+      payload?: Readonly<Record<string, unknown>>
+    ) => {
+      if (method === "GET" && url.startsWith("/balances?")) {
+        return { statusCode: 200, body: { rawAmount: "1" } };
+      }
+      if (
+        method === "POST" && url === "/contracts/view" &&
+        payload?.methodName === "GetListedNFTInfoList"
+      ) {
+        return { statusCode: 200, body: { result: { value: [market] } } };
+      }
+      throw new Error(`Unexpected listing observer route ${method} ${url}`);
+    });
+    const reader = createProductionFixtureReaders({
+      plan,
+      runtimeConfig,
+      tokenBudgetAuthorizationId: "fixture-ft-budget",
+      requiredCapabilities: ["confirmedPublicReadback"],
+      injectGateway
+    }).confirmedPublicReadbackReader;
+    const context = (owner: string, priceRaw = 100000n) => ({
+      transaction: {
+        chainId: step.chainId,
+        transactionId: "7".repeat(64),
+        details: {
+          Logs: [
+            productionAelfNonIndexedLog("FixedPriceNFTListed", [
+              protoStringField(1, "NYXART-1"),
+              protoAddressField(3, owner),
+              protoVarintField(4, 1n),
+              protoBytesField(5, Buffer.concat([
+                protoStringField(1, "ELF"),
+                protoVarintField(2, priceRaw)
+              ])),
+              protoBytesField(6, Buffer.concat([
+                protoVarintField(3, 1n),
+                protoVarintField(4, 0n)
+              ]))
+            ]),
+            productionAelfLog("TransactionFeeCharged", [
+              protoStringField(1, "ELF"),
+              protoVarintField(2, 1n)
+            ])
+          ]
+        }
+      },
+      coordinates: {
+        stepId: step.stepId,
+        walletAddress: plan.wallets[step.walletRole].address
+      },
+      checkedAt: "2026-08-17T00:00:00.000Z",
+      signal: new AbortController().signal
+    } as const);
+
+    const observation = await reader.read(context(plan.wallets.seller.address));
+    expect(observation).toMatchObject({ symbol: "NYXART-1", quantity: "1" });
+    expect(observation).not.toHaveProperty("publicId");
+    expect(injectGateway).toHaveBeenCalledWith(
+      "POST",
+      "/contracts/view",
+      expect.objectContaining({
+        methodName: "GetListedNFTInfoList",
+        params: { symbol: "NYXART-1", owner: plan.wallets.seller.address }
+      }),
+      expect.any(AbortSignal)
+    );
+
+    await expect(reader.read(context(plan.wallets.buyer.address)))
+      .rejects.toThrow(/listing owner|postcondition|drift|composite/iu);
+    await expect(reader.read(context(plan.wallets.seller.address, 100001n)))
+      .rejects.toThrow(/listing price|postcondition|drift/iu);
+  });
+
+  it("requires Sold plus public buyer ownership for NFT-BUY and rejects plain Transferred", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-production-nft-sold-log-"));
+    temporaryRoots.push(root);
+    const runtimeConfig = loadRuntimeConfig(fixtureObserverEnvironment(root));
+    const plan = productionFixturePlan({}, validProductionWalletAddresses());
+    const step = plan.steps.find(({ stepId }) => stepId === "NFT-BUY")!;
+    const state = validProductionPostconditionState(plan, step.stepId);
+    const reader = createProductionFixtureReaders({
+      plan,
+      runtimeConfig,
+      tokenBudgetAuthorizationId: "fixture-ft-budget",
+      requiredCapabilities: ["confirmedPublicReadback"],
+      injectGateway: async (method, url, payload) =>
+        productionPostconditionResponse(method, url, payload, state)
+    }).confirmedPublicReadbackReader;
+    const context = (event: Record<string, unknown>) => ({
+      transaction: {
+        chainId: step.chainId,
+        transactionId: "7".repeat(64),
+        details: {
+          Logs: [
+            event,
+            productionAelfLog("TransactionFeeCharged", [
+              protoStringField(1, "ELF"),
+              protoVarintField(2, 1n)
+            ])
+          ]
+        }
+      },
+      coordinates: {
+        stepId: step.stepId,
+        walletAddress: plan.wallets[step.walletRole].address
+      },
+      checkedAt: "2026-08-17T00:00:00.000Z",
+      signal: new AbortController().signal
+    } as const);
+    const sold = (to: string) => productionAelfNonIndexedLog("Sold", [
+      protoAddressField(1, plan.wallets.seller.address),
+      protoAddressField(2, to),
+      protoStringField(3, "NYXART-1"),
+      protoVarintField(5, 1n),
+      protoStringField(6, "ELF"),
+      protoVarintField(7, 100000n)
+    ]);
+
+    await expect(reader.read(context(sold(plan.wallets.buyer.address)))).resolves.toMatchObject({
+      symbol: "NYXART-1",
+      quantity: "1"
+    });
+    await expect(reader.read(context(sold(plan.wallets.seller.address))))
+      .rejects.toThrow(/buyer|recipient|postcondition|drift/iu);
+    await expect(reader.read(context(productionAelfLog("Transferred", [
+      protoStringField(3, "NYXART-1"),
+      protoVarintField(4, 1n)
+    ])))).rejects.toThrow(/protobuf schema is not authoritative/iu);
+  });
+
+  it("decodes return Transferred without inventing a listing identity and requires seller ownership", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-production-nft-return-transfer-log-"));
+    temporaryRoots.push(root);
+    const runtimeConfig = loadRuntimeConfig(fixtureObserverEnvironment(root));
+    const plan = productionFixturePlan({}, validProductionWalletAddresses());
+    const step = plan.steps.find(({ stepId }) => stepId === "NFT-RETURN")!;
+    const state = validProductionPostconditionState(plan, step.stepId);
+    const reader = createProductionFixtureReaders({
+      plan,
+      runtimeConfig,
+      tokenBudgetAuthorizationId: "fixture-ft-budget",
+      requiredCapabilities: ["confirmedPublicReadback"],
+      injectGateway: async (method, url, payload) =>
+        productionPostconditionResponse(method, url, payload, state)
+    }).confirmedPublicReadbackReader;
+    const context = {
+      transaction: {
+        chainId: step.chainId,
+        transactionId: "7".repeat(64),
+        details: {
+          Logs: [
+            productionAelfLog("Transferred", [
+              protoAddressField(1, plan.wallets.buyer.address),
+              protoAddressField(2, plan.wallets.seller.address),
+              protoStringField(3, "NYXART-1"),
+              protoVarintField(4, 1n)
+            ]),
+            productionAelfLog("TransactionFeeCharged", [
+              protoStringField(1, "ELF"),
+              protoVarintField(2, 1n)
+            ])
+          ]
+        }
+      },
+      coordinates: {
+        stepId: step.stepId,
+        walletAddress: plan.wallets[step.walletRole].address
+      },
+      checkedAt: "2026-08-17T00:00:00.000Z",
+      signal: new AbortController().signal
+    } as const;
+
+    const observation = await reader.read(context);
+    expect(observation).toMatchObject({ symbol: "NYXART-1", quantity: "1" });
+    expect(observation).not.toHaveProperty("publicId");
+
+    state.item.owner = plan.wallets.buyer.address;
+    await expect(reader.read(context)).rejects.toThrow(/NFT owner postcondition drifted/iu);
+  });
+
+  it("reads every successor at the prepare frontier after its durable predecessor is confirmed", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-production-successor-readiness-"));
+    temporaryRoots.push(root);
+    const runtimeConfig = loadRuntimeConfig({
+      ...fixtureObserverEnvironment(root),
+      TOKEN_BUDGET_AUTHORIZATION_FILE: join(root, "token-budget.json")
+    });
+    const plan = productionFixturePlan();
+    const results = await Promise.allSettled(plan.steps.slice(1).map(async (step, index) => {
+      const predecessorStep = plan.steps[index]!;
+      const injectGateway = vi.fn(async (
+        method: "GET" | "POST",
+        url: string,
+        payload?: Readonly<Record<string, unknown>>
+      ) => {
+        const response = await productionSuccessorReadinessResponse(
+          method,
+          url,
+          payload,
+          predecessorStep.stepId
+        );
+        if (index === 0 && method === "GET" && url.startsWith("/balances?")) {
+          const body = { ...response.body };
+          delete body.address;
+          return { ...response, body };
+        }
+        if (index === 1 && method === "GET" && url.startsWith("/balances?")) {
+          return { ...response, body: { ...response.body, address: `X${String(response.body.address)}X` } };
+        }
+        return response;
+      });
+      const reader = createProductionFixtureReaders({
+        plan,
+        runtimeConfig,
+        tokenBudgetAuthorizationId: "fixture-ft-budget",
+        requiredCapabilities: ["readiness"],
+        injectGateway
+      }).readinessReader;
+      const predecessorProjection = [{
+        stepId: predecessorStep.stepId,
+        effectDigest: `${(index % 8) + 1}`.repeat(64),
+        stateDigest: `${((index + 1) % 8) + 1}`.repeat(64)
+      }];
+      return await reader.read({
+        plan,
+        step,
+        checkedAt: "2026-08-17T00:00:00.000Z",
+        phase: "PREPARE_FRONTIER",
+        predecessorProjection,
+        predecessorPublicFacts: [{
+          stepId: predecessorStep.stepId,
+          ...confirmedPredecessorPublicFacts(predecessorStep.stepId, plan),
+          effectDigest: predecessorProjection[0]!.effectDigest,
+          observedStateDigest: predecessorProjection[0]!.stateDigest
+        }],
+        timeoutMs: 15_000,
+        signal: new AbortController().signal
+      } as never);
+    }));
+
+    expect(results.map((result) => result.status)).toEqual(Array(17).fill("fulfilled"));
+    expect(results.flatMap((result) => result.status === "fulfilled" ? [result.value.stepId] : []))
+      .toEqual(plan.steps.slice(1).map(({ stepId }) => stepId));
+    expect(results.slice(0, 2).map((result) =>
+      result.status === "fulfilled" && result.value.identityMatches
+    )).toEqual([false, false]);
+    expect(results.slice(2).map((result) =>
+      result.status === "fulfilled" && result.value.identityMatches
+    )).toEqual(Array(15).fill(true));
+  });
+
+  it.each(PRODUCTION_POSTCONDITION_MUTATIONS)(
+    "rejects %s when %s drifts while transaction identity stays unchanged",
+    async (stepId, mutation) => {
+      const root = await mkdtemp(join(tmpdir(), `fixture-postcondition-${stepId.toLowerCase()}-`));
+      temporaryRoots.push(root);
+      const runtimeConfig = loadRuntimeConfig(fixtureObserverEnvironment(root));
+      const plan = productionFixturePlan();
+      const step = plan.steps.find((candidate) => candidate.stepId === stepId)!;
+      const publicState = validProductionPostconditionState(plan, stepId);
+      const injectGateway = vi.fn(async (
+        method: "GET" | "POST",
+        url: string,
+        payload?: Readonly<Record<string, unknown>>
+      ) => productionPostconditionResponse(method, url, payload, publicState));
+      const reader = createProductionFixtureReaders({
+        plan,
+        runtimeConfig,
+        tokenBudgetAuthorizationId: "fixture-ft-budget",
+        requiredCapabilities: ["confirmedPublicReadback"],
+        injectGateway
+      }).confirmedPublicReadbackReader;
+      const context = {
+        transaction: {
+          chainId: step.chainId,
+          transactionId: "7".repeat(64),
+          details: { logs: [flattenedProductionEvent(stepId)] }
+        },
+        coordinates: {
+          stepId,
+          walletAddress: plan.wallets[step.walletRole].address
+        },
+        checkedAt: "2026-08-17T00:00:00.000Z",
+        signal: new AbortController().signal
+      } as const;
+
+      await expect(reader.read(context)).resolves.toMatchObject({ stepId, publicNodeConfirmed: true });
+      applyProductionPostconditionMutation(publicState, mutation);
+      await expect(reader.read(context)).rejects.toThrow(/postcondition|drift|exact|mismatch/iu);
+    }
+  );
+
   it.each([
     ["seedSymbol", "FT-SEED-PURCHASE", "SeedCreated", "symbol", "NYXGOV"],
     ["tokenSymbol", "FT-CREATE", "TokenCreated", "symbol", "NYXGOV"],
     ["daoId", "DAO-CREATE", "DAOCreated", "daoId", "2".repeat(64)],
     ["proposalId", "DAO-PROPOSAL", "ProposalCreated", "proposalId", "3".repeat(64)],
     ["itemSymbol", "NFT-ITEM-CREATE", "ItemCreated", "symbol", "NYXART-1"],
-    ["listingId", "NFT-LIST", "Listed", "listingId", "4".repeat(64)]
+    ["itemSymbol", "NFT-LIST", "Listed", "symbol", "NYXART-1"]
   ] as const)(
     "requires %s identity from both transaction event and independent public state",
     async (_identityKind, stepId, eventName, eventField, canonicalIdentity) => {
@@ -487,7 +1155,7 @@ describe("fixture candidate production composition", () => {
         method: "GET" | "POST",
         url: string,
         payload?: Readonly<Record<string, unknown>>
-      ) => observerIdentityResponse(method, url, payload, stepId, observedIdentity));
+      ) => observerIdentityResponse(method, url, payload, stepId, observedIdentity, plan));
       const reader = createProductionFixtureReaders({
         plan,
         runtimeConfig,
@@ -495,8 +1163,15 @@ describe("fixture candidate production composition", () => {
         requiredCapabilities: ["confirmedPublicReadback"],
         injectGateway
       }).confirmedPublicReadbackReader;
-      const event = { name: eventName, [eventField]: canonicalIdentity, feeRaw: "1" };
-      if (stepId === "NFT-LIST") Object.assign(event, { symbol: "NYXART-1" });
+      const event = {
+        name: eventName,
+        [eventField]: canonicalIdentity,
+        amountRaw: "200000000",
+        feeRaw: "1"
+      };
+      if (stepId === "NFT-ITEM-CREATE" || stepId === "NFT-LIST") {
+        Object.assign(event, { quantity: "1" });
+      }
       const context = {
         transaction: {
           chainId: step.chainId,
@@ -513,7 +1188,7 @@ describe("fixture candidate production composition", () => {
       );
 
       observedIdentity = eventField === "symbol" ? "NYXDRIFT" : "9".repeat(64);
-      await expect(reader.read(context)).rejects.toThrow(/event and public state identity drifted/iu);
+      await expect(reader.read(context)).rejects.toThrow(/event and public state identity drifted|listing composite/iu);
 
       observedIdentity = canonicalIdentity;
       const driftedEvent = {
@@ -523,7 +1198,7 @@ describe("fixture candidate production composition", () => {
       await expect(reader.read({
         ...context,
         transaction: { ...context.transaction, details: { logs: [driftedEvent] } }
-      })).rejects.toThrow(/event and public state identity drifted/iu);
+      })).rejects.toThrow(/event and public state identity drifted|listing composite/iu);
     }
   );
 
@@ -579,7 +1254,7 @@ describe("fixture candidate production composition", () => {
         transaction: {
           chainId: step.chainId,
           transactionId: "7".repeat(64),
-          details: { logs: [{ name: "Approved", symbol, feeRaw: "1" }] }
+          details: { logs: [{ name: "Approved", symbol, amountRaw: "200000000", feeRaw: "1" }] }
         },
         coordinates: { stepId, walletAddress: plan.wallets[walletRole].address },
         checkedAt: "2026-08-17T00:00:00.000Z",
@@ -610,13 +1285,14 @@ describe("fixture candidate production composition", () => {
     }).publicId).toBe(proposalId);
   });
 
-  it("projects the confirmed listing identity from the transaction effect", () => {
-    const listingId = "7".repeat(64);
-    expect(projectFixtureObservationFields({
+  it("projects the confirmed listing symbol without inventing a listing identity", () => {
+    const fields = projectFixtureObservationFields({
       stepId: "NFT-LIST",
       publicReadback: {},
-      transactionDetails: { logs: [{ name: "Listed", listingId }] }
-    }).publicId).toBe(listingId);
+      transactionDetails: { logs: [{ name: "Listed", symbol: "NYXART-1", listingId: "7".repeat(64) }] }
+    });
+    expect(fields.symbol).toBe("NYXART-1");
+    expect(fields).not.toHaveProperty("publicId");
   });
 
   it("projects the successor NFT item symbol instead of inheriting the parent collection symbol", () => {
@@ -1058,7 +1734,9 @@ describe("fixture candidate production composition", () => {
             chainId: input.chainId,
             txId: input.txId,
             status: "CONFIRMED" as const,
-            rawDetails: { logs: [{ name: "Approved", symbol: "ELF" }] }
+            rawDetails: {
+              logs: [{ name: "Approved", symbol: "ELF", amountRaw: "200000000", feeRaw: "1000000" }]
+            }
           };
         }
       }
@@ -1187,7 +1865,11 @@ describe("fixture candidate production composition", () => {
 });
 
 function productionFixturePlan(
-  contractSetHashes: Partial<ReviewedFixturePlan["contractSetHashes"]> = {}
+  contractSetHashes: Partial<ReviewedFixturePlan["contractSetHashes"]> = {},
+  walletAddresses: { readonly seller: string; readonly buyer: string } = {
+    seller: `2${"A".repeat(49)}`,
+    buyer: `o${"B".repeat(49)}`
+  }
 ): ReviewedFixturePlan {
   return buildReviewedFixturePlan({
     runId: "fixture-runtime-composition",
@@ -1196,18 +1878,25 @@ function productionFixturePlan(
       seller: {
         walletId: "fixture-seller-wallet",
         ownerNyxUserId: "fixture-owner",
-        address: `2${"A".repeat(49)}`
+        address: walletAddresses.seller
       },
       buyer: {
         walletId: "fixture-buyer-wallet",
         ownerNyxUserId: "fixture-owner",
-        address: `o${"B".repeat(49)}`
+        address: walletAddresses.buyer
       }
     },
     contractSetHashes: { AELF: contractSetHashes.AELF ?? "a".repeat(64), tDVV: "b".repeat(64) },
     descriptorHashes: { TOKEN: "c".repeat(64), DAO: "d".repeat(64), NFT: "e".repeat(64) },
     expiresAt: "2030-01-01T00:00:00.000Z"
   });
+}
+
+function validProductionWalletAddresses(): { readonly seller: string; readonly buyer: string } {
+  return {
+    seller: aelfAddressCodec.encodeAddressRep("11".repeat(32)),
+    buyer: aelfAddressCodec.encodeAddressRep("22".repeat(32))
+  };
 }
 
 async function createCapturedProductionSession(
@@ -1496,30 +2185,39 @@ function observerIdentityResponse(
   url: string,
   payload: Readonly<Record<string, unknown>> | undefined,
   stepId: string,
-  identity: string
+  identity: string,
+  plan: ReviewedFixturePlan
 ): { readonly statusCode: number; readonly body: Record<string, unknown> } {
+  const state = validProductionPostconditionState(plan, stepId as FixturePlanStep["stepId"]);
   if (method === "GET" && url.startsWith("/balances?")) {
-    return { statusCode: 200, body: { rawAmount: "1000000000" } };
+    return {
+      statusCode: 200,
+      body: { rawAmount: stepId === "NFT-ITEM-CREATE" ? plan.assets.nft.itemQuantity : "1000000000" }
+    };
   }
   if (method === "POST" && url === "/contracts/view") {
     if (payload?.methodName === "GetTokenInfo") {
-      return { statusCode: 200, body: { result: { symbol: identity } } };
+      return { statusCode: 200, body: { result: { ...state.tokenInfo, symbol: identity } } };
     }
     if (payload?.methodName === "GetDAOInfo") {
-      return { statusCode: 200, body: { result: { daoId: identity } } };
+      return { statusCode: 200, body: { result: { ...state.daoInfo, daoId: identity } } };
+    }
+    if (payload?.methodName === "GetListedNFTInfoList") {
+      return {
+        statusCode: 200,
+        body: {
+          result: {
+            value: [{ ...state.market, symbol: identity, owner: plan.wallets.seller.address }]
+          }
+        }
+      };
     }
   }
   if (method === "GET" && url.startsWith("/dao/network/proposals/")) {
-    return { statusCode: 200, body: { proposal: { proposalId: identity } } };
-  }
-  if (method === "GET" && url.startsWith("/nfts/items/") && url.includes("/market?")) {
-    return {
-      statusCode: 200,
-      body: { market: { symbol: "NYXART-1", listingId: identity } }
-    };
+    return { statusCode: 200, body: { proposal: { ...state.proposal, proposalId: identity } } };
   }
   if (method === "GET" && url.startsWith("/nfts/items/")) {
-    return { statusCode: 200, body: { item: { symbol: identity } } };
+    return { statusCode: 200, body: { item: { ...state.item, symbol: identity } } };
   }
   throw new Error(`Unexpected ${stepId} observer route ${method} ${url}`);
 }
@@ -1592,4 +2290,533 @@ function memoryLedgerRepository() {
       ledger = structuredClone(next);
     }
   };
+}
+
+async function productionSuccessorReadinessResponse(
+  method: "GET" | "POST",
+  url: string,
+  payload: Readonly<Record<string, unknown>> | undefined,
+  predecessorStepId: FixturePlanStep["stepId"]
+): Promise<{ readonly statusCode: number; readonly body: Record<string, unknown> }> {
+  if (method === "GET" && url === "/admin/operator-readiness") {
+    return {
+      statusCode: 200,
+      body: {
+        writeMode: "disabled",
+        approvalProvider: "LOCAL",
+        mobileDeliveryCount: 0,
+        enabledDomains: []
+      }
+    };
+  }
+  if (method === "GET" && url.startsWith("/balances?")) {
+    const query = new URL(url, "https://fixture.invalid").searchParams;
+    const symbol = query.get("symbol") ?? "ELF";
+    return {
+      statusCode: 200,
+      body: {
+        address: query.get("address") ?? "",
+        symbol,
+        rawAmount: symbol === "NYXART-1"
+          ? "1"
+          : symbol === "NYXGOV" && query.get("chainId") === "tDVV"
+            ? "100000000000"
+            : "100000000000000"
+      }
+    };
+  }
+  if (method === "GET" && url.startsWith("/nfts/collections/seed-quotes/")) {
+    return {
+      statusCode: 200,
+      body: {
+        quote: {
+          assetType: "NFT_COLLECTION",
+          providerTokenType: "NFT",
+          symbol: "NYXART-0",
+          available: true,
+          priceSymbol: "ELF",
+          price: "0.001",
+          priceRaw: "100000",
+          quotedAt: "2026-08-17T00:00:00.000Z",
+          expiresAt: "2030-01-01T00:00:00.000Z",
+          contractSetHash: "a".repeat(64),
+          quoteDigest: "5".repeat(64)
+        }
+      }
+    };
+  }
+  if (method === "POST" && url === "/contracts/view") {
+    const params = payload?.params as Readonly<Record<string, unknown>> | undefined;
+    if (payload?.methodName === "GetAllowance") {
+      const symbol = typeof params?.symbol === "string" ? params.symbol : "ELF";
+      const allowance = predecessorStepId === "NFT-SEED-PAYMENT-APPROVE" ||
+        predecessorStepId === "NFT-BUY-APPROVE"
+        ? "100000"
+        : symbol === "ELF" ? "200000000" : "1";
+      return { statusCode: 200, body: { result: { allowance } } };
+    }
+    if (payload?.methodName === "GetTokenInfo") {
+      const symbol = typeof params?.symbol === "string" ? params.symbol : "NYXGOV";
+      return {
+        statusCode: 200,
+        body: {
+          result: {
+            symbol,
+            tokenName: "Nyx Governance Test Token",
+            decimals: 8,
+            totalSupply: "100000000000000000",
+            issuer: `2${"A".repeat(49)}`,
+            owner: `2${"A".repeat(49)}`,
+            issueChainId: "tDVV",
+            seedSymbol: "SEED-321",
+            maxFee: "0.1",
+            synced: true
+          }
+        }
+      };
+    }
+    if (payload?.methodName === "GetListedNFTInfoList") {
+      return {
+        statusCode: 200,
+        body: {
+          result: {
+            value: [{
+              symbol: "NYXART-1",
+              owner: `2${"A".repeat(49)}`,
+              quantity: "1",
+              listType: "FIXED_PRICE",
+              price: { symbol: "ELF", amount: "100000" },
+              duration: { durationHours: "1", durationMinutes: "0" }
+            }]
+          }
+        }
+      };
+    }
+    if (payload?.methodName === "GetDAOInfo") {
+      return {
+        statusCode: 200,
+        body: {
+          result: {
+            daoId: params?.daoId,
+            governanceToken: "NYXGOV",
+            governanceMechanism: "REFERENDUM",
+            voteMechanism: "TOKEN_BALLOT",
+            proposalThreshold: "100000000",
+            voteTokenAmount: "100000000",
+            creator: `2${"A".repeat(49)}`,
+            status: "ACTIVE",
+            schemeAddress: `ELF_${"C".repeat(48)}_tDVV`,
+            voteSchemeId: "3".repeat(64),
+            proposalToken: "4".repeat(64),
+            activeTimePeriod: "3600",
+            activeStartTime: "0",
+            activeEndTime: "0"
+          }
+        }
+      };
+    }
+    if (payload?.methodName === "GetVotingRecord") {
+      return {
+        statusCode: 200,
+        body: {
+          result: {
+            votingItemId: "3".repeat(64),
+            voter: `2${"A".repeat(49)}`,
+            option: "APPROVED",
+            amountRaw: "100000000",
+            token: "NYXGOV",
+            effectCount: 1
+          }
+        }
+      };
+    }
+  }
+  if (method === "GET" && url.startsWith("/dao/network/proposals/")) {
+    const proposalId = decodeURIComponent(url.split("/")[4]!.split("?")[0]!);
+    return {
+      statusCode: 200,
+      body: {
+        proposal: {
+          proposalId,
+          daoId: "2".repeat(64),
+          votingItemId: "3".repeat(64),
+          votingToken: "NYXGOV",
+          title: "Start Gateway Governance Test",
+          status: "ACTIVE",
+          action: { kind: "READ_ONLY", methodName: "GetDAOInfo" }
+        }
+      }
+    };
+  }
+  if (method === "GET" && url.startsWith("/nfts/collections/")) {
+    const symbol = decodeURIComponent(url.split("/")[3]!.split("?")[0]!);
+    return {
+      statusCode: 200,
+      body: {
+        collection: {
+          symbol,
+          owner: `2${"A".repeat(49)}`,
+          issuer: `2${"A".repeat(49)}`,
+          totalSupply: "1",
+          decimals: 0,
+          issueChainId: "tDVV",
+          contractSetHash: "a".repeat(64),
+          syncConfirmed: true
+        }
+      }
+    };
+  }
+  if (method === "GET" && url.startsWith("/nfts/items/")) {
+    const symbol = decodeURIComponent(url.split("/")[3]!.split("?")[0]!);
+    return {
+      statusCode: 200,
+      body: {
+        item: {
+          symbol,
+          collectionSymbol: "NYXART-0",
+          owner: predecessorStepId === "NFT-BUY"
+            ? `o${"B".repeat(49)}`
+            : `2${"A".repeat(49)}`,
+          quantity: "1",
+          supply: "1",
+          decimals: 0,
+          contractSetHash: "b".repeat(64)
+        }
+      }
+    };
+  }
+  throw new Error(`Unexpected successor readiness route ${method} ${url}`);
+}
+
+function confirmedPredecessorPublicFacts(
+  stepId: FixturePlanStep["stepId"],
+  plan: ReviewedFixturePlan
+): Readonly<Record<string, unknown>> {
+  const symbol = stepId.startsWith("FT-")
+    ? stepId === "FT-SEED-PAYMENT-APPROVE" ? "ELF" : "NYXGOV"
+    : stepId === "NFT-SEED-PAYMENT-APPROVE" || stepId === "NFT-BUY-APPROVE"
+      ? "ELF"
+      : stepId.startsWith("NFT-")
+        ? ["NFT-SEED-PURCHASE", "NFT-COLLECTION-APPROVE", "NFT-COLLECTION-CREATE"].includes(stepId)
+          ? "NYXART-0"
+          : "NYXART-1"
+        : undefined;
+  const publicId = stepId === "DAO-CREATE"
+    ? "2".repeat(64)
+    : stepId === "DAO-PROPOSAL" || stepId === "DAO-VOTE"
+      ? "3".repeat(64)
+      : undefined;
+  const amountRaw = stepId === "FT-SEED-PAYMENT-APPROVE"
+    ? "200000000"
+    : stepId === "DAO-VOTE"
+      ? "100000000"
+    : stepId === "NFT-SEED-PAYMENT-APPROVE" || stepId === "NFT-BUY-APPROVE"
+      ? plan.assets.nft.priceRaw
+      : ["FT-SEED-APPROVE", "NFT-COLLECTION-APPROVE", "NFT-LIST-APPROVE"].includes(stepId)
+        ? "1"
+        : stepId === "FT-ISSUE"
+          ? plan.assets.governanceToken.issueAtomicAmount
+          : undefined;
+  return Object.freeze({
+    transactionId: "7".repeat(64),
+    effectDigest: "8".repeat(64),
+    observedStateDigest: "9".repeat(64),
+    ...(symbol === undefined ? {} : { symbol }),
+    ...(publicId === undefined ? {} : { publicId }),
+    ...(amountRaw === undefined ? {} : { amountRaw }),
+    ...(stepId === "NFT-ITEM-CREATE" || stepId === "NFT-LIST" ||
+      stepId === "NFT-BUY" || stepId === "NFT-RETURN"
+      ? { quantity: plan.assets.nft.itemQuantity }
+      : {}),
+    prepareFacts: fixturePrepareFacts(plan, plan.steps.find((step) => step.stepId === stepId)!)
+  });
+}
+
+interface MutableProductionPostconditionState {
+  balanceRaw: string;
+  allowanceRaw: string;
+  tokenInfo: Record<string, unknown>;
+  daoInfo: Record<string, unknown>;
+  proposal: Record<string, unknown>;
+  voteRecord: Record<string, unknown>;
+  collection: Record<string, unknown>;
+  item: Record<string, unknown>;
+  market: Record<string, unknown>;
+}
+
+function validProductionPostconditionState(
+  plan: ReviewedFixturePlan,
+  stepId: FixturePlanStep["stepId"]
+): MutableProductionPostconditionState {
+  const seller = plan.wallets.seller.address;
+  const buyer = plan.wallets.buyer.address;
+  const tokenSymbol = stepId === "NFT-SEED-PURCHASE" ? "NYXART-0" : "NYXGOV";
+  return {
+    balanceRaw: stepId === "FT-ISSUE"
+      ? plan.assets.governanceToken.issueAtomicAmount
+      : ["NFT-ITEM-CREATE", "NFT-BUY", "NFT-RETURN"].includes(stepId)
+        ? plan.assets.nft.itemQuantity
+        : "100000000000000",
+    allowanceRaw: flattenedProductionEvent(stepId).amountRaw ?? "0",
+    tokenInfo: {
+      symbol: tokenSymbol,
+      tokenName: plan.assets.governanceToken.name,
+      decimals: plan.assets.governanceToken.decimals,
+      totalSupply: plan.assets.governanceToken.atomicSupply,
+      issuer: seller,
+      owner: seller,
+      issueChainId: "tDVV"
+    },
+    daoInfo: {
+      daoId: "2".repeat(64),
+      name: "Nyx Gateway Governance Test DAO",
+      governanceToken: "NYXGOV",
+      governanceMechanism: "REFERENDUM",
+      schemeType: "TOKEN_BALLOT",
+      proposalThresholdRaw: "100000000",
+      voteThresholdRaw: "100000000",
+      creator: seller,
+      status: "ACTIVE"
+    },
+    proposal: {
+      proposalId: "3".repeat(64),
+      daoId: "2".repeat(64),
+      title: "Start Gateway Governance Test",
+      status: "ACTIVE",
+      schemeAddress: `ELF_${"C".repeat(48)}_tDVV`,
+      voteSchemeId: "3".repeat(64),
+      action: {
+        kind: "READ_ONLY",
+        methodName: "GetDAOInfo",
+        params: { daoId: "2".repeat(64) }
+      }
+    },
+    voteRecord: {
+      votingItemId: "3".repeat(64),
+      voter: seller,
+      option: "APPROVED",
+      amountRaw: "100000000",
+      token: "NYXGOV",
+      effectCount: 1
+    },
+    collection: {
+      symbol: "NYXART-0",
+      owner: seller,
+      issuer: seller,
+      supply: plan.assets.nft.collectionSupply,
+      decimals: plan.assets.nft.decimals,
+      issueChainId: "tDVV",
+      contractSetHash: plan.contractSetHashes.AELF,
+      tdvvReadable: true,
+      syncConfirmed: true
+    },
+    item: {
+      symbol: "NYXART-1",
+      parentSymbol: "NYXART-0",
+      owner: stepId === "NFT-BUY" ? buyer : seller,
+      quantity: plan.assets.nft.itemQuantity,
+      supply: plan.assets.nft.itemQuantity,
+      decimals: plan.assets.nft.decimals,
+      contractSetHash: plan.contractSetHashes.tDVV,
+      ownershipHistory: stepId === "NFT-BUY"
+        ? [seller, buyer]
+        : stepId === "NFT-RETURN"
+          ? [seller, buyer, seller]
+          : [seller]
+    },
+    market: {
+      symbol: "NYXART-1",
+      owner: seller,
+      quantity: plan.assets.nft.itemQuantity,
+      listType: "FIXED_PRICE",
+      price: {
+        symbol: plan.assets.nft.priceSymbol,
+        amount: plan.assets.nft.priceRaw
+      },
+      duration: { durationHours: "1", durationMinutes: "0" }
+    }
+  };
+}
+
+function flattenedProductionEvent(
+  stepId: FixturePlanStep["stepId"]
+): Record<string, string> {
+  const feeRaw = "1";
+  switch (stepId) {
+    case "FT-SEED-PAYMENT-APPROVE":
+      return { name: "Approved", symbol: "ELF", amountRaw: "200000000", feeRaw };
+    case "FT-SEED-PURCHASE":
+      return { name: "SeedCreated", symbol: "NYXGOV", feeRaw };
+    case "FT-SEED-APPROVE":
+      return { name: "Approved", symbol: "NYXGOV", amountRaw: "1", feeRaw };
+    case "FT-CREATE":
+      return { name: "TokenCreated", symbol: "NYXGOV", feeRaw };
+    case "FT-ISSUE":
+      return { name: "Issued", symbol: "NYXGOV", amountRaw: "100000000000", feeRaw };
+    case "DAO-CREATE":
+      return { name: "DAOCreated", daoId: "2".repeat(64), feeRaw };
+    case "DAO-PROPOSAL":
+      return { name: "ProposalCreated", proposalId: "3".repeat(64), feeRaw };
+    case "DAO-VOTE":
+      return { name: "Voted", votingItemId: "3".repeat(64), amountRaw: "100000000", feeRaw };
+    case "NFT-SEED-PAYMENT-APPROVE":
+      return { name: "Approved", symbol: "ELF", amountRaw: "100000", feeRaw };
+    case "NFT-SEED-PURCHASE":
+      return { name: "SeedCreated", symbol: "NYXART-0", feeRaw };
+    case "NFT-COLLECTION-APPROVE":
+      return { name: "Approved", symbol: "NYXART-0", amountRaw: "1", feeRaw };
+    case "NFT-COLLECTION-CREATE":
+      return { name: "CollectionCreated", symbol: "NYXART-0", feeRaw };
+    case "NFT-ITEM-CREATE":
+      return { name: "ItemCreated", symbol: "NYXART-1", quantity: "1", feeRaw };
+    case "NFT-LIST-APPROVE":
+      return { name: "Approved", symbol: "NYXART-1", amountRaw: "1", feeRaw };
+    case "NFT-LIST":
+      return { name: "Listed", symbol: "NYXART-1", quantity: "1", feeRaw };
+    case "NFT-BUY-APPROVE":
+      return { name: "Approved", symbol: "ELF", amountRaw: "100000", feeRaw };
+    case "NFT-BUY":
+      return { name: "Bought", symbol: "NYXART-1", listingId: "5".repeat(64), quantity: "1", feeRaw };
+    case "NFT-RETURN":
+      return { name: "Transferred", symbol: "NYXART-1", quantity: "1", feeRaw };
+  }
+}
+
+function productionPostconditionResponse(
+  method: "GET" | "POST",
+  url: string,
+  payload: Readonly<Record<string, unknown>> | undefined,
+  state: MutableProductionPostconditionState
+): { readonly statusCode: number; readonly body: Record<string, unknown> } {
+  if (method === "GET" && url.startsWith("/balances?")) {
+    return { statusCode: 200, body: { rawAmount: state.balanceRaw } };
+  }
+  if (method === "POST" && url === "/contracts/view") {
+    if (payload?.methodName === "GetAllowance") {
+      return { statusCode: 200, body: { result: { allowance: state.allowanceRaw } } };
+    }
+    if (payload?.methodName === "GetTokenInfo") {
+      return { statusCode: 200, body: { result: state.tokenInfo } };
+    }
+    if (payload?.methodName === "GetDAOInfo") {
+      return { statusCode: 200, body: { result: state.daoInfo } };
+    }
+    if (payload?.methodName === "GetVotingRecord") {
+      return { statusCode: 200, body: { result: state.voteRecord } };
+    }
+    if (payload?.methodName === "GetListedNFTInfoList") {
+      return { statusCode: 200, body: { result: { value: [state.market] } } };
+    }
+  }
+  if (method === "GET" && url.startsWith("/dao/network/proposals/")) {
+    return { statusCode: 200, body: { proposal: state.proposal } };
+  }
+  if (method === "GET" && url.startsWith("/nfts/collections/")) {
+    return { statusCode: 200, body: { collection: state.collection } };
+  }
+  if (method === "GET" && url.startsWith("/nfts/items/")) {
+    return { statusCode: 200, body: { item: state.item } };
+  }
+  throw new Error(`Unexpected postcondition route ${method} ${url}`);
+}
+
+function applyProductionPostconditionMutation(
+  state: MutableProductionPostconditionState,
+  mutation: (typeof PRODUCTION_POSTCONDITION_MUTATIONS)[number][1]
+): void {
+  switch (mutation) {
+    case "allowance":
+      state.allowanceRaw = "0";
+      return;
+    case "token owner":
+      state.tokenInfo.owner = `ELF_${"Z".repeat(48)}_tDVV`;
+      return;
+    case "token decimals":
+      state.tokenInfo.decimals = 7;
+      return;
+    case "issued seller balance":
+      state.balanceRaw = "99999999999";
+      return;
+    case "governance token":
+      state.daoInfo.governanceToken = "NYXDRIFT";
+      return;
+    case "harmless proposal action":
+      state.proposal.action = { kind: "WRITE", methodName: "Release" };
+      return;
+    case "vote option":
+      state.voteRecord.option = "REJECTED";
+      return;
+    case "tDVV collection sync":
+      state.collection.syncConfirmed = false;
+      state.collection.tdvvReadable = false;
+      return;
+    case "item parent symbol":
+      state.item.parentSymbol = "NYXDRIFT-0";
+      return;
+    case "listing price":
+      (state.market.price as Record<string, unknown>).amount = "100001";
+      return;
+    case "buyer ownership":
+      state.item.owner = `2${"A".repeat(49)}`;
+      return;
+    case "seller return ownership":
+      state.item.owner = `ELF_${"Z".repeat(48)}_tDVV`;
+  }
+}
+
+function productionAelfLog(
+  Name: string,
+  fields: readonly Buffer[]
+): { readonly Name: string; readonly Indexed: readonly string[]; readonly NonIndexed: string } {
+  const [indexed = Buffer.alloc(0), ...nonIndexed] = fields;
+  return {
+    Name,
+    Indexed: [indexed.toString("base64")],
+    NonIndexed: Buffer.concat(nonIndexed).toString("base64")
+  };
+}
+
+function productionAelfNonIndexedLog(
+  Name: string,
+  fields: readonly Buffer[]
+): { readonly Name: string; readonly NonIndexed: string } {
+  return {
+    Name,
+    NonIndexed: Buffer.concat(fields).toString("base64")
+  };
+}
+
+function protoStringField(field: number, value: string): Buffer {
+  const bytes = Buffer.from(value, "utf8");
+  return protoBytesField(field, bytes);
+}
+
+function protoBytesField(field: number, value: Buffer): Buffer {
+  return Buffer.concat([
+    protoVarint(BigInt((field << 3) | 2)),
+    protoVarint(BigInt(value.length)),
+    value
+  ]);
+}
+
+function protoAddressField(field: number, address: string): Buffer {
+  return protoBytesField(
+    field,
+    protoBytesField(1, Buffer.from(aelfAddressCodec.decodeAddressRep(address), "hex"))
+  );
+}
+
+function protoVarintField(field: number, value: bigint): Buffer {
+  return Buffer.concat([protoVarint(BigInt(field << 3)), protoVarint(value)]);
+}
+
+function protoVarint(value: bigint): Buffer {
+  const bytes: number[] = [];
+  let remaining = value;
+  do {
+    const low = Number(remaining & 0x7fn);
+    remaining >>= 7n;
+    bytes.push(remaining === 0n ? low : low | 0x80);
+  } while (remaining !== 0n);
+  return Buffer.from(bytes);
 }

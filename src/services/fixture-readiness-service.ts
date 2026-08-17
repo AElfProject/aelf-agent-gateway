@@ -76,6 +76,7 @@ export interface FixtureReadinessContext {
   readonly checkedAt: string;
   readonly phase: FixtureReadinessPhase;
   readonly predecessorProjection: readonly FixturePredecessorBinding[];
+  readonly predecessorPublicFacts: readonly FixturePredecessorPublicFact[];
   readonly timeoutMs: number;
   readonly signal: AbortSignal;
 }
@@ -88,6 +89,18 @@ export interface FixtureReadinessRequest {
   readonly checkedAt: string;
   readonly phase: FixtureReadinessPhase;
   readonly predecessorProjection: readonly FixturePredecessorBinding[];
+  readonly predecessorPublicFacts?: readonly FixturePredecessorPublicFact[];
+}
+
+export interface FixturePredecessorPublicFact {
+  readonly stepId: string;
+  readonly transactionId: string;
+  readonly effectDigest: string;
+  readonly observedStateDigest: string;
+  readonly symbol?: string;
+  readonly publicId?: string;
+  readonly amountRaw?: string;
+  readonly quantity?: string;
 }
 
 export interface FixtureReadinessReader {
@@ -195,6 +208,7 @@ export class FixtureReadinessService implements FixtureReadinessBoundary {
     try {
       facts = await readWithAbort(this.reader.read({
         ...request,
+        predecessorPublicFacts: request.predecessorPublicFacts ?? [],
         timeoutMs: this.timeoutMs,
         signal
       }), signal);

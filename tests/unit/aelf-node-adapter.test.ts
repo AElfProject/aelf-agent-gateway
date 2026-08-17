@@ -324,8 +324,19 @@ describe("HttpAelfNodeAdapter strict chain routing", () => {
     });
   });
 
+  it("preserves a confirmed non-transfer transaction without projecting a transfer effect", async () => {
+    const payload = confirmedTransferResult({ methodName: "Approve" });
+
+    await expect(readConfirmedResult(payload)).resolves.toMatchObject({
+      chainId: "tDVV",
+      txId: core01TxId,
+      status: "CONFIRMED",
+      rawDetails: payload
+    });
+    await expect(readConfirmedResult(payload)).resolves.not.toHaveProperty("transactionEffect");
+  });
+
   it.each([
-    ["unsupported method", confirmedTransferResult({ methodName: "Approve" })],
     [
       "missing transaction",
       {
