@@ -10,15 +10,25 @@ import {
   type ReviewedFixturePlan
 } from "../src/domain/fixture-closure.js";
 import {
-  FixtureRunnerService,
   type FixtureLedgerRepository,
   type FixtureRunnerResult
 } from "../src/services/fixture-runner-service.js";
 import type { FixtureGatewayBoundary } from "../src/adapters/fixture-gateway-client.js";
+import { createHttpAelfNodeAdapterFromEnv } from "../src/adapters/aelf-node-adapter.js";
+import {
+  createProductionFixtureRuntimeSession,
+  type FixtureExecutionCounters,
+  type ProductionFixtureRuntimeSession
+} from "../src/adapters/production-fixture-gateway.js";
 import { buildApp, composeFixtureCandidateRuntime } from "../src/app.js";
 import { createDisabledFixtureCandidateConfig } from "../src/config/fixture-closure.js";
 import { loadRuntimeConfig } from "../src/config/env.js";
-import type { FixtureReadinessBoundary } from "../src/services/fixture-readiness-service.js";
+import type { RepositoryBundle } from "../src/db/client.js";
+import { bootstrapRepositoryBundle } from "../src/db/migrate.js";
+import type {
+  FixtureReadinessBoundary,
+  FixtureReadinessReader
+} from "../src/services/fixture-readiness-service.js";
 import {
   runFixtureCandidatePreflight,
   type FixtureCandidatePreflightReport
@@ -122,11 +132,20 @@ export interface FixtureClosureCliComposition {
   compose?(input: {
     readonly plan: ReviewedFixturePlan;
     readonly repository: FixtureLedgerRepository;
-  }): Promise<FixtureRunnerService>;
+  }): Promise<ProductionFixtureRuntimeSession>;
+}
+
+export interface ProductionFixtureClosureDependencies {
+  readonly openRepositoryBundle?: (
+    environment: Record<string, string | undefined>
+  ) => Promise<RepositoryBundle>;
+  readonly fixtureReadiness?: FixtureReadinessBoundary;
+  readonly fixtureReadinessReader?: FixtureReadinessReader;
 }
 
 export function createProductionFixtureClosureComposition(
-  environment: Record<string, string | undefined> = process.env
+  environment: Record<string, string | undefined> = process.env,
+  dependencies: ProductionFixtureClosureDependencies = {}
 ): FixtureClosureCliComposition {
   const candidateConfig = createDisabledFixtureCandidateConfig();
   return Object.freeze({
@@ -164,6 +183,41 @@ export function createProductionFixtureClosureComposition(
       } finally {
         await app.close();
       }
+    },
+    compose: async ({ plan, repository }: {
+      readonly plan: ReviewedFixturePlan;
+      readonly repository: FixtureLedgerRepository;
+    }) => {
+      const isolatedRuntime = composeFixtureCandidateRuntime(
+        loadRuntimeConfig(environment),
+        candidateConfig
+      );
+      const repositoryBundle = await (dependencies.openRepositoryBundle ?? ((env) =>
+        bootstrapRepositoryBundle({ env })))(environment);
+      let aelfNodeAdapter;
+      try {
+        aelfNodeAdapter = createHttpAelfNodeAdapterFromEnv(environment);
+      } catch (error) {
+        await repositoryBundle.close().catch(() => undefined);
+        throw error;
+      }
+      return await createProductionFixtureRuntimeSession({
+        plan,
+        baseRuntimeConfig: isolatedRuntime.runtimeConfig,
+        repositoryBundle,
+        ledgerRepository: repository,
+        ...(dependencies.fixtureReadiness === undefined && dependencies.fixtureReadinessReader === undefined
+          ? { readiness: createUnavailableProductionReadiness() }
+          : dependencies.fixtureReadiness === undefined
+            ? {}
+            : { readiness: dependencies.fixtureReadiness }),
+        ...(dependencies.fixtureReadinessReader === undefined
+          ? {}
+          : { readinessReader: dependencies.fixtureReadinessReader }),
+        appOptions: { aelfNodeAdapter },
+        dispose: () => aelfNodeAdapter.dispose?.(),
+        ...productionIdentityTokens(environment)
+      });
     }
   });
 }
@@ -290,13 +344,19 @@ export async function runFixtureClosureCli(
         "fixture-cli"
       );
     }
-    const runner = await composition.compose({ plan, repository });
-    const result: FixtureRunnerResult = await runner.run({ plan, execute: parsed.execute });
-    io.stdout(
-      `fixture-closure: mode=${result.mode} exitCode=${result.exitCode}` +
-      (result.stopCode === undefined ? "" : ` stopCode=${result.stopCode}`)
-    );
-    return result.exitCode;
+    let session: ProductionFixtureRuntimeSession | undefined;
+    try {
+      session = await composition.compose({ plan, repository });
+      const result: FixtureRunnerResult = await session.runner.run({ plan, execute: parsed.execute });
+      io.stdout(
+        `fixture-closure: mode=${result.mode} exitCode=${result.exitCode}` +
+        (result.stopCode === undefined ? "" : ` stopCode=${result.stopCode}`) +
+        formatExecutionCounters(session.counters())
+      );
+      return result.exitCode;
+    } finally {
+      await session?.close();
+    }
   } catch (error) {
     const code = error instanceof FixtureLedgerFileError ? error.code : "FIXTURE_LEDGER_FORMAT_INVALID";
     const traceId = error instanceof FixtureLedgerFileError ? error.traceId : "fixture-cli";
@@ -338,6 +398,21 @@ function createUnavailableProductionReadiness(): FixtureReadinessBoundary {
   return Object.freeze({
     evaluate: async () => Object.freeze({ status: "BLOCKED" as const, blockerCode: "ENDPOINT" as const })
   });
+}
+
+function productionIdentityTokens(
+  environment: Record<string, string | undefined>
+): { readonly identityTokens?: { readonly identityToken: string; readonly delegationToken: string } } {
+  const identityToken = environment.FIXTURE_CLOSURE_NYXID_IDENTITY_TOKEN;
+  const delegationToken = environment.FIXTURE_CLOSURE_NYXID_DELEGATION_TOKEN;
+  return identityToken === undefined || delegationToken === undefined
+    ? {}
+    : { identityTokens: { identityToken, delegationToken } };
+}
+
+function formatExecutionCounters(counters: FixtureExecutionCounters): string {
+  return ` prepare=${counters.prepare} sign=${counters.sign}` +
+    ` send=${counters.send} broadcast=${counters.broadcast}`;
 }
 
 async function readLedger(path: string, traceId: string): Promise<PrivateFixtureLedger> {
