@@ -238,6 +238,43 @@ describe("fixture runner restart boundary", () => {
     expect(gateway.send).not.toHaveBeenCalled();
   });
 
+  it("rejects a persisted payload hash that does not bind the resolved route and body", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const gateway = operationalGateway(plan, {
+      prepare: vi.fn(async (input: FixturePrepareRequest) => ({
+        prepareId: `prepare-${input.stepId.toLowerCase()}`,
+        previewDigest: "f".repeat(64),
+        requestDigest: input.resolvedRequestDigest,
+        operation: input.operation,
+        preparePath: input.preparePath,
+        persistedPayloadHash: "0".repeat(64),
+        workflowId: input.expectedWorkflowId ?? `actual-${input.logicalWorkflowId}`,
+        idempotencyKey: input.idempotencyKey
+      }))
+    });
+    const repository = memoryRepository();
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness: {
+        evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt))
+      },
+      repository,
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "RUNNER_ERROR"
+    });
+    expect(gateway.prepare).toHaveBeenCalledTimes(1);
+    expect(gateway.approveLocal).not.toHaveBeenCalled();
+    expect(gateway.send).not.toHaveBeenCalled();
+    const first = (await repository.load())?.steps[0];
+    expect(first).toMatchObject({ state: "READINESS" });
+    expect(first?.resolvedRequestDigest).toMatch(/^[0-9a-f]{64}$/u);
+    expect(first?.persistedPayloadHash).toBeUndefined();
+  });
+
   it("rejects when the final disabled-posture ledger snapshot cannot be persisted", async () => {
     const plan = parseReviewedFixturePlan(reviewedPlanSource());
     let ledger: PrivateFixtureLedger | undefined;

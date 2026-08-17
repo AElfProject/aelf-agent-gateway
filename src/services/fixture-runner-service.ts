@@ -297,11 +297,6 @@ export class FixtureRunnerService {
       return { ledger, stopCode: "CAP_EXCEEDED" };
     }
 
-    if (recovered.status === "PREPARED" || recovered.status === "APPROVED") {
-      ledger = hydrateRecoveredState(ledger, step, recovered);
-      ledger = await this.persist(withTimestamp(ledger, this.clock));
-    }
-
     const enabled = await this.enableAndVerify(step.domain);
     if (!enabled) return { ledger, stopCode: "DOMAIN_ENABLE_FAILED" };
     ledger = await this.persist(updateFixtureLedger(ledger, {
@@ -330,7 +325,7 @@ export class FixtureRunnerService {
     ledger = await this.persist(withTimestamp(ledger, this.clock));
 
     let prepared: FixturePreparedIntent;
-    const currentAfterRecovery = requirePrivateStep(ledger, step.stepId);
+    const resolvedStep = requirePrivateStep(ledger, step.stepId);
     if (recovered.status === "PREPARED" || recovered.status === "APPROVED") {
       prepared = {
         prepareId: recovered.prepareId,
@@ -342,6 +337,9 @@ export class FixtureRunnerService {
         workflowId: recovered.workflowId,
         idempotencyKey: recovered.idempotencyKey
       };
+      assertPreparedBinding(resolvedStep, prepared);
+      ledger = hydrateRecoveredState(ledger, step, recovered);
+      ledger = await this.persist(withTimestamp(ledger, this.clock));
     } else {
       await this.trigger("BEFORE_PREPARE", step);
       prepared = await this.bounded("GATEWAY_PREPARE_TIMEOUT", async (context) =>
@@ -364,6 +362,7 @@ export class FixtureRunnerService {
           predecessorBindings: resolved.predecessorBindings
         }, context));
       await this.trigger("AFTER_PREPARE", step);
+      assertPreparedBinding(resolvedStep, prepared);
       ledger = bindFixturePersistedIntent(ledger, step.stepId, {
         resolvedWorkflowId: prepared.workflowId,
         persistedPayloadHash: prepared.persistedPayloadHash
@@ -376,7 +375,6 @@ export class FixtureRunnerService {
       });
       ledger = await this.persist(withTimestamp(ledger, this.clock));
     }
-    assertPreparedBinding(requirePrivateStep(ledger, step.stepId), prepared);
 
     let approvalDigest = recovered.status === "APPROVED" ? recovered.approvalDigest : undefined;
     if (approvalDigest === undefined) {
@@ -965,12 +963,18 @@ function timeoutStopCode(error: unknown): string | undefined {
 }
 
 function assertPreparedBinding(step: PrivateFixtureStep, prepared: FixturePreparedIntent): void {
+  const expectedPayloadHash = step.resolvedPreparePath === undefined || step.resolvedPrepareBody === undefined
+    ? undefined
+    : fixtureDigest({ path: step.resolvedPreparePath, body: step.resolvedPrepareBody });
+  const expectedWorkflowId = step.resolvedWorkflowId ?? step.expectedWorkflowId;
   if (
-    prepared.operation !== step.operation || prepared.preparePath !== step.preparePath ||
+    prepared.operation !== step.operation || prepared.preparePath !== step.resolvedPreparePath ||
     prepared.idempotencyKey !== step.idempotencyKey || prepared.requestDigest !== step.resolvedRequestDigest ||
-    prepared.workflowId !== step.resolvedWorkflowId ||
-    prepared.persistedPayloadHash !== step.persistedPayloadHash ||
+    (expectedWorkflowId !== undefined && prepared.workflowId !== expectedWorkflowId) ||
+    (step.persistedPayloadHash !== undefined && prepared.persistedPayloadHash !== step.persistedPayloadHash) ||
+    prepared.persistedPayloadHash !== expectedPayloadHash ||
     !/^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/u.test(prepared.prepareId) ||
+    !/^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/u.test(prepared.workflowId) ||
     !/^[0-9a-f]{64}$/u.test(prepared.previewDigest) ||
     !/^[0-9a-f]{64}$/u.test(prepared.persistedPayloadHash)
   ) {
