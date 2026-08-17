@@ -196,9 +196,12 @@ export interface NftWriteReader {
 }
 
 export interface NftMarketExecutionDetail extends EforestMarketDetail {
+  price: string;
+  status: string;
   startTime: string;
   nftDecimals: number;
   paymentDecimals: number;
+  expiresAt: string;
 }
 
 export interface NftPriceExecutionQuote extends EforestPriceQuote {

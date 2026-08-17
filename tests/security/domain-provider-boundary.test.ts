@@ -126,12 +126,18 @@ describe("domain provider security architecture", () => {
     }))
       .resolves.toMatchObject({ name: "Item", burnable: false, metadata: { rarity: "one" } });
     await expect(sdk.getMarketDetail("https://forest.test/", { chainId: "AELF", symbol: "ART-1" }))
-      .resolves.toMatchObject({ listingId: "listing-1", paymentSymbol: "ELF", paymentDecimals: 8 });
+      .resolves.toMatchObject({
+        listingId: "listing-1",
+        paymentSymbol: "ELF",
+        paymentDecimals: 8,
+        priceRaw: "5",
+        price: "0.00000005"
+      });
     await expect(sdk.getPriceQuote("https://forest.test/", {
       chainId: "AELF",
       symbol: "ART-1",
       quantity: "2"
-    })).resolves.toMatchObject({ totalPrice: "10", expiresAt: "2030-01-01T00:01:00.000Z" });
+    })).resolves.toMatchObject({ totalPrice: "0.0000001", expiresAt: "2030-01-01T00:01:00.000Z" });
     listingExpiry = "2030-01-01T00:00:30.000Z";
     await expect(sdk.getPriceQuote("https://forest.test/", {
       chainId: "AELF",

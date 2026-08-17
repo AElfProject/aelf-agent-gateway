@@ -1170,15 +1170,21 @@ function requireNftMarketExecutionDetail(
   if (
     value.startTime === undefined ||
     value.nftDecimals === undefined ||
-    value.paymentDecimals === undefined
+    value.paymentDecimals === undefined ||
+    value.price === undefined ||
+    value.status === undefined ||
+    value.expiresAt === undefined
   ) {
-    throw new Error("eForest listing is missing execution-bound decimals or start time");
+    throw new Error("eForest listing is missing execution-bound price, status, decimals, or window");
   }
   return {
     ...value,
     startTime: value.startTime,
     nftDecimals: value.nftDecimals,
-    paymentDecimals: value.paymentDecimals
+    paymentDecimals: value.paymentDecimals,
+    price: value.price,
+    status: value.status,
+    expiresAt: value.expiresAt
   };
 }
 

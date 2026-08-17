@@ -314,8 +314,6 @@ describe("fixture runner restart boundary", () => {
     }],
     ["expiry window", "ACTIVE_WINDOW_DRIFT", (state: RunnerNftListingState) => {
       state.chainListings[0]!.duration = runnerNftListingDuration("2026-08-13T00:00:00.000Z");
-      state.providerMarket.startTime = "2026-08-13T00:00:00.000Z";
-      state.providerMarket.expiresAt = "2026-08-13T01:00:00.000Z";
     }],
     ["provider missing ID", "ENDPOINT", (state: RunnerNftListingState) => {
       delete state.providerMarket.listingId;
@@ -324,16 +322,16 @@ describe("fixture runner restart boundary", () => {
       state.providerMarket.listingId = "provider-listing-replaced";
     }],
     ["provider price", "LISTING_DRIFT", (state: RunnerNftListingState) => {
-      state.providerMarket.price = "0.00100001";
+      state.providerMarket.priceRaw = "100001";
     }],
-    ["provider start time", "LISTING_DRIFT", (state: RunnerNftListingState) => {
-      state.providerMarket.startTime = "2026-08-14T00:01:00.000Z";
+    ["provider missing atomic price", "ENDPOINT", (state: RunnerNftListingState) => {
+      delete state.providerMarket.priceRaw;
     }],
-    ["provider NFT decimals", "LISTING_DRIFT", (state: RunnerNftListingState) => {
-      state.providerMarket.nftDecimals = 1;
+    ["NFT token decimals", "LISTING_DRIFT", (state: RunnerNftListingState) => {
+      state.tokenDecimals.item = 1;
     }],
-    ["provider payment decimals", "LISTING_DRIFT", (state: RunnerNftListingState) => {
-      state.providerMarket.paymentDecimals = 7;
+    ["payment token decimals", "LISTING_DRIFT", (state: RunnerNftListingState) => {
+      state.tokenDecimals.payment = 7;
     }],
     ["protobuf timestamp overflow", "ENDPOINT", (state: RunnerNftListingState) => {
       state.chainListings[0]!.duration.startTime = {
@@ -1347,13 +1345,9 @@ interface RunnerNftListingState {
     seller: string;
     quantity: string;
     paymentSymbol: string;
-    price: string;
-    startTime: string;
-    expiresAt: string;
-    nftDecimals: number;
-    paymentDecimals: number;
-    status: string;
+    priceRaw?: string;
   };
+  tokenDecimals: { item: number; payment: number };
 }
 
 function nftBuyRunnerHarness(options: {
@@ -1379,13 +1373,9 @@ function nftBuyRunnerHarness(options: {
       seller: plan.wallets.seller.address,
       quantity: "1",
       paymentSymbol: "ELF",
-      price: "0.001",
-      startTime: listingStart,
-      expiresAt: "2026-08-14T01:00:00.000Z",
-      nftDecimals: 0,
-      paymentDecimals: 8,
-      status: "ACTIVE"
-    }
+      priceRaw: "100000"
+    },
+    tokenDecimals: { item: 0, payment: 8 }
   };
   options.mutate?.(state);
   let listingReadCount = 0;
@@ -1415,6 +1405,19 @@ function nftBuyRunnerHarness(options: {
     }
     if (method === "POST" && url === "/contracts/view" && payload?.methodName === "GetAllowance") {
       return { statusCode: 200, body: { result: { allowance: plan.assets.nft.priceRaw } } };
+    }
+    if (method === "POST" && url === "/contracts/view" && payload?.methodName === "GetTokenInfo") {
+      const params = payload.params as Readonly<Record<string, unknown>>;
+      const symbol = String(params.symbol);
+      return {
+        statusCode: 200,
+        body: {
+          result: {
+            symbol,
+            decimals: symbol === "NYXART-1" ? state.tokenDecimals.item : state.tokenDecimals.payment
+          }
+        }
+      };
     }
     if (
       method === "POST" && url === "/contracts/view" &&

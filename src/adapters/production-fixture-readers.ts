@@ -525,7 +525,20 @@ async function readNftPurchaseListingFacts(
   const collectionSymbol = context.plan.symbolFallbacks.nftCollection[0];
   const symbol = `${collectionSymbol.slice(0, -1)}1`;
   const owner = context.plan.wallets.seller.address;
-  const [providerResponse, chainListings] = await Promise.all([
+  const contracts = input.runtimeConfig.domainProviders.eforest.chains.tDVV.contracts;
+  if (contracts === undefined) throw new Error("Fixture production NFT contracts are unavailable");
+  const readTokenInfo = async (tokenSymbol: string) => await input.injectGateway(
+    "POST",
+    "/contracts/view",
+    {
+      chainId: "tDVV",
+      contractAddress: contracts.multiToken,
+      methodName: "GetTokenInfo",
+      params: { symbol: tokenSymbol }
+    },
+    context.signal
+  );
+  const [providerResponse, chainListings, itemTokenResponse, paymentTokenResponse] = await Promise.all([
     input.injectGateway(
       "GET",
       `/nfts/items/${encodeURIComponent(symbol)}/market?chainId=tDVV`,
@@ -537,7 +550,9 @@ async function readNftPurchaseListingFacts(
       symbol,
       owner,
       signal: context.signal
-    })
+    }),
+    readTokenInfo(symbol),
+    readTokenInfo(context.plan.assets.nft.priceSymbol)
   ]);
   if (!routeSucceeded(providerResponse)) {
     throw new Error("Fixture production NFT provider listing is unavailable");
@@ -551,38 +566,26 @@ async function readNftPurchaseListingFacts(
     provider.paymentSymbol,
     "NFT provider listing payment symbol"
   );
-  const providerPrice = requiredReaderText(provider.price, "NFT provider listing price");
-  const providerNftDecimals = requiredReaderInteger(
-    provider.nftDecimals,
-    "NFT provider listing NFT decimals",
-    0,
-    18
-  );
-  const providerPaymentDecimals = requiredReaderInteger(
-    provider.paymentDecimals,
-    "NFT provider listing payment decimals",
-    0,
-    18
-  );
-  const providerQuantityRaw = decimalToRaw(providerQuantity, providerNftDecimals);
-  const providerPriceRaw = decimalToRaw(providerPrice, providerPaymentDecimals);
-  const providerStartTime = requiredReaderTimestamp(provider.startTime, "NFT provider listing start");
-  const providerExpiresAt = requiredReaderTimestamp(provider.expiresAt, "NFT provider listing expiry");
-  const providerStatus = requiredReaderText(provider.status, "NFT provider listing status");
+  const providerPriceRaw = requiredReaderRaw(provider.priceRaw, "NFT provider listing atomic price");
+  const itemToken = routeBodyResult(itemTokenResponse, "NFT item token info");
+  const paymentToken = routeBodyResult(paymentTokenResponse, "NFT payment token info");
+  const itemTokenSymbol = requiredReaderText(itemToken.symbol, "NFT item token symbol");
+  const paymentTokenSymbol = requiredReaderText(paymentToken.symbol, "NFT payment token symbol");
+  const itemDecimals = requiredReaderInteger(itemToken.decimals, "NFT item token decimals", 0, 18);
+  const paymentDecimals = requiredReaderInteger(paymentToken.decimals, "NFT payment token decimals", 0, 18);
   const expectedPaymentDecimals = 8;
   const expectedMaxPayment = rawToDecimal(context.plan.assets.nft.priceRaw, expectedPaymentDecimals);
   const chainListing = chainListings.length === 1 ? chainListings[0] : undefined;
-  let chainExpiresAt = providerExpiresAt;
-  let chainStartTime: string | undefined;
+  let chainExpiresAt = context.step.expiresAt;
   let chainWindowActive = false;
   let chainFieldsMatch = false;
   if (chainListing !== undefined) {
     const chainPrice = fixtureRecord(chainListing.price, "NFT chain listing price");
     const chainWindow = readNftListingWindow(chainListing.duration, context.checkedAt);
-    chainStartTime = chainWindow.startTime;
     chainExpiresAt = chainWindow.expiresAt;
     chainWindowActive = chainWindow.active;
-    chainFieldsMatch = chainListing.symbol === symbol && chainListing.owner === owner &&
+    chainFieldsMatch = chainListing.symbol === symbol &&
+      typeof chainListing.owner === "string" && walletIdentityMatches(chainListing.owner, owner, "tDVV") &&
       requiredReaderRaw(chainListing.quantity, "NFT chain listing quantity") === context.plan.assets.nft.itemQuantity &&
       chainPrice.symbol === context.plan.assets.nft.priceSymbol &&
       requiredReaderRaw(chainPrice.amount, "NFT chain listing price") === context.plan.assets.nft.priceRaw;
@@ -591,26 +594,24 @@ async function readNftPurchaseListingFacts(
     ? context.predecessorPublicFacts[0]?.listingId
     : undefined;
   const providerMatches = provider.chainId === context.step.chainId &&
-    providerSymbol === symbol && providerSeller === owner &&
-    providerNftDecimals === context.plan.assets.nft.decimals &&
-    providerQuantityRaw === context.plan.assets.nft.itemQuantity &&
+    providerSymbol === symbol && walletIdentityMatches(providerSeller, owner, context.step.chainId) &&
+    providerQuantity === context.plan.assets.nft.itemQuantity &&
     providerPaymentSymbol === context.plan.assets.nft.priceSymbol &&
-    providerPaymentDecimals === expectedPaymentDecimals &&
-    providerPriceRaw === context.plan.assets.nft.priceRaw && providerPrice === expectedMaxPayment &&
-    providerStatus === "ACTIVE" && providerStartTime === chainStartTime &&
-    Date.parse(providerExpiresAt) === Date.parse(chainExpiresAt) &&
+    providerPriceRaw === context.plan.assets.nft.priceRaw &&
     (stepId !== "NFT-BUY" || expectedApprovedListingId === listingId);
-  const listingMatches = chainListings.length === 1 && chainFieldsMatch && providerMatches;
-  const activeWindow = chainWindowActive && providerStatus === "ACTIVE" &&
-    Date.parse(context.checkedAt) >= Date.parse(providerStartTime) &&
-    Date.parse(context.checkedAt) < Date.parse(providerExpiresAt);
+  const tokenDecimalsMatch = itemTokenSymbol === symbol &&
+    itemDecimals === context.plan.assets.nft.decimals &&
+    paymentTokenSymbol === context.plan.assets.nft.priceSymbol &&
+    paymentDecimals === expectedPaymentDecimals;
+  const listingMatches = chainListings.length === 1 && chainFieldsMatch && providerMatches && tokenDecimalsMatch;
+  const activeWindow = chainWindowActive;
   const prepareFacts = parseFixtureFreshPrepareFacts({
     kind: stepId,
     listingId,
     maxPayment: expectedMaxPayment
   }, stepId);
   return {
-    expiresAt: earliestTimestamp(context.step.expiresAt, providerExpiresAt, chainExpiresAt),
+    expiresAt: earliestTimestamp(context.step.expiresAt, chainExpiresAt),
     exposure,
     prepareFacts,
     listingMatches,
@@ -618,6 +619,7 @@ async function readNftPurchaseListingFacts(
     listingObservation: Object.freeze({
       provider,
       chainListings,
+      tokenInfo: Object.freeze({ item: itemToken, payment: paymentToken }),
       expectedApprovedListingId: expectedApprovedListingId ?? null
     })
   };

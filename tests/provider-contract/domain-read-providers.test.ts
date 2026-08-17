@@ -294,6 +294,22 @@ describe("curated domain read provider boundaries", () => {
     });
   });
 
+  it.each([undefined, "0.001"])("rejects non-atomic eForest market priceRaw %s", async (priceRaw) => {
+    const sdk = eforestSdk();
+    sdk.getMarketDetail = vi.fn(async (_baseUrl, input) => ({
+      symbol: input.symbol,
+      listingId: "listing-1",
+      seller: tdvvAddress,
+      quantity: "1",
+      paymentSymbol: "ELF",
+      priceRaw
+    }));
+    const adapter = new EforestAdapter({ apiBaseUrl: "https://eforest.test", sdk });
+
+    await expect(adapter.getMarketDetail({ chainId: "tDVV", symbol: "FOREST-1" }))
+      .rejects.toMatchObject({ code: "MALFORMED_RESPONSE" });
+  });
+
   it("uses canonical production eForest resource URLs and exact fixture scope", async () => {
     const urls: URL[] = [];
     const responses: unknown[] = [
@@ -1049,6 +1065,7 @@ function eforestSdk(): EforestReadSdk {
       seller: tdvvAddress,
       quantity: "1",
       paymentSymbol: "ELF",
+      priceRaw: "512500000",
       price: "5.125",
       expiresAt: "2030-01-01T00:00:00.000Z",
       status: "ACTIVE"

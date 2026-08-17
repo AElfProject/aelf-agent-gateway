@@ -84,7 +84,7 @@ const itemSchema = {
 
 const marketSchema = {
   type: "object",
-  required: ["chainId", "symbol", "listingId", "seller", "quantity", "paymentSymbol", "price", "status"],
+  required: ["chainId", "symbol", "listingId", "seller", "quantity", "paymentSymbol", "priceRaw"],
   properties: {
     chainId: chainIdSchema,
     symbol: nftSymbolSchema,
@@ -92,6 +92,7 @@ const marketSchema = {
     seller: addressSchema,
     quantity: decimalSchema,
     paymentSymbol: tokenSymbolSchema,
+    priceRaw: { type: "string", maxLength: 80, pattern: "^(?:0|[1-9][0-9]*)$" },
     price: decimalSchema,
     startTime: { type: "string", maxLength: 64 },
     expiresAt: { type: "string", maxLength: 64 },

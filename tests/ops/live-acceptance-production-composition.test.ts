@@ -1382,6 +1382,7 @@ function catalogEforestSdk() {
         seller: fromAddress,
         quantity: "1",
         paymentSymbol: "ELF",
+        priceRaw: "100000",
         price: "0.001",
         expiresAt: "2030-01-01T00:05:00.000Z",
         status: "ACTIVE"

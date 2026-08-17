@@ -2250,6 +2250,7 @@ function market(symbol: string): NftMarketExecutionDetail {
     seller: `ELF_${"S".repeat(48)}_tDVV`,
     quantity: "10",
     paymentSymbol: "ELF",
+    priceRaw: "500000001",
     price: "5.00000001",
     startTime: "2030-01-01T00:00:00.123Z",
     nftDecimals: 0,

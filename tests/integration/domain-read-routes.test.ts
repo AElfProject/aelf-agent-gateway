@@ -329,6 +329,7 @@ function eforestSdk(): EforestReadSdk {
       seller: tdvvAddress,
       quantity: "1",
       paymentSymbol: "ELF",
+      priceRaw: "500000000",
       price: "5",
       status: "ACTIVE"
     })),

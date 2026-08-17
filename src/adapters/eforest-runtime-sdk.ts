@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { fromRawAmount } from "../domain/amount.js";
 import type { ChainId } from "../schemas/common.js";
 import type {
   EforestCollectionReadInput,
@@ -129,8 +130,10 @@ export class EforestRuntimeSdk implements EforestReadSdk {
     const listing = await this.getListing(apiBaseUrl, input);
     const normalized = normalizeListing(input, listing);
     const paymentSymbol = input.paymentSymbol ?? text(normalized, "paymentSymbol");
-    const unitPrice = integerText(normalized, "price");
-    const totalPrice = multiplyIntegerText(unitPrice, input.quantity);
+    const paymentDecimals = integerNumber(normalized, "paymentDecimals");
+    const priceRaw = integerText(normalized, "priceRaw");
+    const unitPrice = fromRawAmount(priceRaw, paymentDecimals);
+    const totalPrice = fromRawAmount(multiplyIntegerText(priceRaw, input.quantity), paymentDecimals);
     const observedAt = this.now();
     const listingExpiry = optionalText(normalized, "expiresAt");
     const boundedExpiry = new Date(observedAt.getTime() + this.quoteTtlMs);
@@ -148,7 +151,7 @@ export class EforestRuntimeSdk implements EforestReadSdk {
       seller: text(normalized, "seller"),
       startTime: text(normalized, "startTime"),
       nftDecimals: integerNumber(normalized, "nftDecimals"),
-      paymentDecimals: integerNumber(normalized, "paymentDecimals"),
+      paymentDecimals,
       observedAt: observedAt.toISOString(),
       expiresAt
     };
@@ -239,6 +242,10 @@ function normalizeListing(
   const symbol = listingSymbol(listing);
   if (symbol !== input.symbol) throw new Error("eForest listing symbol does not match the request");
   assertOptionalChain(listing, input.chainId);
+  const priceRaw = integerText(listing, "price", "prices", "amount");
+  const nftDecimals = optionalIntegerNumber(listing, "nftDecimals");
+  const paymentDecimals = optionalIntegerNumber(listing, "paymentDecimals") ??
+    optionalIntegerNumber(token, "decimals");
   const result: Record<string, unknown> = {
     chainId: input.chainId,
     symbol,
@@ -246,12 +253,13 @@ function normalizeListing(
     seller: text(listing, "seller", "owner", "ownerAddress"),
     quantity: integerText(listing, "quantity"),
     paymentSymbol: optionalText(listing, "paymentSymbol") ?? text(token, "symbol"),
-    price: integerText(listing, "price", "prices", "amount"),
-    startTime: text(listing, "startTime", "publicTime"),
-    nftDecimals: optionalIntegerNumber(listing, "nftDecimals") ?? 0,
-    paymentDecimals: optionalIntegerNumber(listing, "paymentDecimals") ?? optionalIntegerNumber(token, "decimals") ?? 8,
-    status: optionalText(listing, "status") ?? "ACTIVE"
+    priceRaw
   };
+  assignDefined(result, "price", paymentDecimals === undefined ? undefined : fromRawAmount(priceRaw, paymentDecimals));
+  assignDefined(result, "startTime", optionalText(listing, "startTime", "publicTime"));
+  assignDefined(result, "nftDecimals", nftDecimals);
+  assignDefined(result, "paymentDecimals", paymentDecimals);
+  assignDefined(result, "status", optionalText(listing, "status"));
   assignDefined(result, "expiresAt", optionalText(listing, "expiresAt", "expireTime"));
   return result;
 }
