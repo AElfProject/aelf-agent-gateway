@@ -1,10 +1,9 @@
 import type {
   FixtureChainId,
   FixtureExposureInput,
-  FixturePlanStep,
-  FixtureStepId,
-  ReviewedFixturePlan
+  FixtureStepId
 } from "../domain/fixture-closure.js";
+import { fixtureDigest } from "../domain/fixture-closure.js";
 
 export interface FixtureObservationFields {
   readonly symbol?: string;
@@ -23,17 +22,42 @@ export interface FixtureConfirmedPublicReadback extends FixtureObservationFields
 }
 
 export interface FixtureConfirmedPublicReadbackContext {
-  readonly plan: ReviewedFixturePlan;
-  readonly step: FixturePlanStep;
-  readonly prepareId: string;
-  readonly transactionId: string;
-  readonly transactionDetails: Readonly<Record<string, unknown>>;
+  readonly transaction: {
+    readonly chainId: FixtureChainId;
+    readonly transactionId: string;
+    readonly details: Readonly<Record<string, unknown>>;
+  };
+  readonly coordinates: {
+    readonly stepId: FixtureStepId;
+    readonly walletAddress: string;
+  };
   readonly checkedAt: string;
   readonly signal: AbortSignal;
 }
 
 export interface FixtureConfirmedPublicReadbackReader {
   read(context: FixtureConfirmedPublicReadbackContext): Promise<FixtureConfirmedPublicReadback>;
+}
+
+export interface FixtureConfirmedPublicStateSource {
+  read(input: {
+    readonly stepId: FixtureStepId;
+    readonly chainId: FixtureChainId;
+    readonly transactionId: string;
+    readonly walletAddress: string;
+    readonly checkedAt: string;
+    readonly signal: AbortSignal;
+    readonly transactionEvent: Readonly<Record<string, unknown>>;
+    readonly symbol?: string;
+    readonly publicId?: string;
+    readonly amountRaw?: string;
+    readonly quantity?: string;
+  }): Promise<{
+    readonly chainId: FixtureChainId;
+    readonly transactionId: string;
+    readonly publicNodeConfirmed: true;
+    readonly publicState: Readonly<Record<string, unknown>>;
+  }>;
 }
 
 interface FixtureTransactionEventRule {
@@ -64,6 +88,75 @@ const eventRules: Readonly<Partial<Record<FixtureStepId, FixtureTransactionEvent
   "NFT-BUY": eventRule(["Bought", "NFTBought", "Transferred"], ["symbol", "itemSymbol"], ["listingId"]),
   "NFT-RETURN": eventRule(["Transferred", "NFTTransferred"], ["symbol", "itemSymbol"])
 });
+
+export function createFixtureConfirmedPublicReadbackReader(
+  source: FixtureConfirmedPublicStateSource
+): FixtureConfirmedPublicReadbackReader {
+  return Object.freeze({
+    async read(context: FixtureConfirmedPublicReadbackContext) {
+      const event = requireTransactionEvent(
+        context.coordinates.stepId,
+        context.transaction.details
+      );
+      const eventFields = projectFixtureObservationFields({
+        stepId: context.coordinates.stepId,
+        publicReadback: {},
+        transactionDetails: { logs: [event] }
+      });
+      const readback = await source.read({
+        stepId: context.coordinates.stepId,
+        chainId: context.transaction.chainId,
+        transactionId: context.transaction.transactionId,
+        walletAddress: context.coordinates.walletAddress,
+        checkedAt: context.checkedAt,
+        signal: context.signal,
+        transactionEvent: event,
+        ...eventFields
+      });
+      if (
+        readback.chainId !== context.transaction.chainId ||
+        readback.transactionId !== context.transaction.transactionId ||
+        readback.publicNodeConfirmed !== true
+      ) {
+        throw new Error("Fixture confirmed public state identity is invalid");
+      }
+      const publicState = requireRecord(readback.publicState, "public state");
+      const publicStateFields = projectFixtureObservationFields({
+        stepId: context.coordinates.stepId,
+        publicReadback: publicState,
+        transactionDetails: { logs: [] }
+      });
+      assertSharedObservationIdentity(eventFields, publicStateFields);
+      const fields = projectFixtureObservationFields({
+        stepId: context.coordinates.stepId,
+        publicReadback: publicState,
+        transactionDetails: context.transaction.details
+      });
+      return Object.freeze({
+        stepId: context.coordinates.stepId,
+        chainId: context.transaction.chainId,
+        transactionId: context.transaction.transactionId,
+        publicNodeConfirmed: true as const,
+        observedStateDigest: fixtureDigest(publicState),
+        confirmedExposure: projectConfirmedExposure(context.coordinates.stepId, publicState),
+        ...fields
+      });
+    }
+  });
+}
+
+function assertSharedObservationIdentity(
+  eventFields: FixtureObservationFields,
+  publicStateFields: FixtureObservationFields
+): void {
+  for (const field of ["symbol", "publicId"] as const) {
+    const eventValue = eventFields[field];
+    const stateValue = publicStateFields[field];
+    if (eventValue !== undefined && stateValue !== undefined && eventValue !== stateValue) {
+      throw new Error("Fixture confirmed event and public state identity drifted");
+    }
+  }
+}
 
 export function projectFixtureObservationFields(input: {
   readonly stepId: FixtureStepId;
@@ -128,6 +221,36 @@ function transactionLogs(value: unknown): readonly Record<string, unknown>[] {
   return [];
 }
 
+function requireTransactionEvent(
+  stepId: FixtureStepId,
+  transactionDetails: unknown
+): Record<string, unknown> {
+  const rule = eventRules[stepId];
+  const event = rule === undefined
+    ? undefined
+    : transactionLogs(transactionDetails).find((candidate) => rule.names.includes(eventName(candidate)));
+  if (event === undefined) throw new Error("Fixture confirmed transaction event is unavailable");
+  return event;
+}
+
+function projectConfirmedExposure(
+  stepId: FixtureStepId,
+  publicState: Record<string, unknown>
+): FixtureExposureInput {
+  const approvalStep = stepId.endsWith("APPROVE");
+  return Object.freeze({
+    valueRaw: requiredRaw(firstRaw(publicState, "valueRaw", "paymentRaw") ?? "0", "value"),
+    newAllowanceRaw: requiredRaw(
+      firstRaw(publicState, "newAllowanceRaw", ...(approvalStep ? ["allowanceRaw"] : [])) ?? "0",
+      "allowance"
+    ),
+    feeReserveRaw: requiredRaw(
+      firstRaw(publicState, "feeReserveRaw", "feeChargedRaw", "feeRaw") ?? "0",
+      "fee reserve"
+    )
+  });
+}
+
 function eventName(event: Record<string, unknown>): string {
   return firstText(event, "name", "Name", "eventName", "EventName") ?? "";
 }
@@ -152,4 +275,11 @@ function firstRaw(source: Record<string, unknown>, ...keys: readonly string[]): 
     if (typeof value === "string" && /^(0|[1-9][0-9]*)$/u.test(value)) return value;
   }
   return undefined;
+}
+
+function requiredRaw(value: string, label: string): string {
+  if (!/^(0|[1-9][0-9]*)$/u.test(value) || BigInt(value) > 9_223_372_036_854_775_807n) {
+    throw new Error(`Fixture confirmed ${label} is invalid`);
+  }
+  return value;
 }

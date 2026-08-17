@@ -48,6 +48,23 @@ export interface ProductionFixtureRuntimeSession {
   close(): Promise<void>;
 }
 
+export const FIXTURE_PRODUCTION_READER_CAPABILITIES = [
+  "readiness",
+  "exposureForecast",
+  "confirmedPublicReadback"
+] as const;
+export type FixtureProductionReaderCapability =
+  (typeof FIXTURE_PRODUCTION_READER_CAPABILITIES)[number];
+
+export class FixtureProductionReaderDependencyError extends Error {
+  readonly blockerCode = "ENDPOINT" as const;
+
+  constructor(readonly missingCapabilities: readonly FixtureProductionReaderCapability[]) {
+    super("Fixture production reader dependencies are incomplete");
+    this.name = "FixtureProductionReaderDependencyError";
+  }
+}
+
 export interface ProductionFixtureRuntimeOptions {
   readonly plan: ReviewedFixturePlan;
   readonly baseRuntimeConfig: RuntimeConfig;
@@ -89,6 +106,7 @@ interface GatewayResponse {
 export async function createProductionFixtureRuntimeSession(
   options: ProductionFixtureRuntimeOptions
 ): Promise<ProductionFixtureRuntimeSession> {
+  assertProductionReaderCapabilities(options);
   const buildGatewayApp = options.buildGatewayApp ?? buildApp;
   const baseRuntimeConfig = projectFixtureDomainRuntimeConfig(
     options.baseRuntimeConfig,
@@ -102,11 +120,12 @@ export async function createProductionFixtureRuntimeSession(
   const headers = compositionHeaders(baseRuntimeConfig, owner, options.identityTokens);
   const counters: MutableCounters = { prepare: 0, sign: 0, send: 0, broadcast: 0 };
   const readiness = options.readiness ?? new FixtureReadinessService(
-    options.readinessReader ?? unavailableReadinessReader()
+    options.readinessReader!
   );
   const exposureForecast = options.exposureForecast ?? new FixtureExposureForecastService(
-    options.exposureForecastReader ?? unavailableExposureForecastReader()
+    options.exposureForecastReader!
   );
+  const confirmedPublicReadbackReader = options.confirmedPublicReadbackReader!;
   let app: FastifyInstance | undefined;
   let currentRuntimeConfig = baseRuntimeConfig;
   let activeDomain: FixtureDomain | null = null;
@@ -323,8 +342,8 @@ export async function createProductionFixtureRuntimeSession(
       return await observeConfirmedIntent({
         ...input,
         step,
-        plan: options.plan,
-        reader: options.confirmedPublicReadbackReader ?? unavailableConfirmedPublicReadbackReader(),
+        walletAddress: options.plan.wallets[step.walletRole].address,
+        reader: confirmedPublicReadbackReader,
         inject,
         ...(context?.signal === undefined ? {} : { signal: context.signal })
       });
@@ -375,22 +394,20 @@ export async function createProductionFixtureRuntimeSession(
   }
 }
 
-function unavailableReadinessReader(): FixtureReadinessReader {
-  return Object.freeze({
-    read: async () => { throw new Error("Fixture production readiness source is unavailable"); }
-  });
-}
-
-function unavailableExposureForecastReader(): FixtureExposureForecastReader {
-  return Object.freeze({
-    read: async () => { throw new Error("Fixture production exposure forecast source is unavailable"); }
-  });
-}
-
-function unavailableConfirmedPublicReadbackReader(): FixtureConfirmedPublicReadbackReader {
-  return Object.freeze({
-    read: async () => { throw new Error("Fixture confirmed public readback source is unavailable"); }
-  });
+function assertProductionReaderCapabilities(options: ProductionFixtureRuntimeOptions): void {
+  const missingCapabilities: FixtureProductionReaderCapability[] = [];
+  if (options.readiness === undefined && options.readinessReader === undefined) {
+    missingCapabilities.push("readiness");
+  }
+  if (options.exposureForecast === undefined && options.exposureForecastReader === undefined) {
+    missingCapabilities.push("exposureForecast");
+  }
+  if (options.confirmedPublicReadbackReader === undefined) {
+    missingCapabilities.push("confirmedPublicReadback");
+  }
+  if (missingCapabilities.length > 0) {
+    throw new FixtureProductionReaderDependencyError(Object.freeze(missingCapabilities));
+  }
 }
 
 export function projectFixtureDomainRuntimeConfig(
@@ -678,7 +695,7 @@ async function observeConfirmedIntent(input: {
   readonly stepId: string;
   readonly transactionId: string;
   readonly step: FixturePlanStep;
-  readonly plan: ReviewedFixturePlan;
+  readonly walletAddress: string;
   readonly reader: FixtureConfirmedPublicReadbackReader;
   readonly inject: (
     method: "GET" | "POST",
@@ -703,11 +720,15 @@ async function observeConfirmedIntent(input: {
   }
   const transactionDetails = requireRecord(transaction.body.rawDetails, "transaction details");
   const readback = await input.reader.read({
-    plan: input.plan,
-    step: input.step,
-    prepareId: input.prepareId,
-    transactionId: input.transactionId,
-    transactionDetails,
+    transaction: {
+      chainId: input.step.chainId,
+      transactionId: input.transactionId,
+      details: transactionDetails
+    },
+    coordinates: {
+      stepId: input.step.stepId,
+      walletAddress: input.walletAddress
+    },
     checkedAt: new Date().toISOString(),
     signal: input.signal ?? new AbortController().signal
   });

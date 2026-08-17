@@ -241,7 +241,9 @@ import type { ApprovalCoordinatorOutcome } from "./services/approval-coordinator
 import type { LiveCaseReadinessService } from "./services/live-case-readiness-service.js";
 import type {
   FixtureExposureForecastBoundary,
-  FixtureReadinessBoundary
+  FixtureExposureForecastResult,
+  FixtureReadinessBoundary,
+  FixtureReadinessResult
 } from "./services/fixture-readiness-service.js";
 import {
   FixtureRunnerService,
@@ -258,6 +260,15 @@ export type FixtureCandidateServiceComposition =
         readPosture(): ReturnType<FixtureGatewayBoundary["readPosture"]>;
         readStepReadiness(plan: ReviewedFixturePlan, step: FixturePlanStep): Promise<
           | { readonly status: "READY" }
+          | {
+              readonly status: "DEFERRED";
+              readonly reason: "PREDECESSOR_UNCONFIRMED";
+              readonly predecessorStepIds: readonly string[];
+            }
+          | { readonly status: "BLOCKED"; readonly blockerCode: string }
+        >;
+        readStepExposureForecast(plan: ReviewedFixturePlan, step: FixturePlanStep): Promise<
+          | { readonly status: "FORECAST" }
           | { readonly status: "BLOCKED"; readonly blockerCode: string }
         >;
       };
@@ -362,6 +373,7 @@ export interface BuildAppOptions {
   fixtureReadiness?: FixtureReadinessBoundary;
   fixtureExposureForecast?: FixtureExposureForecastBoundary;
   fixtureRunnerTimeoutMs?: number;
+  fixtureNow?: () => Date;
 }
 
 export interface FixtureCandidateRuntimeComposition {
@@ -435,6 +447,7 @@ export function composeFixtureCandidateServices(input: {
   readonly readiness?: FixtureReadinessBoundary;
   readonly exposureForecast?: FixtureExposureForecastBoundary;
   readonly timeoutMs?: number;
+  readonly now?: () => Date;
 }): FixtureCandidateServiceComposition {
   if (
     input.gateway === undefined && input.readiness === undefined &&
@@ -454,6 +467,7 @@ export function composeFixtureCandidateServices(input: {
   const gateway = input.gateway;
   const readiness = input.readiness;
   const exposureForecast = input.exposureForecast;
+  const now = input.now ?? (() => new Date());
   return Object.freeze({
     status: "READY",
     createRunner: (repository: FixtureLedgerRepository) => new FixtureRunnerService({
@@ -466,19 +480,32 @@ export function composeFixtureCandidateServices(input: {
     preflight: Object.freeze({
       readPosture: async () => await gateway.readPosture(),
       readStepReadiness: async (plan: ReviewedFixturePlan, step: FixturePlanStep) => {
-        const result = await readiness.evaluate({
+        const result: FixtureReadinessResult = await readiness.evaluate({
           plan,
           step,
-          checkedAt: new Date().toISOString(),
+          checkedAt: now().toISOString(),
           phase: "PREFLIGHT",
           predecessorProjection: []
         });
-        return result.status === "READY"
-          ? Object.freeze({ status: "READY" as const })
-          : Object.freeze({
-              status: "BLOCKED" as const,
-              blockerCode: result.status === "BLOCKED" ? result.blockerCode : "PREDECESSOR_DRIFT"
-            });
+        if (result.status === "READY") return Object.freeze({ status: "READY" as const });
+        if (result.status === "DEFERRED") {
+          return Object.freeze({
+            status: "DEFERRED" as const,
+            reason: result.reason,
+            predecessorStepIds: Object.freeze([...result.predecessorStepIds])
+          });
+        }
+        return Object.freeze({ status: "BLOCKED" as const, blockerCode: result.blockerCode });
+      },
+      readStepExposureForecast: async (plan: ReviewedFixturePlan, step: FixturePlanStep) => {
+        const result: FixtureExposureForecastResult = await exposureForecast.forecast({
+          plan,
+          step,
+          checkedAt: now().toISOString()
+        });
+        return result.status === "FORECAST"
+          ? Object.freeze({ status: "FORECAST" as const })
+          : Object.freeze({ status: "BLOCKED" as const, blockerCode: result.blockerCode });
       }
     })
   });
@@ -624,7 +651,8 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       ...(options.fixtureExposureForecast === undefined
         ? {}
         : { exposureForecast: options.fixtureExposureForecast }),
-      ...(options.fixtureRunnerTimeoutMs === undefined ? {} : { timeoutMs: options.fixtureRunnerTimeoutMs })
+      ...(options.fixtureRunnerTimeoutMs === undefined ? {} : { timeoutMs: options.fixtureRunnerTimeoutMs }),
+      ...(options.fixtureNow === undefined ? {} : { now: options.fixtureNow })
     }),
     ...(options.liveCaseReadinessService === undefined
       ? {}

@@ -131,6 +131,15 @@ export interface FixtureCandidatePreflightBoundary {
   }>;
   readStepReadiness(step: FixturePlanStep): Promise<
     | { readonly status: "READY" }
+    | {
+        readonly status: "DEFERRED";
+        readonly reason: "PREDECESSOR_UNCONFIRMED";
+        readonly predecessorStepIds: readonly string[];
+      }
+    | { readonly status: "BLOCKED"; readonly blockerCode: string }
+  >;
+  readStepExposureForecast(step: FixturePlanStep): Promise<
+    | { readonly status: "FORECAST" }
     | { readonly status: "BLOCKED"; readonly blockerCode: string }
   >;
 }
@@ -141,6 +150,7 @@ export interface FixtureCandidatePreflightReport {
   readonly approvalProvider: "LOCAL";
   readonly mobileDeliveryCount: 0;
   readonly checkedStepCount: number;
+  readonly forecastStepCount: number;
   readonly blockerCodes: readonly string[];
   readonly sideEffectCounters: {
     readonly prepare: 0;
@@ -164,21 +174,48 @@ export async function runFixtureCandidatePreflight(input: {
   ) {
     throw new Error("Fixture candidate runtime posture is not disabled LOCAL/no-Mobile");
   }
-  const readiness = await Promise.all(
-    plan.steps.map(async (step) => await input.boundary.readStepReadiness(step))
+  const evaluations = await Promise.all(
+    plan.steps.map(async (step) => {
+      const [readiness, exposureForecast] = await Promise.all([
+        input.boundary.readStepReadiness(step),
+        input.boundary.readStepExposureForecast(step)
+      ]);
+      return { step, readiness, exposureForecast };
+    })
   );
-  const blockerCodes = Object.freeze(readiness.flatMap((result) =>
-    result.status === "BLOCKED" ? [result.blockerCode] : []
-  ));
+  const blockerCodes = Object.freeze(evaluations.flatMap(({ step, readiness, exposureForecast }) => {
+    const blockers: string[] = [];
+    if (readiness.status === "BLOCKED") {
+      blockers.push(readiness.blockerCode);
+    } else if (readiness.status === "DEFERRED" && !validPredecessorDeferral(step, readiness)) {
+      blockers.push("PREDECESSOR_DRIFT");
+    }
+    if (exposureForecast.status === "BLOCKED") blockers.push(exposureForecast.blockerCode);
+    return blockers;
+  }));
   return Object.freeze({
     mode: "PREFLIGHT_ONLY",
     status: blockerCodes.length === 0 ? "READY_FOR_OPERATOR_REVIEW" : "BLOCKED",
     approvalProvider: "LOCAL",
     mobileDeliveryCount: 0,
-    checkedStepCount: readiness.length,
+    checkedStepCount: evaluations.length,
+    forecastStepCount: evaluations.length,
     blockerCodes,
     sideEffectCounters: Object.freeze({ prepare: 0, sign: 0, send: 0, broadcast: 0 })
   });
+}
+
+function validPredecessorDeferral(
+  step: FixturePlanStep,
+  result: {
+    readonly reason: "PREDECESSOR_UNCONFIRMED";
+    readonly predecessorStepIds: readonly string[];
+  }
+): boolean {
+  return result.reason === "PREDECESSOR_UNCONFIRMED" &&
+    step.predecessorStepIds.length > 0 &&
+    result.predecessorStepIds.length === step.predecessorStepIds.length &&
+    result.predecessorStepIds.every((stepId, index) => stepId === step.predecessorStepIds[index]);
 }
 
 export const FIXTURE_PLAN_HELP = [

@@ -4,8 +4,11 @@ import { randomUUID } from "node:crypto";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  createInitialFixtureLedger,
+  fixtureDigest,
   parsePrivateFixtureLedger,
   parseReviewedFixturePlan,
+  updateFixtureLedger,
   type PrivateFixtureLedger,
   type ReviewedFixturePlan
 } from "../src/domain/fixture-closure.js";
@@ -17,11 +20,19 @@ import type { FixtureGatewayBoundary } from "../src/adapters/fixture-gateway-cli
 import type { FixtureConfirmedPublicReadbackReader } from "../src/adapters/fixture-observation-projector.js";
 import { createHttpAelfNodeAdapterFromEnv } from "../src/adapters/aelf-node-adapter.js";
 import {
+  createProductionFixtureReaders,
+  injectFixtureReaderRoute,
+  ProductionFixtureReaderConfigurationError,
+  productionFixtureReaderHeaders,
+  type ProductionFixtureReaderCapability,
+  type ProductionFixtureReaders
+} from "../src/adapters/production-fixture-readers.js";
+import {
   createProductionFixtureRuntimeSession,
   type FixtureExecutionCounters,
   type ProductionFixtureRuntimeSession
 } from "../src/adapters/production-fixture-gateway.js";
-import { buildApp, composeFixtureCandidateRuntime } from "../src/app.js";
+import { buildApp, composeFixtureCandidateRuntime, type BuildAppOptions } from "../src/app.js";
 import { createDisabledFixtureCandidateConfig } from "../src/config/fixture-closure.js";
 import { loadRuntimeConfig } from "../src/config/env.js";
 import type { RepositoryBundle } from "../src/db/client.js";
@@ -31,6 +42,10 @@ import type {
   FixtureExposureForecastReader,
   FixtureReadinessBoundary,
   FixtureReadinessReader
+} from "../src/services/fixture-readiness-service.js";
+import {
+  FixtureExposureForecastService,
+  FixtureReadinessService
 } from "../src/services/fixture-readiness-service.js";
 import {
   runFixtureCandidatePreflight,
@@ -147,6 +162,12 @@ export interface ProductionFixtureClosureDependencies {
   readonly fixtureExposureForecast?: FixtureExposureForecastBoundary;
   readonly fixtureExposureForecastReader?: FixtureExposureForecastReader;
   readonly fixtureConfirmedPublicReadbackReader?: FixtureConfirmedPublicReadbackReader;
+  readonly appOptions?: Omit<
+    BuildAppOptions,
+    "runtimeConfig" | "repositoryBundle" | "fixtureGateway" | "fixtureReadiness" | "fixtureExposureForecast"
+  >;
+  readonly now?: () => Date;
+  readonly tokenBudgetAuthorizationId?: string;
 }
 
 export function createProductionFixtureClosureComposition(
@@ -161,14 +182,45 @@ export function createProductionFixtureClosureComposition(
       readonly plan: ReviewedFixturePlan;
       readonly repository: FixtureLedgerRepository;
     }) => {
-      await repository.load();
       const counters = { prepare: 0, sign: 0, send: 0, broadcast: 0 };
       const isolatedRuntime = composeFixtureCandidateRuntime(loadRuntimeConfig(environment), candidateConfig);
-      const app = await buildApp({
+      const readerHeaders = productionFixtureReaderHeaders(isolatedRuntime.runtimeConfig, plan, environment);
+      let app: Awaited<ReturnType<typeof buildApp>> | undefined;
+      const requiredCapabilities = requiredProductionReaderCapabilities(dependencies);
+      let productionReaders: ProductionFixtureReaders | undefined;
+      try {
+        productionReaders = requiredCapabilities.length === 0
+          ? undefined
+          : createProductionFixtureReaders({
+              plan,
+              runtimeConfig: isolatedRuntime.runtimeConfig,
+              tokenBudgetAuthorizationId: productionTokenBudgetAuthorizationId(environment, dependencies),
+              requiredCapabilities,
+              injectGateway: async (method, url, payload, signal) => {
+                if (app === undefined) throw new Error("Fixture production reader Gateway is unavailable");
+                return await injectFixtureReaderRoute(app, readerHeaders, method, url, payload, signal);
+              }
+            });
+      } catch (error) {
+        if (error instanceof ProductionFixtureReaderConfigurationError) {
+          return blockedProductionReaderPreflight(plan);
+        }
+        throw error;
+      }
+      await repository.load();
+      const fixtureReadiness = dependencies.fixtureReadiness ?? new FixtureReadinessService(
+        requireProductionReadinessReader(dependencies.fixtureReadinessReader, productionReaders)
+      );
+      const fixtureExposureForecast = dependencies.fixtureExposureForecast ?? new FixtureExposureForecastService(
+        requireProductionExposureForecastReader(dependencies.fixtureExposureForecastReader, productionReaders)
+      );
+      app = await buildApp({
+        ...dependencies.appOptions,
         runtimeConfig: isolatedRuntime.runtimeConfig,
         fixtureGateway: createIsolatedPreflightGateway(counters),
-        fixtureReadiness: createUnavailableProductionReadiness(),
-        fixtureExposureForecast: createUnavailableProductionExposureForecast()
+        fixtureReadiness,
+        fixtureExposureForecast,
+        fixtureNow: dependencies.now ?? (() => new Date())
       });
       try {
         const seam = app.extensionSeams.fixtureCandidate;
@@ -180,7 +232,9 @@ export function createProductionFixtureClosureComposition(
           config: candidateConfig,
           boundary: {
             readPosture: seam.preflight.readPosture,
-            readStepReadiness: async (step) => await seam.preflight.readStepReadiness(plan, step)
+            readStepReadiness: async (step) => await seam.preflight.readStepReadiness(plan, step),
+            readStepExposureForecast: async (step) =>
+              await seam.preflight.readStepExposureForecast(plan, step)
           }
         });
         if (Object.values(counters).some((count) => count !== 0)) {
@@ -199,11 +253,34 @@ export function createProductionFixtureClosureComposition(
         loadRuntimeConfig(environment),
         candidateConfig
       );
+      const readerHeaders = productionFixtureReaderHeaders(isolatedRuntime.runtimeConfig, plan, environment);
+      let runtimeApp: Awaited<ReturnType<typeof buildApp>> | undefined;
+      const requiredCapabilities = requiredProductionReaderCapabilities(dependencies);
+      const productionReaders = requiredCapabilities.length === 0
+        ? undefined
+        : createProductionFixtureReaders({
+            plan,
+            runtimeConfig: isolatedRuntime.runtimeConfig,
+            tokenBudgetAuthorizationId: productionTokenBudgetAuthorizationId(environment, dependencies),
+            requiredCapabilities,
+            injectGateway: async (method, url, payload, signal) => {
+              if (runtimeApp === undefined) throw new Error("Fixture production reader Gateway is unavailable");
+              return await injectFixtureReaderRoute(runtimeApp, readerHeaders, method, url, payload, signal);
+            }
+          });
+      const confirmedPublicReadbackReader = requireProductionConfirmedReader(
+        dependencies.fixtureConfirmedPublicReadbackReader,
+        productionReaders
+      );
       const repositoryBundle = await (dependencies.openRepositoryBundle ?? ((env) =>
         bootstrapRepositoryBundle({ env })))(environment);
-      let aelfNodeAdapter;
+      let aelfNodeAdapter = dependencies.appOptions?.aelfNodeAdapter;
+      let ownsAelfNodeAdapter = false;
       try {
-        aelfNodeAdapter = createHttpAelfNodeAdapterFromEnv(environment);
+        if (aelfNodeAdapter === undefined) {
+          aelfNodeAdapter = createHttpAelfNodeAdapterFromEnv(environment);
+          ownsAelfNodeAdapter = true;
+        }
       } catch (error) {
         await repositoryBundle.close().catch(() => undefined);
         throw error;
@@ -217,19 +294,30 @@ export function createProductionFixtureClosureComposition(
           ? {}
           : { readiness: dependencies.fixtureReadiness }),
         ...(dependencies.fixtureReadinessReader === undefined
-          ? {}
+          ? (dependencies.fixtureReadiness === undefined
+              ? { readinessReader: requireProductionReadinessReader(undefined, productionReaders) }
+              : {})
           : { readinessReader: dependencies.fixtureReadinessReader }),
         ...(dependencies.fixtureExposureForecast === undefined
           ? {}
           : { exposureForecast: dependencies.fixtureExposureForecast }),
         ...(dependencies.fixtureExposureForecastReader === undefined
-          ? {}
+          ? (dependencies.fixtureExposureForecast === undefined
+              ? { exposureForecastReader: requireProductionExposureForecastReader(undefined, productionReaders) }
+              : {})
           : { exposureForecastReader: dependencies.fixtureExposureForecastReader }),
-        ...(dependencies.fixtureConfirmedPublicReadbackReader === undefined
-          ? {}
-          : { confirmedPublicReadbackReader: dependencies.fixtureConfirmedPublicReadbackReader }),
-        appOptions: { aelfNodeAdapter },
-        dispose: () => aelfNodeAdapter.dispose?.(),
+        confirmedPublicReadbackReader,
+        appOptions: {
+          ...dependencies.appOptions,
+          aelfNodeAdapter,
+          fixtureNow: dependencies.now ?? (() => new Date())
+        },
+        buildGatewayApp: async (options) => {
+          const built = await buildApp(options);
+          runtimeApp = built;
+          return built;
+        },
+        dispose: () => ownsAelfNodeAdapter ? aelfNodeAdapter.dispose?.() : undefined,
         ...productionIdentityTokens(environment)
       });
     }
@@ -360,7 +448,19 @@ export async function runFixtureClosureCli(
     }
     let session: ProductionFixtureRuntimeSession | undefined;
     try {
-      session = await composition.compose({ plan, repository });
+      try {
+        session = await composition.compose({ plan, repository });
+      } catch (error) {
+        if (error instanceof ProductionFixtureReaderConfigurationError) {
+          await persistProductionReaderStop(plan, repository, error.blockerCode);
+          io.stdout(
+            `fixture-closure: mode=STOPPED exitCode=1 stopCode=${error.blockerCode}` +
+            " prepare=0 sign=0 send=0 broadcast=0"
+          );
+          return 1;
+        }
+        throw error;
+      }
       const result: FixtureRunnerResult = await session.runner.run({ plan, execute: parsed.execute });
       io.stdout(
         `fixture-closure: mode=${result.mode} exitCode=${result.exitCode}` +
@@ -377,6 +477,104 @@ export async function runFixtureClosureCli(
     io.stderr(`fixture-closure: failed code=${code} traceId=${traceId}`);
     return 1;
   }
+}
+
+async function persistProductionReaderStop(
+  plan: ReviewedFixturePlan,
+  repository: FixtureLedgerRepository,
+  stopCode: string
+): Promise<void> {
+  const existing = await repository.load();
+  const ledger = existing ?? createInitialFixtureLedger(plan, new Date().toISOString());
+  if (
+    ledger.runId !== plan.runId || ledger.revision !== plan.revision ||
+    ledger.planDigest !== fixtureDigest(plan) || ledger.mobileDeliveryCount !== 0
+  ) {
+    throw fileError(
+      "FIXTURE_LEDGER_FORMAT_INVALID",
+      "Fixture ledger does not match the reviewed plan",
+      "fixture-cli"
+    );
+  }
+  const stoppedAt = new Date(Math.max(Date.now(), Date.parse(ledger.updatedAt))).toISOString();
+  const stopped = updateFixtureLedger(ledger, {
+    mode: "STOPPED",
+    activeDomain: null,
+    stopCode,
+    updatedAt: stoppedAt
+  });
+  if (existing === undefined) {
+    await repository.create(stopped);
+    return;
+  }
+  await repository.save(stopped);
+}
+
+function productionTokenBudgetAuthorizationId(
+  environment: Record<string, string | undefined>,
+  dependencies: ProductionFixtureClosureDependencies
+): string | undefined {
+  return dependencies.tokenBudgetAuthorizationId ??
+    environment.FIXTURE_CLOSURE_TOKEN_BUDGET_AUTHORIZATION_ID?.trim();
+}
+
+function requiredProductionReaderCapabilities(
+  dependencies: ProductionFixtureClosureDependencies
+): readonly ProductionFixtureReaderCapability[] {
+  const capabilities: ProductionFixtureReaderCapability[] = [];
+  if (dependencies.fixtureReadiness === undefined && dependencies.fixtureReadinessReader === undefined) {
+    capabilities.push("readiness");
+  }
+  if (
+    dependencies.fixtureExposureForecast === undefined &&
+    dependencies.fixtureExposureForecastReader === undefined
+  ) {
+    capabilities.push("exposureForecast");
+  }
+  if (dependencies.fixtureConfirmedPublicReadbackReader === undefined) {
+    capabilities.push("confirmedPublicReadback");
+  }
+  return Object.freeze(capabilities);
+}
+
+function blockedProductionReaderPreflight(plan: ReviewedFixturePlan): FixtureCandidatePreflightReport {
+  return Object.freeze({
+    mode: "PREFLIGHT_ONLY",
+    status: "BLOCKED",
+    approvalProvider: "LOCAL",
+    mobileDeliveryCount: 0,
+    checkedStepCount: plan.steps.length,
+    forecastStepCount: plan.steps.length,
+    blockerCodes: Object.freeze(["ENDPOINT"]),
+    sideEffectCounters: Object.freeze({ prepare: 0, sign: 0, send: 0, broadcast: 0 })
+  });
+}
+
+function requireProductionReadinessReader(
+  reader: FixtureReadinessReader | undefined,
+  productionReaders: ProductionFixtureReaders | undefined
+): FixtureReadinessReader {
+  const resolved = reader ?? productionReaders?.readinessReader;
+  if (resolved === undefined) throw new Error("Fixture production readiness reader is unavailable");
+  return resolved;
+}
+
+function requireProductionExposureForecastReader(
+  reader: FixtureExposureForecastReader | undefined,
+  productionReaders: ProductionFixtureReaders | undefined
+): FixtureExposureForecastReader {
+  const resolved = reader ?? productionReaders?.exposureForecastReader;
+  if (resolved === undefined) throw new Error("Fixture production exposure forecast reader is unavailable");
+  return resolved;
+}
+
+function requireProductionConfirmedReader(
+  reader: FixtureConfirmedPublicReadbackReader | undefined,
+  productionReaders: ProductionFixtureReaders | undefined
+): FixtureConfirmedPublicReadbackReader {
+  const resolved = reader ?? productionReaders?.confirmedPublicReadbackReader;
+  if (resolved === undefined) throw new Error("Fixture production confirmed reader is unavailable");
+  return resolved;
 }
 
 function createIsolatedPreflightGateway(counters: {
@@ -409,18 +607,6 @@ function createIsolatedPreflightGateway(counters: {
     }
   };
   return Object.freeze(gateway);
-}
-
-function createUnavailableProductionReadiness(): FixtureReadinessBoundary {
-  return Object.freeze({
-    evaluate: async () => Object.freeze({ status: "BLOCKED" as const, blockerCode: "ENDPOINT" as const })
-  });
-}
-
-function createUnavailableProductionExposureForecast(): FixtureExposureForecastBoundary {
-  return Object.freeze({
-    forecast: async () => Object.freeze({ status: "BLOCKED" as const, blockerCode: "ENDPOINT" as const })
-  });
 }
 
 function productionIdentityTokens(
