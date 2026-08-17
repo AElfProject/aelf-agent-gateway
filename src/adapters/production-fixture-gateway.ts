@@ -3,6 +3,7 @@ import type { BuildAppOptions } from "../app.js";
 import { buildApp } from "../app.js";
 import type { RuntimeConfig } from "../config/env.js";
 import type { RepositoryBundle } from "../db/client.js";
+import type { TxIntent } from "../db/repositories/tx-intent-repository.js";
 import {
   FIXTURE_STEP_CATALOG,
   fixtureDigest,
@@ -11,10 +12,14 @@ import {
   type ReviewedFixturePlan
 } from "../domain/fixture-closure.js";
 import {
+  FixtureExposureForecastService,
   FixtureReadinessService,
+  type FixtureExposureForecastBoundary,
+  type FixtureExposureForecastReader,
   type FixtureReadinessBoundary,
   type FixtureReadinessReader
 } from "../services/fixture-readiness-service.js";
+import { projectTokenIntentPublicPreview } from "../services/token-lifecycle-service.js";
 import type {
   FixtureLedgerRepository,
   FixtureRunnerService
@@ -25,7 +30,10 @@ import type {
   FixturePrepareRequest,
   FixtureReconciliation
 } from "./fixture-gateway-client.js";
-import { projectFixtureObservationFields } from "./fixture-observation-projector.js";
+import {
+  projectFixtureObservationFields,
+  type FixtureConfirmedPublicReadbackReader
+} from "./fixture-observation-projector.js";
 
 export interface FixtureExecutionCounters {
   readonly prepare: number;
@@ -47,9 +55,16 @@ export interface ProductionFixtureRuntimeOptions {
   readonly ledgerRepository: FixtureLedgerRepository;
   readonly readiness?: FixtureReadinessBoundary;
   readonly readinessReader?: FixtureReadinessReader;
+  readonly exposureForecast?: FixtureExposureForecastBoundary;
+  readonly exposureForecastReader?: FixtureExposureForecastReader;
+  readonly confirmedPublicReadbackReader?: FixtureConfirmedPublicReadbackReader;
   readonly appOptions?: Omit<
     BuildAppOptions,
-    "runtimeConfig" | "repositoryBundle" | "fixtureGateway" | "fixtureReadiness"
+    | "runtimeConfig"
+    | "repositoryBundle"
+    | "fixtureGateway"
+    | "fixtureReadiness"
+    | "fixtureExposureForecast"
   >;
   readonly buildGatewayApp?: typeof buildApp;
   readonly dispose?: () => void | Promise<void>;
@@ -87,7 +102,10 @@ export async function createProductionFixtureRuntimeSession(
   const headers = compositionHeaders(baseRuntimeConfig, owner, options.identityTokens);
   const counters: MutableCounters = { prepare: 0, sign: 0, send: 0, broadcast: 0 };
   const readiness = options.readiness ?? new FixtureReadinessService(
-    requireReadinessReader(options.readinessReader)
+    options.readinessReader ?? unavailableReadinessReader()
+  );
+  const exposureForecast = options.exposureForecast ?? new FixtureExposureForecastService(
+    options.exposureForecastReader ?? unavailableExposureForecastReader()
   );
   let app: FastifyInstance | undefined;
   let currentRuntimeConfig = baseRuntimeConfig;
@@ -150,7 +168,8 @@ export async function createProductionFixtureRuntimeSession(
         runtimeConfig,
         repositoryBundle: options.repositoryBundle,
         fixtureGateway: gateway,
-        fixtureReadiness: readiness
+        fixtureReadiness: readiness,
+        fixtureExposureForecast: exposureForecast
       });
       await app.ready();
       currentRuntimeConfig = runtimeConfig;
@@ -186,11 +205,9 @@ export async function createProductionFixtureRuntimeSession(
       return await recoverIntent({
         intent,
         input,
-        plan: options.plan,
         step: pendingStep,
         owner,
         repositoryBundle: options.repositoryBundle,
-        readiness,
         inject,
         ...(context?.signal === undefined ? {} : { signal: context.signal })
       });
@@ -293,10 +310,21 @@ export async function createProductionFixtureRuntimeSession(
       return await reconcileIntent({
         prepareId: input.prepareId,
         step,
-        plan: options.plan,
         owner,
         repositoryBundle: options.repositoryBundle,
-        readiness,
+        inject,
+        ...(context?.signal === undefined ? {} : { signal: context.signal })
+      });
+    },
+    async observeConfirmedEffect(input, context) {
+      throwIfAborted(context?.signal);
+      const step = options.plan.steps.find(({ stepId }) => stepId === input.stepId);
+      if (step === undefined) throw new Error("Fixture confirmed observation step is unknown");
+      return await observeConfirmedIntent({
+        ...input,
+        step,
+        plan: options.plan,
+        reader: options.confirmedPublicReadbackReader ?? unavailableConfirmedPublicReadbackReader(),
         inject,
         ...(context?.signal === undefined ? {} : { signal: context.signal })
       });
@@ -347,11 +375,22 @@ export async function createProductionFixtureRuntimeSession(
   }
 }
 
-function requireReadinessReader(reader: FixtureReadinessReader | undefined): FixtureReadinessReader {
-  if (reader === undefined) {
-    throw new Error("Fixture production readiness reader is unavailable");
-  }
-  return reader;
+function unavailableReadinessReader(): FixtureReadinessReader {
+  return Object.freeze({
+    read: async () => { throw new Error("Fixture production readiness source is unavailable"); }
+  });
+}
+
+function unavailableExposureForecastReader(): FixtureExposureForecastReader {
+  return Object.freeze({
+    read: async () => { throw new Error("Fixture production exposure forecast source is unavailable"); }
+  });
+}
+
+function unavailableConfirmedPublicReadbackReader(): FixtureConfirmedPublicReadbackReader {
+  return Object.freeze({
+    read: async () => { throw new Error("Fixture confirmed public readback source is unavailable"); }
+  });
 }
 
 export function projectFixtureDomainRuntimeConfig(
@@ -440,11 +479,9 @@ function assertActiveStep(
 async function recoverIntent(input: {
   readonly intent: Awaited<ReturnType<RepositoryBundle["txIntentRepository"]["findByIdempotencyKey"]>> & {};
   readonly input: Parameters<FixtureGatewayBoundary["findIntent"]>[0];
-  readonly plan: ReviewedFixturePlan;
   readonly step: FixturePlanStep;
   readonly owner: string;
   readonly repositoryBundle: RepositoryBundle;
-  readonly readiness: FixtureReadinessBoundary;
   readonly inject: (
     method: "GET" | "POST",
     url: string,
@@ -486,14 +523,16 @@ async function recoverIntent(input: {
     return Object.freeze({ ...base, status: "QUARANTINED" as const });
   }
   if (dispatch?.state === "UNKNOWN") return Object.freeze({ ...base, status: "UNKNOWN" as const });
-  if (intent.status === "CONFIRMED") {
+  if (dispatch?.state === "CLAIMED") return Object.freeze({ ...base, status: "UNKNOWN" as const });
+  if (
+    intent.status === "CONFIRMED" || intent.status === "SENT" ||
+    intent.status === "TX_PENDING" || dispatch !== undefined
+  ) {
     const reconciled = await reconcileIntent({
       prepareId: intent.id,
       step: input.step,
-      plan: input.plan,
       owner: input.owner,
       repositoryBundle: input.repositoryBundle,
-      readiness: input.readiness,
       inject: input.inject,
       ...(input.signal === undefined ? {} : { signal: input.signal })
     });
@@ -501,11 +540,10 @@ async function recoverIntent(input: {
       return Object.freeze({
         ...base,
         status: "CONFIRMED" as const,
+        transactionId: reconciled.transactionId,
         signedCount: reconciled.signedCount,
         broadcastCount: reconciled.broadcastCount,
-        effectCount: 1 as const,
-        observation: reconciled.observation,
-        confirmedExposure: reconciled.confirmedExposure
+        effectCount: 1 as const
       });
     }
     return Object.freeze({
@@ -522,12 +560,6 @@ async function recoverIntent(input: {
       effectCount: reconciled.effectCount
     });
   }
-  if (
-    intent.status === "SENT" || intent.status === "TX_PENDING" ||
-    dispatch !== undefined
-  ) {
-    return Object.freeze({ ...base, status: dispatch?.state === "CLAIMED" ? "UNKNOWN" as const : "PENDING" as const });
-  }
   return Object.freeze({
     ...base,
     status: intent.status === "APPROVED" && approval?.status === "APPROVED"
@@ -536,16 +568,20 @@ async function recoverIntent(input: {
   });
 }
 
-function projectPersistedPreview(intent: {
-  readonly operation: string;
-  readonly workflowStage?: string | null;
-  readonly chainId: string;
-  readonly summaryJson?: string | null;
-  readonly providerSnapshotJson?: string | null;
-  readonly payloadHash: string;
-  readonly riskLevel: string;
-  readonly expiresAt: string;
-}): Record<string, unknown> {
+function projectPersistedPreview(intent: Pick<
+  TxIntent,
+  | "operation"
+  | "workflowStage"
+  | "chainId"
+  | "summaryJson"
+  | "providerSnapshotJson"
+  | "payloadHash"
+  | "riskLevel"
+  | "expiresAt"
+>): Record<string, unknown> {
+  if (intent.operation.startsWith("TOKEN_")) {
+    return projectTokenIntentPublicPreview(intent);
+  }
   const summary = parseStoredRecord(intent.summaryJson, "intent summary");
   const preview: Record<string, unknown> = {
     operation: intent.operation,
@@ -582,10 +618,8 @@ function routesForIntent(intent: {
 async function reconcileIntent(input: {
   readonly prepareId: string;
   readonly step: FixturePlanStep;
-  readonly plan: ReviewedFixturePlan;
   readonly owner: string;
   readonly repositoryBundle: RepositoryBundle;
-  readonly readiness: FixtureReadinessBoundary;
   readonly inject: (
     method: "GET" | "POST",
     url: string,
@@ -629,41 +663,90 @@ async function reconcileIntent(input: {
   }
   if (transaction.body.status === "FAILED") return Object.freeze({ ...counters, status: "FAILED" as const });
   if (transaction.body.status !== "CONFIRMED") return Object.freeze({ ...counters, status: "PENDING" as const });
-  const readiness = await input.readiness.evaluate({
-    plan: input.plan,
-    step: input.step,
-    checkedAt: new Date().toISOString()
-  });
-  if (readiness.status !== "READY") return Object.freeze({ ...counters, status: "PENDING" as const });
-  const publicFields = projectFixtureObservationFields({
-    stepId: input.step.stepId,
-    prepareFacts: readiness.prepareFacts,
-    transactionDetails: transaction.body.rawDetails
-  });
-  const effectDigest = fixtureDigest({
-    transactionId: txId,
-    effectKind: input.step.expectedEffectKind,
-    observedStateDigest: readiness.observedStateDigest,
-    ...publicFields
-  });
   return Object.freeze({
     status: "CONFIRMED" as const,
     prepareId: input.prepareId,
-    publicNodeConfirmed: true as const,
+    transactionId: txId,
     signedCount: counters.signedCount,
     broadcastCount: counters.broadcastCount,
-    effectCount: 1 as const,
-    confirmedExposure: {
-      valueRaw: readiness.valueRaw,
-      newAllowanceRaw: readiness.newAllowanceRaw,
-      feeReserveRaw: readiness.feeReserveRaw
-    },
+    effectCount: 1 as const
+  });
+}
+
+async function observeConfirmedIntent(input: {
+  readonly prepareId: string;
+  readonly stepId: string;
+  readonly transactionId: string;
+  readonly step: FixturePlanStep;
+  readonly plan: ReviewedFixturePlan;
+  readonly reader: FixtureConfirmedPublicReadbackReader;
+  readonly inject: (
+    method: "GET" | "POST",
+    url: string,
+    payload?: Readonly<Record<string, unknown>>,
+    signal?: AbortSignal
+  ) => Promise<GatewayResponse>;
+  readonly signal?: AbortSignal;
+}): Promise<Awaited<ReturnType<FixtureGatewayBoundary["observeConfirmedEffect"]>>> {
+  const transaction = await input.inject(
+    "GET",
+    `/transactions/${encodeURIComponent(input.transactionId)}?chainId=${encodeURIComponent(input.step.chainId)}`,
+    undefined,
+    input.signal
+  );
+  if (
+    transaction.statusCode < 200 || transaction.statusCode >= 300 ||
+    transaction.body.txId !== input.transactionId || transaction.body.chainId !== input.step.chainId ||
+    transaction.body.status !== "CONFIRMED"
+  ) {
+    throw new Error("Fixture confirmed transaction identity is invalid");
+  }
+  const transactionDetails = requireRecord(transaction.body.rawDetails, "transaction details");
+  const readback = await input.reader.read({
+    plan: input.plan,
+    step: input.step,
+    prepareId: input.prepareId,
+    transactionId: input.transactionId,
+    transactionDetails,
+    checkedAt: new Date().toISOString(),
+    signal: input.signal ?? new AbortController().signal
+  });
+  if (
+    readback.stepId !== input.step.stepId || readback.chainId !== input.step.chainId ||
+    readback.transactionId !== input.transactionId || readback.publicNodeConfirmed !== true
+  ) {
+    throw new Error("Fixture confirmed public readback identity is invalid");
+  }
+  const observedStateDigest = requireDigest(readback.observedStateDigest, "observed state digest");
+  const confirmedExposure = Object.freeze({
+    valueRaw: requireRaw(readback.confirmedExposure.valueRaw, "confirmed value"),
+    newAllowanceRaw: requireRaw(readback.confirmedExposure.newAllowanceRaw, "confirmed allowance"),
+    feeReserveRaw: requireRaw(readback.confirmedExposure.feeReserveRaw, "confirmed fee reserve")
+  });
+  const publicFields = projectFixtureObservationFields({
+    stepId: input.step.stepId,
+    publicReadback: readback,
+    transactionDetails
+  });
+  const effectDigest = fixtureDigest({
+    transactionId: input.transactionId,
+    effectKind: input.step.expectedEffectKind,
+    observedStateDigest,
+    ...publicFields
+  });
+  return Object.freeze({
+    prepareId: input.prepareId,
+    stepId: input.stepId,
+    transactionId: input.transactionId,
+    observedStateDigest,
+    publicNodeConfirmed: true as const,
+    confirmedExposure,
     observation: {
-      transactionId: txId,
-      aelfScanUrl: `https://testnet.aelfscan.io/${input.step.chainId}/tx/${txId}`,
+      transactionId: input.transactionId,
+      aelfScanUrl: `https://testnet.aelfscan.io/${input.step.chainId}/tx/${input.transactionId}`,
       effectKind: input.step.expectedEffectKind,
       effectDigest,
-      observedStateDigest: readiness.observedStateDigest,
+      observedStateDigest,
       ...publicFields
     }
   });
@@ -805,6 +888,18 @@ function requireOptionalRecord(value: unknown): Record<string, unknown> | undefi
 function requireText(value: unknown, label: string): string {
   if (typeof value !== "string" || value.length === 0) throw new Error(`Fixture ${label} is invalid`);
   return value;
+}
+
+function requireDigest(value: unknown, label: string): string {
+  const digest = requireText(value, label);
+  if (!/^[0-9a-f]{64}$/u.test(digest)) throw new Error(`Fixture ${label} is invalid`);
+  return digest;
+}
+
+function requireRaw(value: unknown, label: string): string {
+  const raw = requireText(value, label);
+  if (!/^(0|[1-9][0-9]*)$/u.test(raw)) throw new Error(`Fixture ${label} is invalid`);
+  return raw;
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {

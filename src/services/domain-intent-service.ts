@@ -498,6 +498,8 @@ function derivePersistedApprovalEvidence(intent: TxIntent): Readonly<Record<stri
         chainId: "AELF",
         workflowStage: "PREREQUISITE"
       });
+    case "TOKEN_SEED_PAYMENT_APPROVE":
+      return derivePersistedTokenSeedPaymentApproveEvidence(intent, payload);
     case "TOKEN_SEED_PURCHASE":
       return derivePersistedTokenSeedPurchaseEvidence(intent, payload, summary);
   }
@@ -505,6 +507,41 @@ function derivePersistedApprovalEvidence(intent: TxIntent): Readonly<Record<stri
     throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
   }
   return derivePersistedNftEvidence(intent.operation, summary);
+}
+
+function derivePersistedTokenSeedPaymentApproveEvidence(
+  intent: TxIntent,
+  payload: Readonly<Record<string, unknown>>
+): Readonly<Record<string, unknown>> {
+  try {
+    if (!isPlainRecord(payload.contractInput)) {
+      throw new Error("Token SEED payment approval input is invalid");
+    }
+    const contractInput = payload.contractInput;
+    if (
+      intent.chainId !== "AELF" ||
+      intent.workflowStage !== "PREREQUISITE" ||
+      payload.contract !== intent.toAddress ||
+      payload.method !== "Approve" ||
+      contractInput.symbol !== payload.symbol ||
+      contractInput.spender !== payload.spender ||
+      contractInput.amount !== payload.rawAmount
+    ) {
+      throw new Error("Token SEED payment approval binding mismatch");
+    }
+    return {
+      symbol: requiredText(payload.symbol, "symbol"),
+      amount: requiredText(payload.amount, "amount"),
+      maxPayment: requiredText(payload.maxPayment, "maxPayment"),
+      spender: requiredText(payload.spender, "spender"),
+      tokenContract: requiredText(payload.contract, "contract"),
+      quoteId: requiredText(payload.quoteId, "quoteId"),
+      quoteExpiresAt: requiredText(payload.quoteExpiresAt, "quoteExpiresAt"),
+      contractSetHash: requiredText(payload.contractSetHash, "contractSetHash")
+    };
+  } catch {
+    throw mapApprovalProviderError(new ApprovalProviderError("APPROVAL_SUBJECT_UNSUPPORTED"));
+  }
 }
 
 const fixtureEvidenceKeys = {

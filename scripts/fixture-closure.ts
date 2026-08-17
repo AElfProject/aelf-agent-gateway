@@ -14,6 +14,7 @@ import {
   type FixtureRunnerResult
 } from "../src/services/fixture-runner-service.js";
 import type { FixtureGatewayBoundary } from "../src/adapters/fixture-gateway-client.js";
+import type { FixtureConfirmedPublicReadbackReader } from "../src/adapters/fixture-observation-projector.js";
 import { createHttpAelfNodeAdapterFromEnv } from "../src/adapters/aelf-node-adapter.js";
 import {
   createProductionFixtureRuntimeSession,
@@ -26,6 +27,8 @@ import { loadRuntimeConfig } from "../src/config/env.js";
 import type { RepositoryBundle } from "../src/db/client.js";
 import { bootstrapRepositoryBundle } from "../src/db/migrate.js";
 import type {
+  FixtureExposureForecastBoundary,
+  FixtureExposureForecastReader,
   FixtureReadinessBoundary,
   FixtureReadinessReader
 } from "../src/services/fixture-readiness-service.js";
@@ -141,6 +144,9 @@ export interface ProductionFixtureClosureDependencies {
   ) => Promise<RepositoryBundle>;
   readonly fixtureReadiness?: FixtureReadinessBoundary;
   readonly fixtureReadinessReader?: FixtureReadinessReader;
+  readonly fixtureExposureForecast?: FixtureExposureForecastBoundary;
+  readonly fixtureExposureForecastReader?: FixtureExposureForecastReader;
+  readonly fixtureConfirmedPublicReadbackReader?: FixtureConfirmedPublicReadbackReader;
 }
 
 export function createProductionFixtureClosureComposition(
@@ -161,7 +167,8 @@ export function createProductionFixtureClosureComposition(
       const app = await buildApp({
         runtimeConfig: isolatedRuntime.runtimeConfig,
         fixtureGateway: createIsolatedPreflightGateway(counters),
-        fixtureReadiness: createUnavailableProductionReadiness()
+        fixtureReadiness: createUnavailableProductionReadiness(),
+        fixtureExposureForecast: createUnavailableProductionExposureForecast()
       });
       try {
         const seam = app.extensionSeams.fixtureCandidate;
@@ -206,14 +213,21 @@ export function createProductionFixtureClosureComposition(
         baseRuntimeConfig: isolatedRuntime.runtimeConfig,
         repositoryBundle,
         ledgerRepository: repository,
-        ...(dependencies.fixtureReadiness === undefined && dependencies.fixtureReadinessReader === undefined
-          ? { readiness: createUnavailableProductionReadiness() }
-          : dependencies.fixtureReadiness === undefined
-            ? {}
-            : { readiness: dependencies.fixtureReadiness }),
+        ...(dependencies.fixtureReadiness === undefined
+          ? {}
+          : { readiness: dependencies.fixtureReadiness }),
         ...(dependencies.fixtureReadinessReader === undefined
           ? {}
           : { readinessReader: dependencies.fixtureReadinessReader }),
+        ...(dependencies.fixtureExposureForecast === undefined
+          ? {}
+          : { exposureForecast: dependencies.fixtureExposureForecast }),
+        ...(dependencies.fixtureExposureForecastReader === undefined
+          ? {}
+          : { exposureForecastReader: dependencies.fixtureExposureForecastReader }),
+        ...(dependencies.fixtureConfirmedPublicReadbackReader === undefined
+          ? {}
+          : { confirmedPublicReadbackReader: dependencies.fixtureConfirmedPublicReadbackReader }),
         appOptions: { aelfNodeAdapter },
         dispose: () => aelfNodeAdapter.dispose?.(),
         ...productionIdentityTokens(environment)
@@ -400,6 +414,12 @@ function createIsolatedPreflightGateway(counters: {
 function createUnavailableProductionReadiness(): FixtureReadinessBoundary {
   return Object.freeze({
     evaluate: async () => Object.freeze({ status: "BLOCKED" as const, blockerCode: "ENDPOINT" as const })
+  });
+}
+
+function createUnavailableProductionExposureForecast(): FixtureExposureForecastBoundary {
+  return Object.freeze({
+    forecast: async () => Object.freeze({ status: "BLOCKED" as const, blockerCode: "ENDPOINT" as const })
   });
 }
 

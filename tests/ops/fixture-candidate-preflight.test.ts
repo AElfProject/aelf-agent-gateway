@@ -97,15 +97,20 @@ describe("fixture candidate preflight", () => {
     expect(unacknowledged.stdout).not.toContain("fixture-closure: mode=");
     expect(unacknowledged.stdout).not.toContain("prepare=0 sign=0 send=0 broadcast=0");
 
+    const ledgerBeforeWrongAcknowledgement = await readFile(ledgerPath, "utf8");
     const wrongAcknowledgement = await runFixtureClosureProcess([
       "--execute", "--acknowledge-run", "different-run",
       "--plan", planPath, "--ledger", ledgerPath
     ], processEnvironment);
+    expect(wrongAcknowledgement.exitCode).toBe(1);
+    expect(wrongAcknowledgement.stdout).not.toContain("fixture-closure: mode=");
+    expect(wrongAcknowledgement.stdout).not.toMatch(/prepare=|sign=|send=|broadcast=/u);
+    expect(await readFile(ledgerPath, "utf8")).toBe(ledgerBeforeWrongAcknowledgement);
+
     const matchingAcknowledgement = await runFixtureClosureProcess([
       "--execute", "--acknowledge-run", plan.runId,
       "--plan", planPath, "--ledger", ledgerPath
     ], processEnvironment);
-    expect(wrongAcknowledgement.exitCode).toBe(1);
     expect(matchingAcknowledgement.exitCode).toBe(1);
     expect(matchingAcknowledgement.stderr).not.toMatch(/compose|composition unavailable/iu);
     expect(matchingAcknowledgement.stdout, matchingAcknowledgement.stderr).toContain("mode=STOPPED");

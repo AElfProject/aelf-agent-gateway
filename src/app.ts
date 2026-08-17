@@ -239,7 +239,10 @@ import {
 import { ApprovalDeliveryService } from "./services/approval-delivery-service.js";
 import type { ApprovalCoordinatorOutcome } from "./services/approval-coordinator.js";
 import type { LiveCaseReadinessService } from "./services/live-case-readiness-service.js";
-import type { FixtureReadinessBoundary } from "./services/fixture-readiness-service.js";
+import type {
+  FixtureExposureForecastBoundary,
+  FixtureReadinessBoundary
+} from "./services/fixture-readiness-service.js";
 import {
   FixtureRunnerService,
   type FixtureLedgerRepository
@@ -357,6 +360,7 @@ export interface BuildAppOptions {
   liveCaseReadinessService?: Pick<LiveCaseReadinessService, "evaluate">;
   fixtureGateway?: FixtureGatewayBoundary;
   fixtureReadiness?: FixtureReadinessBoundary;
+  fixtureExposureForecast?: FixtureExposureForecastBoundary;
   fixtureRunnerTimeoutMs?: number;
 }
 
@@ -429,12 +433,19 @@ export function composeFixtureCandidateRuntime(
 export function composeFixtureCandidateServices(input: {
   readonly gateway?: FixtureGatewayBoundary;
   readonly readiness?: FixtureReadinessBoundary;
+  readonly exposureForecast?: FixtureExposureForecastBoundary;
   readonly timeoutMs?: number;
 }): FixtureCandidateServiceComposition {
-  if (input.gateway === undefined && input.readiness === undefined) {
+  if (
+    input.gateway === undefined && input.readiness === undefined &&
+    input.exposureForecast === undefined
+  ) {
     return Object.freeze({ status: "DISABLED", blockerCode: "FIXTURE_CANDIDATE_DISABLED" });
   }
-  if (input.gateway === undefined || input.readiness === undefined) {
+  if (
+    input.gateway === undefined || input.readiness === undefined ||
+    input.exposureForecast === undefined
+  ) {
     return Object.freeze({
       status: "DEGRADED",
       blockerCode: "FIXTURE_CANDIDATE_DEPENDENCY_MISSING"
@@ -442,11 +453,13 @@ export function composeFixtureCandidateServices(input: {
   }
   const gateway = input.gateway;
   const readiness = input.readiness;
+  const exposureForecast = input.exposureForecast;
   return Object.freeze({
     status: "READY",
     createRunner: (repository: FixtureLedgerRepository) => new FixtureRunnerService({
       gateway,
       readiness,
+      exposureForecast,
       repository,
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs })
     }),
@@ -608,6 +621,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     fixtureCandidate: composeFixtureCandidateServices({
       ...(options.fixtureGateway === undefined ? {} : { gateway: options.fixtureGateway }),
       ...(options.fixtureReadiness === undefined ? {} : { readiness: options.fixtureReadiness }),
+      ...(options.fixtureExposureForecast === undefined
+        ? {}
+        : { exposureForecast: options.fixtureExposureForecast }),
       ...(options.fixtureRunnerTimeoutMs === undefined ? {} : { timeoutMs: options.fixtureRunnerTimeoutMs })
     }),
     ...(options.liveCaseReadinessService === undefined

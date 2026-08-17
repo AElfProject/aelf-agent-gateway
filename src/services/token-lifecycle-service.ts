@@ -1614,45 +1614,17 @@ export class TokenLifecycleService {
   }
 
   private toPublic(intent: TxIntent): TokenIntentPublic {
-    if (!isTokenOperation(intent.operation)) {
-      throw tokenError(
-        "Persisted intent is not a curated Token operation",
-        "TOKEN_INTENT_INVALID",
-        500,
-        true
-      );
-    }
-    const summary = toPublicTokenSummary(
-      intent.operation,
-      parseRecord(intent.summaryJson, "Token intent summary")
-    );
-    const stage = intent.workflowStage;
-    if (stage !== "PREREQUISITE" && stage !== "TARGET") {
-      throw tokenError(
-        "Persisted Token intent workflow stage is invalid",
-        "TOKEN_INTENT_INVALID",
-        500,
-        true
-      );
-    }
+    const preview = projectTokenIntentPublicPreview(intent);
     const result: TokenIntentPublic = {
       prepareId: intent.id,
       status: intent.status,
-      operation: intent.operation,
-      stage,
-      chainId: intent.chainId,
+      operation: preview.operation,
+      stage: preview.stage,
+      chainId: preview.chainId,
       riskLevel,
       approvalRequired: intent.status === "PENDING_APPROVAL",
       expiresAt: intent.expiresAt,
-      preview: {
-        operation: intent.operation,
-        stage,
-        chainId: intent.chainId,
-        summary,
-        payloadHash: intent.payloadHash,
-        riskLevel,
-        expiresAt: intent.expiresAt
-      }
+      preview
     };
     if (intent.approvalId !== null && intent.approvalId !== undefined) {
       result.approvalId = intent.approvalId;
@@ -1750,6 +1722,43 @@ const publicTokenSummaryKeys: Readonly<Record<TokenOperationKind, readonly strin
     "deadline"
   ]
 };
+
+export function projectTokenIntentPublicPreview(
+  intent: Pick<
+    TxIntent,
+    "operation" | "workflowStage" | "chainId" | "summaryJson" | "payloadHash" | "expiresAt"
+  >
+): TokenIntentPublic["preview"] {
+  if (!isTokenOperation(intent.operation)) {
+    throw tokenError(
+      "Persisted intent is not a curated Token operation",
+      "TOKEN_INTENT_INVALID",
+      500,
+      true
+    );
+  }
+  const stage = intent.workflowStage;
+  if (stage !== "PREREQUISITE" && stage !== "TARGET") {
+    throw tokenError(
+      "Persisted Token intent workflow stage is invalid",
+      "TOKEN_INTENT_INVALID",
+      500,
+      true
+    );
+  }
+  return {
+    operation: intent.operation,
+    stage,
+    chainId: intent.chainId,
+    summary: toPublicTokenSummary(
+      intent.operation,
+      parseRecord(intent.summaryJson, "Token intent summary")
+    ),
+    payloadHash: intent.payloadHash,
+    riskLevel,
+    expiresAt: intent.expiresAt
+  };
+}
 
 function toPublicTokenSummary(
   operation: TokenOperationKind,
