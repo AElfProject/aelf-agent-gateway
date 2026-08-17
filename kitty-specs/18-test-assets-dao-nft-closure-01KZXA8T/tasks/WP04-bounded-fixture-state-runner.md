@@ -43,7 +43,7 @@ subtasks:
 - T020
 - T021
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -204,3 +204,6 @@ Reject catalog changes to exact-14, direct signer/skill calls, a single combined
 - 2026-08-17T01:54:07Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
 - 2026-08-17T02:15:15Z – user – shell_pid=92425 – Cycle 7 rejected: real Gateway payloadHash is incompatible with the runner route/body hash contract; durable resolved request recovery and three declared binding provenances require correction.
 - 2026-08-17T02:20:18Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-17T02:22:47Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Acknowledged review-cycle-8: separate runner-owned resolvedRequestHash from production persistedIntentPayloadHash with independent durable recovery sources and real persistence coverage; align all catalog binding provenance with resolver-declared ancestor sources and exact-source tests.
+- 2026-08-17T03:06:44Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=6156 – Cycle 8 ready for review: implementation 7ceac47 separates runner-owned resolvedRequestHash from production-durable persistedIntentPayloadHash, validates recovery without requiring production hash echoing, and aligns exact catalog provenance through ancestorStepId. Approved review-artifact security formatting coordination e42614c preserves both reproduction digests as scanner-allowlisted sha256 evidence; force transition records the approved lane artifact exception. Focused 142/142, serial full 2522 passed/19 skipped, security 133/133 plus health secret 2 passed/6 skipped, static/build/catalog/dependency/secret gates passed. Exact revision e42614c passed verify:release 22/22 with isolated PostgreSQL and cleanup process/listener/socket/temp all zero; port 8787 remained untouched at PID 54586. Three deletion mutations were RED then restored GREEN. No live prepare, approval, sign, send, broadcast, merge, push, or WP05/WP06 mutation.
+- 2026-08-17T03:07:10Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
