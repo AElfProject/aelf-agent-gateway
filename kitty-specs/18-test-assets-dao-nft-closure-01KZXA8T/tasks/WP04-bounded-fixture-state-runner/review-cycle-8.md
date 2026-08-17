@@ -7,6 +7,10 @@ reviewed_at: '2026-08-17T02:15:14Z'
 reviewer_agent: unknown
 verdict: rejected
 wp_id: WP04
+review_artifact_override_at: "2026-08-17T03:31:34Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP04"
+review_artifact_override_reason: "Arbiter-authorized stale-artifact override for WP04 only: latest rejected artifact review-cycle-8.md records the prior cycle 7 findings. Implementation 7ceac47 plus formatting-only e42614c fixes its P1/P2. This cycle independently passed real dual-hash service/repository persistence and restart recovery with prepareCount=1, exact-source provenance checks, deletion mutation, focused/static/security gates, and LOCAL release 22/22 with release_status=0 and cleanup process_zero=true socket_count=0 temp_zero=true. This override skips only the stale artifact verdict check; it does not modify the historical artifact or bypass code, test, secret, or dependency gates."
 ---
 
 # WP04 review feedback, cycle 7
