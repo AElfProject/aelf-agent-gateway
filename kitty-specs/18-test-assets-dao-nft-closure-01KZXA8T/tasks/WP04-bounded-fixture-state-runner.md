@@ -43,7 +43,7 @@ subtasks:
 - T020
 - T021
 assignee: ''
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -207,3 +207,7 @@ Reject catalog changes to exact-14, direct signer/skill calls, a single combined
 - 2026-08-17T02:22:47Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Acknowledged review-cycle-8: separate runner-owned resolvedRequestHash from production persistedIntentPayloadHash with independent durable recovery sources and real persistence coverage; align all catalog binding provenance with resolver-declared ancestor sources and exact-source tests.
 - 2026-08-17T03:06:44Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=6156 – Cycle 8 ready for review: implementation 7ceac47 separates runner-owned resolvedRequestHash from production-durable persistedIntentPayloadHash, validates recovery without requiring production hash echoing, and aligns exact catalog provenance through ancestorStepId. Approved review-artifact security formatting coordination e42614c preserves both reproduction digests as scanner-allowlisted sha256 evidence; force transition records the approved lane artifact exception. Focused 142/142, serial full 2522 passed/19 skipped, security 133/133 plus health secret 2 passed/6 skipped, static/build/catalog/dependency/secret gates passed. Exact revision e42614c passed verify:release 22/22 with isolated PostgreSQL and cleanup process/listener/socket/temp all zero; port 8787 remained untouched at PID 54586. Three deletion mutations were RED then restored GREEN. No live prepare, approval, sign, send, broadcast, merge, push, or WP05/WP06 mutation.
 - 2026-08-17T03:07:10Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-17T03:07:32Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=6533 – Coordination clarification: e42614c is SHA-256 security-formatting only for the two review reproduction digests; it changes neither the review verdict nor the evidence semantics. Exact revision e42614c passed verify:release 22/22; isolated PostgreSQL cleanup process/listener/socket/temp remained zero and port 8787 stayed on the unchanged baseline PID 54586.
+- 2026-08-17T03:34:35Z – user – shell_pid=92425 – Arbiter-authorized stale-artifact override for WP04 only: latest rejected artifact review-cycle-8.md records the prior cycle 7 findings. Implementation 7ceac47 plus formatting-only e42614c fixes its P1/P2. This cycle independently passed real dual-hash service/repository persistence and restart recovery with prepareCount=1, exact-source provenance checks, deletion mutation, focused/static/security gates, and LOCAL release 22/22 with release_status=0 and cleanup process_zero=true socket_count=0 temp_zero=true. This override skips only the stale artifact verdict check; it does not modify the historical verdict/body or bypass code, test, secret, or dependency gates.
+- 2026-08-17T04:54:33Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-17T04:56:04Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
