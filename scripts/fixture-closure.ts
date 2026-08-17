@@ -329,7 +329,10 @@ function createIsolatedPreflightGateway(counters: {
     prepare: async () => forbidden("prepare"),
     approveLocal: async () => forbidden("sign"),
     send: async () => forbidden("send"),
-    reconcile: async () => forbidden("broadcast")
+    reconcile: async () => forbidden("broadcast"),
+    observeConfirmedEffect: async () => {
+      throw new Error("Confirmed fixture observation is unavailable during isolated preflight");
+    }
   };
   return Object.freeze(gateway);
 }

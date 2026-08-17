@@ -32,6 +32,7 @@ import {
 } from "../../src/services/fixture-prepare-resolver.js";
 import { DomainIntentService } from "../../src/services/domain-intent-service.js";
 import {
+  FixtureExposureForecastService,
   FixtureReadinessService,
   type FixtureReadinessBoundary,
   type FixtureReadinessFacts
@@ -116,7 +117,8 @@ describe("fixture runner restart boundary", () => {
           approvalDigest: "e".repeat(64)
         })),
         send,
-        reconcile
+        reconcile,
+        observeConfirmedEffect: vi.fn(async () => { throw new Error("not used"); })
       };
       const readiness = {
         evaluate: vi.fn(async () => ({
@@ -212,18 +214,56 @@ describe("fixture runner restart boundary", () => {
   it("persists the fresh readiness exposure unchanged before prepare", async () => {
     const plan = parseReviewedFixturePlan(reviewedPlanSource());
     const consumer = plan.steps[1]!;
-    const repository = memoryRepository(ledgerWithConfirmedFirstStep(plan));
-    const gateway = operationalGateway(plan);
+    const initialLedger = ledgerWithConfirmedFirstStep(plan);
+    const repository = memoryRepository(initialLedger);
+    const confirmed = initialLedger.steps[0]!;
+    const confirmation = initialLedger.exposures.AELF.confirmations[0]!;
+    const gateway = operationalGateway(plan, {
+      findIntent: vi.fn(async ({ idempotencyKey }) => idempotencyKey === confirmed.idempotencyKey
+        ? {
+            status: "CONFIRMED" as const,
+            operation: confirmed.operation,
+            preparePath: confirmed.preparePath,
+            prepareId: confirmed.prepareId!,
+            previewDigest: confirmed.previewDigest!,
+            persistedIntentPayloadHash: confirmed.persistedIntentPayloadHash!,
+            workflowId: confirmed.resolvedWorkflowId!,
+            idempotencyKey: confirmed.idempotencyKey,
+            approvalDigest: confirmed.approvalDigest!,
+            signedCount: 1,
+            broadcastCount: 1,
+            effectCount: 1,
+            transactionId: confirmed.publicObservation!.transactionId
+          }
+        : { status: "NOT_FOUND" as const }),
+      observeConfirmedEffect: vi.fn(async () => ({
+        prepareId: confirmed.prepareId!,
+        stepId: confirmed.stepId,
+        transactionId: confirmed.publicObservation!.transactionId,
+        observedStateDigest: confirmed.publicObservation!.observedStateDigest,
+        publicNodeConfirmed: true as const,
+        confirmedExposure: {
+          valueRaw: confirmation.valueRaw,
+          newAllowanceRaw: confirmation.newAllowanceRaw,
+          feeReserveRaw: confirmation.feeReserveRaw
+        },
+        observation: confirmed.publicObservation!
+      }))
+    });
     const readinessValues = {
       valueRaw: "101",
       newAllowanceRaw: "202",
       feeReserveRaw: "303"
     } as const;
+    const evaluate = vi.fn(async ({ step, checkedAt, predecessorProjection }) => readyResult(
+      plan,
+      step,
+      checkedAt,
+      { ...readinessValues, predecessorBindings: predecessorProjection }
+    ));
     const runner = new FixtureRunnerService({
       gateway,
-      readiness: {
-        evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt, readinessValues))
-      },
+      readiness: { evaluate },
       repository,
       clock: { now: () => new Date("2026-08-14T00:00:00.000Z") },
       failpoint: (point, step) => {
@@ -241,6 +281,17 @@ describe("fixture runner restart boundary", () => {
       ({ stepId }) => stepId === consumer.stepId
     );
     expect(reservation).toMatchObject(readinessValues);
+    expect(evaluate).toHaveBeenCalledTimes(2);
+    for (const [request] of evaluate.mock.calls) {
+      expect(request).toMatchObject({
+        phase: "PREPARE_FRONTIER",
+        predecessorProjection: [{
+          stepId: confirmed.stepId,
+          effectDigest: confirmed.publicObservation!.effectDigest,
+          stateDigest: confirmed.publicObservation!.observedStateDigest
+        }]
+      });
+    }
     expect(gateway.prepare).not.toHaveBeenCalled();
     expect(gateway.approveLocal).not.toHaveBeenCalled();
     expect(gateway.send).not.toHaveBeenCalled();
@@ -363,7 +414,8 @@ describe("fixture runner restart boundary", () => {
         mobileDeliveryCount: 0
       })),
       send: vi.fn(async () => { throw new Error("inert production sender must not run"); }),
-      reconcile: vi.fn(async () => { throw new Error("inert production reconciler must not run"); })
+      reconcile: vi.fn(async () => { throw new Error("inert production reconciler must not run"); }),
+      observeConfirmedEffect: vi.fn(async () => { throw new Error("inert production observer must not run"); })
     };
     const tokenService = new TokenLifecycleService({
       config: productionTokenConfig(),
@@ -511,7 +563,8 @@ describe("fixture runner restart boundary", () => {
         signedCount: 0,
         broadcastCount: 0,
         effectCount: 0
-      }))
+      })),
+      observeConfirmedEffect: vi.fn(async () => { throw new Error("not used"); })
     };
     const runner = new FixtureRunnerService({
       gateway,
@@ -586,6 +639,85 @@ describe("fixture runner restart boundary", () => {
 });
 
 describe("fixture read-only preflight", () => {
+  it("rejects a fabricated DEFERRED result for a predecessor-free step", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const gateway = operationalGateway(plan);
+    const forecast = forecastBoundary(plan, () => ({
+      valueRaw: "0",
+      newAllowanceRaw: "0",
+      feeReserveRaw: "0"
+    }));
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness: {
+        evaluate: vi.fn(async ({ step }) => ({
+          status: "DEFERRED" as const,
+          reason: "PREDECESSOR_UNCONFIRMED" as const,
+          predecessorStepIds: step.predecessorStepIds
+        }))
+      },
+      exposureForecast: forecast,
+      repository: memoryRepository(),
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: false })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "READINESS_DRIFT"
+    });
+    expect(forecast.forecast).not.toHaveBeenCalled();
+    assertZeroPreflightWrites(gateway);
+  });
+
+  it("defers future predecessor-bound readiness while forecasting every closed step", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const gateway = operationalGateway(plan);
+    const evaluate = vi.fn(async (request: {
+      readonly step: FixturePlanStep;
+      readonly checkedAt: string;
+      readonly phase?: string;
+      readonly predecessorProjection?: readonly unknown[];
+    }) => {
+      if (request.step.predecessorStepIds.length > 0) {
+        return {
+          status: "DEFERRED" as const,
+          reason: "PREDECESSOR_UNCONFIRMED" as const,
+          predecessorStepIds: request.step.predecessorStepIds
+        };
+      }
+      return readyResult(plan, request.step, request.checkedAt, { predecessorBindings: [] });
+    });
+    const forecast = vi.fn(async ({ step }: { readonly step: FixturePlanStep }) => ({
+      status: "FORECAST" as const,
+      stepId: step.stepId,
+      chainId: step.chainId,
+      checkedAt: "2026-08-14T00:00:00.000Z",
+      expiresAt: step.expiresAt,
+      valueRaw: "0",
+      newAllowanceRaw: "0",
+      feeReserveRaw: "1"
+    }));
+    const runner = new FixtureRunnerService({
+      gateway,
+      readiness: { evaluate },
+      exposureForecast: { forecast },
+      repository: memoryRepository(),
+      clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
+    });
+
+    await expect(runner.run({ plan, execute: false })).resolves.toMatchObject({
+      mode: "PREFLIGHT",
+      exitCode: 0
+    });
+    expect(evaluate).toHaveBeenCalledTimes(FIXTURE_STEP_CATALOG.length);
+    expect(forecast).toHaveBeenCalledTimes(FIXTURE_STEP_CATALOG.length);
+    for (const [request] of evaluate.mock.calls) {
+      expect(request.phase).toBe("PREFLIGHT");
+      expect(request.predecessorProjection).toEqual([]);
+    }
+    assertZeroPreflightWrites(gateway);
+  });
+
   it.each([
     ["quote", "QUOTE_DRIFT"],
     ["identity", "IDENTITY_DRIFT"],
@@ -622,6 +754,13 @@ describe("fixture read-only preflight", () => {
           feeReserveRaw: "0"
         }))
       },
+      exposureForecast: forecastBoundary(plan, (step) => ({
+        valueRaw: step.stepId === plan.steps[0]!.stepId
+          ? (BigInt(FIXTURE_AELF_CAP_RAW) + 1n).toString()
+          : "0",
+        newAllowanceRaw: "0",
+        feeReserveRaw: "0"
+      })),
       repository: memoryRepository(),
       clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
     });
@@ -647,15 +786,14 @@ describe("fixture read-only preflight", () => {
       tdvvFeeReservePerStep * BigInt(tdvvSteps.length)
     ).toBe(75_000_000n);
 
-    const readiness: FixtureReadinessBoundary = {
-      evaluate: vi.fn(async ({ step, checkedAt }) => {
+    const exposureForStep = (step: FixturePlanStep) => {
         const isSeedPaymentApproval =
           step.operation === "TOKEN_SEED_PAYMENT_APPROVE" ||
           step.operation === "NFT_SEED_PAYMENT_APPROVE";
         const isSeedPurchase = step.operation === "TOKEN_SEED_PURCHASE";
         const isNftBuyApproval = step.operation === "NFT_BUY_APPROVE";
         const isNftBuy = step.operation === "NFT_BUY";
-        return readyResult(plan, step, checkedAt, {
+        return {
           valueRaw: isSeedPurchase ? "200000000" : isNftBuy ? "100000" : "0",
           newAllowanceRaw: isSeedPaymentApproval
             ? "200000000"
@@ -665,12 +803,13 @@ describe("fixture read-only preflight", () => {
           feeReserveRaw: (step.chainId === "AELF"
             ? aelfFeeReservePerStep
             : tdvvFeeReservePerStep).toString()
-        });
-      })
+        };
     };
+    const readiness = preflightReadiness(plan, exposureForStep);
     const runner = new FixtureRunnerService({
       gateway,
       readiness,
+      exposureForecast: forecastBoundary(plan, exposureForStep),
       repository: memoryRepository(),
       clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
     });
@@ -689,16 +828,16 @@ describe("fixture read-only preflight", () => {
     const gateway = operationalGateway(plan);
     const approval = plan.steps[0]!;
     const consumer = plan.steps[1]!;
-    const readiness: FixtureReadinessBoundary = {
-      evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt, {
+    const exposureForStep = (step: FixturePlanStep) => ({
         valueRaw: step.stepId === consumer.stepId ? FIXTURE_AELF_CAP_RAW : "0",
         newAllowanceRaw: step.stepId === approval.stepId ? FIXTURE_AELF_CAP_RAW : "0",
         feeReserveRaw: "0"
-      }))
-    };
+      });
+    const readiness = preflightReadiness(plan, exposureForStep);
     const runner = new FixtureRunnerService({
       gateway,
       readiness,
+      exposureForecast: forecastBoundary(plan, exposureForStep),
       repository: memoryRepository(),
       clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
     });
@@ -716,16 +855,16 @@ describe("fixture read-only preflight", () => {
     const approval = plan.steps[0]!;
     const consumer = plan.steps[1]!;
     const paymentRaw = (BigInt(FIXTURE_AELF_CAP_RAW) - 1n).toString();
-    const readiness: FixtureReadinessBoundary = {
-      evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt, {
+    const exposureForStep = (step: FixturePlanStep) => ({
         valueRaw: step.stepId === consumer.stepId ? paymentRaw : "0",
         newAllowanceRaw: step.stepId === approval.stepId ? paymentRaw : "0",
         feeReserveRaw: step.stepId === consumer.stepId ? "2" : "0"
-      }))
-    };
+      });
+    const readiness = preflightReadiness(plan, exposureForStep);
     const runner = new FixtureRunnerService({
       gateway,
       readiness,
+      exposureForecast: forecastBoundary(plan, exposureForStep),
       repository: memoryRepository(),
       clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
     });
@@ -747,18 +886,18 @@ describe("fixture read-only preflight", () => {
       predecessorStepIds: [approval.stepId]
     });
     const gateway = operationalGateway(plan);
-    const readiness: FixtureReadinessBoundary = {
-      evaluate: vi.fn(async ({ step, checkedAt }) => readyResult(plan, step, checkedAt, {
+    const exposureForStep = (step: FixturePlanStep) => ({
         valueRaw: step.stepId === firstConsumer.stepId
           ? FIXTURE_AELF_CAP_RAW
           : step.stepId === secondConsumer.stepId ? "1" : "0",
         newAllowanceRaw: step.stepId === approval.stepId ? FIXTURE_AELF_CAP_RAW : "0",
         feeReserveRaw: "0"
-      }))
-    };
+      });
+    const readiness = preflightReadiness(plan, exposureForStep);
     const runner = new FixtureRunnerService({
       gateway,
       readiness,
+      exposureForecast: forecastBoundary(plan, exposureForStep),
       repository: memoryRepository(),
       clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
     });
@@ -840,18 +979,23 @@ describe("fixture read-only preflight", () => {
     const plan = parseReviewedFixturePlan(reviewedPlanSource());
     const gateway = operationalGateway(plan);
     const evaluatedChains: FixturePlanStep["chainId"][] = [];
-    const readiness: FixtureReadinessBoundary = {
-      evaluate: vi.fn(async ({ step, checkedAt }) => {
+    const exposureForStep = (step: FixturePlanStep) => {
         evaluatedChains.push(step.chainId);
-        return readyResult(plan, step, checkedAt, {
+        return {
           valueRaw: step.chainId === "AELF" ? "1000" : "100",
+          newAllowanceRaw: "0",
           feeReserveRaw: "0"
-        });
-      })
+        };
     };
+    const readiness = preflightReadiness(plan, () => ({
+      valueRaw: "0",
+      newAllowanceRaw: "0",
+      feeReserveRaw: "0"
+    }));
     const runner = new FixtureRunnerService({
       gateway,
       readiness,
+      exposureForecast: forecastBoundary(plan, exposureForStep),
       repository: memoryRepository(),
       clock: { now: () => new Date("2026-08-14T00:00:00.000Z") }
     });
@@ -962,6 +1106,91 @@ describe("fixture Gateway timeout boundary", () => {
 });
 
 describe("fixture readiness boundary", () => {
+  it("forecasts exposure through a bounded contract without predecessor or prepare facts", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const step = plan.steps[1]!;
+    const read = vi.fn(async (context) => {
+      expect(context).not.toHaveProperty("phase");
+      expect(context).not.toHaveProperty("predecessorProjection");
+      return {
+        stepId: step.stepId,
+        chainId: step.chainId,
+        observedAt: context.checkedAt,
+        expiresAt: step.expiresAt,
+        valueRaw: "101",
+        newAllowanceRaw: "202",
+        feeReserveRaw: "303"
+      };
+    });
+    const service = new FixtureExposureForecastService({ read });
+
+    await expect(service.forecast({
+      plan,
+      step,
+      checkedAt: "2026-08-14T00:00:00.000Z"
+    })).resolves.toEqual({
+      status: "FORECAST",
+      stepId: step.stepId,
+      chainId: step.chainId,
+      checkedAt: "2026-08-14T00:00:00.000Z",
+      expiresAt: step.expiresAt,
+      valueRaw: "101",
+      newAllowanceRaw: "202",
+      feeReserveRaw: "303"
+    });
+    expect(read).toHaveBeenCalledWith(expect.objectContaining({
+      timeoutMs: 15_000,
+      signal: expect.any(AbortSignal)
+    }));
+  });
+
+  it("returns DEFERRED without reading future predecessor-dependent facts", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const step = plan.steps[1]!;
+    const read = vi.fn(async () => readyFacts(plan, step));
+    const service = new FixtureReadinessService({ read });
+
+    await expect(service.evaluate({
+      plan,
+      step,
+      checkedAt: "2026-08-14T00:00:00.000Z",
+      phase: "PREFLIGHT",
+      predecessorProjection: []
+    })).resolves.toEqual({
+      status: "DEFERRED",
+      reason: "PREDECESSOR_UNCONFIRMED",
+      predecessorStepIds: step.predecessorStepIds
+    });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("exactly compares PREPARE frontier facts with the durable predecessor projection", async () => {
+    const plan = parseReviewedFixturePlan(reviewedPlanSource());
+    const step = plan.steps[1]!;
+    const predecessorProjection = [{
+      stepId: step.predecessorStepIds[0]!,
+      effectDigest: "1".repeat(64),
+      stateDigest: "2".repeat(64)
+    }];
+    const service = new FixtureReadinessService({
+      read: vi.fn(async () => ({
+        ...readyFacts(plan, step),
+        predecessorBindings: [{
+          ...predecessorProjection[0]!,
+          stateDigest: "3".repeat(64)
+        }]
+      }))
+    });
+
+    await expect(service.evaluate({
+      plan,
+      step,
+      checkedAt: "2026-08-14T00:00:00.000Z",
+      phase: "PREPARE_FRONTIER",
+      predecessorProjection
+    })).resolves.toEqual({ status: "BLOCKED", blockerCode: "PREDECESSOR_DRIFT" });
+  });
+
   it("returns one typed role blocker", async () => {
     const plan = parseReviewedFixturePlan(reviewedPlanSource());
     const step = plan.steps[0]!;
@@ -972,7 +1201,9 @@ describe("fixture readiness boundary", () => {
     await expect(service.evaluate({
       plan,
       step,
-      checkedAt: "2026-08-14T00:00:00.000Z"
+      checkedAt: "2026-08-14T00:00:00.000Z",
+      phase: "PREPARE_FRONTIER",
+      predecessorProjection: []
     })).resolves.toEqual({ status: "BLOCKED", blockerCode: "ROLE_MISMATCH" });
   });
 
@@ -986,7 +1217,9 @@ describe("fixture readiness boundary", () => {
     await expect(service.evaluate({
       plan,
       step,
-      checkedAt: "2026-08-14T00:00:00.000Z"
+      checkedAt: "2026-08-14T00:00:00.000Z",
+      phase: "PREPARE_FRONTIER",
+      predecessorProjection: readyFacts(plan, step).predecessorBindings
     })).resolves.toEqual({ status: "BLOCKED", blockerCode: "PREDECESSOR_DRIFT" });
   });
 
@@ -1000,7 +1233,9 @@ describe("fixture readiness boundary", () => {
     await expect(service.evaluate({
       plan,
       step,
-      checkedAt: "2026-08-14T00:00:00.000Z"
+      checkedAt: "2026-08-14T00:00:00.000Z",
+      phase: "PREPARE_FRONTIER",
+      predecessorProjection: []
     })).resolves.toEqual({ status: "BLOCKED", blockerCode: "ENDPOINT" });
   });
 
@@ -1017,7 +1252,9 @@ describe("fixture readiness boundary", () => {
     await expect(service.evaluate({
       plan,
       step,
-      checkedAt: "2026-08-14T00:00:00.000Z"
+      checkedAt: "2026-08-14T00:00:00.000Z",
+      phase: "PREPARE_FRONTIER",
+      predecessorProjection: []
     })).resolves.toEqual({ status: "BLOCKED", blockerCode: "FRESHNESS_EXPIRED" });
   });
 });
@@ -1042,7 +1279,8 @@ function disabledGateway(overrides: {
       signedCount: 0,
       broadcastCount: 0,
       effectCount: 0
-    }))
+    })),
+    observeConfirmedEffect: vi.fn(async () => { throw new Error("not used"); })
   };
 }
 
@@ -1083,7 +1321,8 @@ function operationalGateway(
       signedCount: 1,
       broadcastCount: 1,
       effectCount: 0
-    }))
+    })),
+    observeConfirmedEffect: vi.fn(async () => { throw new Error("not used"); })
   };
   return Object.assign(base, overrides) as typeof base & FixtureGatewayBoundary;
 }
@@ -1123,6 +1362,51 @@ function readyResult(
     observedStateDigest: "c".repeat(64),
     prepareFacts: fixturePrepareFacts(plan, step),
     ...overrides
+  };
+}
+
+function preflightReadiness(
+  plan: ReturnType<typeof parseReviewedFixturePlan>,
+  exposureForStep: (step: FixturePlanStep) => {
+    readonly valueRaw: string;
+    readonly newAllowanceRaw: string;
+    readonly feeReserveRaw: string;
+  }
+) {
+  return {
+    evaluate: vi.fn(async ({ step, checkedAt, phase, predecessorProjection }) => {
+      if (phase === "PREFLIGHT" && predecessorProjection.length < step.predecessorStepIds.length) {
+        return {
+          status: "DEFERRED" as const,
+          reason: "PREDECESSOR_UNCONFIRMED" as const,
+          predecessorStepIds: step.predecessorStepIds
+        };
+      }
+      return readyResult(plan, step, checkedAt, {
+        ...exposureForStep(step),
+        predecessorBindings: predecessorProjection
+      });
+    })
+  } satisfies FixtureReadinessBoundary;
+}
+
+function forecastBoundary(
+  plan: ReturnType<typeof parseReviewedFixturePlan>,
+  exposureForStep: (step: FixturePlanStep) => {
+    readonly valueRaw: string;
+    readonly newAllowanceRaw: string;
+    readonly feeReserveRaw: string;
+  }
+) {
+  return {
+    forecast: vi.fn(async ({ step, checkedAt }) => ({
+      status: "FORECAST" as const,
+      stepId: step.stepId,
+      chainId: step.chainId,
+      checkedAt,
+      expiresAt: step.expiresAt,
+      ...exposureForStep(step)
+    }))
   };
 }
 

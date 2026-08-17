@@ -453,10 +453,19 @@ export function composeFixtureCandidateServices(input: {
     preflight: Object.freeze({
       readPosture: async () => await gateway.readPosture(),
       readStepReadiness: async (plan: ReviewedFixturePlan, step: FixturePlanStep) => {
-        const result = await readiness.evaluate({ plan, step, checkedAt: new Date().toISOString() });
+        const result = await readiness.evaluate({
+          plan,
+          step,
+          checkedAt: new Date().toISOString(),
+          phase: "PREFLIGHT",
+          predecessorProjection: []
+        });
         return result.status === "READY"
           ? Object.freeze({ status: "READY" as const })
-          : Object.freeze({ status: "BLOCKED" as const, blockerCode: result.blockerCode });
+          : Object.freeze({
+              status: "BLOCKED" as const,
+              blockerCode: result.status === "BLOCKED" ? result.blockerCode : "PREDECESSOR_DRIFT"
+            });
       }
     })
   });

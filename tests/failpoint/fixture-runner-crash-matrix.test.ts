@@ -35,6 +35,59 @@ type ReconciliationCounter = "signedCount" | "broadcastCount" | "effectCount";
 type ReconciliationStatus = "PENDING" | "UNKNOWN";
 
 describe("fixture runner crash matrix", () => {
+  it("re-observes every CONFIRMED transaction on restart without prepare or send", async () => {
+    const harness = createHarness({});
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "COMPLETE",
+      exitCode: 0
+    });
+    const prepareCounts = [...harness.gateway.prepareCallsByStep.entries()];
+    const sendCounts = [...harness.gateway.sendCallsByStep.entries()];
+    const observationsBeforeRestart = harness.gateway.confirmedObservationCalls;
+
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "COMPLETE",
+      exitCode: 0
+    });
+    expect(harness.gateway.confirmedObservationCalls - observationsBeforeRestart).toBe(FIXTURE_STEP_CATALOG.length);
+    expect([...harness.gateway.prepareCallsByStep.entries()]).toEqual(prepareCounts);
+    expect([...harness.gateway.sendCallsByStep.entries()]).toEqual(sendCounts);
+  });
+
+  it.each(["missing", "transaction", "state"] as const)(
+    "fails closed when the confirmed observer reports %s drift",
+    async (confirmedObserverDrift) => {
+      const harness = createHarness({ confirmedObserverDrift });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "CONFIRMED_EFFECT_INVALID"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+    }
+  );
+
+  it.each(["AFTER_PREPARE", "AFTER_APPROVAL"] as const)(
+    "resumes %s recovery without a replacement prepare",
+    async (runnerFailpoint) => {
+      const harness = createHarness({ runnerFailpoint });
+      const firstStepId = harness.plan.steps[0]!.stepId;
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(firstStepId)).toBe(1);
+      harness.clearRunnerFailpoint();
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "COMPLETE",
+        exitCode: 0
+      });
+      expect(harness.gateway.prepareCallsByStep.get(firstStepId)).toBe(1);
+      expect(harness.gateway.sendCallsByStep.get(firstStepId)).toBe(1);
+    }
+  );
+
   it.each(FIXTURE_RUNNER_FAILPOINTS)(
     "recovers %s without duplicate prepare, sign, broadcast, or effect",
     async (failpoint) => {
@@ -277,6 +330,7 @@ function createHarness(options: {
   readonly mixedPrefixDuplicateField?: "transactionId" | "effectDigest";
   readonly aelfScanMismatch?: "transaction" | "chain";
   readonly wrongEffectKind?: boolean;
+  readonly confirmedObserverDrift?: "missing" | "transaction" | "state";
   readonly reconciliationMutation?: {
     readonly status: ReconciliationStatus;
     readonly counter: ReconciliationCounter;
@@ -331,6 +385,7 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
   readonly intents = new Map<string, FakeIntent>();
   readonly prepareCallsByStep = new Map<string, number>();
   readonly sendCallsByStep = new Map<string, number>();
+  confirmedObservationCalls = 0;
   private armedInternalFailpoint: InternalFailpoint | undefined;
 
   constructor(
@@ -341,6 +396,7 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
       readonly mixedPrefixDuplicateField?: "transactionId" | "effectDigest";
       readonly aelfScanMismatch?: "transaction" | "chain";
       readonly wrongEffectKind?: boolean;
+      readonly confirmedObserverDrift?: "missing" | "transaction" | "state";
       readonly reconciliationMutation?: {
         readonly status: ReconciliationStatus;
         readonly counter: ReconciliationCounter;
@@ -389,8 +445,7 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
       return {
         ...base,
         status: "CONFIRMED",
-        observation: intent.observation!,
-        confirmedExposure: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1" }
+        transactionId: intent.observation!.transactionId
       };
     }
     return { ...base, status: intent.status };
@@ -474,15 +529,41 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
     if (intent.broadcastCount === 0) {
       return { status: "UNKNOWN", ...intentCounters(intent) };
     }
+    intent.status = "CONFIRMED";
     return {
       status: "CONFIRMED",
       prepareId: intent.prepareId,
-      publicNodeConfirmed: true,
+      transactionId: intent.observation!.transactionId,
       signedCount: intent.signedCount,
       broadcastCount: intent.broadcastCount,
-      effectCount: intent.effectCount as 1,
+      effectCount: intent.effectCount as 1
+    };
+  }
+
+  async observeConfirmedEffect(input: {
+    readonly prepareId: string;
+    readonly stepId: string;
+    readonly transactionId: string;
+  }) {
+    const intent = this.intentByPrepare(input.prepareId);
+    if (intent.step.stepId !== input.stepId || intent.observation === undefined) {
+      throw new Error("confirmed fixture effect is unavailable");
+    }
+    this.confirmedObservationCalls += 1;
+    if (this.options.confirmedObserverDrift === "missing") return undefined as never;
+    const observation = structuredClone(intent.observation);
+    return {
+      prepareId: intent.prepareId,
+      stepId: intent.step.stepId,
+      transactionId: this.options.confirmedObserverDrift === "transaction"
+        ? digestFor(999)
+        : input.transactionId,
+      observedStateDigest: this.options.confirmedObserverDrift === "state"
+        ? digestFor(998)
+        : observation.observedStateDigest,
+      publicNodeConfirmed: true as const,
       confirmedExposure: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1" },
-      observation: intent.observation!
+      observation
     };
   }
 

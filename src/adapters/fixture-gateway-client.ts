@@ -39,8 +39,7 @@ export type FixtureIntentRecovery =
     })
   | (ExistingFixtureIntent & {
       readonly status: "CONFIRMED";
-      readonly observation: FixturePublicObservation;
-      readonly confirmedExposure: FixtureExposureInput;
+      readonly transactionId: string;
     });
 
 export interface FixturePrepareRequest {
@@ -95,12 +94,20 @@ export type FixtureReconciliation = FixtureReconciliationCounters & (
   | {
       readonly status: "CONFIRMED";
       readonly prepareId: string;
-      readonly publicNodeConfirmed: true;
+      readonly transactionId: string;
       readonly effectCount: 1;
-      readonly confirmedExposure: FixtureExposureInput;
-      readonly observation: FixturePublicObservation;
     }
 );
+
+export interface FixtureConfirmedEffectObservation {
+  readonly prepareId: string;
+  readonly stepId: string;
+  readonly transactionId: string;
+  readonly observedStateDigest: string;
+  readonly publicNodeConfirmed: true;
+  readonly confirmedExposure: FixtureExposureInput;
+  readonly observation: FixturePublicObservation;
+}
 
 export interface FixtureGatewayBoundary {
   readPosture(context?: FixtureGatewayCallContext): Promise<FixtureGatewayPosture>;
@@ -127,6 +134,11 @@ export interface FixtureGatewayBoundary {
     readonly prepareId: string;
     readonly stepId: string;
   }, context?: FixtureGatewayCallContext): Promise<FixtureReconciliation>;
+  observeConfirmedEffect(input: {
+    readonly prepareId: string;
+    readonly stepId: string;
+    readonly transactionId: string;
+  }, context?: FixtureGatewayCallContext): Promise<FixtureConfirmedEffectObservation>;
 }
 
 /**
@@ -151,7 +163,8 @@ export function createFixtureGatewayClient(
       }
       return await injected.send({ prepareId: input.prepareId }, context);
     },
-    reconcile: async (input, context) => await injected.reconcile(input, context)
+    reconcile: async (input, context) => await injected.reconcile(input, context),
+    observeConfirmedEffect: async (input, context) => await injected.observeConfirmedEffect(input, context)
   };
   return Object.freeze(client);
 }

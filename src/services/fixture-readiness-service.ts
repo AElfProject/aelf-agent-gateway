@@ -2,6 +2,7 @@ import {
   fixtureDigest,
   type FixtureChainId,
   type FixtureDomain,
+  type FixtureExposureInput,
   type FixturePlanStep,
   type FixtureFreshPrepareFacts,
   type FixtureStepId,
@@ -73,8 +74,20 @@ export interface FixtureReadinessContext {
   readonly plan: ReviewedFixturePlan;
   readonly step: FixturePlanStep;
   readonly checkedAt: string;
+  readonly phase: FixtureReadinessPhase;
+  readonly predecessorProjection: readonly FixturePredecessorBinding[];
   readonly timeoutMs: number;
   readonly signal: AbortSignal;
+}
+
+export type FixtureReadinessPhase = "PREFLIGHT" | "PREPARE_FRONTIER";
+
+export interface FixtureReadinessRequest {
+  readonly plan: ReviewedFixturePlan;
+  readonly step: FixturePlanStep;
+  readonly checkedAt: string;
+  readonly phase: FixtureReadinessPhase;
+  readonly predecessorProjection: readonly FixturePredecessorBinding[];
 }
 
 export interface FixtureReadinessReader {
@@ -101,16 +114,57 @@ export type FixtureReadinessResult =
       readonly prepareFacts: FixtureFreshPrepareFacts;
     }
   | {
+      readonly status: "DEFERRED";
+      readonly reason: "PREDECESSOR_UNCONFIRMED";
+      readonly predecessorStepIds: readonly string[];
+    }
+  | {
       readonly status: "BLOCKED";
       readonly blockerCode: FixtureBlockerCode;
     };
 
 export interface FixtureReadinessBoundary {
-  evaluate(request: {
+  evaluate(request: FixtureReadinessRequest): Promise<FixtureReadinessResult>;
+}
+
+export interface FixtureExposureForecastFacts extends FixtureExposureInput {
+  readonly stepId: string;
+  readonly chainId: FixtureChainId;
+  readonly observedAt: string;
+  readonly expiresAt: string;
+}
+
+export interface FixtureExposureForecastContext {
+  readonly plan: ReviewedFixturePlan;
+  readonly step: FixturePlanStep;
+  readonly checkedAt: string;
+  readonly timeoutMs: number;
+  readonly signal: AbortSignal;
+}
+
+export interface FixtureExposureForecastReader {
+  read(context: FixtureExposureForecastContext): Promise<FixtureExposureForecastFacts>;
+}
+
+export type FixtureExposureForecastResult =
+  | ({
+      readonly status: "FORECAST";
+      readonly stepId: string;
+      readonly chainId: FixtureChainId;
+      readonly checkedAt: string;
+      readonly expiresAt: string;
+    } & FixtureExposureInput)
+  | {
+      readonly status: "BLOCKED";
+      readonly blockerCode: FixtureBlockerCode;
+    };
+
+export interface FixtureExposureForecastBoundary {
+  forecast(request: {
     readonly plan: ReviewedFixturePlan;
     readonly step: FixturePlanStep;
     readonly checkedAt: string;
-  }): Promise<FixtureReadinessResult>;
+  }): Promise<FixtureExposureForecastResult>;
 }
 
 export class FixtureReadinessService implements FixtureReadinessBoundary {
@@ -126,12 +180,16 @@ export class FixtureReadinessService implements FixtureReadinessBoundary {
     }
   }
 
-  async evaluate(request: {
-    readonly plan: ReviewedFixturePlan;
-    readonly step: FixturePlanStep;
-    readonly checkedAt: string;
-  }): Promise<FixtureReadinessResult> {
+  async evaluate(request: FixtureReadinessRequest): Promise<FixtureReadinessResult> {
     requireUtc(request.checkedAt, "readiness check");
+    if (!projectionCanSatisfy(request.step.predecessorStepIds, request.predecessorProjection)) {
+      return blocked("PREDECESSOR_DRIFT");
+    }
+    if (request.predecessorProjection.length < request.step.predecessorStepIds.length) {
+      return request.phase === "PREFLIGHT"
+        ? deferred(request.step.predecessorStepIds)
+        : blocked("PREDECESSOR_DRIFT");
+    }
     const signal = AbortSignal.timeout(this.timeoutMs);
     let facts: FixtureReadinessFacts;
     try {
@@ -143,7 +201,13 @@ export class FixtureReadinessService implements FixtureReadinessBoundary {
     } catch {
       return blocked("ENDPOINT");
     }
-    const blockerCode = evaluateBlocker(request.plan, request.step, request.checkedAt, facts);
+    const blockerCode = evaluateBlocker(
+      request.plan,
+      request.step,
+      request.checkedAt,
+      request.predecessorProjection,
+      facts
+    );
     if (blockerCode !== undefined) return blocked(blockerCode);
     let prepareFacts: FixtureFreshPrepareFacts;
     try {
@@ -172,10 +236,67 @@ export class FixtureReadinessService implements FixtureReadinessBoundary {
   }
 }
 
+export class FixtureExposureForecastService implements FixtureExposureForecastBoundary {
+  private readonly timeoutMs: number;
+
+  constructor(
+    private readonly reader: FixtureExposureForecastReader,
+    options: { readonly timeoutMs?: number } = {}
+  ) {
+    this.timeoutMs = options.timeoutMs ?? maximumTimeoutMs;
+    if (!Number.isInteger(this.timeoutMs) || this.timeoutMs < 1 || this.timeoutMs > maximumTimeoutMs) {
+      throw new Error("Fixture exposure forecast timeout must be between 1 and 15000 milliseconds");
+    }
+  }
+
+  async forecast(request: {
+    readonly plan: ReviewedFixturePlan;
+    readonly step: FixturePlanStep;
+    readonly checkedAt: string;
+  }): Promise<FixtureExposureForecastResult> {
+    requireUtc(request.checkedAt, "exposure forecast");
+    const signal = AbortSignal.timeout(this.timeoutMs);
+    let facts: FixtureExposureForecastFacts;
+    try {
+      facts = await readWithAbort(this.reader.read({
+        ...request,
+        timeoutMs: this.timeoutMs,
+        signal
+      }), signal);
+    } catch {
+      return forecastBlocked("ENDPOINT");
+    }
+    if (facts.stepId !== request.step.stepId || facts.chainId !== request.step.chainId) {
+      return forecastBlocked("IDENTITY_DRIFT");
+    }
+    if (
+      !isFresh(request.checkedAt, facts.observedAt, facts.expiresAt) ||
+      !isWithinReviewedExpiry(request.checkedAt, facts.expiresAt, request.step.expiresAt)
+    ) {
+      return forecastBlocked("FRESHNESS_EXPIRED");
+    }
+    try {
+      return Object.freeze({
+        status: "FORECAST",
+        stepId: facts.stepId,
+        chainId: facts.chainId,
+        checkedAt: request.checkedAt,
+        expiresAt: facts.expiresAt,
+        valueRaw: requireRaw(facts.valueRaw),
+        newAllowanceRaw: requireRaw(facts.newAllowanceRaw),
+        feeReserveRaw: requireRaw(facts.feeReserveRaw)
+      });
+    } catch {
+      return forecastBlocked("FEE_DRIFT");
+    }
+  }
+}
+
 function evaluateBlocker(
   plan: ReviewedFixturePlan,
   step: FixturePlanStep,
   checkedAt: string,
+  predecessorProjection: readonly FixturePredecessorBinding[],
   facts: FixtureReadinessFacts
 ): FixtureBlockerCode | undefined {
   if (!facts.endpointReady) return "ENDPOINT";
@@ -205,7 +326,10 @@ function evaluateBlocker(
     !isFresh(checkedAt, facts.observedAt, facts.expiresAt) ||
     !isWithinReviewedExpiry(checkedAt, facts.expiresAt, step.expiresAt)
   ) return "FRESHNESS_EXPIRED";
-  if (!samePredecessors(step.predecessorStepIds, facts.predecessorBindings)) {
+  if (
+    !samePredecessors(step.predecessorStepIds, facts.predecessorBindings) ||
+    !samePredecessorProjection(predecessorProjection, facts.predecessorBindings)
+  ) {
     return "PREDECESSOR_DRIFT";
   }
   if (!/^[0-9a-f]{64}$/u.test(facts.observedStateDigest)) return "IDENTITY_DRIFT";
@@ -234,6 +358,26 @@ function samePredecessors(
   actual: readonly FixturePredecessorBinding[]
 ): boolean {
   return actual.length === expected.length && actual.every((entry, index) => entry.stepId === expected[index]);
+}
+
+function projectionCanSatisfy(
+  expected: readonly string[],
+  projection: readonly FixturePredecessorBinding[]
+): boolean {
+  return projection.length <= expected.length && projection.every((entry, index) =>
+    entry.stepId === expected[index] && /^[0-9a-f]{64}$/u.test(entry.effectDigest) &&
+    /^[0-9a-f]{64}$/u.test(entry.stateDigest));
+}
+
+function samePredecessorProjection(
+  expected: readonly FixturePredecessorBinding[],
+  actual: readonly FixturePredecessorBinding[]
+): boolean {
+  return expected.length === actual.length && expected.every((entry, index) => {
+    const observed = actual[index];
+    return observed !== undefined && entry.stepId === observed.stepId &&
+      entry.effectDigest === observed.effectDigest && entry.stateDigest === observed.stateDigest;
+  });
 }
 
 function isFresh(checkedAt: string, observedAt: string, expiresAt: string): boolean {
@@ -277,6 +421,18 @@ function requireUtc(value: string, label: string): string {
 }
 
 function blocked(blockerCode: FixtureBlockerCode): FixtureReadinessResult {
+  return Object.freeze({ status: "BLOCKED", blockerCode });
+}
+
+function deferred(predecessorStepIds: readonly string[]): FixtureReadinessResult {
+  return Object.freeze({
+    status: "DEFERRED",
+    reason: "PREDECESSOR_UNCONFIRMED",
+    predecessorStepIds: Object.freeze([...predecessorStepIds])
+  });
+}
+
+function forecastBlocked(blockerCode: FixtureBlockerCode): FixtureExposureForecastResult {
   return Object.freeze({ status: "BLOCKED", blockerCode });
 }
 
