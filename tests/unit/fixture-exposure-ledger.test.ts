@@ -2,10 +2,8 @@ import { chmod, lstat, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { buildReviewedFixturePlan } from "../../scripts/fixture-plan-builder.js";
 import {
-  FIXTURE_AELF_CAP_RAW,
-  FIXTURE_STEP_CATALOG,
-  FIXTURE_TDVV_CAP_RAW,
   createInitialFixtureLedger,
   parseReviewedFixturePlan,
   updateFixtureLedger
@@ -70,12 +68,9 @@ async function temporaryRoot(): Promise<string> {
 }
 
 function reviewedPlanSource() {
-  return {
-    schemaVersion: 1,
+  return structuredClone(buildReviewedFixturePlan({
     runId: "fixture-run-18",
     revision: "97eb9a0",
-    approvalProvider: "LOCAL",
-    mobileDeliveryCount: 0,
     wallets: {
       seller: {
         walletId: "fixture-seller-wallet",
@@ -88,36 +83,8 @@ function reviewedPlanSource() {
         address: `o${"B".repeat(49)}`
       }
     },
-    symbolFallbacks: {
-      ft: ["NYXGOV", "NYXGOVA", "NYXGOVB"],
-      nftCollection: ["NYXART-0", "NYXARTA-0"]
-    },
-    assets: {
-      governanceToken: {
-        name: "Nyx Governance Test Token",
-        decimals: 8,
-        displaySupply: "1000000000",
-        atomicSupply: "100000000000000000",
-        issueDisplayAmount: "1000",
-        issueAtomicAmount: "100000000000"
-      },
-      nft: {
-        collectionSupply: "1",
-        itemQuantity: "1",
-        decimals: 0,
-        priceSymbol: "ELF",
-        priceRaw: "100000"
-      }
-    },
-    caps: { AELF: FIXTURE_AELF_CAP_RAW, tDVV: FIXTURE_TDVV_CAP_RAW },
     contractSetHashes: { AELF: "a".repeat(64), tDVV: "b".repeat(64) },
     descriptorHashes: { TOKEN: "c".repeat(64), DAO: "d".repeat(64), NFT: "e".repeat(64) },
-    steps: FIXTURE_STEP_CATALOG.map((descriptor, index) => ({
-      ...descriptor,
-      workflowId: `fixture-workflow-${descriptor.stepId.toLowerCase()}`,
-      idempotencyKey: `fixture-idempotency-${descriptor.stepId.toLowerCase()}`,
-      requestDigest: (index % 16).toString(16).repeat(64),
-      expiresAt: "2030-01-01T00:00:00.000Z"
-    }))
-  } as const;
+    expiresAt: "2030-01-01T00:00:00.000Z"
+  }));
 }

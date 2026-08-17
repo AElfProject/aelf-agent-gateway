@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { link, open, readFile, rm } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
@@ -9,6 +8,9 @@ import {
   FIXTURE_NFT_SYMBOL_FALLBACKS,
   FIXTURE_STEP_CATALOG,
   FIXTURE_TDVV_CAP_RAW,
+  createFixturePrepareSpec,
+  fixtureReviewedRequestDigest,
+  fixtureWorkflowGroup,
   parseReviewedFixturePlan,
   type FixturePlanStep,
   type FixtureWalletPlan,
@@ -30,24 +32,27 @@ export interface FixturePlanBuilderInput {
 
 export function buildReviewedFixturePlan(input: FixturePlanBuilderInput): ReviewedFixturePlan {
   assertFixturePlanBuilderInput(input);
-  const steps = FIXTURE_STEP_CATALOG.map((descriptor) => ({
+  const planBase = {
+    schemaVersion: 2 as const,
+    runId: input.runId,
+    revision: input.revision,
+    wallets: input.wallets,
+    assets: fixtureAssets,
+    contractSetHashes: input.contractSetHashes,
+    descriptorHashes: input.descriptorHashes
+  };
+  const steps = FIXTURE_STEP_CATALOG.map((descriptor) => {
+    const step = {
     ...descriptor,
-    workflowId: `fixture-workflow-${input.runId}-${descriptor.stepId.toLowerCase()}`,
+    workflowId: `fixture-workflow-${input.runId}-${fixtureWorkflowGroup(descriptor.stepId)}`,
     idempotencyKey: `fixture-idempotency-${input.runId}-${descriptor.stepId.toLowerCase()}`,
-    requestDigest: digest({
-      schemaVersion: 1,
-      runId: input.runId,
-      revision: input.revision,
-      stepId: descriptor.stepId,
-      operation: descriptor.operation,
-      walletRole: descriptor.walletRole,
-      contractSetHashes: input.contractSetHashes,
-      descriptorHashes: input.descriptorHashes
-    }),
+    prepareSpec: createFixturePrepareSpec(descriptor.stepId),
     expiresAt: input.expiresAt
-  }));
+    };
+    return { ...step, requestDigest: fixtureReviewedRequestDigest(planBase, step) };
+  });
   return parseReviewedFixturePlan({
-    schemaVersion: 1,
+    schemaVersion: 2,
     runId: input.runId,
     revision: input.revision,
     approvalProvider: "LOCAL",
@@ -57,29 +62,31 @@ export function buildReviewedFixturePlan(input: FixturePlanBuilderInput): Review
       ft: FIXTURE_FT_SYMBOL_FALLBACKS,
       nftCollection: FIXTURE_NFT_SYMBOL_FALLBACKS
     },
-    assets: {
-      governanceToken: {
-        name: "Nyx Governance Test Token",
-        decimals: 8,
-        displaySupply: "1000000000",
-        atomicSupply: "100000000000000000",
-        issueDisplayAmount: "1000",
-        issueAtomicAmount: "100000000000"
-      },
-      nft: {
-        collectionSupply: "1",
-        itemQuantity: "1",
-        decimals: 0,
-        priceSymbol: "ELF",
-        priceRaw: "100000"
-      }
-    },
+    assets: fixtureAssets,
     caps: { AELF: FIXTURE_AELF_CAP_RAW, tDVV: FIXTURE_TDVV_CAP_RAW },
     contractSetHashes: input.contractSetHashes,
     descriptorHashes: input.descriptorHashes,
     steps
   });
 }
+
+const fixtureAssets = Object.freeze({
+  governanceToken: Object.freeze({
+    name: "Nyx Governance Test Token" as const,
+    decimals: 8 as const,
+    displaySupply: "1000000000" as const,
+    atomicSupply: "100000000000000000" as const,
+    issueDisplayAmount: "1000" as const,
+    issueAtomicAmount: "100000000000" as const
+  }),
+  nft: Object.freeze({
+    collectionSupply: "1" as const,
+    itemQuantity: "1" as const,
+    decimals: 0 as const,
+    priceSymbol: "ELF" as const,
+    priceRaw: "100000" as const
+  })
+});
 
 function assertFixturePlanBuilderInput(value: unknown): asserts value is FixturePlanBuilderInput {
   const source = plainRecord(value, "fixture plan builder input");
@@ -247,19 +254,6 @@ async function writePrivatePlan(path: string, plan: ReviewedFixturePlan): Promis
     await handle?.close().catch(() => undefined);
     await rm(stage, { force: true }).catch(() => undefined);
   }
-}
-
-function digest(value: unknown): string {
-  return createHash("sha256").update(canonicalJson(value)).digest("hex");
-}
-
-function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  const source = value as Record<string, unknown>;
-  return `{${Object.keys(source).sort().map((key) =>
-    `${JSON.stringify(key)}:${canonicalJson(source[key])}`
-  ).join(",")}}`;
 }
 
 function isMainModule(): boolean {

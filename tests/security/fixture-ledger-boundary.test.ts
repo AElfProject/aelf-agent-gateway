@@ -1,11 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
+import { buildReviewedFixturePlan } from "../../scripts/fixture-plan-builder.js";
 import { createFixtureGatewayClient } from "../../src/adapters/fixture-gateway-client.js";
 import {
   FIXTURE_AELF_CAP_RAW,
   FIXTURE_STEP_CATALOG,
   FIXTURE_TDVV_CAP_RAW,
+  bindFixturePersistedIntent,
+  bindFixtureResolvedPrepare,
   createInitialFixtureLedger,
+  fixtureDigest,
   parseReviewedFixturePlan,
   projectPublicFixtureEvidence,
   reserveFixtureExposure,
@@ -13,6 +17,7 @@ import {
   transitionFixtureStep,
   updateFixtureLedger
 } from "../../src/domain/fixture-closure.js";
+import { resolveFixturePrepareRequest } from "../../src/services/fixture-prepare-resolver.js";
 import { findSecretMaterial } from "../../src/domain/secret-redaction.js";
 import { runFixtureClosureCli } from "../../scripts/fixture-closure.js";
 
@@ -27,9 +32,37 @@ describe("fixture private/public and write-authority boundaries", () => {
       newAllowanceRaw: "0",
       feeReserveRaw: "1"
     });
+    const resolved = resolveFixturePrepareRequest({
+      plan,
+      ledger,
+      stepId: first.stepId,
+      prepareFacts: {
+        kind: "FT-SEED-PAYMENT-APPROVE",
+        symbol: "NYXGOV",
+        quoteId: "a".repeat(64),
+        maximumPayment: "2.5",
+        tokenBudget: {
+          authorizationId: "budget-security-test",
+          approvedCap: "4.75",
+          projectedExposure: "2.5",
+          expectedFee: "0.01",
+          reserve: "0.01",
+          expectedPrerequisiteCount: 1,
+          expiresAt: first.expiresAt
+        }
+      },
+      predecessorBindings: []
+    });
+    ledger = bindFixtureResolvedPrepare(ledger, resolved);
+    ledger = bindFixturePersistedIntent(ledger, first.stepId, {
+      resolvedWorkflowId: "actual-security-workflow",
+      persistedIntentPayloadHash: fixtureDigest({ path: resolved.preparePath, body: resolved.body })
+    });
     ledger = transitionFixtureStep(ledger, first.stepId, "PREPARED", {
       prepareId: "prepare-private-fixture-id",
-      previewDigest: "1".repeat(64)
+      previewDigest: "1".repeat(64),
+      resolvedWorkflowId: "actual-security-workflow",
+      persistedIntentPayloadHash: fixtureDigest({ path: resolved.preparePath, body: resolved.body })
     });
     ledger = transitionFixtureStep(ledger, first.stepId, "APPROVED", {
       prepareId: "prepare-private-fixture-id",
@@ -177,12 +210,9 @@ describe("fixture private/public and write-authority boundaries", () => {
 });
 
 function reviewedPlanSource() {
-  return {
-    schemaVersion: 1,
+  return structuredClone(buildReviewedFixturePlan({
     runId: "fixture-run-18",
     revision: "97eb9a0",
-    approvalProvider: "LOCAL",
-    mobileDeliveryCount: 0,
     wallets: {
       seller: {
         walletId: "fixture-seller-wallet",
@@ -195,36 +225,8 @@ function reviewedPlanSource() {
         address: `o${"B".repeat(49)}`
       }
     },
-    symbolFallbacks: {
-      ft: ["NYXGOV", "NYXGOVA", "NYXGOVB"],
-      nftCollection: ["NYXART-0", "NYXARTA-0"]
-    },
-    assets: {
-      governanceToken: {
-        name: "Nyx Governance Test Token",
-        decimals: 8,
-        displaySupply: "1000000000",
-        atomicSupply: "100000000000000000",
-        issueDisplayAmount: "1000",
-        issueAtomicAmount: "100000000000"
-      },
-      nft: {
-        collectionSupply: "1",
-        itemQuantity: "1",
-        decimals: 0,
-        priceSymbol: "ELF",
-        priceRaw: "100000"
-      }
-    },
-    caps: { AELF: FIXTURE_AELF_CAP_RAW, tDVV: FIXTURE_TDVV_CAP_RAW },
     contractSetHashes: { AELF: "a".repeat(64), tDVV: "b".repeat(64) },
     descriptorHashes: { TOKEN: "c".repeat(64), DAO: "d".repeat(64), NFT: "e".repeat(64) },
-    steps: FIXTURE_STEP_CATALOG.map((descriptor, index) => ({
-      ...descriptor,
-      workflowId: `fixture-workflow-${descriptor.stepId.toLowerCase()}`,
-      idempotencyKey: `fixture-idempotency-${descriptor.stepId.toLowerCase()}`,
-      requestDigest: (index % 16).toString(16).repeat(64),
-      expiresAt: "2030-01-01T00:00:00.000Z"
-    }))
-  } as const;
+    expiresAt: "2030-01-01T00:00:00.000Z"
+  }));
 }

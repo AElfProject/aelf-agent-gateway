@@ -3,10 +3,13 @@ import {
   type FixtureChainId,
   type FixtureDomain,
   type FixturePlanStep,
+  type FixtureFreshPrepareFacts,
+  type FixtureStepId,
   type FixturePredecessorBinding,
   type FixtureWalletRole,
   type ReviewedFixturePlan
 } from "../domain/fixture-closure.js";
+import { parseFixtureFreshPrepareFacts } from "./fixture-prepare-resolver.js";
 
 const maximumTimeoutMs = 15_000;
 
@@ -63,6 +66,7 @@ export interface FixtureReadinessFacts {
   readonly balanceSufficient: boolean;
   readonly publicNodeConfirmed: boolean;
   readonly observedStateDigest: string;
+  readonly prepareFacts: FixtureFreshPrepareFacts;
 }
 
 export interface FixtureReadinessContext {
@@ -94,6 +98,7 @@ export type FixtureReadinessResult =
       readonly descriptorHash: string;
       readonly predecessorBindings: readonly FixturePredecessorBinding[];
       readonly observedStateDigest: string;
+      readonly prepareFacts: FixtureFreshPrepareFacts;
     }
   | {
       readonly status: "BLOCKED";
@@ -140,6 +145,12 @@ export class FixtureReadinessService implements FixtureReadinessBoundary {
     }
     const blockerCode = evaluateBlocker(request.plan, request.step, request.checkedAt, facts);
     if (blockerCode !== undefined) return blocked(blockerCode);
+    let prepareFacts: FixtureFreshPrepareFacts;
+    try {
+      prepareFacts = parseFixtureFreshPrepareFacts(facts.prepareFacts, request.step.stepId as FixtureStepId);
+    } catch {
+      return blocked("IDENTITY_DRIFT");
+    }
     return Object.freeze({
       status: "READY",
       checkedAt: request.checkedAt,
@@ -155,7 +166,8 @@ export class FixtureReadinessService implements FixtureReadinessBoundary {
       contractSetHash: facts.contractSetHash,
       descriptorHash: facts.descriptorHash,
       predecessorBindings: Object.freeze(facts.predecessorBindings.map((entry) => Object.freeze({ ...entry }))),
-      observedStateDigest: facts.observedStateDigest
+      observedStateDigest: facts.observedStateDigest,
+      prepareFacts
     });
   }
 }

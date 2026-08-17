@@ -33,38 +33,264 @@ export interface FixtureStepDescriptor {
   readonly sendPath: string;
 }
 
-export const FIXTURE_STEP_CATALOG = Object.freeze([
-  step("FT-SEED-PAYMENT-APPROVE", "TOKEN_SEED_PAYMENT_APPROVE", "AELF", "TOKEN", "seller", [], "/tokens/seeds/purchase"),
-  step("FT-SEED-PURCHASE", "TOKEN_SEED_PURCHASE", "AELF", "TOKEN", "seller", ["FT-SEED-PAYMENT-APPROVE"], "/tokens/seeds/purchase"),
-  step("FT-SEED-APPROVE", "TOKEN_SEED_APPROVE", "AELF", "TOKEN", "seller", ["FT-SEED-PURCHASE"], "/tokens/create"),
-  step("FT-CREATE", "TOKEN_CREATE", "AELF", "TOKEN", "seller", ["FT-SEED-APPROVE"], "/tokens/create"),
-  step("FT-ISSUE", "TOKEN_ISSUE", "tDVV", "TOKEN", "seller", ["FT-CREATE"], "/tokens/issues"),
-  step("DAO-CREATE", "DAO_CREATE", "tDVV", "DAO", "seller", ["FT-ISSUE"], "/dao/organizations"),
-  step("DAO-PROPOSAL", "DAO_PROPOSAL_CREATE", "tDVV", "DAO", "seller", ["DAO-CREATE"], "/dao/proposals"),
-  step("DAO-VOTE", "DAO_VOTE", "tDVV", "DAO", "seller", ["DAO-PROPOSAL"], "/dao/votes"),
-  step("NFT-SEED-PAYMENT-APPROVE", "NFT_SEED_PAYMENT_APPROVE", "AELF", "NFT", "seller", ["DAO-VOTE"], "/nfts/collections/seeds/purchase"),
-  step("NFT-SEED-PURCHASE", "TOKEN_SEED_PURCHASE", "AELF", "NFT", "seller", ["NFT-SEED-PAYMENT-APPROVE"], "/nfts/collections/seeds/purchase"),
-  step("NFT-COLLECTION-APPROVE", "NFT_COLLECTION_CREATE_APPROVE", "AELF", "NFT", "seller", ["NFT-SEED-PURCHASE"], "/nfts/collections"),
-  step("NFT-COLLECTION-CREATE", "NFT_COLLECTION_CREATE", "AELF", "NFT", "seller", ["NFT-COLLECTION-APPROVE"], "/nfts/collections"),
-  step("NFT-ITEM-CREATE", "NFT_ITEM_CREATE", "tDVV", "NFT", "seller", ["NFT-COLLECTION-CREATE"], "/nfts/items"),
-  step("NFT-LIST-APPROVE", "NFT_LIST_APPROVE", "tDVV", "NFT", "seller", ["NFT-ITEM-CREATE"], "/nfts/listings"),
-  step("NFT-LIST", "NFT_LIST", "tDVV", "NFT", "seller", ["NFT-LIST-APPROVE"], "/nfts/listings"),
-  step("NFT-BUY-APPROVE", "NFT_BUY_APPROVE", "tDVV", "NFT", "buyer", ["NFT-LIST"], "/nfts/purchases"),
-  step("NFT-BUY", "NFT_BUY", "tDVV", "NFT", "buyer", ["NFT-BUY-APPROVE"], "/nfts/purchases"),
-  step("NFT-RETURN", "NFT_TRANSFER", "tDVV", "NFT", "buyer", ["NFT-BUY"], "/nfts/transfers")
-] satisfies readonly FixtureStepDescriptor[]);
+export type FixturePrepareBindingSource =
+  | "PLAN_WALLET_ID"
+  | "PLAN_WALLET_ADDRESS"
+  | "PLAN_SELLER_ADDRESS"
+  | "PLAN_STEP_EXPIRY"
+  | "PLAN_DESCRIPTOR_HASH"
+  | "FRESH_FACT"
+  | "PREDECESSOR_PUBLIC_FACT"
+  | "PREDECESSOR_PREPARE_ID";
 
-export type FixtureOperation = (typeof FIXTURE_STEP_CATALOG)[number]["operation"];
+export interface FixturePrepareFieldBinding {
+  readonly target: string;
+  readonly source: FixturePrepareBindingSource;
+  readonly field: string;
+  readonly ancestorStepId?: string;
+}
 
-function step(
-  stepId: string,
-  operation: string,
+interface FixtureStepDefinition extends FixtureStepDescriptor {
+  readonly workflowGroup: string;
+  readonly prepareBindings: readonly FixturePrepareFieldBinding[];
+  readonly freshFields: readonly string[];
+}
+
+const planWallet = (target = "walletId"): FixturePrepareFieldBinding =>
+  Object.freeze({ target, source: "PLAN_WALLET_ID", field: "walletId" });
+const planAddress = (target: string): FixturePrepareFieldBinding =>
+  Object.freeze({ target, source: "PLAN_WALLET_ADDRESS", field: "address" });
+const sellerAddress = (target: string): FixturePrepareFieldBinding =>
+  Object.freeze({ target, source: "PLAN_SELLER_ADDRESS", field: "address" });
+const expiry = (target: string): FixturePrepareFieldBinding =>
+  Object.freeze({ target, source: "PLAN_STEP_EXPIRY", field: "expiresAt" });
+const descriptor = (target: string): FixturePrepareFieldBinding =>
+  Object.freeze({ target, source: "PLAN_DESCRIPTOR_HASH", field: "descriptorHash" });
+const fresh = (target: string, field = target): FixturePrepareFieldBinding =>
+  Object.freeze({ target, source: "FRESH_FACT", field });
+const predecessorPublic = (
+  target: string,
+  field: string,
+  ancestorStepId?: string
+): FixturePrepareFieldBinding =>
+  Object.freeze({
+    target,
+    source: "PREDECESSOR_PUBLIC_FACT",
+    field,
+    ...(ancestorStepId === undefined ? {} : { ancestorStepId })
+  });
+const predecessorPrepare = (target: string, ancestorStepId?: string): FixturePrepareFieldBinding =>
+  Object.freeze({
+    target,
+    source: "PREDECESSOR_PREPARE_ID",
+    field: "prepareId",
+    ...(ancestorStepId === undefined ? {} : { ancestorStepId })
+  });
+
+export const FIXTURE_STEP_DEFINITIONS = Object.freeze([
+  defineFixtureStep(
+    "FT-SEED-PAYMENT-APPROVE", "TOKEN_SEED_PAYMENT_APPROVE", "AELF", "TOKEN", "seller", [],
+    "/tokens/seeds/purchase", "ft-lifecycle",
+    [planWallet(), fresh("symbol"), planAddress("issueTo"), fresh("quoteId"), fresh("maximumPayment"), fresh("tokenBudget")]
+  ),
+  defineFixtureStep(
+    "FT-SEED-PURCHASE", "TOKEN_SEED_PURCHASE", "AELF", "TOKEN", "seller", ["FT-SEED-PAYMENT-APPROVE"],
+    "/tokens/seeds/purchase", "ft-lifecycle",
+    [
+      planWallet(), fresh("symbol"), planAddress("issueTo"), fresh("quoteId"), fresh("maximumPayment"),
+      fresh("tokenBudget"), predecessorPrepare("prerequisitePrepareId")
+    ]
+  ),
+  defineFixtureStep(
+    "FT-SEED-APPROVE", "TOKEN_SEED_APPROVE", "AELF", "TOKEN", "seller", ["FT-SEED-PURCHASE"],
+    "/tokens/create", "ft-lifecycle",
+    [planWallet(), predecessorPrepare("purchasePrepareId"), predecessorPublic("symbol", "symbol")]
+  ),
+  defineFixtureStep(
+    "FT-CREATE", "TOKEN_CREATE", "AELF", "TOKEN", "seller", ["FT-SEED-APPROVE"],
+    "/tokens/create", "ft-lifecycle",
+    [
+      planWallet(), predecessorPrepare("prerequisitePrepareId"),
+      predecessorPrepare("purchasePrepareId", "FT-SEED-PURCHASE"),
+      predecessorPublic("symbol", "symbol", "FT-SEED-PURCHASE")
+    ]
+  ),
+  defineFixtureStep(
+    "FT-ISSUE", "TOKEN_ISSUE", "tDVV", "TOKEN", "seller", ["FT-CREATE"],
+    "/tokens/issues", "ft-lifecycle",
+    [planWallet(), predecessorPrepare("createPrepareId"), predecessorPublic("symbol", "symbol"), planAddress("recipient")]
+  ),
+  defineFixtureStep(
+    "DAO-CREATE", "DAO_CREATE", "tDVV", "DAO", "seller", ["FT-ISSUE"],
+    "/dao/organizations", "dao-create",
+    [planWallet(), predecessorPublic("governanceToken", "symbol"), descriptor("descriptorHash"), expiry("expiresAt")]
+  ),
+  defineFixtureStep(
+    "DAO-PROPOSAL", "DAO_PROPOSAL_CREATE", "tDVV", "DAO", "seller", ["DAO-CREATE"],
+    "/dao/proposals", "dao-proposal",
+    [
+      planWallet(), fresh("proposalBasicInfo.daoId", "daoId"),
+      fresh("proposalBasicInfo.schemeAddress", "schemeAddress"),
+      fresh("proposalBasicInfo.voteSchemeId", "voteSchemeId"),
+      fresh("proposalBasicInfo.activeTimePeriod", "activeTimePeriod"),
+      fresh("proposalBasicInfo.activeStartTime", "activeStartTime"),
+      fresh("proposalBasicInfo.activeEndTime", "activeEndTime"), expiry("expiry"),
+      fresh("transaction.toAddress", "daoContract"), fresh("transaction.params.daoId", "daoId"),
+      fresh("token", "proposalToken")
+    ]
+  ),
+  defineFixtureStep(
+    "DAO-VOTE", "DAO_VOTE", "tDVV", "DAO", "seller", ["DAO-PROPOSAL"],
+    "/dao/votes", "dao-vote",
+    [
+      planWallet(), predecessorPublic("proposalId", "publicId"), fresh("daoId"),
+      fresh("votingItemId"), fresh("votingToken"), expiry("expiry")
+    ]
+  ),
+  defineFixtureStep(
+    "NFT-SEED-PAYMENT-APPROVE", "NFT_SEED_PAYMENT_APPROVE", "AELF", "NFT", "seller", ["DAO-VOTE"],
+    "/nfts/collections/seeds/purchase", "nft-collection",
+    [
+      planWallet(), fresh("symbol"), planAddress("issueTo"), fresh("maxPrice"),
+      fresh("quoteDigest"), fresh("issuedQuote")
+    ]
+  ),
+  defineFixtureStep(
+    "NFT-SEED-PURCHASE", "TOKEN_SEED_PURCHASE", "AELF", "NFT", "seller", ["NFT-SEED-PAYMENT-APPROVE"],
+    "/nfts/collections/seeds/purchase", "nft-collection",
+    [
+      planWallet(), fresh("symbol"), planAddress("issueTo"), fresh("maxPrice"),
+      fresh("quoteDigest"), fresh("issuedQuote"), predecessorPrepare("prerequisitePrepareId")
+    ]
+  ),
+  defineFixtureStep(
+    "NFT-COLLECTION-APPROVE", "NFT_COLLECTION_CREATE_APPROVE", "AELF", "NFT", "seller", ["NFT-SEED-PURCHASE"],
+    "/nfts/collections", "nft-collection",
+    [
+      planWallet(), predecessorPublic("symbol", "symbol", "NFT-SEED-PURCHASE"), fresh("seedSymbol"),
+      predecessorPrepare("purchasePrepareId"), fresh("maxFee")
+    ]
+  ),
+  defineFixtureStep(
+    "NFT-COLLECTION-CREATE", "NFT_COLLECTION_CREATE", "AELF", "NFT", "seller", ["NFT-COLLECTION-APPROVE"],
+    "/nfts/collections", "nft-collection",
+    [
+      planWallet(), predecessorPublic("symbol", "symbol", "NFT-SEED-PURCHASE"), fresh("seedSymbol"),
+      predecessorPrepare("purchasePrepareId", "NFT-SEED-PURCHASE"), predecessorPrepare("prerequisitePrepareId"),
+      fresh("maxFee")
+    ]
+  ),
+  defineFixtureStep(
+    "NFT-ITEM-CREATE", "NFT_ITEM_CREATE", "tDVV", "NFT", "seller", ["NFT-COLLECTION-CREATE"],
+    "/nfts/items", "nft-item",
+    [planWallet(), predecessorPublic("parentSymbol", "symbol"), fresh("symbol"), fresh("maxFee")]
+  ),
+  defineFixtureStep(
+    "NFT-LIST-APPROVE", "NFT_LIST_APPROVE", "tDVV", "NFT", "seller", ["NFT-ITEM-CREATE"],
+    "/nfts/listings", "nft-listing",
+    [planWallet(), predecessorPublic("symbol", "symbol"), fresh("paymentAmount"), fresh("listingDurationSeconds")]
+  ),
+  defineFixtureStep(
+    "NFT-LIST", "NFT_LIST", "tDVV", "NFT", "seller", ["NFT-LIST-APPROVE"],
+    "/nfts/listings", "nft-listing",
+    [
+      planWallet(), predecessorPublic("symbol", "symbol", "NFT-ITEM-CREATE"), fresh("paymentAmount"),
+      fresh("listingDurationSeconds"), predecessorPrepare("prerequisitePrepareId")
+    ]
+  ),
+  defineFixtureStep(
+    "NFT-BUY-APPROVE", "NFT_BUY_APPROVE", "tDVV", "NFT", "buyer", ["NFT-LIST"],
+    "/nfts/purchases", "nft-purchase",
+    [
+      planWallet(), predecessorPublic("symbol", "symbol", "NFT-ITEM-CREATE"),
+      predecessorPublic("listingId", "publicId", "NFT-LIST"), fresh("maxPayment")
+    ]
+  ),
+  defineFixtureStep(
+    "NFT-BUY", "NFT_BUY", "tDVV", "NFT", "buyer", ["NFT-BUY-APPROVE"],
+    "/nfts/purchases", "nft-purchase",
+    [
+      planWallet(), predecessorPublic("symbol", "symbol", "NFT-ITEM-CREATE"),
+      predecessorPublic("listingId", "publicId", "NFT-LIST"), fresh("maxPayment"),
+      predecessorPrepare("prerequisitePrepareId")
+    ]
+  ),
+  defineFixtureStep(
+    "NFT-RETURN", "NFT_TRANSFER", "tDVV", "NFT", "buyer", ["NFT-BUY"],
+    "/nfts/transfers", "nft-return",
+    [planWallet(), predecessorPublic("symbol", "symbol"), sellerAddress("recipient")]
+  )
+] satisfies readonly FixtureStepDefinition[]);
+
+export type FixtureStepId = (typeof FIXTURE_STEP_DEFINITIONS)[number]["stepId"];
+export type FixtureOperation = (typeof FIXTURE_STEP_DEFINITIONS)[number]["operation"];
+
+export const FIXTURE_STEP_CATALOG = Object.freeze(FIXTURE_STEP_DEFINITIONS.map((definition) => Object.freeze({
+  stepId: definition.stepId,
+  operation: definition.operation,
+  expectedEffectKind: definition.expectedEffectKind,
+  chainId: definition.chainId,
+  domain: definition.domain,
+  walletRole: definition.walletRole,
+  predecessorStepIds: definition.predecessorStepIds,
+  preparePath: definition.preparePath,
+  sendPath: definition.sendPath
+})));
+
+const fixtureStepDefinitionsById = new Map(
+  FIXTURE_STEP_DEFINITIONS.map((definition) => [definition.stepId, definition] as const)
+);
+
+type FixturePrepareSpecFor<Kind extends FixtureStepId> = {
+  readonly schemaVersion: 1;
+  readonly kind: Kind;
+  readonly bindings: readonly FixturePrepareFieldBinding[];
+};
+
+export type FixturePrepareSpec = {
+  readonly [Kind in FixtureStepId]: FixturePrepareSpecFor<Kind>;
+}[FixtureStepId];
+
+export function createFixturePrepareSpec<Kind extends FixtureStepId>(
+  stepId: Kind
+): FixturePrepareSpecFor<Kind> {
+  const bindings = fixtureStepDefinition(stepId).prepareBindings;
+  return Object.freeze({
+    schemaVersion: 1,
+    kind: stepId,
+    bindings: Object.freeze(bindings.map((binding) => Object.freeze({ ...binding })))
+  });
+}
+
+export function fixtureWorkflowGroup(stepId: FixtureStepId): string {
+  return fixtureStepDefinition(stepId).workflowGroup;
+}
+
+export function fixtureFreshPrepareFields(stepId: FixtureStepId): readonly string[] {
+  return fixtureStepDefinition(stepId).freshFields;
+}
+
+function fixtureStepDefinition(stepId: FixtureStepId): FixtureStepDefinition {
+  const definition = fixtureStepDefinitionsById.get(stepId);
+  if (definition === undefined) planError("Fixture step is outside the closed catalog");
+  return definition;
+}
+
+function defineFixtureStep<const StepId extends string, const Operation extends string>(
+  stepId: StepId,
+  operation: Operation,
   chainId: FixtureChainId,
   domain: FixtureDomain,
   walletRole: FixtureWalletRole,
   predecessorStepIds: readonly string[],
-  routeRoot: string
-): FixtureStepDescriptor {
+  routeRoot: string,
+  workflowGroup: string,
+  prepareBindings: readonly FixturePrepareFieldBinding[]
+): FixtureStepDefinition & {
+  readonly stepId: StepId;
+  readonly operation: Operation;
+  readonly expectedEffectKind: Operation;
+} {
   return Object.freeze({
     stepId,
     operation,
@@ -74,10 +300,14 @@ function step(
     walletRole,
     predecessorStepIds: Object.freeze([...predecessorStepIds]),
     preparePath: `${routeRoot}/prepare`,
-    sendPath: `${routeRoot}/send`
+    sendPath: `${routeRoot}/send`,
+    workflowGroup,
+    prepareBindings: Object.freeze([...prepareBindings]),
+    freshFields: Object.freeze([...new Set(prepareBindings
+      .filter(({ source }) => source === "FRESH_FACT")
+      .map(({ field }) => field))])
   });
 }
-
 export interface FixtureWalletPlan {
   readonly walletId: string;
   readonly ownerNyxUserId: string;
@@ -85,14 +315,18 @@ export interface FixtureWalletPlan {
 }
 
 export interface FixturePlanStep extends FixtureStepDescriptor {
+  readonly stepId: FixtureStepId;
+  readonly operation: FixtureOperation;
+  readonly expectedEffectKind: FixtureOperation;
   readonly workflowId: string;
   readonly idempotencyKey: string;
   readonly requestDigest: string;
+  readonly prepareSpec: FixturePrepareSpec;
   readonly expiresAt: string;
 }
 
 export interface ReviewedFixturePlan {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly runId: string;
   readonly revision: string;
   readonly approvalProvider: "LOCAL";
@@ -130,6 +364,7 @@ export class FixtureClosureError extends Error {
     readonly code:
       | "FIXTURE_PLAN_INVALID"
       | "FIXTURE_LEDGER_INVALID"
+      | "FIXTURE_SCHEMA_UPGRADE_REQUIRED"
       | "FIXTURE_CAP_EXCEEDED"
       | "FIXTURE_STATE_INVALID"
       | "FIXTURE_PUBLIC_BOUNDARY_INVALID",
@@ -148,8 +383,11 @@ export function parseReviewedFixturePlan(value: unknown): ReviewedFixturePlan {
     "wallets", "symbolFallbacks", "assets", "caps", "contractSetHashes",
     "descriptorHashes", "steps"
   ]);
-  if (root.schemaVersion !== 1 || root.approvalProvider !== "LOCAL" || root.mobileDeliveryCount !== 0) {
-    planError("Fixture plan requires schema 1, LOCAL approval, and zero Mobile delivery");
+  if (root.schemaVersion !== 2) {
+    upgradeError("Fixture plan version requires an explicit schema 2 rebuild; automatic migration is forbidden");
+  }
+  if (root.approvalProvider !== "LOCAL" || root.mobileDeliveryCount !== 0) {
+    planError("Fixture plan requires LOCAL approval and zero Mobile delivery");
   }
   const runId = identifier(root.runId, "run ID");
   const revision = text(root.revision, "revision", 40);
@@ -182,14 +420,12 @@ export function parseReviewedFixturePlan(value: unknown): ReviewedFixturePlan {
     planError("Fixture plan must contain the closed step catalog");
   }
   const steps = root.steps.map((candidate, index) => parsePlanStep(candidate, index));
-  if (new Set(steps.map(({ workflowId }) => workflowId)).size !== steps.length) {
-    planError("Fixture workflow IDs must be unique");
-  }
+  assertWorkflowGroups(steps);
   if (new Set(steps.map(({ idempotencyKey }) => idempotencyKey)).size !== steps.length) {
     planError("Fixture idempotency keys must be unique");
   }
-  return Object.freeze({
-    schemaVersion: 1,
+  const plan: ReviewedFixturePlan = Object.freeze({
+    schemaVersion: 2,
     runId,
     revision,
     approvalProvider: "LOCAL",
@@ -201,6 +437,49 @@ export function parseReviewedFixturePlan(value: unknown): ReviewedFixturePlan {
     contractSetHashes,
     descriptorHashes,
     steps: Object.freeze(steps)
+  });
+  for (const entry of plan.steps) {
+    if (entry.requestDigest !== fixtureReviewedRequestDigest(plan, entry)) {
+      planError("Fixture request digest does not bind the reviewed prepare specification");
+    }
+  }
+  return plan;
+}
+
+function assertWorkflowGroups(steps: readonly FixturePlanStep[]): void {
+  const workflowByGroup = new Map<string, string>();
+  const groupByWorkflow = new Map<string, string>();
+  for (const step of steps) {
+    const group = fixtureWorkflowGroup(step.stepId as FixtureStepId);
+    const existingWorkflow = workflowByGroup.get(group);
+    if (existingWorkflow !== undefined && existingWorkflow !== step.workflowId) {
+      planError("Fixture workflow group continuity is invalid");
+    }
+    const existingGroup = groupByWorkflow.get(step.workflowId);
+    if (existingGroup !== undefined && existingGroup !== group) {
+      planError("Fixture logical workflow IDs must not cross workflow groups");
+    }
+    workflowByGroup.set(group, step.workflowId);
+    groupByWorkflow.set(step.workflowId, group);
+  }
+}
+
+export function fixtureReviewedRequestDigest(
+  plan: Pick<ReviewedFixturePlan,
+    "schemaVersion" | "runId" | "revision" | "wallets" | "assets" |
+    "contractSetHashes" | "descriptorHashes">,
+  step: Omit<FixturePlanStep, "requestDigest">
+): string {
+  const { requestDigest: _ignoredRequestDigest, ...reviewedStep } = step as FixturePlanStep;
+  return fixtureDigest({
+    schemaVersion: 2,
+    runId: plan.runId,
+    revision: plan.revision,
+    step: reviewedStep,
+    wallet: plan.wallets[step.walletRole],
+    assets: plan.assets,
+    contractSetHash: plan.contractSetHashes[step.chainId],
+    descriptorHash: plan.descriptorHashes[step.domain]
   });
 }
 
@@ -290,7 +569,7 @@ function parsePlanStep(value: unknown, index: number): FixturePlanStep {
   const candidate = record(value, "fixture step");
   exactKeys(candidate, [
     "stepId", "operation", "expectedEffectKind", "chainId", "domain", "walletRole", "predecessorStepIds",
-    "preparePath", "sendPath", "workflowId", "idempotencyKey", "requestDigest", "expiresAt"
+    "preparePath", "sendPath", "workflowId", "idempotencyKey", "requestDigest", "prepareSpec", "expiresAt"
   ]);
   if (
     candidate.stepId !== expected.stepId || candidate.operation !== expected.operation ||
@@ -303,14 +582,134 @@ function parsePlanStep(value: unknown, index: number): FixturePlanStep {
     planError("Fixture step drifted from the closed catalog order");
   }
   const requestDigest = digest(candidate.requestDigest, "request digest");
+  const prepareSpec = parseFixturePrepareSpec(candidate.prepareSpec, expected.stepId);
   const expiresAt = utc(candidate.expiresAt, "step expiry");
   return Object.freeze({
     ...expected,
     workflowId: identifier(candidate.workflowId, "workflow ID"),
     idempotencyKey: identifier(candidate.idempotencyKey, "idempotency key"),
     requestDigest,
+    prepareSpec,
     expiresAt
   });
+}
+
+function parseFixturePrepareSpec(value: unknown, stepId: FixtureStepId): FixturePrepareSpec {
+  const expected = createFixturePrepareSpec(stepId);
+  if (fixtureDigest(value) !== fixtureDigest(expected)) {
+    planError("Fixture prepare spec drifted from the closed step binding catalog");
+  }
+  return expected;
+}
+
+export interface FixtureTokenBudgetFacts {
+  readonly authorizationId: string;
+  readonly approvedCap: string;
+  readonly projectedExposure: string;
+  readonly expectedFee: string;
+  readonly reserve: string;
+  readonly expectedPrerequisiteCount: number;
+  readonly expiresAt: string;
+}
+
+export interface FixtureNftSeedQuoteFacts {
+  readonly assetType: "NFT_COLLECTION";
+  readonly providerTokenType: "NFT";
+  readonly symbol: string;
+  readonly available: true;
+  readonly priceSymbol: "ELF";
+  readonly price: string;
+  readonly priceRaw: string;
+  readonly quotedAt: string;
+  readonly expiresAt: string;
+  readonly contractSetHash: string;
+  readonly quoteDigest: string;
+}
+
+interface FixtureFreshPrepareFactsByStep {
+  readonly "FT-SEED-PAYMENT-APPROVE": {
+    readonly symbol: string;
+    readonly quoteId: string;
+    readonly maximumPayment: string;
+    readonly tokenBudget: FixtureTokenBudgetFacts;
+  };
+  readonly "FT-SEED-PURCHASE": FixtureFreshPrepareFactsByStep["FT-SEED-PAYMENT-APPROVE"];
+  readonly "FT-SEED-APPROVE": Record<never, never>;
+  readonly "FT-CREATE": Record<never, never>;
+  readonly "FT-ISSUE": Record<never, never>;
+  readonly "DAO-CREATE": Record<never, never>;
+  readonly "DAO-PROPOSAL": {
+    readonly daoId: string;
+    readonly schemeAddress: string;
+    readonly voteSchemeId: string;
+    readonly activeTimePeriod: string;
+    readonly activeStartTime: string;
+    readonly activeEndTime: string;
+    readonly daoContract: string;
+    readonly proposalToken: string;
+  };
+  readonly "DAO-VOTE": {
+    readonly daoId: string;
+    readonly votingItemId: string;
+    readonly votingToken: string;
+  };
+  readonly "NFT-SEED-PAYMENT-APPROVE": {
+    readonly symbol: string;
+    readonly maxPrice: string;
+    readonly quoteDigest: string;
+    readonly issuedQuote: FixtureNftSeedQuoteFacts;
+  };
+  readonly "NFT-SEED-PURCHASE": FixtureFreshPrepareFactsByStep["NFT-SEED-PAYMENT-APPROVE"];
+  readonly "NFT-COLLECTION-APPROVE": { readonly seedSymbol: string; readonly maxFee: string };
+  readonly "NFT-COLLECTION-CREATE": FixtureFreshPrepareFactsByStep["NFT-COLLECTION-APPROVE"];
+  readonly "NFT-ITEM-CREATE": { readonly symbol: string; readonly maxFee: string };
+  readonly "NFT-LIST-APPROVE": {
+    readonly paymentAmount: "0.001";
+    readonly listingDurationSeconds: number;
+  };
+  readonly "NFT-LIST": FixtureFreshPrepareFactsByStep["NFT-LIST-APPROVE"];
+  readonly "NFT-BUY-APPROVE": { readonly maxPayment: "0.001" };
+  readonly "NFT-BUY": FixtureFreshPrepareFactsByStep["NFT-BUY-APPROVE"];
+  readonly "NFT-RETURN": Record<never, never>;
+}
+
+export type FixtureFreshPrepareFacts = {
+  readonly [Kind in FixtureStepId]: Readonly<{ readonly kind: Kind } & FixtureFreshPrepareFactsByStep[Kind]>;
+}[FixtureStepId];
+
+export type FixturePrepareJsonValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly FixturePrepareJsonValue[]
+  | { readonly [key: string]: FixturePrepareJsonValue };
+export type FixturePrepareBody = Readonly<Record<string, FixturePrepareJsonValue>>;
+
+export interface FixtureResolvedPrepareRequest {
+  readonly stepId: FixtureStepId;
+  readonly operation: FixtureOperation;
+  readonly preparePath: string;
+  readonly logicalWorkflowId: string;
+  readonly expectedWorkflowId?: string;
+  readonly idempotencyKey: string;
+  readonly reviewedRequestDigest: string;
+  readonly resolvedRequestHash: string;
+  readonly body: FixturePrepareBody;
+  readonly predecessorBindings: readonly FixturePredecessorBinding[];
+}
+
+function deepFreezeFixtureJson(value: FixturePrepareJsonValue): FixturePrepareJsonValue {
+  if (value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return Object.freeze(value.map(deepFreezeFixtureJson));
+  const source = value as Readonly<Record<string, FixturePrepareJsonValue>>;
+  const result = Object.fromEntries(Object.entries(source).map(([key, entry]) => {
+    if (/credential|password|private.?key|mnemonic|keystore|signed.?bytes|bearer|raw.?provider/iu.test(key)) {
+      planError("Fixture prepare facts contain forbidden private material");
+    }
+    return [key, deepFreezeFixtureJson(entry)];
+  }));
+  return Object.freeze(result);
 }
 
 export interface FixtureExposureReservation {
@@ -358,6 +757,12 @@ export interface PrivateFixtureStep extends FixturePlanStep {
   readonly state: FixtureStepState;
   readonly predecessorBindings: readonly FixturePredecessorBinding[];
   readonly reservationId?: string;
+  readonly resolvedPreparePath?: string;
+  readonly resolvedPrepareBody?: FixturePrepareBody;
+  readonly resolvedRequestHash?: string;
+  readonly expectedWorkflowId?: string;
+  readonly resolvedWorkflowId?: string;
+  readonly persistedIntentPayloadHash?: string;
   readonly prepareId?: string;
   readonly previewDigest?: string;
   readonly approvalDigest?: string;
@@ -365,7 +770,7 @@ export interface PrivateFixtureStep extends FixturePlanStep {
 }
 
 export interface PrivateFixtureLedger {
-  readonly schemaVersion: 1;
+  readonly schemaVersion: 2;
   readonly runId: string;
   readonly revision: string;
   readonly planDigest: string;
@@ -391,7 +796,7 @@ export function createInitialFixtureLedger(
 ): PrivateFixtureLedger {
   const observedAt = utc(timestamp, "ledger timestamp");
   return Object.freeze({
-    schemaVersion: 1,
+    schemaVersion: 2,
     runId: plan.runId,
     revision: plan.revision,
     planDigest: fixtureDigest(plan),
@@ -432,7 +837,10 @@ export function parsePrivateFixtureLedger(value: unknown): PrivateFixtureLedger 
       "mode", "activeDomain", "exposures", "steps", "mobileDeliveryCount",
       "postureChecks"
     ], ["stopCode"]);
-    if (root.schemaVersion !== 1 || root.mobileDeliveryCount !== 0) {
+    if (root.schemaVersion !== 2) {
+      upgradeError("Private fixture ledger version requires an explicit schema 2 rebuild; automatic migration is forbidden");
+    }
+    if (root.mobileDeliveryCount !== 0) {
       stateError("Private fixture ledger control values are invalid");
     }
     const runId = identifier(root.runId, "run ID");
@@ -468,7 +876,7 @@ export function parsePrivateFixtureLedger(value: unknown): PrivateFixtureLedger 
       stateError("Complete fixture ledger requires unique reviewed effects for every step");
     }
     const ledger: PrivateFixtureLedger = Object.freeze({
-      schemaVersion: 1,
+      schemaVersion: 2,
       runId,
       revision,
       planDigest,
@@ -485,7 +893,10 @@ export function parsePrivateFixtureLedger(value: unknown): PrivateFixtureLedger 
     assertLedgerExposureCoherence(ledger);
     return ledger;
   } catch (error) {
-    if (error instanceof FixtureClosureError && error.code === "FIXTURE_LEDGER_INVALID") throw error;
+    if (
+      error instanceof FixtureClosureError &&
+      (error.code === "FIXTURE_LEDGER_INVALID" || error.code === "FIXTURE_SCHEMA_UPGRADE_REQUIRED")
+    ) throw error;
     throw new FixtureClosureError("FIXTURE_LEDGER_INVALID", "Private fixture ledger failed validation");
   }
 }
@@ -554,9 +965,13 @@ function parsePrivateStep(value: unknown, index: number): PrivateFixtureStep {
   const source = record(value, "private fixture step");
   exactKeys(source, [
     "stepId", "operation", "expectedEffectKind", "chainId", "domain", "walletRole", "predecessorStepIds",
-    "preparePath", "sendPath", "workflowId", "idempotencyKey", "requestDigest", "expiresAt",
+    "preparePath", "sendPath", "workflowId", "idempotencyKey", "requestDigest", "prepareSpec", "expiresAt",
     "walletId", "ownerNyxUserId", "publicAddress", "state", "predecessorBindings"
-  ], ["reservationId", "prepareId", "previewDigest", "approvalDigest", "publicObservation"]);
+  ], [
+    "reservationId", "resolvedPreparePath", "resolvedPrepareBody", "resolvedRequestHash",
+    "expectedWorkflowId", "resolvedWorkflowId", "persistedIntentPayloadHash", "prepareId", "previewDigest",
+    "approvalDigest", "publicObservation"
+  ]);
   const planStep = parsePlanStep({
     stepId: source.stepId,
     operation: source.operation,
@@ -570,6 +985,7 @@ function parsePrivateStep(value: unknown, index: number): PrivateFixtureStep {
     workflowId: source.workflowId,
     idempotencyKey: source.idempotencyKey,
     requestDigest: source.requestDigest,
+    prepareSpec: source.prepareSpec,
     expiresAt: source.expiresAt
   }, index);
   const publicAddress = text(source.publicAddress, "public wallet address", 60);
@@ -596,6 +1012,29 @@ function parsePrivateStep(value: unknown, index: number): PrivateFixtureStep {
     state: source.state,
     predecessorBindings,
     ...(source.reservationId === undefined ? {} : { reservationId: identifier(source.reservationId, "reservation ID") }),
+    ...(source.resolvedPreparePath === undefined
+      ? {}
+      : { resolvedPreparePath: text(source.resolvedPreparePath, "resolved prepare path", 128) }),
+    ...(source.resolvedPrepareBody === undefined
+      ? {}
+      : { resolvedPrepareBody: parseFixturePrepareBody(source.resolvedPrepareBody) }),
+    ...(source.resolvedRequestHash === undefined
+      ? {}
+      : { resolvedRequestHash: digest(source.resolvedRequestHash, "resolved request hash") }),
+    ...(source.expectedWorkflowId === undefined
+      ? {}
+      : { expectedWorkflowId: identifier(source.expectedWorkflowId, "expected workflow ID") }),
+    ...(source.resolvedWorkflowId === undefined
+      ? {}
+      : { resolvedWorkflowId: identifier(source.resolvedWorkflowId, "resolved workflow ID") }),
+    ...(source.persistedIntentPayloadHash === undefined
+      ? {}
+      : {
+          persistedIntentPayloadHash: digest(
+            source.persistedIntentPayloadHash,
+            "persisted intent payload hash"
+          )
+        }),
     ...(source.prepareId === undefined ? {} : { prepareId: identifier(source.prepareId, "prepare ID") }),
     ...(source.previewDigest === undefined ? {} : { previewDigest: digest(source.previewDigest, "preview digest") }),
     ...(source.approvalDigest === undefined ? {} : { approvalDigest: digest(source.approvalDigest, "approval digest") }),
@@ -603,8 +1042,24 @@ function parsePrivateStep(value: unknown, index: number): PrivateFixtureStep {
       ? {}
       : { publicObservation: parseFixturePublicObservation(source.publicObservation, planStep.chainId) })
   });
+  const hasResolvedRequest = result.resolvedPreparePath !== undefined ||
+    result.resolvedPrepareBody !== undefined || result.resolvedRequestHash !== undefined;
+  if (hasResolvedRequest) {
+    if (
+      result.resolvedPreparePath !== result.preparePath || result.resolvedPrepareBody === undefined ||
+      result.resolvedRequestHash === undefined || result.resolvedRequestHash !== fixtureResolvedRequestHash(
+        result,
+        result.resolvedPrepareBody,
+        result.predecessorBindings,
+        result.expectedWorkflowId
+      )
+    ) stateError("Private fixture resolved request binding is incomplete or drifted");
+  }
   if (["PREPARED", "APPROVED", "SENT", "RECONCILING", "CONFIRMED"].includes(result.state)) {
-    if (result.prepareId === undefined || result.previewDigest === undefined) stateError("Prepared state lost immutable intent fields");
+    if (
+      result.prepareId === undefined || result.previewDigest === undefined || !hasResolvedRequest ||
+      result.resolvedWorkflowId === undefined || result.persistedIntentPayloadHash === undefined
+    ) stateError("Prepared state lost immutable intent or resolved request fields");
   }
   if (["APPROVED", "SENT", "RECONCILING", "CONFIRMED"].includes(result.state) && result.approvalDigest === undefined) {
     stateError("Approved state lost durable approval fields");
@@ -851,6 +1306,134 @@ export function bindFixturePredecessors(
   }));
 }
 
+export function bindFixtureResolvedPrepare(
+  ledger: PrivateFixtureLedger,
+  resolved: FixtureResolvedPrepareRequest
+): PrivateFixtureLedger {
+  const step = requireLedgerStep(ledger, resolved.stepId);
+  const hasDurableResolvedRequest = step.resolvedPreparePath !== undefined &&
+    step.resolvedPrepareBody !== undefined && step.resolvedRequestHash !== undefined;
+  if (
+    step.reservationId === undefined ||
+    (step.state !== "READINESS" && !hasDurableResolvedRequest)
+  ) {
+    stateError("Fixture resolved request requires durable readiness and exposure reservation");
+  }
+  if (
+    resolved.operation !== step.operation || resolved.preparePath !== step.preparePath ||
+    resolved.logicalWorkflowId !== step.workflowId || resolved.idempotencyKey !== step.idempotencyKey ||
+    resolved.reviewedRequestDigest !== step.requestDigest ||
+    canonicalFixtureJson(resolved.predecessorBindings) !== canonicalFixtureJson(step.predecessorBindings)
+  ) stateError("Fixture resolved request identity drifted from the reviewed step");
+  const body = parseFixturePrepareBody(resolved.body);
+  const expectedHash = fixtureResolvedRequestHash(
+    step,
+    body,
+    step.predecessorBindings,
+    resolved.expectedWorkflowId
+  );
+  if (resolved.resolvedRequestHash !== expectedHash) {
+    stateError("Fixture resolved request hash does not bind the route body");
+  }
+  if (hasDurableResolvedRequest) {
+    if (
+      step.resolvedPreparePath !== resolved.preparePath ||
+      canonicalFixtureJson(step.resolvedPrepareBody) !== canonicalFixtureJson(body) ||
+      step.resolvedRequestHash !== expectedHash || step.expectedWorkflowId !== resolved.expectedWorkflowId
+    ) stateError("Fixture resolved request changed after durable binding");
+    return ledger;
+  }
+  return replaceLedgerStep(ledger, step.stepId, Object.freeze({
+    ...step,
+    resolvedPreparePath: resolved.preparePath,
+    resolvedPrepareBody: body,
+    resolvedRequestHash: expectedHash,
+    ...(resolved.expectedWorkflowId === undefined ? {} : { expectedWorkflowId: resolved.expectedWorkflowId })
+  }));
+}
+
+export function bindFixturePersistedIntent(
+  ledger: PrivateFixtureLedger,
+  stepId: string,
+  binding: {
+    readonly resolvedWorkflowId: string;
+    readonly persistedIntentPayloadHash: string;
+  }
+): PrivateFixtureLedger {
+  const step = requireLedgerStep(ledger, stepId);
+  if (
+    step.state !== "READINESS" || step.resolvedRequestHash === undefined ||
+    step.resolvedPrepareBody === undefined || step.resolvedPreparePath === undefined
+  ) stateError("Fixture persisted intent requires a durable resolved request");
+  const resolvedWorkflowId = identifier(binding.resolvedWorkflowId, "resolved workflow ID");
+  const persistedIntentPayloadHash = digest(
+    binding.persistedIntentPayloadHash,
+    "persisted intent payload hash"
+  );
+  if (step.expectedWorkflowId !== undefined && step.expectedWorkflowId !== resolvedWorkflowId) {
+    stateError("Fixture persisted intent broke prerequisite workflow continuity");
+  }
+  if (step.resolvedWorkflowId !== undefined || step.persistedIntentPayloadHash !== undefined) {
+    if (
+      step.resolvedWorkflowId !== resolvedWorkflowId ||
+      step.persistedIntentPayloadHash !== persistedIntentPayloadHash
+    ) stateError("Fixture persisted intent identity drifted");
+    return ledger;
+  }
+  return replaceLedgerStep(ledger, stepId, Object.freeze({
+    ...step,
+    resolvedWorkflowId,
+    persistedIntentPayloadHash
+  }));
+}
+
+export function fixtureResolvedRequestHash(
+  step: Pick<FixturePlanStep, "operation" | "preparePath" | "workflowId" | "idempotencyKey" | "requestDigest">,
+  body: FixturePrepareBody,
+  predecessorBindings: readonly FixturePredecessorBinding[],
+  expectedWorkflowId?: string
+): string {
+  return fixtureDigest({
+    schemaVersion: 1,
+    operation: step.operation,
+    preparePath: step.preparePath,
+    logicalWorkflowId: step.workflowId,
+    ...(expectedWorkflowId === undefined ? {} : { expectedWorkflowId }),
+    idempotencyKey: step.idempotencyKey,
+    reviewedRequestDigest: step.requestDigest,
+    predecessorBindings,
+    body
+  });
+}
+
+export function parseFixturePrepareBody(value: unknown): FixturePrepareBody {
+  const source = record(value, "fixture resolved prepare body");
+  if (Object.keys(source).length === 0) stateError("Fixture resolved prepare body is empty");
+  return deepFreezeFixtureJson(parseFixtureJsonValue(source)) as FixturePrepareBody;
+}
+
+function parseFixtureJsonValue(value: unknown, depth = 0): FixturePrepareJsonValue {
+  if (depth > 8) stateError("Fixture resolved prepare body nesting is excessive");
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value)) stateError("Fixture resolved prepare body number is invalid");
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (value.length > 64) stateError("Fixture resolved prepare body array is excessive");
+    return value.map((entry) => parseFixtureJsonValue(entry, depth + 1));
+  }
+  if (value === null || typeof value !== "object") {
+    stateError("Fixture resolved prepare body contains a non-JSON value");
+  }
+  const source = value as Record<string, unknown>;
+  if (Object.keys(source).length > 64) stateError("Fixture resolved prepare body object is excessive");
+  return Object.fromEntries(Object.entries(source).map(([key, entry]) => {
+    if (key.length === 0 || key.length > 128) stateError("Fixture resolved prepare body key is invalid");
+    return [key, parseFixtureJsonValue(entry, depth + 1)];
+  }));
+}
+
 const allowedTransitions: Readonly<Record<FixtureStepState, readonly FixtureStepState[]>> = Object.freeze({
   PLANNED: ["READINESS", "STOPPED"],
   READINESS: ["READINESS", "PREPARED", "FAILED", "STOPPED"],
@@ -869,6 +1452,8 @@ export interface FixtureStepTransition {
   readonly previewDigest?: string;
   readonly approvalDigest?: string;
   readonly publicObservation?: FixturePublicObservation;
+  readonly resolvedWorkflowId?: string;
+  readonly persistedIntentPayloadHash?: string;
 }
 
 export function transitionFixtureStep(
@@ -891,7 +1476,12 @@ export function transitionFixtureStep(
     state: nextState
   });
   if (["PREPARED", "APPROVED", "SENT", "RECONCILING", "CONFIRMED"].includes(nextState)) {
-    if (next.prepareId === undefined || next.previewDigest === undefined) {
+    if (
+      next.prepareId === undefined || next.previewDigest === undefined ||
+      next.resolvedPreparePath === undefined || next.resolvedPrepareBody === undefined ||
+      next.resolvedRequestHash === undefined || next.resolvedWorkflowId === undefined ||
+      next.persistedIntentPayloadHash === undefined
+    ) {
       stateError("Prepared fixture state requires immutable prepare and preview bindings");
     }
     identifier(next.prepareId, "prepare ID");
@@ -1214,6 +1804,10 @@ function includesValue<const Values extends readonly string[]>(
 
 function planError(message: string): never {
   throw new FixtureClosureError("FIXTURE_PLAN_INVALID", message);
+}
+
+function upgradeError(message: string): never {
+  throw new FixtureClosureError("FIXTURE_SCHEMA_UPGRADE_REQUIRED", message);
 }
 
 function stateError(message: string): never {
