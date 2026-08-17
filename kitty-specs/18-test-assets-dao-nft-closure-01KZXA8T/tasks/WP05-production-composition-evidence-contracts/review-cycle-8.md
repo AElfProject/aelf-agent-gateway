@@ -7,6 +7,10 @@ reviewed_at: '2026-08-16T17:22:57Z'
 reviewer_agent: unknown
 verdict: rejected
 wp_id: WP05
+review_artifact_override_at: "2026-08-17T16:58:31Z"
+review_artifact_override_actor: "operator"
+review_artifact_override_wp_id: "WP05"
+review_artifact_override_reason: "Review passed: Cycle 19 cf6fc7b supersedes the rejected Cycle 18 artifact by closing the atomic-price production-route mismatch and binding readiness to a unique on-chain listing plus independent NFT/payment TokenInfo decimals; write execution remains fail-closed. Reviewer gates passed 243/243 tests, typecheck, lint, secret scan, and diff check; exact-revision evidence records full 2651 passed/19 skipped, coverage 87.15% lines/81.49% branches, release 22/22, cleanup zero, and mutation RED/GREEN. Anti-pattern checklist 1-8 PASS; no 8787, WP06, wallet, prepare, sign, send, or broadcast activity. Non-blocking: section:code-review-checklist is absent, so the prompt-inline checklist was applied."
 ---
 
 # WP05 live preflight rejection
