@@ -35,7 +35,7 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -242,3 +242,5 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-17T15:49:15Z – user – shell_pid=92425 – Moved to planned
 - 2026-08-17T15:51:48Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
 - 2026-08-17T16:45:19Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 19 ready for review at cf6fc7b: eForest market exposes required atomic priceRaw, computes display price only from provider-supplied payment decimals, and removes 0/8/ACTIVE fallbacks; production readiness concurrently binds provider listing to the unique Market listing plus independent NYXART-1/ELF TokenInfo decimals and chain-aware seller identity; write execution remains fail-closed on missing price/status/start/expiry/decimals; TokenInfo observations are digest-bound. Production-route matrix 21/21, runner listing 13/13 with prepare/sign/send/broadcast zero for every stop, adjacent 201/201, full 2651 passed/19 skipped, coverage 87.15% lines/81.49% branches, static/provider/security/docs/catalog/completion/dependency gates passed. Deletion mutations independently proved quote conversion, priceRaw validation, and TokenInfo decimal comparison; restored GREEN. Exact commit verify:release passed 22/22 with GATEWAY_APPROVAL_PROVIDER=local and isolated PostgreSQL 16 on 127.0.0.1:57019; cleanup listener/process/path=0. Final secret scan and git diff --check passed; no Gateway 8787, network write, wallet, Keychain, WP06 mutation, prepare, sign, send, submission, or broadcast. Ruff diff-scoped: not applicable (no Python files changed). Out-of-map shared adapter/read/write boundaries and adjacent tests are required to close the Cycle 18 shipped production-route contract mismatch.
+- 2026-08-17T16:46:58Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
+- 2026-08-17T16:58:32Z – user – shell_pid=92425 – Review passed: Cycle 19 cf6fc7b supersedes the rejected Cycle 18 artifact by closing the atomic-price production-route mismatch and binding readiness to a unique on-chain listing plus independent NFT/payment TokenInfo decimals; write execution remains fail-closed. Reviewer gates passed 243/243 tests, typecheck, lint, secret scan, and diff check; exact-revision evidence records full 2651 passed/19 skipped, coverage 87.15% lines/81.49% branches, release 22/22, cleanup zero, and mutation RED/GREEN. Anti-pattern checklist 1-8 PASS; no 8787, WP06, wallet, prepare, sign, send, or broadcast activity. Non-blocking: section:code-review-checklist is absent, so the prompt-inline checklist was applied.
