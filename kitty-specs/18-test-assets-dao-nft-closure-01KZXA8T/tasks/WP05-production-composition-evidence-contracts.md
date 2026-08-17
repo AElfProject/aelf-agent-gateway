@@ -35,7 +35,7 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -233,3 +233,5 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-17T12:15:04Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
 - 2026-08-17T12:29:20Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
 - 2026-08-17T12:30:40Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Assigned agent via action command
+- 2026-08-17T14:10:16Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=89813 – Cycle 17 ready at d76e99f: authoritative AElf protobuf event/fee decoding, all 17 successor readiness paths, and exact 18-step public postconditions now fail closed before prepare. Mutation RED/GREEN proved successor deletion (17 rejected), fee decoder deletion (raw route path RED), and exact comparator deletion (18 drift cases RED); restored focused 192/192, typecheck, lint, and diff check pass. Full suite 2613/19 skipped, coverage lines 87.09% branches 81.41%, static/security/provider/docs gates pass, and isolated LOCAL PostgreSQL verify:release passed 22/22 with process/listener/path cleanup 0. No network, wallet, Keychain, 8787 access, prepare, sign, send, or broadcast. Out-of-map shared adapter/projector/readiness/runner files are required Cycle 17 integration surfaces; parameterized test growth covers the closed successor/postcondition/protobuf graph.
+- 2026-08-17T14:11:56Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
