@@ -1,7 +1,7 @@
 import type {
   FixtureDomain,
   FixtureExposureInput,
-  FixturePlanStep,
+  FixturePrepareBody,
   FixturePredecessorBinding,
   FixturePublicObservation,
   FixtureWalletRole
@@ -20,9 +20,11 @@ export interface FixtureGatewayCallContext {
 
 interface ExistingFixtureIntent {
   readonly operation: string;
+  readonly preparePath: string;
   readonly prepareId: string;
   readonly previewDigest: string;
   readonly requestDigest: string;
+  readonly persistedPayloadHash: string;
   readonly workflowId: string;
   readonly idempotencyKey: string;
   readonly approvalDigest?: string;
@@ -49,9 +51,13 @@ export interface FixturePrepareRequest {
   readonly domain: FixtureDomain;
   readonly walletRole: FixtureWalletRole;
   readonly walletId: string;
-  readonly workflowId: string;
+  readonly preparePath: string;
+  readonly logicalWorkflowId: string;
+  readonly expectedWorkflowId?: string;
   readonly idempotencyKey: string;
-  readonly requestDigest: string;
+  readonly reviewedRequestDigest: string;
+  readonly resolvedRequestDigest: string;
+  readonly body: FixturePrepareBody;
   readonly predecessorBindings: readonly FixturePredecessorBinding[];
 }
 
@@ -59,6 +65,9 @@ export interface FixturePreparedIntent {
   readonly prepareId: string;
   readonly previewDigest: string;
   readonly requestDigest: string;
+  readonly operation: string;
+  readonly preparePath: string;
+  readonly persistedPayloadHash: string;
   readonly workflowId: string;
   readonly idempotencyKey: string;
 }
@@ -99,7 +108,14 @@ export interface FixtureGatewayBoundary {
   readPosture(context?: FixtureGatewayCallContext): Promise<FixtureGatewayPosture>;
   setActiveDomain(domain: FixtureDomain | null, context?: FixtureGatewayCallContext): Promise<void>;
   findIntent(
-    input: Pick<FixturePlanStep, "operation" | "workflowId" | "idempotencyKey" | "requestDigest">,
+    input: {
+      readonly operation: string;
+      readonly preparePath: string;
+      readonly logicalWorkflowId: string;
+      readonly expectedWorkflowId?: string;
+      readonly idempotencyKey: string;
+      readonly resolvedRequestDigest?: string;
+    },
     context?: FixtureGatewayCallContext
   ): Promise<FixtureIntentRecovery>;
   prepare(input: FixturePrepareRequest, context?: FixtureGatewayCallContext): Promise<FixturePreparedIntent>;

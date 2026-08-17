@@ -1,19 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
-import type { FixtureGatewayBoundary } from "../../src/adapters/fixture-gateway-client.js";
+import { buildReviewedFixturePlan } from "../../scripts/fixture-plan-builder.js";
+import type {
+  FixtureGatewayBoundary,
+  FixturePrepareRequest
+} from "../../src/adapters/fixture-gateway-client.js";
 import {
   FIXTURE_AELF_CAP_RAW,
   FIXTURE_STEP_CATALOG,
   FIXTURE_TDVV_CAP_RAW,
+  bindFixturePersistedIntent,
+  bindFixtureResolvedPrepare,
   createInitialFixtureLedger,
+  fixtureDigest,
   parseReviewedFixturePlan,
   reserveFixtureExposure,
   settleFixtureExposure,
   transitionFixtureStep,
   type FixtureDomain,
+  type FixtureFreshPrepareFacts,
   type FixturePlanStep,
   type PrivateFixtureLedger,
   type ReviewedFixturePlan
 } from "../../src/domain/fixture-closure.js";
+import {
+  parseFixtureFreshPrepareFacts,
+  resolveFixturePrepareRequest
+} from "../../src/services/fixture-prepare-resolver.js";
 import {
   FixtureReadinessService,
   type FixtureReadinessBoundary,
@@ -32,13 +44,20 @@ describe("fixture runner restart boundary", () => {
       const plan = parseReviewedFixturePlan(reviewedPlanSource());
       let activeDomain: FixtureDomain | null = null;
       let intentState: "NOT_FOUND" | "PENDING" | "UNKNOWN" = "NOT_FOUND";
-      const prepare = vi.fn(async () => ({
-        prepareId: "prepare-ft-seed-payment",
-        previewDigest: "f".repeat(64),
-        requestDigest: plan.steps[0]!.requestDigest,
-        workflowId: plan.steps[0]!.workflowId,
-        idempotencyKey: plan.steps[0]!.idempotencyKey
-      }));
+      let preparedRequest: FixturePrepareRequest | undefined;
+      const prepare = vi.fn(async (input: FixturePrepareRequest) => {
+        preparedRequest = input;
+        return {
+          prepareId: "prepare-ft-seed-payment",
+          previewDigest: "f".repeat(64),
+          requestDigest: input.resolvedRequestDigest,
+          operation: input.operation,
+          preparePath: input.preparePath,
+          persistedPayloadHash: fixtureDigest({ path: input.preparePath, body: input.body }),
+          workflowId: "actual-ft-lifecycle",
+          idempotencyKey: input.idempotencyKey
+        };
+      });
       const send = vi.fn(async ({ prepareId }: { readonly prepareId: string }) => {
         intentState = uncertainStatus;
         return { prepareId, status: uncertainStatus };
@@ -67,8 +86,13 @@ describe("fixture runner restart boundary", () => {
               prepareId: "prepare-ft-seed-payment",
               previewDigest: "f".repeat(64),
               approvalDigest: "e".repeat(64),
-              requestDigest: plan.steps[0]!.requestDigest,
-              workflowId: plan.steps[0]!.workflowId,
+              preparePath: preparedRequest!.preparePath,
+              requestDigest: preparedRequest!.resolvedRequestDigest,
+              persistedPayloadHash: fixtureDigest({
+                path: preparedRequest!.preparePath,
+                body: preparedRequest!.body
+              }),
+              workflowId: "actual-ft-lifecycle",
               idempotencyKey: plan.steps[0]!.idempotencyKey,
               signedCount: 1,
               broadcastCount: 1,
@@ -102,7 +126,8 @@ describe("fixture runner restart boundary", () => {
           contractSetHash: plan.contractSetHashes.AELF,
           descriptorHash: plan.descriptorHashes.TOKEN,
           predecessorBindings: [],
-          observedStateDigest: "d".repeat(64)
+          observedStateDigest: "d".repeat(64),
+          prepareFacts: fixturePrepareFacts(plan, plan.steps[0]!)
         }))
       };
       const repository = memoryRepository();
@@ -160,7 +185,8 @@ describe("fixture runner restart boundary", () => {
           contractSetHash: plan.contractSetHashes[step.chainId],
           descriptorHash: plan.descriptorHashes[step.domain],
           predecessorBindings: [],
-          observedStateDigest: "d".repeat(64)
+          observedStateDigest: "d".repeat(64),
+          prepareFacts: fixturePrepareFacts(plan, plan.steps[0]!)
         }))
       },
       repository,
@@ -257,13 +283,7 @@ describe("fixture runner restart boundary", () => {
   });
 
   it("stops an expired reviewed step even when runtime facts advertise a later expiry", async () => {
-    const source = reviewedPlanSource();
-    const plan = parseReviewedFixturePlan({
-      ...source,
-      steps: source.steps.map((step, index) => index === 0
-        ? { ...step, expiresAt: "2026-08-14T00:00:00.000Z" }
-        : step)
-    });
+    const plan = parseReviewedFixturePlan(reviewedPlanSource("2026-08-14T00:00:00.000Z"));
     const prepare = vi.fn<FixtureGatewayBoundary["prepare"]>(async () => {
       throw new Error("expired plan must not prepare");
     });
@@ -538,14 +558,16 @@ describe("fixture read-only preflight", () => {
     const plan = parseReviewedFixturePlan(reviewedPlanSource());
     const first = plan.steps[0]!;
     const gateway = operationalGateway(plan, {
-      findIntent: vi.fn(async ({ workflowId }) => workflowId === first.workflowId
+      findIntent: vi.fn(async ({ logicalWorkflowId }) => logicalWorkflowId === first.workflowId
         ? {
             status: "PENDING" as const,
             operation: first.operation,
             prepareId: "prepare-preflight-pending",
             previewDigest: "f".repeat(64),
             approvalDigest: "e".repeat(64),
+            preparePath: first.preparePath,
             requestDigest: first.requestDigest,
+            persistedPayloadHash: "d".repeat(64),
             workflowId: first.workflowId,
             idempotencyKey: first.idempotencyKey,
             signedCount: 1,
@@ -627,16 +649,23 @@ describe("fixture Gateway timeout boundary", () => {
         : boundary === "send"
           ? { send: vi.fn(async (input) => { await delay(30); return await base.send(input); }) }
           : {
+              prepare: vi.fn(async (input) => await base.prepare(input)),
               findIntent: vi.fn(async () => {
                 if (!sent) return { status: "NOT_FOUND" as const };
                 const first = plan.steps[0]!;
+                const preparedInput = base.prepare.mock.calls[0]![0] as FixturePrepareRequest;
                 return {
                   status: "SENT" as const,
                   operation: first.operation,
                   prepareId: "prepare-ft-seed-payment",
                   previewDigest: "f".repeat(64),
-                  requestDigest: first.requestDigest,
-                  workflowId: first.workflowId,
+                  preparePath: preparedInput.preparePath,
+                  requestDigest: preparedInput.resolvedRequestDigest,
+                  persistedPayloadHash: fixtureDigest({
+                    path: preparedInput.preparePath,
+                    body: preparedInput.body
+                  }),
+                  workflowId: `actual-${preparedInput.logicalWorkflowId}`,
                   idempotencyKey: first.idempotencyKey,
                   signedCount: 1,
                   broadcastCount: 1,
@@ -735,13 +764,7 @@ describe("fixture readiness boundary", () => {
   });
 
   it("binds runtime freshness to the reviewed step expiry", async () => {
-    const source = reviewedPlanSource();
-    const plan = parseReviewedFixturePlan({
-      ...source,
-      steps: source.steps.map((step, index) => index === 0
-        ? { ...step, expiresAt: "2026-08-14T00:00:00.000Z" }
-        : step)
-    });
+    const plan = parseReviewedFixturePlan(reviewedPlanSource("2026-08-14T00:00:00.000Z"));
     const step = plan.steps[0]!;
     const service = new FixtureReadinessService({
       read: vi.fn(async () => ({
@@ -799,8 +822,11 @@ function operationalGateway(
     prepare: vi.fn(async (input) => ({
       prepareId: `prepare-${input.stepId.toLowerCase()}`,
       previewDigest: "f".repeat(64),
-      requestDigest: input.requestDigest,
-      workflowId: input.workflowId,
+      requestDigest: input.resolvedRequestDigest,
+      operation: input.operation,
+      preparePath: input.preparePath,
+      persistedPayloadHash: fixtureDigest({ path: input.preparePath, body: input.body }),
+      workflowId: input.expectedWorkflowId ?? `actual-${input.logicalWorkflowId}`,
       idempotencyKey: input.idempotencyKey
     })),
     approveLocal: vi.fn(async () => ({
@@ -855,6 +881,7 @@ function readyResult(
       stateDigest: "b".repeat(64)
     })),
     observedStateDigest: "c".repeat(64),
+    prepareFacts: fixturePrepareFacts(plan, step),
     ...overrides
   };
 }
@@ -901,8 +928,72 @@ function readyFacts(
     activeWindow: true,
     balanceSufficient: true,
     publicNodeConfirmed: true,
-    observedStateDigest: "c".repeat(64)
+    observedStateDigest: "c".repeat(64),
+    prepareFacts: fixturePrepareFacts(plan, step)
   };
+}
+
+function fixturePrepareFacts(plan: ReviewedFixturePlan, step: FixturePlanStep): FixtureFreshPrepareFacts {
+  const kind = step.stepId;
+  const parse = (value: unknown) => parseFixtureFreshPrepareFacts(value, kind);
+  if (kind === "FT-SEED-PAYMENT-APPROVE" || kind === "FT-SEED-PURCHASE") {
+    return parse({
+      kind,
+      symbol: "NYXGOV",
+      quoteId: "1".repeat(64),
+      maximumPayment: "2.5",
+      tokenBudget: {
+        authorizationId: `budget-${kind.toLowerCase()}`,
+        approvedCap: "4.75",
+        projectedExposure: "2.5",
+        expectedFee: "0.01",
+        reserve: "0.01",
+        expectedPrerequisiteCount: 1,
+        expiresAt: step.expiresAt
+      }
+    });
+  }
+  if (kind === "DAO-PROPOSAL") {
+    return parse({
+      kind,
+      daoId: "2".repeat(64),
+      schemeAddress: `ELF_${"C".repeat(48)}_tDVV`,
+      voteSchemeId: "3".repeat(64),
+      activeTimePeriod: "3600",
+      activeStartTime: "0",
+      activeEndTime: "0",
+      daoContract: `ELF_${"D".repeat(48)}_tDVV`,
+      proposalToken: "4".repeat(64)
+    });
+  }
+  if (kind === "DAO-VOTE") {
+    return parse({ kind, daoId: "2".repeat(64), votingItemId: "3".repeat(64), votingToken: "NYXGOV" });
+  }
+  if (kind === "NFT-SEED-PAYMENT-APPROVE" || kind === "NFT-SEED-PURCHASE") {
+    const issuedQuote = {
+      assetType: "NFT_COLLECTION" as const,
+      providerTokenType: "NFT" as const,
+      symbol: "NYXART-0",
+      available: true as const,
+      priceSymbol: "ELF" as const,
+      price: "2",
+      priceRaw: "200000000",
+      quotedAt: "2026-08-14T00:00:00.000Z",
+      expiresAt: step.expiresAt,
+      contractSetHash: plan.contractSetHashes.AELF,
+      quoteDigest: "5".repeat(64)
+    };
+    return parse({ kind, symbol: "NYXART-0", maxPrice: "2.5", quoteDigest: issuedQuote.quoteDigest, issuedQuote });
+  }
+  if (kind === "NFT-COLLECTION-APPROVE" || kind === "NFT-COLLECTION-CREATE") {
+    return parse({ kind, seedSymbol: "SEED-321", maxFee: "0.1" });
+  }
+  if (kind === "NFT-ITEM-CREATE") return parse({ kind, symbol: "NYXART-1", maxFee: "0.1" });
+  if (kind === "NFT-LIST-APPROVE" || kind === "NFT-LIST") {
+    return parse({ kind, paymentAmount: "0.001", listingDurationSeconds: 3600 });
+  }
+  if (kind === "NFT-BUY-APPROVE" || kind === "NFT-BUY") return parse({ kind, maxPayment: "0.001" });
+  return parse({ kind });
 }
 
 function memoryRepository(initial?: PrivateFixtureLedger): FixtureLedgerRepository {
@@ -942,9 +1033,24 @@ function ledgerWithConfirmedFirstStep(plan: ReviewedFixturePlan): PrivateFixture
     newAllowanceRaw: "0",
     feeReserveRaw: "0"
   });
+  const resolved = resolveFixturePrepareRequest({
+    plan,
+    ledger,
+    stepId: first.stepId,
+    prepareFacts: fixturePrepareFacts(plan, first),
+    predecessorBindings: []
+  });
+  const payloadHash = fixtureDigest({ path: resolved.preparePath, body: resolved.body });
+  ledger = bindFixtureResolvedPrepare(ledger, resolved);
+  ledger = bindFixturePersistedIntent(ledger, first.stepId, {
+    resolvedWorkflowId: "actual-confirmed-workflow",
+    persistedPayloadHash: payloadHash
+  });
   ledger = transitionFixtureStep(ledger, first.stepId, "PREPARED", {
     prepareId: "prepare-confirmed-predecessor",
-    previewDigest: "c".repeat(64)
+    previewDigest: "c".repeat(64),
+    resolvedWorkflowId: "actual-confirmed-workflow",
+    persistedPayloadHash: payloadHash
   });
   ledger = transitionFixtureStep(ledger, first.stepId, "APPROVED", {
     prepareId: "prepare-confirmed-predecessor",
@@ -968,6 +1074,7 @@ function ledgerWithConfirmedFirstStep(plan: ReviewedFixturePlan): PrivateFixture
     previewDigest: "c".repeat(64),
     approvalDigest: "d".repeat(64),
     publicObservation: {
+      symbol: "NYXGOV",
       transactionId,
       aelfScanUrl: `https://testnet.aelfscan.io/AELF/tx/${transactionId}`,
       effectKind: first.expectedEffectKind,
@@ -977,13 +1084,10 @@ function ledgerWithConfirmedFirstStep(plan: ReviewedFixturePlan): PrivateFixture
   });
 }
 
-function reviewedPlanSource() {
-  return {
-    schemaVersion: 1,
+function reviewedPlanSource(expiresAt = "2030-01-01T00:00:00.000Z") {
+  return structuredClone(buildReviewedFixturePlan({
     runId: "fixture-run-18",
     revision: "97eb9a0",
-    approvalProvider: "LOCAL",
-    mobileDeliveryCount: 0,
     wallets: {
       seller: {
         walletId: "fixture-seller-wallet",
@@ -996,36 +1100,8 @@ function reviewedPlanSource() {
         address: `o${"B".repeat(49)}`
       }
     },
-    symbolFallbacks: {
-      ft: ["NYXGOV", "NYXGOVA", "NYXGOVB"],
-      nftCollection: ["NYXART-0", "NYXARTA-0"]
-    },
-    assets: {
-      governanceToken: {
-        name: "Nyx Governance Test Token",
-        decimals: 8,
-        displaySupply: "1000000000",
-        atomicSupply: "100000000000000000",
-        issueDisplayAmount: "1000",
-        issueAtomicAmount: "100000000000"
-      },
-      nft: {
-        collectionSupply: "1",
-        itemQuantity: "1",
-        decimals: 0,
-        priceSymbol: "ELF",
-        priceRaw: "100000"
-      }
-    },
-    caps: { AELF: FIXTURE_AELF_CAP_RAW, tDVV: FIXTURE_TDVV_CAP_RAW },
     contractSetHashes: { AELF: "a".repeat(64), tDVV: "b".repeat(64) },
     descriptorHashes: { TOKEN: "c".repeat(64), DAO: "d".repeat(64), NFT: "e".repeat(64) },
-    steps: FIXTURE_STEP_CATALOG.map((descriptor, index) => ({
-      ...descriptor,
-      workflowId: `fixture-workflow-${descriptor.stepId.toLowerCase()}`,
-      idempotencyKey: `fixture-idempotency-${descriptor.stepId.toLowerCase()}`,
-      requestDigest: (index % 16).toString(16).repeat(64),
-      expiresAt: "2030-01-01T00:00:00.000Z"
-    }))
-  } as const;
+    expiresAt
+  }));
 }

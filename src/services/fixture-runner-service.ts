@@ -8,6 +8,8 @@ import type {
 import {
   FixtureClosureError,
   bindFixturePredecessors,
+  bindFixturePersistedIntent,
+  bindFixtureResolvedPrepare,
   clearFixtureLedgerStop,
   createInitialFixtureLedger,
   fixtureDigest,
@@ -25,8 +27,10 @@ import {
   type PrivateFixtureLedger,
   type PrivateFixtureStep,
   type PublicFixtureEvidence,
-  type ReviewedFixturePlan
+  type ReviewedFixturePlan,
+  type FixtureStepId
 } from "../domain/fixture-closure.js";
+import { resolveFixturePrepareRequest } from "./fixture-prepare-resolver.js";
 import type {
   FixtureReadinessBoundary,
   FixtureReadinessResult
@@ -197,11 +201,13 @@ export class FixtureRunnerService {
     const readinessByStep = new Map<string, ReadyFixtureReadiness>();
     const consumedApprovalStepIds = new Set<string>();
     for (const [stepIndex, step] of plan.steps.entries()) {
-      const recovered = await this.findIntent(step);
-      if (!recoveryMatches(step, recovered)) return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
+      const recovered = await this.findIntent(step, ledger);
       if (recovered.status !== "NOT_FOUND") {
         if (["SENT", "PENDING", "UNKNOWN"].includes(recovered.status)) {
           return { ledger, stopCode: "TRANSACTION_UNCERTAIN" };
+        }
+        if (!recoveryMatches(requirePrivateStep(ledger, step.stepId), recovered)) {
+          return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
         }
         if (recovered.status === "FAILED") return { ledger, stopCode: "INTENT_FAILED" };
         if (recovered.status === "QUARANTINED") return { ledger, stopCode: "INTENT_QUARANTINED" };
@@ -247,8 +253,8 @@ export class FixtureRunnerService {
     ledger: PrivateFixtureLedger,
     step: FixturePlanStep
   ): Promise<StepOutcome> {
-    const recovered = await this.findIntent(step);
-    if (!recoveryMatches(step, recovered)) {
+    const recovered = await this.findIntent(step, ledger);
+    if (!recoveryMatches(requirePrivateStep(ledger, step.stepId), recovered)) {
       return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
     }
     if (recovered.status === "CONFIRMED") {
@@ -313,6 +319,16 @@ export class FixtureRunnerService {
       return { ledger: await this.persist(withTimestamp(ledger, this.clock)), stopCode: "PREDECESSOR_OR_READINESS_DRIFT" };
     }
 
+    const resolved = resolveFixturePrepareRequest({
+      plan,
+      ledger,
+      stepId: step.stepId as FixtureStepId,
+      prepareFacts: finalRead.prepareFacts,
+      predecessorBindings: finalRead.predecessorBindings
+    });
+    ledger = bindFixtureResolvedPrepare(ledger, resolved);
+    ledger = await this.persist(withTimestamp(ledger, this.clock));
+
     let prepared: FixturePreparedIntent;
     const currentAfterRecovery = requirePrivateStep(ledger, step.stepId);
     if (recovered.status === "PREPARED" || recovered.status === "APPROVED") {
@@ -320,6 +336,9 @@ export class FixtureRunnerService {
         prepareId: recovered.prepareId,
         previewDigest: recovered.previewDigest,
         requestDigest: recovered.requestDigest,
+        operation: recovered.operation,
+        preparePath: recovered.preparePath,
+        persistedPayloadHash: recovered.persistedPayloadHash,
         workflowId: recovered.workflowId,
         idempotencyKey: recovered.idempotencyKey
       };
@@ -333,19 +352,31 @@ export class FixtureRunnerService {
           domain: step.domain,
           walletRole: step.walletRole,
           walletId: plan.wallets[step.walletRole].walletId,
-          workflowId: step.workflowId,
-          idempotencyKey: step.idempotencyKey,
-          requestDigest: step.requestDigest,
-          predecessorBindings: finalRead.predecessorBindings
+          preparePath: resolved.preparePath,
+          logicalWorkflowId: resolved.logicalWorkflowId,
+          ...(resolved.expectedWorkflowId === undefined
+            ? {}
+            : { expectedWorkflowId: resolved.expectedWorkflowId }),
+          idempotencyKey: resolved.idempotencyKey,
+          reviewedRequestDigest: resolved.reviewedRequestDigest,
+          resolvedRequestDigest: resolved.resolvedRequestDigest,
+          body: resolved.body,
+          predecessorBindings: resolved.predecessorBindings
         }, context));
-      assertPreparedBinding(step, prepared);
       await this.trigger("AFTER_PREPARE", step);
+      ledger = bindFixturePersistedIntent(ledger, step.stepId, {
+        resolvedWorkflowId: prepared.workflowId,
+        persistedPayloadHash: prepared.persistedPayloadHash
+      });
       ledger = transitionFixtureStep(ledger, step.stepId, "PREPARED", {
         prepareId: prepared.prepareId,
-        previewDigest: prepared.previewDigest
+        previewDigest: prepared.previewDigest,
+        resolvedWorkflowId: prepared.workflowId,
+        persistedPayloadHash: prepared.persistedPayloadHash
       });
       ledger = await this.persist(withTimestamp(ledger, this.clock));
     }
+    assertPreparedBinding(requirePrivateStep(ledger, step.stepId), prepared);
 
     let approvalDigest = recovered.status === "APPROVED" ? recovered.approvalDigest : undefined;
     if (approvalDigest === undefined) {
@@ -421,11 +452,11 @@ export class FixtureRunnerService {
     prepareId: string,
     recoveryBaseline?: ReconciliationCounters
   ): Promise<StepOutcome> {
-    const preReconcile = await this.findIntent(step);
+    const preReconcile = await this.findIntent(step, ledger);
     if (preReconcile.status === "NOT_FOUND") {
       return { ledger, stopCode: "MISSING_DURABLE_INTENT" };
     }
-    if (!recoveryMatches(step, preReconcile)) {
+    if (!recoveryMatches(requirePrivateStep(ledger, step.stepId), preReconcile)) {
       return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
     }
     if (recoveryBaseline !== undefined) {
@@ -453,7 +484,7 @@ export class FixtureRunnerService {
     } catch (error) {
       reconciliationError = error;
     }
-    const authoritative = await this.findIntent(step);
+    const authoritative = await this.findIntent(step, ledger);
     if (
       countersIncreased(reconciliationBaseline, reconciled) ||
       countersIncreased(reconciliationBaseline, authoritative)
@@ -463,7 +494,7 @@ export class FixtureRunnerService {
     if (
       (reconciled !== undefined && !sameCounters(reconciliationBaseline, reconciled)) ||
       authoritative.status === "NOT_FOUND" || !sameCounters(reconciliationBaseline, authoritative) ||
-      !recoveryMatches(step, authoritative)
+      !recoveryMatches(requirePrivateStep(ledger, step.stepId), authoritative)
     ) {
       return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
     }
@@ -590,13 +621,23 @@ export class FixtureRunnerService {
     return { ledger };
   }
 
-  private async findIntent(step: FixturePlanStep): Promise<FixtureIntentRecovery> {
+  private async findIntent(
+    step: FixturePlanStep,
+    ledger: PrivateFixtureLedger
+  ): Promise<FixtureIntentRecovery> {
+    const current = requirePrivateStep(ledger, step.stepId);
     return await this.bounded("GATEWAY_FIND_INTENT_TIMEOUT", async (context) =>
       await this.dependencies.gateway.findIntent({
         operation: step.operation,
-        workflowId: step.workflowId,
+        preparePath: step.preparePath,
+        logicalWorkflowId: step.workflowId,
+        ...(current.expectedWorkflowId === undefined
+          ? {}
+          : { expectedWorkflowId: current.expectedWorkflowId }),
         idempotencyKey: step.idempotencyKey,
-        requestDigest: step.requestDigest
+        ...(current.resolvedRequestDigest === undefined
+          ? {}
+          : { resolvedRequestDigest: current.resolvedRequestDigest })
       }, context));
   }
 
@@ -749,11 +790,16 @@ export function projectFixturePreflightExposure(
   });
 }
 
-function recoveryMatches(step: FixturePlanStep, recovery: FixtureIntentRecovery): boolean {
+function recoveryMatches(step: PrivateFixtureStep, recovery: FixtureIntentRecovery): boolean {
   if (recovery.status === "NOT_FOUND") return true;
-  return recovery.operation === step.operation && recovery.workflowId === step.workflowId &&
+  return step.resolvedPreparePath !== undefined && step.resolvedRequestDigest !== undefined &&
+    recovery.operation === step.operation && recovery.preparePath === step.resolvedPreparePath &&
+    (step.expectedWorkflowId === undefined || recovery.workflowId === step.expectedWorkflowId) &&
+    (step.resolvedWorkflowId === undefined || recovery.workflowId === step.resolvedWorkflowId) &&
     recovery.idempotencyKey === step.idempotencyKey &&
-    recovery.requestDigest === step.requestDigest && recovery.signedCount <= 1 &&
+    recovery.requestDigest === step.resolvedRequestDigest &&
+    (step.persistedPayloadHash === undefined || recovery.persistedPayloadHash === step.persistedPayloadHash) &&
+    recovery.signedCount <= 1 &&
     recovery.broadcastCount <= 1 && recovery.effectCount <= 1;
 }
 
@@ -795,9 +841,15 @@ function hydrateRecoveredState(
     throw new Error("Recovered fixture intent is missing its durable reservation");
   }
   if (current.state === "READINESS") {
+    ledger = bindFixturePersistedIntent(ledger, step.stepId, {
+      resolvedWorkflowId: recovery.workflowId,
+      persistedPayloadHash: recovery.persistedPayloadHash
+    });
     ledger = transitionFixtureStep(ledger, step.stepId, "PREPARED", {
       prepareId: recovery.prepareId,
-      previewDigest: recovery.previewDigest
+      previewDigest: recovery.previewDigest,
+      resolvedWorkflowId: recovery.workflowId,
+      persistedPayloadHash: recovery.persistedPayloadHash
     });
     current = requirePrivateStep(ledger, step.stepId);
   }
@@ -864,6 +916,7 @@ function sameFreshRead(
     first.expiresAt === second.expiresAt &&
     first.contractSetHash === second.contractSetHash && first.descriptorHash === second.descriptorHash &&
     first.observedStateDigest === second.observedStateDigest &&
+    fixtureDigest(first.prepareFacts) === fixtureDigest(second.prepareFacts) &&
     first.predecessorBindings.length === second.predecessorBindings.length &&
     first.predecessorBindings.every((binding, index) => {
       const other = second.predecessorBindings[index];
@@ -911,11 +964,15 @@ function timeoutStopCode(error: unknown): string | undefined {
   return error instanceof FixtureRunnerTimeoutError ? error.stopCode : undefined;
 }
 
-function assertPreparedBinding(step: FixturePlanStep, prepared: FixturePreparedIntent): void {
+function assertPreparedBinding(step: PrivateFixtureStep, prepared: FixturePreparedIntent): void {
   if (
-    prepared.workflowId !== step.workflowId || prepared.idempotencyKey !== step.idempotencyKey ||
-    prepared.requestDigest !== step.requestDigest || !/^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/u.test(prepared.prepareId) ||
-    !/^[0-9a-f]{64}$/u.test(prepared.previewDigest)
+    prepared.operation !== step.operation || prepared.preparePath !== step.preparePath ||
+    prepared.idempotencyKey !== step.idempotencyKey || prepared.requestDigest !== step.resolvedRequestDigest ||
+    prepared.workflowId !== step.resolvedWorkflowId ||
+    prepared.persistedPayloadHash !== step.persistedPayloadHash ||
+    !/^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/u.test(prepared.prepareId) ||
+    !/^[0-9a-f]{64}$/u.test(prepared.previewDigest) ||
+    !/^[0-9a-f]{64}$/u.test(prepared.persistedPayloadHash)
   ) {
     throw new Error("Fixture prepare identity drifted");
   }

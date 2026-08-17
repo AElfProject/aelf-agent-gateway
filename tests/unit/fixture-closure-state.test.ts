@@ -4,7 +4,11 @@ import {
   FIXTURE_STEP_CATALOG,
   FIXTURE_TDVV_CAP_RAW,
   createInitialFixtureLedger,
+  createFixturePrepareSpec,
   fixtureExposureSnapshot,
+  fixtureReviewedRequestDigest,
+  fixtureWorkflowGroup,
+  parsePrivateFixtureLedger,
   parseFixturePublicObservation,
   parseReviewedFixturePlan,
   releaseFixtureExposure,
@@ -13,6 +17,30 @@ import {
 } from "../../src/domain/fixture-closure.js";
 
 describe("bounded fixture closed plan and exposure state", () => {
+  it("requires version 2 closed prepare specs and rejects version 1 persisted contracts", () => {
+    const source = reviewedPlanSource();
+    const plan = parseReviewedFixturePlan(source);
+    const ledger = createInitialFixtureLedger(plan, "2026-08-14T00:00:00.000Z");
+
+    expect(plan.schemaVersion).toBe(2);
+    expect(ledger.schemaVersion).toBe(2);
+    expect(plan.steps.map(({ prepareSpec }) => prepareSpec.kind)).toEqual(
+      FIXTURE_STEP_CATALOG.map(({ stepId }) => stepId)
+    );
+    expect(parsePrivateFixtureLedger(structuredClone(ledger))).toEqual(ledger);
+
+    expect(() => parseReviewedFixturePlan({ ...source, schemaVersion: 1 })).toThrow(/version|upgrade/iu);
+    expect(() => parsePrivateFixtureLedger({ ...structuredClone(ledger), schemaVersion: 1 }))
+      .toThrow(/version|upgrade/iu);
+    expect(() => parsePrivateFixtureLedger({
+      ...structuredClone(ledger),
+      schemaVersion: 1,
+      steps: ledger.steps.map((step, index) => index === 0
+        ? { ...step, state: "PREPARED", prepareId: "legacy-prepare", previewDigest: "f".repeat(64) }
+        : step)
+    })).toThrow(/version|upgrade|resolved/iu);
+  });
+
   it("accepts only the deterministic fixture step catalog and fixed symbol fallbacks", () => {
     const source = reviewedPlanSource();
     const plan = parseReviewedFixturePlan(source);
@@ -169,8 +197,8 @@ describe("bounded fixture closed plan and exposure state", () => {
 });
 
 function reviewedPlanSource() {
-  return {
-    schemaVersion: 1,
+  const plan = {
+    schemaVersion: 2,
     runId: "fixture-run-18",
     revision: "97eb9a0",
     approvalProvider: "LOCAL",
@@ -211,12 +239,17 @@ function reviewedPlanSource() {
     caps: { AELF: FIXTURE_AELF_CAP_RAW, tDVV: FIXTURE_TDVV_CAP_RAW },
     contractSetHashes: { AELF: "a".repeat(64), tDVV: "b".repeat(64) },
     descriptorHashes: { TOKEN: "c".repeat(64), DAO: "d".repeat(64), NFT: "e".repeat(64) },
-    steps: FIXTURE_STEP_CATALOG.map((descriptor, index) => ({
-      ...descriptor,
-      workflowId: `fixture-workflow-${descriptor.stepId.toLowerCase()}`,
-      idempotencyKey: `fixture-idempotency-${descriptor.stepId.toLowerCase()}`,
-      requestDigest: (index % 16).toString(16).repeat(64),
-      expiresAt: "2030-01-01T00:00:00.000Z"
-    }))
+    steps: []
   } as const;
+  const steps = FIXTURE_STEP_CATALOG.map((descriptor) => {
+    const step = {
+      ...descriptor,
+      workflowId: `fixture-workflow-${fixtureWorkflowGroup(descriptor.stepId)}`,
+      idempotencyKey: `fixture-idempotency-${descriptor.stepId.toLowerCase()}`,
+      prepareSpec: createFixturePrepareSpec(descriptor.stepId),
+      expiresAt: "2030-01-01T00:00:00.000Z"
+    } as const;
+    return { ...step, requestDigest: fixtureReviewedRequestDigest(plan, step) };
+  });
+  return { ...plan, steps } as const;
 }
