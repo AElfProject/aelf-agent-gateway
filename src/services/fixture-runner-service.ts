@@ -1,4 +1,5 @@
 import type {
+  FixtureConfirmedEffectObservation,
   FixtureGatewayCallContext,
   FixtureGatewayBoundary,
   FixtureIntentRecovery,
@@ -33,7 +34,10 @@ import {
 } from "../domain/fixture-closure.js";
 import { resolveFixturePrepareRequest } from "./fixture-prepare-resolver.js";
 import type {
+  FixtureExposureForecastBoundary,
+  FixtureExposureForecastResult,
   FixtureReadinessBoundary,
+  FixtureReadinessPhase,
   FixtureReadinessResult
 } from "./fixture-readiness-service.js";
 
@@ -73,6 +77,7 @@ export interface FixtureRunnerResult {
 export interface FixtureRunnerDependencies {
   readonly gateway: FixtureGatewayBoundary;
   readonly readiness: FixtureReadinessBoundary;
+  readonly exposureForecast?: FixtureExposureForecastBoundary;
   readonly repository: FixtureLedgerRepository;
   readonly clock?: FixtureRunnerClock;
   readonly timeoutMs?: number;
@@ -137,8 +142,6 @@ export class FixtureRunnerService {
           mode: "EXECUTING"
         }));
         for (const step of input.plan.steps) {
-          const current = requirePrivateStep(ledger, step.stepId);
-          if (current.state === "CONFIRMED") continue;
           const outcome = await this.executeStep(input.plan, ledger, step);
           ledger = outcome.ledger;
           stopCode = outcome.stopCode;
@@ -199,7 +202,7 @@ export class FixtureRunnerService {
     ledger: PrivateFixtureLedger
   ): Promise<StepOutcome> {
     let projection = createInitialFixtureLedger(plan, now(this.clock));
-    const readinessByStep = new Map<string, ReadyFixtureReadiness>();
+    const forecastByStep = new Map<string, ReadyFixtureExposureForecast>();
     const consumedApprovalStepIds = new Set<string>();
     for (const [stepIndex, step] of plan.steps.entries()) {
       const recovered = await this.findIntent(step, ledger);
@@ -214,20 +217,30 @@ export class FixtureRunnerService {
         if (recovered.status === "QUARANTINED") return { ledger, stopCode: "INTENT_QUARANTINED" };
         return { ledger, stopCode: "IMMUTABLE_INTENT_PRESENT" };
       }
-      const readiness = await this.readFresh(plan, step);
+      const predecessorProjection = durablePredecessorProjection(ledger, step);
+      const readiness = await this.readFresh(plan, step, "PREFLIGHT", predecessorProjection);
       if (readiness.status === "BLOCKED") return { ledger, stopCode: readiness.blockerCode };
-      if (!preflightReadinessMatches(plan, step, readiness)) {
+      if (
+        readiness.status === "DEFERRED"
+          ? !validDeferredReadiness(step, predecessorProjection, readiness)
+          : predecessorProjection.length !== step.predecessorStepIds.length ||
+            !preflightReadinessMatches(plan, step, readiness) ||
+            !readinessMatchesProjection(readiness, predecessorProjection)
+      ) {
         return { ledger, stopCode: "READINESS_DRIFT" };
       }
+      const forecast = await this.forecastExposure(plan, step);
+      if (forecast.status === "BLOCKED") return { ledger, stopCode: forecast.blockerCode };
+      if (!preflightForecastMatches(step, forecast)) return { ledger, stopCode: "READINESS_DRIFT" };
       try {
         const adjacentApprovalStep = plan.steps[stepIndex - 1];
         const projectedExposure = projectFixturePreflightExposure({
           adjacentApprovalStep,
           adjacentApprovalReadiness: adjacentApprovalStep === undefined
             ? undefined
-            : readinessByStep.get(adjacentApprovalStep.stepId),
+            : forecastByStep.get(adjacentApprovalStep.stepId),
           consumerStep: step,
-          consumerReadiness: readiness,
+          consumerReadiness: forecast,
           approvalAlreadyConsumed: adjacentApprovalStep === undefined
             ? false
             : consumedApprovalStepIds.has(adjacentApprovalStep.stepId)
@@ -240,7 +253,7 @@ export class FixtureRunnerService {
         if (projectedExposure.consumedApprovalStepId !== undefined) {
           consumedApprovalStepIds.add(projectedExposure.consumedApprovalStepId);
         }
-        readinessByStep.set(step.stepId, readiness);
+        forecastByStep.set(step.stepId, forecast);
       } catch (error) {
         if (!(error instanceof FixtureClosureError) || error.code !== "FIXTURE_CAP_EXCEEDED") throw error;
         return { ledger, stopCode: "CAP_EXCEEDED" };
@@ -255,8 +268,14 @@ export class FixtureRunnerService {
     step: FixturePlanStep
   ): Promise<StepOutcome> {
     const recovered = await this.findIntent(step, ledger);
-    if (!recoveryMatches(requirePrivateStep(ledger, step.stepId), recovered)) {
+    const current = requirePrivateStep(ledger, step.stepId);
+    if (!recoveryMatches(current, recovered)) {
       return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
+    }
+    if (current.state === "CONFIRMED") {
+      if (recovered.status === "NOT_FOUND") return { ledger, stopCode: "MISSING_DURABLE_INTENT" };
+      if (recovered.status !== "CONFIRMED") return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
+      return await this.confirmRecovered(plan, ledger, step, recovered);
     }
     if (recovered.status === "CONFIRMED") {
       return await this.confirmRecovered(plan, ledger, step, recovered);
@@ -270,7 +289,6 @@ export class FixtureRunnerService {
     if (recovered.status === "FAILED" || recovered.status === "QUARANTINED") {
       return { ledger, stopCode: recovered.status === "FAILED" ? "INTENT_FAILED" : "INTENT_QUARANTINED" };
     }
-    const current = requirePrivateStep(ledger, step.stepId);
     if (
       recovered.status === "NOT_FOUND" &&
       ["PREPARED", "APPROVED", "SENT", "RECONCILING"].includes(current.state)
@@ -278,11 +296,12 @@ export class FixtureRunnerService {
       return { ledger, stopCode: "MISSING_DURABLE_INTENT" };
     }
 
-    const firstRead = await this.readFresh(plan, step);
+    const predecessorProjection = durablePredecessorProjection(ledger, step);
+    const firstRead = await this.readFresh(plan, step, "PREPARE_FRONTIER", predecessorProjection);
     if (firstRead.status === "BLOCKED") {
       return await this.stopBeforePrepare(ledger, step, firstRead.blockerCode);
     }
-    if (!readinessMatches(plan, step, firstRead, ledger)) {
+    if (firstRead.status !== "READY" || !readinessMatches(plan, step, firstRead, ledger)) {
       return await this.stopBeforePrepare(ledger, step, "READINESS_DRIFT");
     }
     ledger = bindFixturePredecessors(ledger, step.stepId, firstRead.predecessorBindings);
@@ -305,9 +324,9 @@ export class FixtureRunnerService {
       updatedAt: now(this.clock)
     }));
 
-    const finalRead = await this.readFresh(plan, step);
+    const finalRead = await this.readFresh(plan, step, "PREPARE_FRONTIER", predecessorProjection);
     if (
-      finalRead.status === "BLOCKED" ||
+      finalRead.status !== "READY" ||
       !readinessMatches(plan, step, finalRead, ledger) ||
       !sameFreshRead(firstRead, finalRead)
     ) {
@@ -498,6 +517,14 @@ export class FixtureRunnerService {
     }
     if (reconciliationError !== undefined) throw reconciliationError;
     if (reconciled === undefined) throw new Error("Fixture reconciliation returned no result");
+    if (
+      reconciled.status === "CONFIRMED" &&
+      (authoritative.status !== "CONFIRMED" ||
+        canonicalRunnerTransactionId(authoritative.transactionId) !==
+          canonicalRunnerTransactionId(reconciled.transactionId))
+    ) {
+      return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
+    }
     if (reconciled.status !== "CONFIRMED") {
       if (reconciled.status === "FAILED") return { ledger, stopCode: "INTENT_FAILED" };
       if (reconciled.status === "QUARANTINED") return { ledger, stopCode: "INTENT_QUARANTINED" };
@@ -543,12 +570,10 @@ export class FixtureRunnerService {
     const reconciled: Extract<FixtureReconciliation, { readonly status: "CONFIRMED" }> = {
       status: "CONFIRMED",
       prepareId: recovery.prepareId,
-      publicNodeConfirmed: true,
+      transactionId: recovery.transactionId,
       signedCount: recovery.signedCount,
       broadcastCount: recovery.broadcastCount,
-      effectCount: 1,
-      confirmedExposure: recovery.confirmedExposure,
-      observation: recovery.observation
+      effectCount: 1
     };
     return await this.confirmReconciliation(plan, ledger, step, reconciled);
   }
@@ -559,41 +584,48 @@ export class FixtureRunnerService {
     step: FixturePlanStep,
     reconciled: Extract<FixtureReconciliation, { readonly status: "CONFIRMED" }>
   ): Promise<StepOutcome> {
-    let observation;
-    try {
-      observation = parseFixturePublicObservation(reconciled.observation, step.chainId);
-    } catch (error) {
-      if (!(error instanceof FixtureClosureError)) throw error;
-      return { ledger, stopCode: "PUBLIC_OBSERVATION_INVALID" };
-    }
     const current = requirePrivateStep(ledger, step.stepId);
+    if (
+      reconciled.prepareId !== current.prepareId || reconciled.signedCount > 1 ||
+      reconciled.broadcastCount > 1 || reconciled.effectCount !== 1 ||
+      current.prepareId === undefined || current.previewDigest === undefined ||
+      current.approvalDigest === undefined
+    ) {
+      return { ledger, stopCode: "EXACTLY_ONCE_VIOLATION" };
+    }
+    let confirmedEffect: FixtureConfirmedEffectObservation;
+    try {
+      if (typeof this.dependencies.gateway.observeConfirmedEffect !== "function") {
+        return { ledger, stopCode: "CONFIRMED_EFFECT_INVALID" };
+      }
+      confirmedEffect = await this.bounded(
+        "CONFIRMED_EFFECT_TIMEOUT",
+        async (context) => await this.dependencies.gateway.observeConfirmedEffect({
+          prepareId: current.prepareId!,
+          stepId: step.stepId,
+          transactionId: reconciled.transactionId
+        }, context)
+      );
+    } catch (error) {
+      if (error instanceof FixtureRunnerTimeoutError) throw error;
+      return { ledger, stopCode: "CONFIRMED_EFFECT_INVALID" };
+    }
+    const parsed = parseConfirmedEffect(confirmedEffect, reconciled, step);
+    if (parsed.status === "INVALID") return { ledger, stopCode: parsed.stopCode };
+    const { observation, confirmedExposure } = parsed;
     if (observation.effectKind !== step.expectedEffectKind) {
       return { ledger, stopCode: "EXPECTED_EFFECT_MISMATCH" };
     }
     if (hasDuplicateEffectIdentity(ledger, step.stepId, observation)) {
       return { ledger, stopCode: "DUPLICATE_EFFECT_IDENTITY" };
     }
-    if (
-      !reconciled.publicNodeConfirmed || reconciled.prepareId !== current.prepareId ||
-      reconciled.signedCount > 1 || reconciled.broadcastCount > 1 || reconciled.effectCount !== 1
-    ) {
-      return { ledger, stopCode: "EXACTLY_ONCE_VIOLATION" };
-    }
-    if (
-      current.prepareId === undefined || current.previewDigest === undefined ||
-      current.approvalDigest === undefined
-    ) {
-      return { ledger, stopCode: "IMMUTABLE_INTENT_DRIFT" };
-    }
-    const confirmedRead = await this.readFresh(plan, step);
-    if (
-      confirmedRead.status !== "READY" || !readinessMatches(plan, step, confirmedRead, ledger) ||
-      confirmedRead.observedStateDigest !== observation.observedStateDigest
-    ) {
-      return { ledger, stopCode: "PUBLIC_STATE_DISAGREEMENT" };
+    if (current.state === "CONFIRMED") {
+      return confirmedLedgerMatches(ledger, current, observation, confirmedExposure)
+        ? { ledger }
+        : { ledger, stopCode: "CONFIRMED_EFFECT_INVALID" };
     }
     ledger = settleFixtureExposure(ledger, step.stepId, {
-      ...reconciled.confirmedExposure,
+      ...confirmedExposure,
       transactionId: observation.transactionId,
       effectDigest: observation.effectDigest
     });
@@ -641,14 +673,37 @@ export class FixtureRunnerService {
 
   private async readFresh(
     plan: ReviewedFixturePlan,
-    step: FixturePlanStep
+    step: FixturePlanStep,
+    phase: FixtureReadinessPhase,
+    predecessorProjection: readonly FixturePredecessorBinding[]
   ): Promise<FixtureReadinessResult> {
     const checkedAt = now(this.clock);
     if (Date.parse(checkedAt) >= Date.parse(step.expiresAt)) {
       return Object.freeze({ status: "BLOCKED", blockerCode: "FRESHNESS_EXPIRED" });
     }
     return await this.bounded("READINESS_TIMEOUT", async () =>
-      await this.dependencies.readiness.evaluate({ plan, step, checkedAt }));
+      await this.dependencies.readiness.evaluate({
+        plan,
+        step,
+        checkedAt,
+        phase,
+        predecessorProjection
+      }));
+  }
+
+  private async forecastExposure(
+    plan: ReviewedFixturePlan,
+    step: FixturePlanStep
+  ): Promise<FixtureExposureForecastResult> {
+    if (this.dependencies.exposureForecast === undefined) {
+      return Object.freeze({ status: "BLOCKED", blockerCode: "ENDPOINT" });
+    }
+    const checkedAt = now(this.clock);
+    if (Date.parse(checkedAt) >= Date.parse(step.expiresAt)) {
+      return Object.freeze({ status: "BLOCKED", blockerCode: "FRESHNESS_EXPIRED" });
+    }
+    return await this.bounded("EXPOSURE_FORECAST_TIMEOUT", async () =>
+      await this.dependencies.exposureForecast!.forecast({ plan, step, checkedAt }));
   }
 
   private async stopBeforePrepare(
@@ -736,6 +791,8 @@ export class FixtureRunnerService {
 }
 
 type ReadyFixtureReadiness = Extract<FixtureReadinessResult, { readonly status: "READY" }>;
+type DeferredFixtureReadiness = Extract<FixtureReadinessResult, { readonly status: "DEFERRED" }>;
+type ReadyFixtureExposureForecast = Extract<FixtureExposureForecastResult, { readonly status: "FORECAST" }>;
 
 const exactElfAllowanceConsumerByApproval = Object.freeze({
   TOKEN_SEED_PAYMENT_APPROVE: "TOKEN_SEED_PURCHASE",
@@ -786,6 +843,123 @@ export function projectFixturePreflightExposure(
       ? { consumedApprovalStepId: adjacentApprovalStep.stepId }
       : {})
   });
+}
+
+function durablePredecessorProjection(
+  ledger: PrivateFixtureLedger,
+  step: FixturePlanStep
+): readonly FixturePredecessorBinding[] {
+  const projection: FixturePredecessorBinding[] = [];
+  for (const predecessorStepId of step.predecessorStepIds) {
+    const predecessor = ledger.steps.find(({ stepId }) => stepId === predecessorStepId);
+    if (predecessor?.state !== "CONFIRMED" || predecessor.publicObservation === undefined) break;
+    projection.push(Object.freeze({
+      stepId: predecessorStepId,
+      effectDigest: predecessor.publicObservation.effectDigest,
+      stateDigest: predecessor.publicObservation.observedStateDigest
+    }));
+  }
+  return Object.freeze(projection);
+}
+
+function validDeferredReadiness(
+  step: FixturePlanStep,
+  predecessorProjection: readonly FixturePredecessorBinding[],
+  readiness: DeferredFixtureReadiness
+): boolean {
+  return predecessorProjection.length < step.predecessorStepIds.length &&
+    readiness.reason === "PREDECESSOR_UNCONFIRMED" &&
+    readiness.predecessorStepIds.length === step.predecessorStepIds.length &&
+    readiness.predecessorStepIds.every((stepId, index) => stepId === step.predecessorStepIds[index]);
+}
+
+function readinessMatchesProjection(
+  readiness: ReadyFixtureReadiness,
+  predecessorProjection: readonly FixturePredecessorBinding[]
+): boolean {
+  return readiness.predecessorBindings.length === predecessorProjection.length &&
+    readiness.predecessorBindings.every((binding, index) => {
+      const expected = predecessorProjection[index];
+      return expected !== undefined && binding.stepId === expected.stepId &&
+        binding.effectDigest === expected.effectDigest && binding.stateDigest === expected.stateDigest;
+    });
+}
+
+function preflightForecastMatches(
+  step: FixturePlanStep,
+  forecast: ReadyFixtureExposureForecast
+): boolean {
+  return forecast.stepId === step.stepId && forecast.chainId === step.chainId &&
+    Number.isFinite(Date.parse(forecast.checkedAt)) && Number.isFinite(Date.parse(forecast.expiresAt)) &&
+    Date.parse(forecast.expiresAt) > Date.parse(forecast.checkedAt) &&
+    Date.parse(forecast.checkedAt) < Date.parse(step.expiresAt) &&
+    Date.parse(forecast.expiresAt) <= Date.parse(step.expiresAt) &&
+    validExposure(forecast);
+}
+
+function parseConfirmedEffect(
+  confirmedEffect: FixtureConfirmedEffectObservation,
+  reconciliation: Extract<FixtureReconciliation, { readonly status: "CONFIRMED" }>,
+  step: FixturePlanStep
+):
+  | {
+      readonly status: "VALID";
+      readonly observation: ReturnType<typeof parseFixturePublicObservation>;
+      readonly confirmedExposure: FixtureExposureInput;
+    }
+  | {
+      readonly status: "INVALID";
+      readonly stopCode: "PUBLIC_OBSERVATION_INVALID" | "CONFIRMED_EFFECT_INVALID";
+    } {
+  if (confirmedEffect === null || typeof confirmedEffect !== "object") {
+    return { status: "INVALID", stopCode: "CONFIRMED_EFFECT_INVALID" };
+  }
+  let observation: ReturnType<typeof parseFixturePublicObservation>;
+  try {
+    observation = parseFixturePublicObservation(confirmedEffect.observation, step.chainId);
+  } catch (error) {
+    if (!(error instanceof FixtureClosureError)) throw error;
+    return { status: "INVALID", stopCode: "PUBLIC_OBSERVATION_INVALID" };
+  }
+  const reconciledTransactionId = canonicalRunnerTransactionId(reconciliation.transactionId);
+  const observedTransactionId = canonicalRunnerTransactionId(confirmedEffect.transactionId);
+  if (
+    confirmedEffect.prepareId !== reconciliation.prepareId || confirmedEffect.stepId !== step.stepId ||
+    !confirmedEffect.publicNodeConfirmed || reconciledTransactionId === undefined ||
+    observedTransactionId !== reconciledTransactionId || observation.transactionId !== reconciledTransactionId ||
+    confirmedEffect.observedStateDigest !== observation.observedStateDigest ||
+    !validExposure(confirmedEffect.confirmedExposure)
+  ) return { status: "INVALID", stopCode: "CONFIRMED_EFFECT_INVALID" };
+  return Object.freeze({
+    status: "VALID",
+    observation,
+    confirmedExposure: Object.freeze({ ...confirmedEffect.confirmedExposure })
+  });
+}
+
+function confirmedLedgerMatches(
+  ledger: PrivateFixtureLedger,
+  step: PrivateFixtureStep,
+  observation: ReturnType<typeof parseFixturePublicObservation>,
+  exposure: FixtureExposureInput
+): boolean {
+  const confirmation = ledger.exposures[step.chainId].confirmations.find(({ stepId }) => stepId === step.stepId);
+  return step.publicObservation !== undefined && fixtureDigest(step.publicObservation) === fixtureDigest(observation) &&
+    confirmation !== undefined && confirmation.transactionId === observation.transactionId &&
+    confirmation.effectDigest === observation.effectDigest && confirmation.valueRaw === exposure.valueRaw &&
+    confirmation.newAllowanceRaw === exposure.newAllowanceRaw && confirmation.feeReserveRaw === exposure.feeReserveRaw;
+}
+
+function canonicalRunnerTransactionId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const match = /^(?:tx:)?([0-9a-f]{64})$/iu.exec(value);
+  if (match?.[1] === undefined || (value.includes(":") && !value.startsWith("tx:"))) return undefined;
+  return match[1].toLowerCase();
+}
+
+function validExposure(exposure: FixtureExposureInput): boolean {
+  return [exposure.valueRaw, exposure.newAllowanceRaw, exposure.feeReserveRaw].every((value) =>
+    /^(0|[1-9][0-9]*)$/u.test(value) && BigInt(value) <= 9_223_372_036_854_775_807n);
 }
 
 function recoveryMatches(step: PrivateFixtureStep, recovery: FixtureIntentRecovery): boolean {

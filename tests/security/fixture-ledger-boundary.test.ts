@@ -167,7 +167,10 @@ describe("fixture private/public and write-authority boundaries", () => {
         signedCount: 0,
         broadcastCount: 0,
         effectCount: 0
-      })
+      }),
+      observeConfirmedEffect: async () => {
+        throw new Error("not used");
+      }
     });
     await expect(client.send({ prepareId: "prepare-only" })).resolves.toMatchObject({
       prepareId: "prepare-only"
