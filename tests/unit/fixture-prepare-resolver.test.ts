@@ -79,6 +79,20 @@ describe("fixture prepare resolver", () => {
     }
   );
 
+  it.each(["NFT-BUY-APPROVE", "NFT-BUY"] as const)(
+    "resolves %s listingId from the fresh provider listing instead of an NFT-LIST event identity",
+    (stepId) => {
+      const graph = resolveGraph(stepId);
+      const capture = graph.captures.at(-1)!;
+      const nftList = capture.ledgerBeforeBinding.steps.find(({ stepId: id }) => id === "NFT-LIST")!;
+      const binding = capture.step.prepareSpec.bindings.find(({ target }) => target === "listingId");
+
+      expect(nftList.publicObservation).not.toHaveProperty("publicId");
+      expect(binding).toMatchObject({ source: "FRESH_FACT", field: "listingId" });
+      expect(capture.resolved.body.listingId).toBe("provider-listing-18");
+    }
+  );
+
   it("resolves the closed 18-step graph with route, body, digest, workflow, and prepare continuity", () => {
     const result = resolveGraph();
 
@@ -331,7 +345,9 @@ function resolveGraph(stopAt?: FixtureStepId): {
       approvalDigest,
       publicObservation: {
         symbol: observationSymbol(step),
-        publicId: observationPublicId(step),
+        ...(["DAO-CREATE", "DAO-PROPOSAL"].includes(step.stepId)
+          ? { publicId: observationPublicId(step) }
+          : {}),
         transactionId,
         aelfScanUrl: `https://testnet.aelfscan.io/${step.chainId}/tx/${transactionId}`,
         effectKind: step.expectedEffectKind,
@@ -407,7 +423,9 @@ function freshPrepareFacts(plan: ReviewedFixturePlan, step: FixturePlanStep): Fi
   if (kind === "NFT-LIST-APPROVE" || kind === "NFT-LIST") {
     return parse({ kind, paymentAmount: "0.001", listingDurationSeconds: 3600 });
   }
-  if (kind === "NFT-BUY-APPROVE" || kind === "NFT-BUY") return parse({ kind, maxPayment: "0.001" });
+  if (kind === "NFT-BUY-APPROVE" || kind === "NFT-BUY") {
+    return parse({ kind, listingId: "provider-listing-18", maxPayment: "0.001" });
+  }
   return parse({ kind });
 }
 
@@ -442,7 +460,6 @@ function observationSymbol(step: FixturePlanStep): string {
 function observationPublicId(step: FixturePlanStep): string {
   if (step.stepId === "DAO-CREATE") return "2".repeat(64);
   if (step.stepId === "DAO-PROPOSAL") return "6".repeat(64);
-  if (step.stepId === "NFT-LIST") return "listing-fixture-18";
   return `public-${step.stepId.toLowerCase()}`;
 }
 

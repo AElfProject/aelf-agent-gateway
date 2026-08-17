@@ -59,6 +59,7 @@ function parseFreshPrepareField(
   if (field === "issuedQuote") {
     return parseNftSeedQuote(value) as unknown as FixturePrepareJsonValue;
   }
+  if (field === "listingId") return identifier(value, "listing ID");
   const candidate = text(value, field, 128);
   if (field === "symbol") {
     const valid = stepId.startsWith("NFT-SEED")
@@ -371,7 +372,7 @@ function resolveFixturePrepareBody(
       body = {
         ...base,
         symbol: predecessorObservationText(ledger, step, "symbol"),
-        listingId: predecessorObservationText(ledger, step, "listingId"),
+        listingId: freshFacts.listingId!,
         quantity: plan.assets.nft.itemQuantity,
         paymentSymbol: plan.assets.nft.priceSymbol,
         maxPayment: freshFacts.maxPayment!,

@@ -203,7 +203,7 @@ export const FIXTURE_STEP_DEFINITIONS = Object.freeze([
     "/nfts/purchases", "nft-purchase",
     [
       planWallet(), predecessorPublic("symbol", "symbol", "NFT-ITEM-CREATE"),
-      predecessorPublic("listingId", "publicId", "NFT-LIST"), fresh("maxPayment")
+      fresh("listingId"), fresh("maxPayment")
     ]
   ),
   defineFixtureStep(
@@ -211,7 +211,7 @@ export const FIXTURE_STEP_DEFINITIONS = Object.freeze([
     "/nfts/purchases", "nft-purchase",
     [
       planWallet(), predecessorPublic("symbol", "symbol", "NFT-ITEM-CREATE"),
-      predecessorPublic("listingId", "publicId", "NFT-LIST"), fresh("maxPayment"),
+      fresh("listingId"), fresh("maxPayment"),
       predecessorPrepare("prerequisitePrepareId")
     ]
   ),
@@ -668,7 +668,7 @@ interface FixtureFreshPrepareFactsByStep {
     readonly listingDurationSeconds: number;
   };
   readonly "NFT-LIST": FixtureFreshPrepareFactsByStep["NFT-LIST-APPROVE"];
-  readonly "NFT-BUY-APPROVE": { readonly maxPayment: "0.001" };
+  readonly "NFT-BUY-APPROVE": { readonly listingId: string; readonly maxPayment: "0.001" };
   readonly "NFT-BUY": FixtureFreshPrepareFactsByStep["NFT-BUY-APPROVE"];
   readonly "NFT-RETURN": Record<never, never>;
 }

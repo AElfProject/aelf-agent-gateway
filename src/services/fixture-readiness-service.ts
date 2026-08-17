@@ -101,6 +101,7 @@ export interface FixturePredecessorPublicFact {
   readonly publicId?: string;
   readonly amountRaw?: string;
   readonly quantity?: string;
+  readonly listingId?: string;
 }
 
 export interface FixtureReadinessReader {

@@ -46,6 +46,7 @@ import { bootstrapDatabase, bootstrapRepositoryBundle } from "../../src/db/migra
 import { createSqliteGatewayUnitOfWork } from "../../src/db/unit-of-work.js";
 import {
   fixtureDigest,
+  type FixtureFreshPrepareFacts,
   type FixturePlanStep,
   type PrivateFixtureLedger,
   type ReviewedFixturePlan
@@ -53,8 +54,10 @@ import {
 import { parseFixtureFreshPrepareFacts } from "../../src/services/fixture-prepare-resolver.js";
 import type {
   FixtureExposureForecastFacts,
+  FixturePredecessorPublicFact,
   FixtureReadinessFacts
 } from "../../src/services/fixture-readiness-service.js";
+import { FixtureReadinessService } from "../../src/services/fixture-readiness-service.js";
 import type { TokenLifecycleChainReader } from "../../src/services/token-lifecycle-service.js";
 import { createProductionFixtureClosureComposition } from "../../scripts/fixture-closure.js";
 import { buildReviewedFixturePlan } from "../../scripts/fixture-plan-builder.js";
@@ -1073,7 +1076,6 @@ describe("fixture candidate production composition", () => {
         phase: "PREPARE_FRONTIER",
         predecessorProjection,
         predecessorPublicFacts: [{
-          stepId: predecessorStep.stepId,
           ...confirmedPredecessorPublicFacts(predecessorStep.stepId, plan),
           effectDigest: predecessorProjection[0]!.effectDigest,
           observedStateDigest: predecessorProjection[0]!.stateDigest
@@ -1093,6 +1095,164 @@ describe("fixture candidate production composition", () => {
       result.status === "fulfilled" && result.value.identityMatches
     )).toEqual(Array(15).fill(true));
   });
+
+  it.each([
+    ["missing", "LISTING_DRIFT", (state: NftBuyListingReadinessState) => { state.chainListings = []; }],
+    ["seller", "LISTING_DRIFT", (state: NftBuyListingReadinessState) => {
+      state.chainListings[0]!.owner = `o${"C".repeat(49)}`;
+    }],
+    ["price", "LISTING_DRIFT", (state: NftBuyListingReadinessState) => {
+      state.chainListings[0]!.price = { symbol: "ELF", amount: "100001" };
+    }],
+    ["quantity", "LISTING_DRIFT", (state: NftBuyListingReadinessState) => {
+      state.chainListings[0]!.quantity = "2";
+    }],
+    ["expiry window", "ACTIVE_WINDOW_DRIFT", (state: NftBuyListingReadinessState) => {
+      state.chainListings[0]!.duration = nftListingDuration("2026-08-16T00:00:00.000Z");
+      state.providerMarket.startTime = "2026-08-16T00:00:00.000Z";
+      state.providerMarket.expiresAt = "2026-08-16T01:00:00.000Z";
+    }],
+    ["provider missing ID", "ENDPOINT", (state: NftBuyListingReadinessState) => {
+      delete state.providerMarket.listingId;
+    }],
+    ["provider seller", "LISTING_DRIFT", (state: NftBuyListingReadinessState) => {
+      state.providerMarket.seller = `o${"C".repeat(49)}`;
+    }],
+    ["provider price", "LISTING_DRIFT", (state: NftBuyListingReadinessState) => {
+      state.providerMarket.price = "0.00100001";
+    }],
+    ["provider start time", "LISTING_DRIFT", (state: NftBuyListingReadinessState) => {
+      state.providerMarket.startTime = "2026-08-17T00:01:00.000Z";
+    }],
+    ["provider NFT decimals", "LISTING_DRIFT", (state: NftBuyListingReadinessState) => {
+      state.providerMarket.nftDecimals = 1;
+    }],
+    ["provider payment decimals", "LISTING_DRIFT", (state: NftBuyListingReadinessState) => {
+      state.providerMarket.paymentDecimals = 7;
+    }],
+    ["protobuf timestamp overflow", "ENDPOINT", (state: NftBuyListingReadinessState) => {
+      state.chainListings[0]!.duration.startTime = {
+        seconds: "8640000000000",
+        nanos: 999_999_999
+      };
+    }]
+  ] as const)(
+    "NFT-BUY listing %s drift blocks the production prepare frontier",
+    async (_drift, blockerCode, mutate) => {
+      const root = await mkdtemp(join(tmpdir(), "fixture-nft-buy-listing-readiness-"));
+      temporaryRoots.push(root);
+      const runtimeConfig = loadRuntimeConfig({
+        ...fixtureObserverEnvironment(root),
+        TOKEN_BUDGET_AUTHORIZATION_FILE: join(root, "token-budget.json")
+      });
+      const plan = productionFixturePlan();
+      const step = plan.steps.find(({ stepId }) => stepId === "NFT-BUY")!;
+      const predecessor = plan.steps.find(({ stepId }) => stepId === "NFT-BUY-APPROVE")!;
+      const listingStart = "2026-08-17T00:00:00.000Z";
+      const state: NftBuyListingReadinessState = {
+        chainListings: [{
+          symbol: "NYXART-1",
+          owner: plan.wallets.seller.address,
+          quantity: "1",
+          listType: "FIXED_PRICE",
+          price: { symbol: "ELF", amount: "100000" },
+          duration: nftListingDuration(listingStart)
+        }],
+        providerMarket: {
+          chainId: "tDVV",
+          symbol: "NYXART-1",
+          listingId: "provider-listing-18",
+          seller: plan.wallets.seller.address,
+          quantity: "1",
+          paymentSymbol: "ELF",
+          price: "0.001",
+          startTime: listingStart,
+          expiresAt: "2026-08-17T01:00:00.000Z",
+          nftDecimals: 0,
+          paymentDecimals: 8,
+          status: "ACTIVE"
+        }
+      };
+      mutate(state);
+      const injectGateway = vi.fn(async (
+        method: "GET" | "POST",
+        url: string,
+        payload?: Readonly<Record<string, unknown>>
+      ) => {
+        if (method === "GET" && url === "/nfts/items/NYXART-1/market?chainId=tDVV") {
+          return { statusCode: 200, body: { market: state.providerMarket } };
+        }
+        if (
+          method === "POST" && url === "/contracts/view" &&
+          payload?.methodName === "GetListedNFTInfoList"
+        ) {
+          return { statusCode: 200, body: { result: { value: state.chainListings } } };
+        }
+        return await productionSuccessorReadinessResponse(method, url, payload, predecessor.stepId);
+      });
+      const reader = createProductionFixtureReaders({
+        plan,
+        runtimeConfig,
+        tokenBudgetAuthorizationId: "fixture-ft-budget",
+        requiredCapabilities: ["readiness"],
+        injectGateway
+      }).readinessReader;
+      const predecessorProjection = [{
+        stepId: predecessor.stepId,
+        effectDigest: "7".repeat(64),
+        stateDigest: "8".repeat(64)
+      }];
+      const readiness = new FixtureReadinessService(reader);
+
+      if (_drift === "protobuf timestamp overflow") {
+        await expect(reader.read({
+          plan,
+          step,
+          checkedAt: "2026-08-17T00:30:00.000Z",
+          phase: "PREPARE_FRONTIER",
+          predecessorProjection,
+          predecessorPublicFacts: [{
+            ...confirmedPredecessorPublicFacts(predecessor.stepId, plan),
+            effectDigest: predecessorProjection[0]!.effectDigest,
+            observedStateDigest: predecessorProjection[0]!.stateDigest
+          }],
+          timeoutMs: 15_000,
+          signal: new AbortController().signal
+        })).rejects.toThrow("Fixture production NFT chain listing start is invalid");
+      }
+
+      await expect(readiness.evaluate({
+        plan,
+        step,
+        checkedAt: "2026-08-17T00:30:00.000Z",
+        phase: "PREPARE_FRONTIER",
+        predecessorProjection,
+        predecessorPublicFacts: [{
+          ...confirmedPredecessorPublicFacts(predecessor.stepId, plan),
+          effectDigest: predecessorProjection[0]!.effectDigest,
+          observedStateDigest: predecessorProjection[0]!.stateDigest
+        }]
+      })).resolves.toEqual({ status: "BLOCKED", blockerCode });
+      expect(injectGateway).toHaveBeenCalledWith(
+        "POST",
+        "/contracts/view",
+        expect.objectContaining({
+          methodName: "GetAllowance",
+          params: expect.objectContaining({ owner: plan.wallets.buyer.address, symbol: "ELF" })
+        }),
+        expect.any(AbortSignal)
+      );
+      expect(injectGateway).toHaveBeenCalledWith(
+        "POST",
+        "/contracts/view",
+        expect.objectContaining({
+          methodName: "GetListedNFTInfoList",
+          params: { symbol: "NYXART-1", owner: plan.wallets.seller.address }
+        }),
+        expect.any(AbortSignal)
+      );
+    }
+  );
 
   it.each(PRODUCTION_POSTCONDITION_MUTATIONS)(
     "rejects %s when %s drifts while transaction identity stays unchanged",
@@ -2116,7 +2276,9 @@ function fixturePrepareFacts(plan: ReviewedFixturePlan, step: FixturePlanStep) {
   if (kind === "NFT-LIST-APPROVE" || kind === "NFT-LIST") {
     return parse({ kind, paymentAmount: "0.001", listingDurationSeconds: 3600 });
   }
-  if (kind === "NFT-BUY-APPROVE" || kind === "NFT-BUY") return parse({ kind, maxPayment: "0.001" });
+  if (kind === "NFT-BUY-APPROVE" || kind === "NFT-BUY") {
+    return parse({ kind, listingId: "provider-listing-18", maxPayment: "0.001" });
+  }
   return parse({ kind });
 }
 
@@ -2376,6 +2538,7 @@ async function productionSuccessorReadinessResponse(
       };
     }
     if (payload?.methodName === "GetListedNFTInfoList") {
+      const listingStart = "2026-08-17T00:00:00.000Z";
       return {
         statusCode: 200,
         body: {
@@ -2386,7 +2549,7 @@ async function productionSuccessorReadinessResponse(
               quantity: "1",
               listType: "FIXED_PRICE",
               price: { symbol: "ELF", amount: "100000" },
-              duration: { durationHours: "1", durationMinutes: "0" }
+              duration: nftListingDuration(listingStart)
             }]
           }
         }
@@ -2466,6 +2629,27 @@ async function productionSuccessorReadinessResponse(
       }
     };
   }
+  if (method === "GET" && url === "/nfts/items/NYXART-1/market?chainId=tDVV") {
+    return {
+      statusCode: 200,
+      body: {
+        market: {
+          chainId: "tDVV",
+          symbol: "NYXART-1",
+          listingId: "provider-listing-18",
+          seller: `2${"A".repeat(49)}`,
+          quantity: "1",
+          paymentSymbol: "ELF",
+          price: "0.001",
+          startTime: "2026-08-17T00:00:00.000Z",
+          expiresAt: "2026-08-17T01:00:00.000Z",
+          nftDecimals: 0,
+          paymentDecimals: 8,
+          status: "ACTIVE"
+        }
+      }
+    };
+  }
   if (method === "GET" && url.startsWith("/nfts/items/")) {
     const symbol = decodeURIComponent(url.split("/")[3]!.split("?")[0]!);
     return {
@@ -2491,7 +2675,7 @@ async function productionSuccessorReadinessResponse(
 function confirmedPredecessorPublicFacts(
   stepId: FixturePlanStep["stepId"],
   plan: ReviewedFixturePlan
-): Readonly<Record<string, unknown>> {
+): FixturePredecessorPublicFact & Readonly<{ prepareFacts: FixtureFreshPrepareFacts }> {
   const symbol = stepId.startsWith("FT-")
     ? stepId === "FT-SEED-PAYMENT-APPROVE" ? "ELF" : "NYXGOV"
     : stepId === "NFT-SEED-PAYMENT-APPROVE" || stepId === "NFT-BUY-APPROVE"
@@ -2518,6 +2702,7 @@ function confirmedPredecessorPublicFacts(
           ? plan.assets.governanceToken.issueAtomicAmount
           : undefined;
   return Object.freeze({
+    stepId,
     transactionId: "7".repeat(64),
     effectDigest: "8".repeat(64),
     observedStateDigest: "9".repeat(64),
@@ -2528,6 +2713,7 @@ function confirmedPredecessorPublicFacts(
       stepId === "NFT-BUY" || stepId === "NFT-RETURN"
       ? { quantity: plan.assets.nft.itemQuantity }
       : {}),
+    ...(stepId === "NFT-BUY-APPROVE" ? { listingId: "provider-listing-18" } : {}),
     prepareFacts: fixturePrepareFacts(plan, plan.steps.find((step) => step.stepId === stepId)!)
   });
 }
@@ -2542,6 +2728,42 @@ interface MutableProductionPostconditionState {
   collection: Record<string, unknown>;
   item: Record<string, unknown>;
   market: Record<string, unknown>;
+}
+
+interface NftBuyListingReadinessState {
+  chainListings: Array<{
+    symbol: string;
+    owner: string;
+    quantity: string;
+    listType: string;
+    price: { symbol: string; amount: string };
+    duration: ReturnType<typeof nftListingDuration>;
+  }>;
+  providerMarket: {
+    chainId: string;
+    symbol: string;
+    listingId?: string;
+    seller: string;
+    quantity: string;
+    paymentSymbol: string;
+    price: string;
+    startTime: string;
+    expiresAt: string;
+    nftDecimals: number;
+    paymentDecimals: number;
+    status: string;
+  };
+}
+
+function nftListingDuration(startTime: string) {
+  const timestamp = Date.parse(startTime);
+  if (!Number.isSafeInteger(timestamp)) throw new Error("Invalid listing test timestamp");
+  const protobufTimestamp = { seconds: String(timestamp / 1_000), nanos: 0 };
+  return {
+    startTime: protobufTimestamp,
+    publicTime: protobufTimestamp,
+    durationMinutes: 60
+  };
 }
 
 function validProductionPostconditionState(

@@ -20,6 +20,7 @@ import {
 } from "./fixture-observation-projector.js";
 import {
   createProductionFixtureConfirmedPublicReadbackReader,
+  readProductionNftListingComposite,
   verifyProductionFixturePredecessorPublicFact,
   type ProductionFixturePredecessorPublicFact
 } from "./production-fixture-observer.js";
@@ -322,9 +323,9 @@ async function readProductionSuccessorReadiness(
     authorityMatches: true,
     syncConfirmed: true,
     allowanceExact: true,
-    listingMatches: true,
+    listingMatches: prepared.listingMatches ?? true,
     transactionClear: true,
-    activeWindow: true,
+    activeWindow: prepared.activeWindow ?? true,
     balanceSufficient: isRaw(balanceRaw) && BigInt(balanceRaw) >= totalExposure,
     publicNodeConfirmed: endpointReady,
     observedStateDigest: fixtureDigest({
@@ -332,6 +333,7 @@ async function readProductionSuccessorReadiness(
       balanceRaw,
       predecessorFacts,
       verifiedStateDigests,
+      listingObservation: prepared.listingObservation,
       prepareFacts: prepared.prepareFacts
     }),
     prepareFacts: prepared.prepareFacts
@@ -362,6 +364,9 @@ async function readProductionSuccessorPrepareFacts(
     readonly feeReserveRaw: string;
   };
   readonly prepareFacts: FixtureFreshPrepareFacts;
+  readonly listingMatches?: boolean;
+  readonly activeWindow?: boolean;
+  readonly listingObservation?: Readonly<Record<string, unknown>>;
 }> {
   const stepId = context.step.stepId as FixtureStepId;
   const zeroExposure = Object.freeze({ valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "0" });
@@ -499,10 +504,154 @@ async function readProductionSuccessorPrepareFacts(
     return { expiresAt: context.step.expiresAt, exposure: zeroExposure, prepareFacts };
   }
   if (stepId === "NFT-BUY-APPROVE" || stepId === "NFT-BUY") {
-    const prepareFacts = parseFixtureFreshPrepareFacts({ kind: stepId, maxPayment: "0.001" }, stepId);
-    return { expiresAt: context.step.expiresAt, exposure: zeroExposure, prepareFacts };
+    return await readNftPurchaseListingFacts(input, context, stepId, zeroExposure);
   }
   throw new Error("Fixture production successor prepare facts are outside the closed catalog");
+}
+
+async function readNftPurchaseListingFacts(
+  input: ProductionFixtureReadersInput,
+  context: Parameters<FixtureReadinessReader["read"]>[0],
+  stepId: "NFT-BUY-APPROVE" | "NFT-BUY",
+  exposure: { readonly valueRaw: string; readonly newAllowanceRaw: string; readonly feeReserveRaw: string }
+): Promise<{
+  readonly expiresAt: string;
+  readonly exposure: typeof exposure;
+  readonly prepareFacts: FixtureFreshPrepareFacts;
+  readonly listingMatches: boolean;
+  readonly activeWindow: boolean;
+  readonly listingObservation: Readonly<Record<string, unknown>>;
+}> {
+  const collectionSymbol = context.plan.symbolFallbacks.nftCollection[0];
+  const symbol = `${collectionSymbol.slice(0, -1)}1`;
+  const owner = context.plan.wallets.seller.address;
+  const [providerResponse, chainListings] = await Promise.all([
+    input.injectGateway(
+      "GET",
+      `/nfts/items/${encodeURIComponent(symbol)}/market?chainId=tDVV`,
+      undefined,
+      context.signal
+    ),
+    readProductionNftListingComposite(input, {
+      chainId: "tDVV",
+      symbol,
+      owner,
+      signal: context.signal
+    })
+  ]);
+  if (!routeSucceeded(providerResponse)) {
+    throw new Error("Fixture production NFT provider listing is unavailable");
+  }
+  const provider = fixtureRecord(providerResponse.body.market, "NFT provider listing");
+  const listingId = requiredReaderText(provider.listingId, "NFT provider listing ID");
+  const providerSymbol = requiredReaderText(provider.symbol, "NFT provider listing symbol");
+  const providerSeller = requiredReaderText(provider.seller, "NFT provider listing seller");
+  const providerQuantity = requiredReaderRaw(provider.quantity, "NFT provider listing quantity");
+  const providerPaymentSymbol = requiredReaderText(
+    provider.paymentSymbol,
+    "NFT provider listing payment symbol"
+  );
+  const providerPrice = requiredReaderText(provider.price, "NFT provider listing price");
+  const providerNftDecimals = requiredReaderInteger(
+    provider.nftDecimals,
+    "NFT provider listing NFT decimals",
+    0,
+    18
+  );
+  const providerPaymentDecimals = requiredReaderInteger(
+    provider.paymentDecimals,
+    "NFT provider listing payment decimals",
+    0,
+    18
+  );
+  const providerQuantityRaw = decimalToRaw(providerQuantity, providerNftDecimals);
+  const providerPriceRaw = decimalToRaw(providerPrice, providerPaymentDecimals);
+  const providerStartTime = requiredReaderTimestamp(provider.startTime, "NFT provider listing start");
+  const providerExpiresAt = requiredReaderTimestamp(provider.expiresAt, "NFT provider listing expiry");
+  const providerStatus = requiredReaderText(provider.status, "NFT provider listing status");
+  const expectedPaymentDecimals = 8;
+  const expectedMaxPayment = rawToDecimal(context.plan.assets.nft.priceRaw, expectedPaymentDecimals);
+  const chainListing = chainListings.length === 1 ? chainListings[0] : undefined;
+  let chainExpiresAt = providerExpiresAt;
+  let chainStartTime: string | undefined;
+  let chainWindowActive = false;
+  let chainFieldsMatch = false;
+  if (chainListing !== undefined) {
+    const chainPrice = fixtureRecord(chainListing.price, "NFT chain listing price");
+    const chainWindow = readNftListingWindow(chainListing.duration, context.checkedAt);
+    chainStartTime = chainWindow.startTime;
+    chainExpiresAt = chainWindow.expiresAt;
+    chainWindowActive = chainWindow.active;
+    chainFieldsMatch = chainListing.symbol === symbol && chainListing.owner === owner &&
+      requiredReaderRaw(chainListing.quantity, "NFT chain listing quantity") === context.plan.assets.nft.itemQuantity &&
+      chainPrice.symbol === context.plan.assets.nft.priceSymbol &&
+      requiredReaderRaw(chainPrice.amount, "NFT chain listing price") === context.plan.assets.nft.priceRaw;
+  }
+  const expectedApprovedListingId = stepId === "NFT-BUY"
+    ? context.predecessorPublicFacts[0]?.listingId
+    : undefined;
+  const providerMatches = provider.chainId === context.step.chainId &&
+    providerSymbol === symbol && providerSeller === owner &&
+    providerNftDecimals === context.plan.assets.nft.decimals &&
+    providerQuantityRaw === context.plan.assets.nft.itemQuantity &&
+    providerPaymentSymbol === context.plan.assets.nft.priceSymbol &&
+    providerPaymentDecimals === expectedPaymentDecimals &&
+    providerPriceRaw === context.plan.assets.nft.priceRaw && providerPrice === expectedMaxPayment &&
+    providerStatus === "ACTIVE" && providerStartTime === chainStartTime &&
+    Date.parse(providerExpiresAt) === Date.parse(chainExpiresAt) &&
+    (stepId !== "NFT-BUY" || expectedApprovedListingId === listingId);
+  const listingMatches = chainListings.length === 1 && chainFieldsMatch && providerMatches;
+  const activeWindow = chainWindowActive && providerStatus === "ACTIVE" &&
+    Date.parse(context.checkedAt) >= Date.parse(providerStartTime) &&
+    Date.parse(context.checkedAt) < Date.parse(providerExpiresAt);
+  const prepareFacts = parseFixtureFreshPrepareFacts({
+    kind: stepId,
+    listingId,
+    maxPayment: expectedMaxPayment
+  }, stepId);
+  return {
+    expiresAt: earliestTimestamp(context.step.expiresAt, providerExpiresAt, chainExpiresAt),
+    exposure,
+    prepareFacts,
+    listingMatches,
+    activeWindow,
+    listingObservation: Object.freeze({
+      provider,
+      chainListings,
+      expectedApprovedListingId: expectedApprovedListingId ?? null
+    })
+  };
+}
+
+function readNftListingWindow(
+  value: unknown,
+  checkedAt: string
+): { readonly startTime: string; readonly expiresAt: string; readonly active: boolean } {
+  const duration = fixtureRecord(value, "NFT chain listing duration");
+  const startTime = requiredProtobufTimestamp(duration.startTime, "NFT chain listing start");
+  const publicTime = requiredProtobufTimestamp(duration.publicTime, "NFT chain listing public time");
+  const durationMinutes = requiredReaderInteger(
+    duration.durationMinutes,
+    "NFT chain listing duration minutes",
+    1,
+    525_600
+  );
+  const start = Date.parse(startTime);
+  const visible = Date.parse(publicTime);
+  const expires = start + durationMinutes * 60_000;
+  if (!Number.isSafeInteger(expires) || visible < start || visible >= expires) {
+    throw new Error("Fixture production NFT chain listing window is invalid");
+  }
+  const expiresAt = requiredReaderTimestampFromMilliseconds(
+    expires,
+    "NFT chain listing expiry"
+  );
+  const checked = Date.parse(checkedAt);
+  return {
+    startTime,
+    expiresAt,
+    active: checked >= visible && checked < expires
+  };
 }
 
 function routeBodyResult(response: FixtureReaderRouteResponse, label: string): Record<string, unknown> {
@@ -527,6 +676,48 @@ function requiredReaderRaw(value: unknown, label: string): string {
   const text = requiredReaderText(value, label);
   if (!isRaw(text)) throw new Error(`Fixture production ${label} is invalid`);
   return text;
+}
+
+function requiredReaderTimestamp(value: unknown, label: string): string {
+  const text = requiredReaderText(value, label);
+  const timestamp = Date.parse(text);
+  return requiredReaderTimestampFromMilliseconds(timestamp, label);
+}
+
+function requiredReaderInteger(
+  value: unknown,
+  label: string,
+  minimum: number,
+  maximum: number
+): number {
+  const candidate = typeof value === "number"
+    ? value
+    : typeof value === "string" && /^(0|[1-9][0-9]*)$/u.test(value)
+      ? Number(value)
+      : Number.NaN;
+  if (!Number.isSafeInteger(candidate) || candidate < minimum || candidate > maximum) {
+    throw new Error(`Fixture production ${label} is invalid`);
+  }
+  return candidate;
+}
+
+function requiredProtobufTimestamp(value: unknown, label: string): string {
+  const timestamp = fixtureRecord(value, label);
+  const seconds = requiredReaderInteger(timestamp.seconds, `${label} seconds`, 0, 8_640_000_000_000);
+  const nanos = requiredReaderInteger(timestamp.nanos ?? 0, `${label} nanos`, 0, 999_999_999);
+  const milliseconds = seconds * 1_000 + Math.floor(nanos / 1_000_000);
+  return requiredReaderTimestampFromMilliseconds(milliseconds, label);
+}
+
+function requiredReaderTimestampFromMilliseconds(value: number, label: string): string {
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(`Fixture production ${label} is invalid`);
+  }
+  const timestamp = new Date(value);
+  if (!Number.isFinite(timestamp.getTime())) {
+    throw new Error(`Fixture production ${label} is invalid`);
+  }
+  return timestamp.toISOString();
 }
 
 export function productionFixtureReaderHeaders(
@@ -662,6 +853,18 @@ function decimalToRaw(value: string, decimals: number): string {
   const raw = BigInt(whole) * (10n ** BigInt(decimals)) + BigInt((fraction + "0".repeat(decimals)).slice(0, decimals));
   if (raw > 9_223_372_036_854_775_807n) throw new Error("Fixture production exposure overflows int64");
   return raw.toString();
+}
+
+function rawToDecimal(value: string, decimals: number): string {
+  const raw = requiredReaderRaw(value, "raw decimal amount");
+  if (!Number.isSafeInteger(decimals) || decimals < 0 || decimals > 18) {
+    throw new Error("Fixture production decimal precision is invalid");
+  }
+  if (decimals === 0) return raw;
+  const padded = raw.padStart(decimals + 1, "0");
+  const whole = padded.slice(0, -decimals);
+  const fraction = padded.slice(-decimals).replace(/0+$/u, "");
+  return fraction.length === 0 ? whole : `${whole}.${fraction}`;
 }
 
 function decimalSumToRaw(values: readonly string[], decimals: number): string {

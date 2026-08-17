@@ -126,6 +126,34 @@ export interface ProductionFixturePredecessorPublicFact {
   readonly publicId?: string;
   readonly amountRaw?: string;
   readonly quantity?: string;
+  readonly listingId?: string;
+}
+
+export async function readProductionNftListingComposite(
+  input: ProductionFixtureObserverInput,
+  query: {
+    readonly chainId: FixtureChainId;
+    readonly symbol: string;
+    readonly owner: string;
+    readonly signal: AbortSignal;
+  }
+): Promise<readonly Record<string, unknown>[]> {
+  const contracts = contractsFor(input.runtimeConfig, "NFT", query.chainId);
+  if (contracts.market === undefined) {
+    throw new Error("Fixture confirmed NFT market contract is unavailable");
+  }
+  const response = await input.injectGateway("POST", "/contracts/view", {
+    chainId: query.chainId,
+    contractAddress: contracts.market,
+    methodName: "GetListedNFTInfoList",
+    params: { symbol: query.symbol, owner: query.owner }
+  }, query.signal);
+  const result = routeResult(response, "NFT listing list");
+  const values = result.value;
+  if (!Array.isArray(values) || values.length > 64) {
+    throw new Error("Fixture confirmed public NFT listing composite is unavailable");
+  }
+  return Object.freeze(values.map((value) => record(value, "NFT listing state")));
 }
 
 export function createProductionFixtureConfirmedPublicReadbackReader(
@@ -406,23 +434,13 @@ async function readNftMarketState(
 ): Promise<Record<string, unknown>> {
   const symbol = requiredText(readInput.symbol, "transaction NFT symbol");
   const owner = input.plan.wallets.seller.address;
-  const contracts = contractsFor(input.runtimeConfig, "NFT", observerStrategy.stateChainId);
-  if (contracts.market === undefined) {
-    throw new Error("Fixture confirmed NFT market contract is unavailable");
-  }
-  const response = await input.injectGateway("POST", "/contracts/view", {
+  const listings = await readProductionNftListingComposite(input, {
     chainId: observerStrategy.stateChainId,
-    contractAddress: contracts.market,
-    methodName: "GetListedNFTInfoList",
-    params: { symbol, owner }
-  }, readInput.signal);
-  const result = routeResult(response, "NFT listing list");
-  const values = result.value;
-  if (!Array.isArray(values) || values.length > 64) {
-    throw new Error("Fixture confirmed public NFT listing composite is unavailable");
-  }
-  const matches = values
-    .map((value) => record(value, "NFT listing state"))
+    symbol,
+    owner,
+    signal: readInput.signal
+  });
+  const matches = listings
     .filter((value) => value.symbol === symbol && value.owner === owner);
   if (matches.length !== 1) {
     throw new Error("Fixture confirmed public NFT listing composite is unavailable");

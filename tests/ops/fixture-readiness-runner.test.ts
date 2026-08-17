@@ -5,6 +5,8 @@ import type {
   FixtureGatewayBoundary,
   FixturePrepareRequest
 } from "../../src/adapters/fixture-gateway-client.js";
+import { createProductionFixtureReaders } from "../../src/adapters/production-fixture-readers.js";
+import { loadRuntimeConfig } from "../../src/config/env.js";
 import type { EforestProviderConfig } from "../../src/config/domain-providers.js";
 import { createSqliteRepositoryBundle } from "../../src/db/client.js";
 import { bootstrapDatabase } from "../../src/db/migrate.js";
@@ -12,6 +14,7 @@ import {
   FIXTURE_AELF_CAP_RAW,
   FIXTURE_STEP_CATALOG,
   FIXTURE_TDVV_CAP_RAW,
+  bindFixturePredecessors,
   bindFixturePersistedIntent,
   bindFixtureResolvedPrepare,
   createInitialFixtureLedger,
@@ -23,6 +26,7 @@ import {
   type FixtureDomain,
   type FixtureFreshPrepareFacts,
   type FixturePlanStep,
+  type FixtureStepId,
   type PrivateFixtureLedger,
   type ReviewedFixturePlan
 } from "../../src/domain/fixture-closure.js";
@@ -295,6 +299,75 @@ describe("fixture runner restart boundary", () => {
     expect(gateway.prepare).not.toHaveBeenCalled();
     expect(gateway.approveLocal).not.toHaveBeenCalled();
     expect(gateway.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing", "LISTING_DRIFT", (state: RunnerNftListingState) => { state.chainListings = []; }],
+    ["seller", "LISTING_DRIFT", (state: RunnerNftListingState) => {
+      state.chainListings[0]!.owner = `o${"C".repeat(49)}`;
+    }],
+    ["price", "LISTING_DRIFT", (state: RunnerNftListingState) => {
+      state.chainListings[0]!.price.amount = "100001";
+    }],
+    ["quantity", "LISTING_DRIFT", (state: RunnerNftListingState) => {
+      state.chainListings[0]!.quantity = "2";
+    }],
+    ["expiry window", "ACTIVE_WINDOW_DRIFT", (state: RunnerNftListingState) => {
+      state.chainListings[0]!.duration = runnerNftListingDuration("2026-08-13T00:00:00.000Z");
+      state.providerMarket.startTime = "2026-08-13T00:00:00.000Z";
+      state.providerMarket.expiresAt = "2026-08-13T01:00:00.000Z";
+    }],
+    ["provider missing ID", "ENDPOINT", (state: RunnerNftListingState) => {
+      delete state.providerMarket.listingId;
+    }],
+    ["provider wrong ID", "LISTING_DRIFT", (state: RunnerNftListingState) => {
+      state.providerMarket.listingId = "provider-listing-replaced";
+    }],
+    ["provider price", "LISTING_DRIFT", (state: RunnerNftListingState) => {
+      state.providerMarket.price = "0.00100001";
+    }],
+    ["provider start time", "LISTING_DRIFT", (state: RunnerNftListingState) => {
+      state.providerMarket.startTime = "2026-08-14T00:01:00.000Z";
+    }],
+    ["provider NFT decimals", "LISTING_DRIFT", (state: RunnerNftListingState) => {
+      state.providerMarket.nftDecimals = 1;
+    }],
+    ["provider payment decimals", "LISTING_DRIFT", (state: RunnerNftListingState) => {
+      state.providerMarket.paymentDecimals = 7;
+    }],
+    ["protobuf timestamp overflow", "ENDPOINT", (state: RunnerNftListingState) => {
+      state.chainListings[0]!.duration.startTime = {
+        seconds: "8640000000000",
+        nanos: 999_999_999
+      };
+    }]
+  ] as const)(
+    "NFT-BUY runner listing %s drift stops with zero prepare sign send broadcast",
+    async (_drift, stopCode, mutate) => {
+      const harness = nftBuyRunnerHarness({ mutate });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode
+      });
+      expect(harness.counters).toEqual({ prepare: 0, sign: 0, send: 0, broadcast: 0 });
+      expect(harness.listingReads()).toBe(1);
+    }
+  );
+
+  it("NFT-BUY runner listing final-read ID drift stops with zero prepare sign send broadcast", async () => {
+    const harness = nftBuyRunnerHarness({
+      mutateBeforeRead(state, readCount) {
+        if (readCount === 2) state.providerMarket.listingId = "provider-listing-replaced";
+      }
+    });
+
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "STOPPED",
+      stopCode: "PREDECESSOR_OR_READINESS_DRIFT"
+    });
+    expect(harness.counters).toEqual({ prepare: 0, sign: 0, send: 0, broadcast: 0 });
+    expect(harness.listingReads()).toBe(2);
   });
 
   it("accepts an independently persisted production payload hash after binding the resolved request", async () => {
@@ -1259,6 +1332,300 @@ describe("fixture readiness boundary", () => {
   });
 });
 
+interface RunnerNftListingState {
+  chainListings: Array<{
+    symbol: string;
+    owner: string;
+    quantity: string;
+    price: { symbol: string; amount: string };
+    duration: ReturnType<typeof runnerNftListingDuration>;
+  }>;
+  providerMarket: {
+    chainId: string;
+    symbol: string;
+    listingId?: string;
+    seller: string;
+    quantity: string;
+    paymentSymbol: string;
+    price: string;
+    startTime: string;
+    expiresAt: string;
+    nftDecimals: number;
+    paymentDecimals: number;
+    status: string;
+  };
+}
+
+function nftBuyRunnerHarness(options: {
+  readonly mutate?: (state: RunnerNftListingState) => void;
+  readonly mutateBeforeRead?: (state: RunnerNftListingState, readCount: number) => void;
+}) {
+  const plan = parseReviewedFixturePlan(reviewedPlanSource());
+  const initialLedger = ledgerWithConfirmedStepsBefore(plan, "NFT-BUY");
+  const repository = memoryRepository(initialLedger);
+  const listingStart = "2026-08-14T00:00:00.000Z";
+  const state: RunnerNftListingState = {
+    chainListings: [{
+      symbol: "NYXART-1",
+      owner: plan.wallets.seller.address,
+      quantity: "1",
+      price: { symbol: "ELF", amount: "100000" },
+      duration: runnerNftListingDuration(listingStart)
+    }],
+    providerMarket: {
+      chainId: "tDVV",
+      symbol: "NYXART-1",
+      listingId: "provider-listing-18",
+      seller: plan.wallets.seller.address,
+      quantity: "1",
+      paymentSymbol: "ELF",
+      price: "0.001",
+      startTime: listingStart,
+      expiresAt: "2026-08-14T01:00:00.000Z",
+      nftDecimals: 0,
+      paymentDecimals: 8,
+      status: "ACTIVE"
+    }
+  };
+  options.mutate?.(state);
+  let listingReadCount = 0;
+  const injectGateway = vi.fn(async (
+    method: "GET" | "POST",
+    url: string,
+    payload?: Readonly<Record<string, unknown>>
+  ) => {
+    if (method === "GET" && url === "/admin/operator-readiness") {
+      return { statusCode: 200, body: { writeMode: "disabled" } };
+    }
+    if (method === "GET" && url.startsWith("/balances?")) {
+      const query = new URL(url, "https://fixture.invalid").searchParams;
+      return {
+        statusCode: 200,
+        body: {
+          address: query.get("address") ?? "",
+          symbol: query.get("symbol") ?? "ELF",
+          rawAmount: "100000000000000"
+        }
+      };
+    }
+    if (method === "GET" && url === "/nfts/items/NYXART-1/market?chainId=tDVV") {
+      listingReadCount += 1;
+      options.mutateBeforeRead?.(state, listingReadCount);
+      return { statusCode: 200, body: { market: state.providerMarket } };
+    }
+    if (method === "POST" && url === "/contracts/view" && payload?.methodName === "GetAllowance") {
+      return { statusCode: 200, body: { result: { allowance: plan.assets.nft.priceRaw } } };
+    }
+    if (
+      method === "POST" && url === "/contracts/view" &&
+      payload?.methodName === "GetListedNFTInfoList"
+    ) {
+      return { statusCode: 200, body: { result: { value: state.chainListings } } };
+    }
+    throw new Error(`Unexpected NFT-BUY runner read ${method} ${url}`);
+  });
+  const contract = (marker: string, chainId: "AELF" | "tDVV") =>
+    `ELF_${marker.repeat(48)}_${chainId}`;
+  const runtimeConfig = loadRuntimeConfig({
+    NODE_ENV: "test",
+    HOME: "/tmp/fixture-nft-buy-runner",
+    GATEWAY_BEARER_TOKEN: "fixture-runner-token",
+    EFOREST_PROVIDER_ENABLED: "true",
+    EFOREST_API_BASE_URL: "https://eforest.example.invalid/api",
+    EFOREST_TOKEN_QUOTE_ENABLED: "true",
+    TOKEN_BUDGET_AUTHORIZATION_FILE: "/tmp/fixture-nft-buy-runner/token-budget.json",
+    AELF_NODE_AELF_RPC_URL: "https://aelf.example.invalid/rpc",
+    AELF_NODE_TDVV_RPC_URL: "https://tdvv.example.invalid/rpc",
+    EFOREST_TOKEN_AELF_MULTITOKEN_CONTRACT: contract("C", "AELF"),
+    EFOREST_TOKEN_AELF_SYMBOL_REGISTER_CONTRACT: contract("D", "AELF"),
+    EFOREST_TOKEN_AELF_TOKEN_ADAPTER_CONTRACT: contract("E", "AELF"),
+    EFOREST_TOKEN_AELF_PROXY_CONTRACT: contract("F", "AELF"),
+    EFOREST_TOKEN_TDVV_MULTITOKEN_CONTRACT: contract("G", "tDVV"),
+    EFOREST_TOKEN_TDVV_PROXY_CONTRACT: contract("H", "tDVV"),
+    EFOREST_TDVV_COLLECTION_CONTRACT: contract("Q", "tDVV"),
+    EFOREST_TDVV_MULTITOKEN_CONTRACT: contract("R", "tDVV"),
+    EFOREST_TDVV_MARKET_CONTRACT: contract("S", "tDVV"),
+    EFOREST_MAX_SUPPLY: "1000000"
+  });
+  const reader = createProductionFixtureReaders({
+    plan,
+    runtimeConfig,
+    tokenBudgetAuthorizationId: "fixture-ft-budget",
+    requiredCapabilities: ["readiness"],
+    injectGateway
+  }).readinessReader;
+  const counters = { prepare: 0, sign: 0, send: 0, broadcast: 0 };
+  const gateway = operationalGateway(plan, {
+    findIntent: vi.fn(async ({ idempotencyKey }) => {
+      const step = initialLedger.steps.find((candidate) => candidate.idempotencyKey === idempotencyKey);
+      if (step?.state !== "CONFIRMED") return { status: "NOT_FOUND" as const };
+      return {
+        status: "CONFIRMED" as const,
+        operation: step.operation,
+        preparePath: step.resolvedPreparePath!,
+        prepareId: step.prepareId!,
+        previewDigest: step.previewDigest!,
+        persistedIntentPayloadHash: step.persistedIntentPayloadHash!,
+        workflowId: step.resolvedWorkflowId!,
+        idempotencyKey: step.idempotencyKey,
+        approvalDigest: step.approvalDigest!,
+        signedCount: 1,
+        broadcastCount: 1,
+        effectCount: 1,
+        transactionId: step.publicObservation!.transactionId
+      };
+    }),
+    observeConfirmedEffect: vi.fn(async ({ stepId }) => {
+      const step = initialLedger.steps.find((candidate) => candidate.stepId === stepId)!;
+      const confirmation = initialLedger.exposures[step.chainId].confirmations.find(
+        (candidate) => candidate.stepId === stepId
+      )!;
+      return {
+        prepareId: step.prepareId!,
+        stepId,
+        transactionId: step.publicObservation!.transactionId,
+        observedStateDigest: step.publicObservation!.observedStateDigest,
+        publicNodeConfirmed: true as const,
+        confirmedExposure: {
+          valueRaw: confirmation.valueRaw,
+          newAllowanceRaw: confirmation.newAllowanceRaw,
+          feeReserveRaw: confirmation.feeReserveRaw
+        },
+        observation: step.publicObservation!
+      };
+    }),
+    prepare: vi.fn(async () => {
+      counters.prepare += 1;
+      throw new Error("NFT-BUY listing drift must stop before prepare");
+    }),
+    send: vi.fn(async ({ prepareId }) => {
+      counters.sign += 1;
+      counters.send += 1;
+      counters.broadcast += 1;
+      return { prepareId, status: "SENT" as const };
+    })
+  });
+  const runner = new FixtureRunnerService({
+    gateway,
+    readiness: new FixtureReadinessService(reader),
+    repository,
+    clock: { now: () => new Date("2026-08-14T00:30:00.000Z") }
+  });
+  return { plan, runner, counters, listingReads: () => listingReadCount };
+}
+
+function ledgerWithConfirmedStepsBefore(
+  plan: ReviewedFixturePlan,
+  targetStepId: FixtureStepId
+): PrivateFixtureLedger {
+  let ledger = createInitialFixtureLedger(plan, "2026-08-14T00:00:00.000Z");
+  for (const [index, step] of plan.steps.entries()) {
+    if (step.stepId === targetStepId) break;
+    const predecessorBindings = step.predecessorStepIds.map((stepId) => {
+      const predecessor = ledger.steps.find((candidate) => candidate.stepId === stepId)!;
+      return {
+        stepId,
+        effectDigest: predecessor.publicObservation!.effectDigest,
+        stateDigest: predecessor.publicObservation!.observedStateDigest
+      };
+    });
+    ledger = bindFixturePredecessors(ledger, step.stepId, predecessorBindings);
+    ledger = reserveFixtureExposure(ledger, step.stepId, {
+      valueRaw: "0",
+      newAllowanceRaw: "0",
+      feeReserveRaw: "0"
+    });
+    const resolved = resolveFixturePrepareRequest({
+      plan,
+      ledger,
+      stepId: step.stepId as FixtureStepId,
+      prepareFacts: fixturePrepareFacts(plan, step),
+      predecessorBindings
+    });
+    ledger = bindFixtureResolvedPrepare(ledger, resolved);
+    const workflowId = resolved.expectedWorkflowId ?? `actual-${resolved.logicalWorkflowId}`;
+    const persistedIntentPayloadHash = fixtureDigest({ path: resolved.preparePath, body: resolved.body });
+    const prepareId = `prepare-${step.stepId.toLowerCase()}`;
+    const previewDigest = fixtureDigest({ kind: "preview", index });
+    const approvalDigest = fixtureDigest({ kind: "approval", index });
+    ledger = bindFixturePersistedIntent(ledger, step.stepId, {
+      resolvedWorkflowId: workflowId,
+      persistedIntentPayloadHash
+    });
+    ledger = transitionFixtureStep(ledger, step.stepId, "PREPARED", {
+      prepareId,
+      previewDigest,
+      resolvedWorkflowId: workflowId,
+      persistedIntentPayloadHash
+    });
+    ledger = transitionFixtureStep(ledger, step.stepId, "APPROVED", {
+      prepareId,
+      previewDigest,
+      approvalDigest
+    });
+    ledger = transitionFixtureStep(ledger, step.stepId, "SENT", {
+      prepareId,
+      previewDigest,
+      approvalDigest
+    });
+    const transactionId = fixtureDigest({ kind: "transaction", index });
+    const effectDigest = fixtureDigest({ kind: "effect", index });
+    const observedStateDigest = fixtureDigest({ kind: "state", index });
+    ledger = settleFixtureExposure(ledger, step.stepId, {
+      valueRaw: "0",
+      newAllowanceRaw: "0",
+      feeReserveRaw: "0",
+      transactionId,
+      effectDigest
+    });
+    ledger = transitionFixtureStep(ledger, step.stepId, "CONFIRMED", {
+      prepareId,
+      previewDigest,
+      approvalDigest,
+      publicObservation: {
+        ...runnerFixtureObservation(step),
+        transactionId,
+        aelfScanUrl: `https://testnet.aelfscan.io/${step.chainId}/tx/${transactionId}`,
+        effectKind: step.expectedEffectKind,
+        effectDigest,
+        observedStateDigest
+      }
+    });
+  }
+  return ledger;
+}
+
+function runnerFixtureObservation(step: FixturePlanStep): {
+  readonly symbol?: string;
+  readonly publicId?: string;
+  readonly amountRaw?: string;
+  readonly quantity?: string;
+} {
+  if (step.stepId === "DAO-CREATE") return { publicId: "2".repeat(64) };
+  if (step.stepId === "DAO-PROPOSAL" || step.stepId === "DAO-VOTE") {
+    return { publicId: "3".repeat(64), ...(step.stepId === "DAO-VOTE" ? { amountRaw: "100000000" } : {}) };
+  }
+  if (step.stepId === "FT-SEED-PAYMENT-APPROVE") return { symbol: "ELF", amountRaw: "200000000" };
+  if (step.stepId.startsWith("FT-")) return { symbol: "NYXGOV" };
+  if (step.stepId === "NFT-SEED-PAYMENT-APPROVE") return { symbol: "ELF", amountRaw: "100000" };
+  if (step.stepId === "NFT-BUY-APPROVE") return { symbol: "ELF", amountRaw: "100000" };
+  const symbol = ["NFT-SEED-PURCHASE", "NFT-COLLECTION-APPROVE", "NFT-COLLECTION-CREATE"]
+    .includes(step.stepId) ? "NYXART-0" : "NYXART-1";
+  return {
+    symbol,
+    ...(["NFT-ITEM-CREATE", "NFT-LIST"].includes(step.stepId) ? { quantity: "1" } : {})
+  };
+}
+
+function runnerNftListingDuration(startTime: string) {
+  const seconds = Date.parse(startTime) / 1_000;
+  return {
+    startTime: { seconds: String(seconds), nanos: 0 },
+    publicTime: { seconds: String(seconds), nanos: 0 },
+    durationMinutes: 60
+  };
+}
+
 function disabledGateway(overrides: {
   readonly prepare: FixtureGatewayBoundary["prepare"];
 }): FixtureGatewayBoundary {
@@ -1516,7 +1883,9 @@ function fixturePrepareFacts(plan: ReviewedFixturePlan, step: FixturePlanStep): 
   if (kind === "NFT-LIST-APPROVE" || kind === "NFT-LIST") {
     return parse({ kind, paymentAmount: "0.001", listingDurationSeconds: 3600 });
   }
-  if (kind === "NFT-BUY-APPROVE" || kind === "NFT-BUY") return parse({ kind, maxPayment: "0.001" });
+  if (kind === "NFT-BUY-APPROVE" || kind === "NFT-BUY") {
+    return parse({ kind, listingId: "provider-listing-18", maxPayment: "0.001" });
+  }
   return parse({ kind });
 }
 

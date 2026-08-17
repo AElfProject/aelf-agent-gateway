@@ -901,7 +901,10 @@ function durablePredecessorPublicFacts(
       ...(observation.symbol === undefined ? {} : { symbol: observation.symbol }),
       ...(observation.publicId === undefined ? {} : { publicId: observation.publicId }),
       ...(observation.amountRaw === undefined ? {} : { amountRaw: observation.amountRaw }),
-      ...(observation.quantity === undefined ? {} : { quantity: observation.quantity })
+      ...(observation.quantity === undefined ? {} : { quantity: observation.quantity }),
+      ...(typeof predecessor.resolvedPrepareBody?.listingId !== "string"
+        ? {}
+        : { listingId: predecessor.resolvedPrepareBody.listingId })
     }));
   }
   return Object.freeze(facts);

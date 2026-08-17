@@ -715,7 +715,9 @@ function fixturePrepareFacts(plan: ReviewedFixturePlan, step: FixturePlanStep) {
   if (kind === "NFT-LIST-APPROVE" || kind === "NFT-LIST") {
     return { kind, paymentAmount: "0.001", listingDurationSeconds: 3600 } as const;
   }
-  if (kind === "NFT-BUY-APPROVE" || kind === "NFT-BUY") return { kind, maxPayment: "0.001" } as const;
+  if (kind === "NFT-BUY-APPROVE" || kind === "NFT-BUY") {
+    return { kind, listingId: "provider-listing-18", maxPayment: "0.001" } as const;
+  }
   return { kind } as const;
 }
 
