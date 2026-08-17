@@ -28,8 +28,10 @@ in-memory SQLite persistence produced:
 
 ```text
 operation: TOKEN_SEED_PAYMENT_APPROVE
-production preview.payloadHash: fd349b8de1f8abfec7adccc22f82d91b918f4aafb0f419ab5c32830e2d37a56e
-fixtureDigest({path, body}):     05cf55ec2efc26924a494f7999e02c8cee2271d68c6caddfaaefe8df854a1f69
+production preview.payloadHash:
+sha256: fd349b8de1f8abfec7adccc22f82d91b918f4aafb0f419ab5c32830e2d37a56e
+fixtureDigest({path, body}):
+sha256: 05cf55ec2efc26924a494f7999e02c8cee2271d68c6caddfaaefe8df854a1f69
 equal: false
 ```
 
