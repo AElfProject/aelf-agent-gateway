@@ -7,10 +7,10 @@ reviewed_at: '2026-08-17T02:15:14Z'
 reviewer_agent: unknown
 verdict: rejected
 wp_id: WP04
-review_artifact_override_at: "2026-08-17T03:34:34Z"
+review_artifact_override_at: "2026-08-17T08:58:30Z"
 review_artifact_override_actor: "operator"
 review_artifact_override_wp_id: "WP04"
-review_artifact_override_reason: "Arbiter-authorized stale-artifact override for WP04 only: latest rejected artifact review-cycle-8.md records the prior cycle 7 findings. Implementation 7ceac47 plus formatting-only e42614c fixes its P1/P2. This cycle independently passed real dual-hash service/repository persistence and restart recovery with prepareCount=1, exact-source provenance checks, deletion mutation, focused/static/security gates, and LOCAL release 22/22 with release_status=0 and cleanup process_zero=true socket_count=0 temp_zero=true. This override skips only the stale artifact verdict check; it does not modify the historical verdict/body or bypass code, test, secret, or dependency gates."
+review_artifact_override_reason: "Root-arbiter-authorized stale-artifact override for this WP04 approval only: planning latest review-cycle-8.md is the historical rejected artifact from before 7ceac47/e42614c and already carries durable override evidence; it is not the verdict for the reopened phase-aware contract. The new implementation 28ad38b plus metadata cleanup 9e78e92 received an independent no-finding review: future predecessor readiness defers before fresh reads, all 18 exposure forecasts remain independent, PREPARE_FRONTIER exact-matches durable predecessor projections, confirmed effects use the dedicated same-tx observer, and restart permits prepare only on NOT_FOUND while resuming PREPARED/APPROVED, reconciling SENT/PENDING/UNKNOWN only, and re-observing CONFIRMED. Focused 81/81, app/CLI adjacent 7/7, typecheck, secret scan, diff check, seven deletion-mutation RED targets restored GREEN, and exact-revision full/release 22/22 cleanup evidence all passed. This skips only the stale artifact verdict check and does not use force, self-review fallback, or bypass code, test, secret, dependency, or lane-hygiene gates."
 ---
 
 # WP04 review feedback, cycle 7
