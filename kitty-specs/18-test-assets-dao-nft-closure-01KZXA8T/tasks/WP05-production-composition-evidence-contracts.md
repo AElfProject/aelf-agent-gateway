@@ -35,7 +35,7 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 shell_pid: "92425"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -240,3 +240,4 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-17T15:32:39Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Cycle 18 ready for review at 9553f18: NFT-BUY-APPROVE/NFT-BUY derive stable listingId from fresh eForest market facts and compare provider chain/seller/symbol/quantity/price/decimals/start/expiry/status against the Market contract composite before prepare; NFT-BUY binds the approved durable listingId and final-read replacement drift remains fail-closed with prepare/sign/send/broadcast zero. TDD RED: decimals drift returned READY/RUNNER_ERROR (4 failures); GREEN focused integration 12/12, runner 13/13, resolver 2/2. Independent mutations: forcing listingMatches=true caused 9 integration + 9 ops failures; removing provider comparison caused 5 + 5 failures. Adjacent 275/275; full 2640 passed/19 skipped; coverage lines 87.13%, branches 81.48%, sensitive modules 9; complete verify:release 22/22 passed with GATEWAY_APPROVAL_PROVIDER=local and isolated PostgreSQL cleanup listener/process/path=0. lint, typecheck, build, worker, six-provider smoke, security, exact-77 docs/catalog, completion, dependency, secret, and diff gates passed. No real network, wallet, Keychain, 8787, WP06 mutation, prepare, sign, send, submission, or broadcast. Ruff diff-scoped: not applicable (no Python files changed). Out-of-map shared production and adjacent test surfaces are documented in the implementation commit.
 - 2026-08-17T15:34:44Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=92425 – Started review via action command
 - 2026-08-17T15:49:15Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-17T15:51:48Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
