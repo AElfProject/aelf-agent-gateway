@@ -13,6 +13,7 @@ import {
   clearFixtureLedgerStop,
   createInitialFixtureLedger,
   fixtureDigest,
+  fixtureResolvedRequestHash,
   parseFixturePublicObservation,
   projectPublicFixtureEvidence,
   releaseFixtureExposure,
@@ -330,10 +331,9 @@ export class FixtureRunnerService {
       prepared = {
         prepareId: recovered.prepareId,
         previewDigest: recovered.previewDigest,
-        requestDigest: recovered.requestDigest,
         operation: recovered.operation,
         preparePath: recovered.preparePath,
-        persistedPayloadHash: recovered.persistedPayloadHash,
+        persistedIntentPayloadHash: recovered.persistedIntentPayloadHash,
         workflowId: recovered.workflowId,
         idempotencyKey: recovered.idempotencyKey
       };
@@ -357,7 +357,7 @@ export class FixtureRunnerService {
             : { expectedWorkflowId: resolved.expectedWorkflowId }),
           idempotencyKey: resolved.idempotencyKey,
           reviewedRequestDigest: resolved.reviewedRequestDigest,
-          resolvedRequestDigest: resolved.resolvedRequestDigest,
+          resolvedRequestHash: resolved.resolvedRequestHash,
           body: resolved.body,
           predecessorBindings: resolved.predecessorBindings
         }, context));
@@ -365,13 +365,13 @@ export class FixtureRunnerService {
       assertPreparedBinding(resolvedStep, prepared);
       ledger = bindFixturePersistedIntent(ledger, step.stepId, {
         resolvedWorkflowId: prepared.workflowId,
-        persistedPayloadHash: prepared.persistedPayloadHash
+        persistedIntentPayloadHash: prepared.persistedIntentPayloadHash
       });
       ledger = transitionFixtureStep(ledger, step.stepId, "PREPARED", {
         prepareId: prepared.prepareId,
         previewDigest: prepared.previewDigest,
         resolvedWorkflowId: prepared.workflowId,
-        persistedPayloadHash: prepared.persistedPayloadHash
+        persistedIntentPayloadHash: prepared.persistedIntentPayloadHash
       });
       ledger = await this.persist(withTimestamp(ledger, this.clock));
     }
@@ -633,9 +633,9 @@ export class FixtureRunnerService {
           ? {}
           : { expectedWorkflowId: current.expectedWorkflowId }),
         idempotencyKey: step.idempotencyKey,
-        ...(current.resolvedRequestDigest === undefined
+        ...(current.resolvedRequestHash === undefined
           ? {}
-          : { resolvedRequestDigest: current.resolvedRequestDigest })
+          : { resolvedRequestHash: current.resolvedRequestHash })
       }, context));
   }
 
@@ -790,13 +790,14 @@ export function projectFixturePreflightExposure(
 
 function recoveryMatches(step: PrivateFixtureStep, recovery: FixtureIntentRecovery): boolean {
   if (recovery.status === "NOT_FOUND") return true;
-  return step.resolvedPreparePath !== undefined && step.resolvedRequestDigest !== undefined &&
+  return resolvedRequestMatchesLedger(step) &&
     recovery.operation === step.operation && recovery.preparePath === step.resolvedPreparePath &&
     (step.expectedWorkflowId === undefined || recovery.workflowId === step.expectedWorkflowId) &&
     (step.resolvedWorkflowId === undefined || recovery.workflowId === step.resolvedWorkflowId) &&
     recovery.idempotencyKey === step.idempotencyKey &&
-    recovery.requestDigest === step.resolvedRequestDigest &&
-    (step.persistedPayloadHash === undefined || recovery.persistedPayloadHash === step.persistedPayloadHash) &&
+    /^[0-9a-f]{64}$/u.test(recovery.persistedIntentPayloadHash) &&
+    (step.persistedIntentPayloadHash === undefined ||
+      recovery.persistedIntentPayloadHash === step.persistedIntentPayloadHash) &&
     recovery.signedCount <= 1 &&
     recovery.broadcastCount <= 1 && recovery.effectCount <= 1;
 }
@@ -841,13 +842,13 @@ function hydrateRecoveredState(
   if (current.state === "READINESS") {
     ledger = bindFixturePersistedIntent(ledger, step.stepId, {
       resolvedWorkflowId: recovery.workflowId,
-      persistedPayloadHash: recovery.persistedPayloadHash
+      persistedIntentPayloadHash: recovery.persistedIntentPayloadHash
     });
     ledger = transitionFixtureStep(ledger, step.stepId, "PREPARED", {
       prepareId: recovery.prepareId,
       previewDigest: recovery.previewDigest,
       resolvedWorkflowId: recovery.workflowId,
-      persistedPayloadHash: recovery.persistedPayloadHash
+      persistedIntentPayloadHash: recovery.persistedIntentPayloadHash
     });
     current = requirePrivateStep(ledger, step.stepId);
   }
@@ -963,23 +964,31 @@ function timeoutStopCode(error: unknown): string | undefined {
 }
 
 function assertPreparedBinding(step: PrivateFixtureStep, prepared: FixturePreparedIntent): void {
-  const expectedPayloadHash = step.resolvedPreparePath === undefined || step.resolvedPrepareBody === undefined
-    ? undefined
-    : fixtureDigest({ path: step.resolvedPreparePath, body: step.resolvedPrepareBody });
   const expectedWorkflowId = step.resolvedWorkflowId ?? step.expectedWorkflowId;
   if (
+    !resolvedRequestMatchesLedger(step) ||
     prepared.operation !== step.operation || prepared.preparePath !== step.resolvedPreparePath ||
-    prepared.idempotencyKey !== step.idempotencyKey || prepared.requestDigest !== step.resolvedRequestDigest ||
+    prepared.idempotencyKey !== step.idempotencyKey ||
     (expectedWorkflowId !== undefined && prepared.workflowId !== expectedWorkflowId) ||
-    (step.persistedPayloadHash !== undefined && prepared.persistedPayloadHash !== step.persistedPayloadHash) ||
-    prepared.persistedPayloadHash !== expectedPayloadHash ||
+    (step.persistedIntentPayloadHash !== undefined &&
+      prepared.persistedIntentPayloadHash !== step.persistedIntentPayloadHash) ||
     !/^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/u.test(prepared.prepareId) ||
     !/^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/u.test(prepared.workflowId) ||
     !/^[0-9a-f]{64}$/u.test(prepared.previewDigest) ||
-    !/^[0-9a-f]{64}$/u.test(prepared.persistedPayloadHash)
+    !/^[0-9a-f]{64}$/u.test(prepared.persistedIntentPayloadHash)
   ) {
     throw new Error("Fixture prepare identity drifted");
   }
+}
+
+function resolvedRequestMatchesLedger(step: PrivateFixtureStep): boolean {
+  return step.resolvedPreparePath === step.preparePath && step.resolvedPrepareBody !== undefined &&
+    step.resolvedRequestHash !== undefined && step.resolvedRequestHash === fixtureResolvedRequestHash(
+      step,
+      step.resolvedPrepareBody,
+      step.predecessorBindings,
+      step.expectedWorkflowId
+    );
 }
 
 function isDisabledPosture(posture: {

@@ -56,13 +56,13 @@ describe("fixture private/public and write-authority boundaries", () => {
     ledger = bindFixtureResolvedPrepare(ledger, resolved);
     ledger = bindFixturePersistedIntent(ledger, first.stepId, {
       resolvedWorkflowId: "actual-security-workflow",
-      persistedPayloadHash: fixtureDigest({ path: resolved.preparePath, body: resolved.body })
+      persistedIntentPayloadHash: fixtureDigest({ path: resolved.preparePath, body: resolved.body })
     });
     ledger = transitionFixtureStep(ledger, first.stepId, "PREPARED", {
       prepareId: "prepare-private-fixture-id",
       previewDigest: "1".repeat(64),
       resolvedWorkflowId: "actual-security-workflow",
-      persistedPayloadHash: fixtureDigest({ path: resolved.preparePath, body: resolved.body })
+      persistedIntentPayloadHash: fixtureDigest({ path: resolved.preparePath, body: resolved.body })
     });
     ledger = transitionFixtureStep(ledger, first.stepId, "APPROVED", {
       prepareId: "prepare-private-fixture-id",

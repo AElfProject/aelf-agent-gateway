@@ -2,8 +2,9 @@ import {
   FIXTURE_FT_SYMBOL_FALLBACKS,
   FIXTURE_NFT_SYMBOL_FALLBACKS,
   FixtureClosureError,
+  fixtureDigest,
   fixtureFreshPrepareFields,
-  fixtureResolvedRequestDigest,
+  fixtureResolvedRequestHash,
   fixtureWorkflowGroup,
   parseFixturePrepareBody,
   type FixtureFreshPrepareFacts,
@@ -146,7 +147,7 @@ export function resolveFixturePrepareRequest(input: {
   assertResolutionPredecessors(step, input.ledger, input.predecessorBindings);
   const body = resolveFixturePrepareBody(input.plan, input.ledger, step, facts);
   const expectedWorkflowId = resolvedWorkflowForGroup(input.ledger, step);
-  const resolvedRequestDigest = fixtureResolvedRequestDigest(
+  const resolvedRequestHash = fixtureResolvedRequestHash(
     step,
     body,
     input.predecessorBindings,
@@ -160,7 +161,7 @@ export function resolveFixturePrepareRequest(input: {
     ...(expectedWorkflowId === undefined ? {} : { expectedWorkflowId }),
     idempotencyKey: step.idempotencyKey,
     reviewedRequestDigest: step.requestDigest,
-    resolvedRequestDigest,
+    resolvedRequestHash,
     body,
     predecessorBindings: Object.freeze(input.predecessorBindings.map((binding) => Object.freeze({ ...binding })))
   });
@@ -191,19 +192,17 @@ function resolveFixturePrepareBody(
         maximumPayment: freshFacts.maximumPayment!,
         tokenBudget: freshFacts.tokenBudget!,
         ...(step.stepId === "FT-SEED-PURCHASE"
-          ? { prerequisitePrepareId: confirmedPrepareId(ledger, "FT-SEED-PAYMENT-APPROVE") }
+          ? { prerequisitePrepareId: predecessorPrepareId(ledger, step, "prerequisitePrepareId") }
           : {})
       };
       break;
     case "FT-SEED-APPROVE":
     case "FT-CREATE": {
-      const purchase = confirmedStep(ledger, "FT-SEED-PURCHASE");
-      const symbol = requiredObservationText(purchase, "symbol");
       body = {
         ...base,
         chainId: "AELF",
-        purchasePrepareId: purchase.prepareId!,
-        symbol,
+        purchasePrepareId: predecessorPrepareId(ledger, step, "purchasePrepareId"),
+        symbol: predecessorObservationText(ledger, step, "symbol"),
         tokenName: plan.assets.governanceToken.name,
         totalSupply: plan.assets.governanceToken.atomicSupply,
         decimals: plan.assets.governanceToken.decimals,
@@ -212,7 +211,7 @@ function resolveFixturePrepareBody(
         isBurnable: true,
         externalInformation: { fixture: "mission-18" },
         ...(step.stepId === "FT-CREATE"
-          ? { prerequisitePrepareId: confirmedPrepareId(ledger, "FT-SEED-APPROVE") }
+          ? { prerequisitePrepareId: predecessorPrepareId(ledger, step, "prerequisitePrepareId") }
           : {})
       };
       break;
@@ -221,8 +220,8 @@ function resolveFixturePrepareBody(
       body = {
         ...base,
         chainId: "tDVV",
-        createPrepareId: confirmedPrepareId(ledger, "FT-CREATE"),
-        symbol: requiredObservationText(confirmedStep(ledger, "FT-CREATE"), "symbol"),
+        createPrepareId: predecessorPrepareId(ledger, step, "createPrepareId"),
+        symbol: predecessorObservationText(ledger, step, "symbol"),
         amount: plan.assets.governanceToken.issueAtomicAmount,
         recipient: plan.wallets.seller.address,
         memo: "Mission 18 governance fixture"
@@ -234,7 +233,7 @@ function resolveFixturePrepareBody(
         chainId: "tDVV",
         name: "Nyx Governance Test DAO",
         description: "Disposable Gateway governance fixture",
-        governanceToken: requiredObservationText(confirmedStep(ledger, "FT-ISSUE"), "symbol"),
+        governanceToken: predecessorObservationText(ledger, step, "governanceToken"),
         governanceMechanism: "REFERENDUM",
         voteMechanism: "TOKEN_BALLOT",
         thresholdPolicy: {
@@ -287,7 +286,7 @@ function resolveFixturePrepareBody(
         ...base,
         chainId: "tDVV",
         daoId,
-        proposalId: requiredObservationDigest(confirmedStep(ledger, "DAO-PROPOSAL"), "publicId"),
+        proposalId: predecessorObservationDigest(ledger, step, "proposalId"),
         votingItemId: freshFacts.votingItemId!,
         option: "APPROVE",
         voteAmount: "100000000",
@@ -309,20 +308,19 @@ function resolveFixturePrepareBody(
         quoteDigest: freshFacts.quoteDigest!,
         issuedQuote: freshFacts.issuedQuote!,
         ...(step.stepId === "NFT-SEED-PURCHASE"
-          ? { prerequisitePrepareId: confirmedPrepareId(ledger, "NFT-SEED-PAYMENT-APPROVE") }
+          ? { prerequisitePrepareId: predecessorPrepareId(ledger, step, "prerequisitePrepareId") }
           : {})
       };
       break;
     case "NFT-COLLECTION-APPROVE":
     case "NFT-COLLECTION-CREATE": {
-      const purchase = confirmedStep(ledger, "NFT-SEED-PURCHASE");
       body = {
         ...base,
         chainId: "AELF",
         issueChainId: "tDVV",
-        symbol: requiredObservationText(purchase, "symbol"),
+        symbol: predecessorObservationText(ledger, step, "symbol"),
         seedSymbol: freshFacts.seedSymbol!,
-        purchasePrepareId: purchase.prepareId!,
+        purchasePrepareId: predecessorPrepareId(ledger, step, "purchasePrepareId"),
         name: "Nyx Art Test Collection",
         totalSupply: plan.assets.nft.collectionSupply,
         burnable: false,
@@ -330,13 +328,13 @@ function resolveFixturePrepareBody(
         feeSymbol: "ELF",
         maxFee: freshFacts.maxFee!,
         ...(step.stepId === "NFT-COLLECTION-CREATE"
-          ? { prerequisitePrepareId: confirmedPrepareId(ledger, "NFT-COLLECTION-APPROVE") }
+          ? { prerequisitePrepareId: predecessorPrepareId(ledger, step, "prerequisitePrepareId") }
           : {})
       };
       break;
     }
     case "NFT-ITEM-CREATE": {
-      const parentSymbol = requiredObservationText(confirmedStep(ledger, "NFT-COLLECTION-CREATE"), "symbol");
+      const parentSymbol = predecessorObservationText(ledger, step, "parentSymbol");
       const itemSymbol = freshFacts.symbol!;
       if (typeof itemSymbol !== "string" || itemSymbol !== `${parentSymbol.slice(0, -1)}1`) {
         stateError("Fixture NFT item symbol does not derive from the confirmed collection");
@@ -358,13 +356,13 @@ function resolveFixturePrepareBody(
     case "NFT-LIST":
       body = {
         ...base,
-        symbol: requiredObservationText(confirmedStep(ledger, "NFT-ITEM-CREATE"), "symbol"),
+        symbol: predecessorObservationText(ledger, step, "symbol"),
         quantity: plan.assets.nft.itemQuantity,
         paymentSymbol: plan.assets.nft.priceSymbol,
         paymentAmount: freshFacts.paymentAmount!,
         listingDurationSeconds: freshFacts.listingDurationSeconds!,
         ...(step.stepId === "NFT-LIST"
-          ? { prerequisitePrepareId: confirmedPrepareId(ledger, "NFT-LIST-APPROVE") }
+          ? { prerequisitePrepareId: predecessorPrepareId(ledger, step, "prerequisitePrepareId") }
           : {})
       };
       break;
@@ -372,20 +370,20 @@ function resolveFixturePrepareBody(
     case "NFT-BUY":
       body = {
         ...base,
-        symbol: requiredObservationText(confirmedStep(ledger, "NFT-ITEM-CREATE"), "symbol"),
-        listingId: requiredObservationText(confirmedStep(ledger, "NFT-LIST"), "publicId"),
+        symbol: predecessorObservationText(ledger, step, "symbol"),
+        listingId: predecessorObservationText(ledger, step, "listingId"),
         quantity: plan.assets.nft.itemQuantity,
         paymentSymbol: plan.assets.nft.priceSymbol,
         maxPayment: freshFacts.maxPayment!,
         ...(step.stepId === "NFT-BUY"
-          ? { prerequisitePrepareId: confirmedPrepareId(ledger, "NFT-BUY-APPROVE") }
+          ? { prerequisitePrepareId: predecessorPrepareId(ledger, step, "prerequisitePrepareId") }
           : {})
       };
       break;
     case "NFT-RETURN":
       body = {
         ...base,
-        symbol: requiredObservationText(confirmedStep(ledger, "NFT-BUY"), "symbol"),
+        symbol: predecessorObservationText(ledger, step, "symbol"),
         quantity: plan.assets.nft.itemQuantity,
         recipient: plan.wallets.seller.address
       };
@@ -393,7 +391,9 @@ function resolveFixturePrepareBody(
     default:
       stateError("Fixture prepare resolution reached an unknown closed step");
   }
-  return parseFixturePrepareBody(body);
+  const parsed = parseFixturePrepareBody(body);
+  assertCatalogPrepareBindings(plan, ledger, step, facts, parsed);
+  return parsed;
 }
 
 function assertResolutionPredecessors(
@@ -423,8 +423,50 @@ function confirmedStep(ledger: PrivateFixtureLedger, stepId: FixtureStepId): Pri
   return step;
 }
 
-function confirmedPrepareId(ledger: PrivateFixtureLedger, stepId: FixtureStepId): string {
-  return confirmedStep(ledger, stepId).prepareId!;
+function predecessorPrepareId(
+  ledger: PrivateFixtureLedger,
+  step: FixturePlanStep,
+  target: string
+): string {
+  const binding = predecessorBinding(step, target, "PREDECESSOR_PREPARE_ID");
+  if (binding.field !== "prepareId") stateError("Fixture predecessor prepare binding field is invalid");
+  return confirmedStep(ledger, binding.stepId).prepareId!;
+}
+
+function predecessorObservationText(
+  ledger: PrivateFixtureLedger,
+  step: FixturePlanStep,
+  target: string
+): string {
+  const binding = predecessorBinding(step, target, "PREDECESSOR_PUBLIC_FACT");
+  if (binding.field !== "symbol" && binding.field !== "publicId") {
+    stateError("Fixture predecessor public binding field is invalid");
+  }
+  return requiredObservationText(confirmedStep(ledger, binding.stepId), binding.field);
+}
+
+function predecessorObservationDigest(
+  ledger: PrivateFixtureLedger,
+  step: FixturePlanStep,
+  target: string
+): string {
+  const binding = predecessorBinding(step, target, "PREDECESSOR_PUBLIC_FACT");
+  if (binding.field !== "publicId") stateError("Fixture predecessor digest binding field is invalid");
+  return requiredObservationDigest(confirmedStep(ledger, binding.stepId), binding.field);
+}
+
+function predecessorBinding(
+  step: FixturePlanStep,
+  target: string,
+  source: "PREDECESSOR_PUBLIC_FACT" | "PREDECESSOR_PREPARE_ID"
+): { readonly stepId: FixtureStepId; readonly field: string } {
+  const binding = step.prepareSpec.bindings.find((candidate) => candidate.target === target);
+  if (binding === undefined || binding.source !== source) {
+    stateError("Fixture prepare resolver is missing its catalog predecessor binding");
+  }
+  const stepId = binding.ancestorStepId ?? step.predecessorStepIds.at(-1);
+  if (stepId === undefined) stateError("Fixture catalog predecessor binding has no source step");
+  return { stepId: stepId as FixtureStepId, field: binding.field };
 }
 
 function requiredObservationText(
@@ -445,6 +487,55 @@ function requiredObservationDigest(
     stateError(`Fixture confirmed predecessor ${field} is not a canonical digest`);
   }
   return value.toLowerCase();
+}
+
+function assertCatalogPrepareBindings(
+  plan: ReviewedFixturePlan,
+  ledger: PrivateFixtureLedger,
+  step: FixturePlanStep,
+  facts: FixtureFreshPrepareFacts,
+  body: FixturePrepareBody
+): void {
+  for (const binding of step.prepareSpec.bindings) {
+    const actual = readPrepareBodyPath(body, binding.target);
+    let expected: unknown;
+    switch (binding.source) {
+      case "PLAN_WALLET_ID":
+        expected = plan.wallets[step.walletRole].walletId;
+        break;
+      case "PLAN_WALLET_ADDRESS":
+        expected = plan.wallets[step.walletRole].address;
+        break;
+      case "PLAN_SELLER_ADDRESS":
+        expected = plan.wallets.seller.address;
+        break;
+      case "PLAN_STEP_EXPIRY":
+        expected = step.expiresAt;
+        break;
+      case "PLAN_DESCRIPTOR_HASH":
+        expected = plan.descriptorHashes[step.domain];
+        break;
+      case "FRESH_FACT":
+        expected = (facts as unknown as Record<string, FixturePrepareJsonValue>)[binding.field];
+        break;
+      case "PREDECESSOR_PUBLIC_FACT":
+        expected = predecessorObservationText(ledger, step, binding.target);
+        break;
+      case "PREDECESSOR_PREPARE_ID":
+        expected = predecessorPrepareId(ledger, step, binding.target);
+        break;
+    }
+    if (actual === undefined || expected === undefined || fixtureDigest(actual) !== fixtureDigest(expected)) {
+      stateError(`Fixture prepare body drifted from catalog source ${step.stepId}.${binding.target}`);
+    }
+  }
+}
+
+function readPrepareBodyPath(body: FixturePrepareBody, path: string): FixturePrepareJsonValue | undefined {
+  return path.split(".").reduce<FixturePrepareJsonValue | undefined>((current, key) => {
+    if (current === null || typeof current !== "object" || Array.isArray(current)) return undefined;
+    return (current as { readonly [key: string]: FixturePrepareJsonValue })[key];
+  }, body);
 }
 
 function resolvedWorkflowForGroup(

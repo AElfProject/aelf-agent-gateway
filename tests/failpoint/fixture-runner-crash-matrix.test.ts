@@ -315,7 +315,7 @@ interface FakeIntent {
   readonly step: FixturePlanStep;
   readonly prepareRequest: FixturePrepareRequest;
   readonly workflowId: string;
-  readonly persistedPayloadHash: string;
+  readonly persistedIntentPayloadHash: string;
   readonly prepareId: string;
   readonly previewDigest: string;
   approvalDigest?: string;
@@ -377,8 +377,7 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
       preparePath: intent.prepareRequest.preparePath,
       prepareId: intent.prepareId,
       previewDigest: intent.previewDigest,
-      requestDigest: intent.prepareRequest.resolvedRequestDigest,
-      persistedPayloadHash: intent.persistedPayloadHash,
+      persistedIntentPayloadHash: intent.persistedIntentPayloadHash,
       workflowId: intent.workflowId,
       idempotencyKey: intent.step.idempotencyKey,
       ...(intent.approvalDigest === undefined ? {} : { approvalDigest: intent.approvalDigest }),
@@ -405,7 +404,7 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
       step,
       prepareRequest: structuredClone(input),
       workflowId: input.expectedWorkflowId ?? `actual-${input.logicalWorkflowId}`,
-      persistedPayloadHash: fixtureDigest({ path: input.preparePath, body: input.body }),
+      persistedIntentPayloadHash: fixtureDigest({ path: input.preparePath, body: input.body }),
       prepareId: `prepare-${step.stepId.toLowerCase()}`,
       previewDigest: digestFor(this.plan.steps.indexOf(step) + 5),
       status: "PREPARED",
@@ -417,10 +416,9 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
     return {
       prepareId: intent.prepareId,
       previewDigest: intent.previewDigest,
-      requestDigest: input.resolvedRequestDigest,
       operation: input.operation,
       preparePath: input.preparePath,
-      persistedPayloadHash: intent.persistedPayloadHash,
+      persistedIntentPayloadHash: intent.persistedIntentPayloadHash,
       workflowId: intent.workflowId,
       idempotencyKey: step.idempotencyKey
     };

@@ -47,6 +47,7 @@ export interface FixturePrepareFieldBinding {
   readonly target: string;
   readonly source: FixturePrepareBindingSource;
   readonly field: string;
+  readonly ancestorStepId?: string;
 }
 
 interface FixtureStepDefinition extends FixtureStepDescriptor {
@@ -70,18 +71,20 @@ const fresh = (target: string, field = target): FixturePrepareFieldBinding =>
 const predecessorPublic = (
   target: string,
   field: string,
-  stepId?: string
+  ancestorStepId?: string
 ): FixturePrepareFieldBinding =>
   Object.freeze({
     target,
     source: "PREDECESSOR_PUBLIC_FACT",
-    field: stepId === undefined ? field : `${stepId}.${field}`
+    field,
+    ...(ancestorStepId === undefined ? {} : { ancestorStepId })
   });
-const predecessorPrepare = (target: string, stepId?: string): FixturePrepareFieldBinding =>
+const predecessorPrepare = (target: string, ancestorStepId?: string): FixturePrepareFieldBinding =>
   Object.freeze({
     target,
     source: "PREDECESSOR_PREPARE_ID",
-    field: stepId === undefined ? "prepareId" : `${stepId}.prepareId`
+    field: "prepareId",
+    ...(ancestorStepId === undefined ? {} : { ancestorStepId })
   });
 
 export const FIXTURE_STEP_DEFINITIONS = Object.freeze([
@@ -108,7 +111,8 @@ export const FIXTURE_STEP_DEFINITIONS = Object.freeze([
     "/tokens/create", "ft-lifecycle",
     [
       planWallet(), predecessorPrepare("prerequisitePrepareId"),
-      predecessorPrepare("purchasePrepareId", "FT-SEED-PURCHASE"), predecessorPublic("symbol", "symbol")
+      predecessorPrepare("purchasePrepareId", "FT-SEED-PURCHASE"),
+      predecessorPublic("symbol", "symbol", "FT-SEED-PURCHASE")
     ]
   ),
   defineFixtureStep(
@@ -163,7 +167,7 @@ export const FIXTURE_STEP_DEFINITIONS = Object.freeze([
     "NFT-COLLECTION-APPROVE", "NFT_COLLECTION_CREATE_APPROVE", "AELF", "NFT", "seller", ["NFT-SEED-PURCHASE"],
     "/nfts/collections", "nft-collection",
     [
-      planWallet(), predecessorPublic("symbol", "symbol"), fresh("seedSymbol"),
+      planWallet(), predecessorPublic("symbol", "symbol", "NFT-SEED-PURCHASE"), fresh("seedSymbol"),
       predecessorPrepare("purchasePrepareId"), fresh("maxFee")
     ]
   ),
@@ -171,7 +175,7 @@ export const FIXTURE_STEP_DEFINITIONS = Object.freeze([
     "NFT-COLLECTION-CREATE", "NFT_COLLECTION_CREATE", "AELF", "NFT", "seller", ["NFT-COLLECTION-APPROVE"],
     "/nfts/collections", "nft-collection",
     [
-      planWallet(), predecessorPublic("symbol", "symbol"), fresh("seedSymbol"),
+      planWallet(), predecessorPublic("symbol", "symbol", "NFT-SEED-PURCHASE"), fresh("seedSymbol"),
       predecessorPrepare("purchasePrepareId", "NFT-SEED-PURCHASE"), predecessorPrepare("prerequisitePrepareId"),
       fresh("maxFee")
     ]
@@ -190,7 +194,7 @@ export const FIXTURE_STEP_DEFINITIONS = Object.freeze([
     "NFT-LIST", "NFT_LIST", "tDVV", "NFT", "seller", ["NFT-LIST-APPROVE"],
     "/nfts/listings", "nft-listing",
     [
-      planWallet(), predecessorPublic("symbol", "symbol"), fresh("paymentAmount"),
+      planWallet(), predecessorPublic("symbol", "symbol", "NFT-ITEM-CREATE"), fresh("paymentAmount"),
       fresh("listingDurationSeconds"), predecessorPrepare("prerequisitePrepareId")
     ]
   ),
@@ -690,7 +694,7 @@ export interface FixtureResolvedPrepareRequest {
   readonly expectedWorkflowId?: string;
   readonly idempotencyKey: string;
   readonly reviewedRequestDigest: string;
-  readonly resolvedRequestDigest: string;
+  readonly resolvedRequestHash: string;
   readonly body: FixturePrepareBody;
   readonly predecessorBindings: readonly FixturePredecessorBinding[];
 }
@@ -755,10 +759,10 @@ export interface PrivateFixtureStep extends FixturePlanStep {
   readonly reservationId?: string;
   readonly resolvedPreparePath?: string;
   readonly resolvedPrepareBody?: FixturePrepareBody;
-  readonly resolvedRequestDigest?: string;
+  readonly resolvedRequestHash?: string;
   readonly expectedWorkflowId?: string;
   readonly resolvedWorkflowId?: string;
-  readonly persistedPayloadHash?: string;
+  readonly persistedIntentPayloadHash?: string;
   readonly prepareId?: string;
   readonly previewDigest?: string;
   readonly approvalDigest?: string;
@@ -964,8 +968,8 @@ function parsePrivateStep(value: unknown, index: number): PrivateFixtureStep {
     "preparePath", "sendPath", "workflowId", "idempotencyKey", "requestDigest", "prepareSpec", "expiresAt",
     "walletId", "ownerNyxUserId", "publicAddress", "state", "predecessorBindings"
   ], [
-    "reservationId", "resolvedPreparePath", "resolvedPrepareBody", "resolvedRequestDigest",
-    "expectedWorkflowId", "resolvedWorkflowId", "persistedPayloadHash", "prepareId", "previewDigest",
+    "reservationId", "resolvedPreparePath", "resolvedPrepareBody", "resolvedRequestHash",
+    "expectedWorkflowId", "resolvedWorkflowId", "persistedIntentPayloadHash", "prepareId", "previewDigest",
     "approvalDigest", "publicObservation"
   ]);
   const planStep = parsePlanStep({
@@ -1014,18 +1018,23 @@ function parsePrivateStep(value: unknown, index: number): PrivateFixtureStep {
     ...(source.resolvedPrepareBody === undefined
       ? {}
       : { resolvedPrepareBody: parseFixturePrepareBody(source.resolvedPrepareBody) }),
-    ...(source.resolvedRequestDigest === undefined
+    ...(source.resolvedRequestHash === undefined
       ? {}
-      : { resolvedRequestDigest: digest(source.resolvedRequestDigest, "resolved request digest") }),
+      : { resolvedRequestHash: digest(source.resolvedRequestHash, "resolved request hash") }),
     ...(source.expectedWorkflowId === undefined
       ? {}
       : { expectedWorkflowId: identifier(source.expectedWorkflowId, "expected workflow ID") }),
     ...(source.resolvedWorkflowId === undefined
       ? {}
       : { resolvedWorkflowId: identifier(source.resolvedWorkflowId, "resolved workflow ID") }),
-    ...(source.persistedPayloadHash === undefined
+    ...(source.persistedIntentPayloadHash === undefined
       ? {}
-      : { persistedPayloadHash: digest(source.persistedPayloadHash, "persisted payload hash") }),
+      : {
+          persistedIntentPayloadHash: digest(
+            source.persistedIntentPayloadHash,
+            "persisted intent payload hash"
+          )
+        }),
     ...(source.prepareId === undefined ? {} : { prepareId: identifier(source.prepareId, "prepare ID") }),
     ...(source.previewDigest === undefined ? {} : { previewDigest: digest(source.previewDigest, "preview digest") }),
     ...(source.approvalDigest === undefined ? {} : { approvalDigest: digest(source.approvalDigest, "approval digest") }),
@@ -1034,11 +1043,11 @@ function parsePrivateStep(value: unknown, index: number): PrivateFixtureStep {
       : { publicObservation: parseFixturePublicObservation(source.publicObservation, planStep.chainId) })
   });
   const hasResolvedRequest = result.resolvedPreparePath !== undefined ||
-    result.resolvedPrepareBody !== undefined || result.resolvedRequestDigest !== undefined;
+    result.resolvedPrepareBody !== undefined || result.resolvedRequestHash !== undefined;
   if (hasResolvedRequest) {
     if (
       result.resolvedPreparePath !== result.preparePath || result.resolvedPrepareBody === undefined ||
-      result.resolvedRequestDigest === undefined || result.resolvedRequestDigest !== fixtureResolvedRequestDigest(
+      result.resolvedRequestHash === undefined || result.resolvedRequestHash !== fixtureResolvedRequestHash(
         result,
         result.resolvedPrepareBody,
         result.predecessorBindings,
@@ -1049,7 +1058,7 @@ function parsePrivateStep(value: unknown, index: number): PrivateFixtureStep {
   if (["PREPARED", "APPROVED", "SENT", "RECONCILING", "CONFIRMED"].includes(result.state)) {
     if (
       result.prepareId === undefined || result.previewDigest === undefined || !hasResolvedRequest ||
-      result.resolvedWorkflowId === undefined || result.persistedPayloadHash === undefined
+      result.resolvedWorkflowId === undefined || result.persistedIntentPayloadHash === undefined
     ) stateError("Prepared state lost immutable intent or resolved request fields");
   }
   if (["APPROVED", "SENT", "RECONCILING", "CONFIRMED"].includes(result.state) && result.approvalDigest === undefined) {
@@ -1303,7 +1312,7 @@ export function bindFixtureResolvedPrepare(
 ): PrivateFixtureLedger {
   const step = requireLedgerStep(ledger, resolved.stepId);
   const hasDurableResolvedRequest = step.resolvedPreparePath !== undefined &&
-    step.resolvedPrepareBody !== undefined && step.resolvedRequestDigest !== undefined;
+    step.resolvedPrepareBody !== undefined && step.resolvedRequestHash !== undefined;
   if (
     step.reservationId === undefined ||
     (step.state !== "READINESS" && !hasDurableResolvedRequest)
@@ -1317,20 +1326,20 @@ export function bindFixtureResolvedPrepare(
     canonicalFixtureJson(resolved.predecessorBindings) !== canonicalFixtureJson(step.predecessorBindings)
   ) stateError("Fixture resolved request identity drifted from the reviewed step");
   const body = parseFixturePrepareBody(resolved.body);
-  const expectedDigest = fixtureResolvedRequestDigest(
+  const expectedHash = fixtureResolvedRequestHash(
     step,
     body,
     step.predecessorBindings,
     resolved.expectedWorkflowId
   );
-  if (resolved.resolvedRequestDigest !== expectedDigest) {
-    stateError("Fixture resolved request digest does not bind the route body");
+  if (resolved.resolvedRequestHash !== expectedHash) {
+    stateError("Fixture resolved request hash does not bind the route body");
   }
   if (hasDurableResolvedRequest) {
     if (
       step.resolvedPreparePath !== resolved.preparePath ||
       canonicalFixtureJson(step.resolvedPrepareBody) !== canonicalFixtureJson(body) ||
-      step.resolvedRequestDigest !== expectedDigest || step.expectedWorkflowId !== resolved.expectedWorkflowId
+      step.resolvedRequestHash !== expectedHash || step.expectedWorkflowId !== resolved.expectedWorkflowId
     ) stateError("Fixture resolved request changed after durable binding");
     return ledger;
   }
@@ -1338,7 +1347,7 @@ export function bindFixtureResolvedPrepare(
     ...step,
     resolvedPreparePath: resolved.preparePath,
     resolvedPrepareBody: body,
-    resolvedRequestDigest: expectedDigest,
+    resolvedRequestHash: expectedHash,
     ...(resolved.expectedWorkflowId === undefined ? {} : { expectedWorkflowId: resolved.expectedWorkflowId })
   }));
 }
@@ -1348,33 +1357,37 @@ export function bindFixturePersistedIntent(
   stepId: string,
   binding: {
     readonly resolvedWorkflowId: string;
-    readonly persistedPayloadHash: string;
+    readonly persistedIntentPayloadHash: string;
   }
 ): PrivateFixtureLedger {
   const step = requireLedgerStep(ledger, stepId);
   if (
-    step.state !== "READINESS" || step.resolvedRequestDigest === undefined ||
+    step.state !== "READINESS" || step.resolvedRequestHash === undefined ||
     step.resolvedPrepareBody === undefined || step.resolvedPreparePath === undefined
   ) stateError("Fixture persisted intent requires a durable resolved request");
   const resolvedWorkflowId = identifier(binding.resolvedWorkflowId, "resolved workflow ID");
-  const persistedPayloadHash = digest(binding.persistedPayloadHash, "persisted payload hash");
+  const persistedIntentPayloadHash = digest(
+    binding.persistedIntentPayloadHash,
+    "persisted intent payload hash"
+  );
   if (step.expectedWorkflowId !== undefined && step.expectedWorkflowId !== resolvedWorkflowId) {
     stateError("Fixture persisted intent broke prerequisite workflow continuity");
   }
-  if (step.resolvedWorkflowId !== undefined || step.persistedPayloadHash !== undefined) {
+  if (step.resolvedWorkflowId !== undefined || step.persistedIntentPayloadHash !== undefined) {
     if (
-      step.resolvedWorkflowId !== resolvedWorkflowId || step.persistedPayloadHash !== persistedPayloadHash
+      step.resolvedWorkflowId !== resolvedWorkflowId ||
+      step.persistedIntentPayloadHash !== persistedIntentPayloadHash
     ) stateError("Fixture persisted intent identity drifted");
     return ledger;
   }
   return replaceLedgerStep(ledger, stepId, Object.freeze({
     ...step,
     resolvedWorkflowId,
-    persistedPayloadHash
+    persistedIntentPayloadHash
   }));
 }
 
-export function fixtureResolvedRequestDigest(
+export function fixtureResolvedRequestHash(
   step: Pick<FixturePlanStep, "operation" | "preparePath" | "workflowId" | "idempotencyKey" | "requestDigest">,
   body: FixturePrepareBody,
   predecessorBindings: readonly FixturePredecessorBinding[],
@@ -1440,7 +1453,7 @@ export interface FixtureStepTransition {
   readonly approvalDigest?: string;
   readonly publicObservation?: FixturePublicObservation;
   readonly resolvedWorkflowId?: string;
-  readonly persistedPayloadHash?: string;
+  readonly persistedIntentPayloadHash?: string;
 }
 
 export function transitionFixtureStep(
@@ -1466,8 +1479,8 @@ export function transitionFixtureStep(
     if (
       next.prepareId === undefined || next.previewDigest === undefined ||
       next.resolvedPreparePath === undefined || next.resolvedPrepareBody === undefined ||
-      next.resolvedRequestDigest === undefined || next.resolvedWorkflowId === undefined ||
-      next.persistedPayloadHash === undefined
+      next.resolvedRequestHash === undefined || next.resolvedWorkflowId === undefined ||
+      next.persistedIntentPayloadHash === undefined
     ) {
       stateError("Prepared fixture state requires immutable prepare and preview bindings");
     }

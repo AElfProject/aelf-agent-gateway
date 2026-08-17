@@ -23,8 +23,7 @@ interface ExistingFixtureIntent {
   readonly preparePath: string;
   readonly prepareId: string;
   readonly previewDigest: string;
-  readonly requestDigest: string;
-  readonly persistedPayloadHash: string;
+  readonly persistedIntentPayloadHash: string;
   readonly workflowId: string;
   readonly idempotencyKey: string;
   readonly approvalDigest?: string;
@@ -56,7 +55,7 @@ export interface FixturePrepareRequest {
   readonly expectedWorkflowId?: string;
   readonly idempotencyKey: string;
   readonly reviewedRequestDigest: string;
-  readonly resolvedRequestDigest: string;
+  readonly resolvedRequestHash: string;
   readonly body: FixturePrepareBody;
   readonly predecessorBindings: readonly FixturePredecessorBinding[];
 }
@@ -64,10 +63,9 @@ export interface FixturePrepareRequest {
 export interface FixturePreparedIntent {
   readonly prepareId: string;
   readonly previewDigest: string;
-  readonly requestDigest: string;
   readonly operation: string;
   readonly preparePath: string;
-  readonly persistedPayloadHash: string;
+  readonly persistedIntentPayloadHash: string;
   readonly workflowId: string;
   readonly idempotencyKey: string;
 }
@@ -114,7 +112,7 @@ export interface FixtureGatewayBoundary {
       readonly logicalWorkflowId: string;
       readonly expectedWorkflowId?: string;
       readonly idempotencyKey: string;
-      readonly resolvedRequestDigest?: string;
+      readonly resolvedRequestHash?: string;
     },
     context?: FixtureGatewayCallContext
   ): Promise<FixtureIntentRecovery>;

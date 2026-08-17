@@ -8,13 +8,14 @@ import {
   bindFixtureResolvedPrepare,
   createInitialFixtureLedger,
   fixtureDigest,
-  fixtureResolvedRequestDigest,
+  fixtureResolvedRequestHash,
   fixtureWorkflowGroup,
   reserveFixtureExposure,
   settleFixtureExposure,
   transitionFixtureStep,
   type FixtureFreshPrepareFacts,
   type FixturePlanStep,
+  type FixturePrepareFieldBinding,
   type FixturePrepareBody,
   type FixtureResolvedPrepareRequest,
   type FixtureStepId,
@@ -35,6 +36,49 @@ import type { NftWriteService } from "../../src/services/nft-write-service.js";
 import type { TokenLifecycleService } from "../../src/services/token-lifecycle-service.js";
 
 describe("fixture prepare resolver", () => {
+  it.each([
+    ["FT-CREATE", "symbol", "FT-SEED-PURCHASE"],
+    ["NFT-COLLECTION-CREATE", "symbol", "NFT-SEED-PURCHASE"],
+    ["NFT-LIST", "symbol", "NFT-ITEM-CREATE"]
+  ] as const)("declares the exact ancestor for %s.%s", (stepId, target, ancestorStepId) => {
+    const step = fixturePlan().steps.find((entry) => entry.stepId === stepId)!;
+    const binding = step.prepareSpec.bindings.find((entry) => entry.target === target);
+
+    expect(binding).toMatchObject({
+      source: "PREDECESSOR_PUBLIC_FACT",
+      field: "symbol",
+      ancestorStepId
+    });
+  });
+
+  it.each([
+    ["FT-CREATE", "FT-SEED-APPROVE", "NYXGOVA", "NYXGOV"],
+    ["NFT-COLLECTION-CREATE", "NFT-COLLECTION-APPROVE", "NYXARTA-0", "NYXART-0"],
+    ["NFT-LIST", "NFT-LIST-APPROVE", "NYXARTA-1", "NYXART-1"]
+  ] as const)(
+    "resolves %s.symbol from its declared ancestor instead of immediate %s",
+    (stepId, immediateStepId, immediateSymbol, expectedAncestorSymbol) => {
+      const graph = resolveGraph(stepId);
+      const capture = graph.captures.at(-1)!;
+      const driftedLedger = {
+        ...capture.ledgerBeforeBinding,
+        steps: capture.ledgerBeforeBinding.steps.map((step) => step.stepId === immediateStepId
+          ? { ...step, publicObservation: { ...step.publicObservation!, symbol: immediateSymbol } }
+          : step)
+      } as PrivateFixtureLedger;
+
+      const resolved = resolveFixturePrepareRequest({
+        plan: graph.plan,
+        ledger: driftedLedger,
+        stepId: capture.step.stepId,
+        prepareFacts: freshPrepareFacts(graph.plan, capture.step),
+        predecessorBindings: capture.resolved.predecessorBindings
+      });
+
+      expect(resolved.body.symbol).toBe(expectedAncestorSymbol);
+    }
+  );
+
   it("resolves the closed 18-step graph with route, body, digest, workflow, and prepare continuity", () => {
     const result = resolveGraph();
 
@@ -54,21 +98,16 @@ describe("fixture prepare resolver", () => {
         chainId: step.chainId,
         idempotencyKey: step.idempotencyKey
       });
-      expect(resolved.resolvedRequestDigest).toBe(fixtureResolvedRequestDigest(
+      expect(resolved.resolvedRequestHash).toBe(fixtureResolvedRequestHash(
         step,
         resolved.body,
         resolved.predecessorBindings,
         resolved.expectedWorkflowId
       ));
       for (const binding of step.prepareSpec.bindings) {
-        expect(readPath(resolved.body, binding.target), `${step.stepId}.${binding.target}`).toBeDefined();
-        if (binding.source === "PREDECESSOR_PREPARE_ID") {
-          const predecessorStepId = binding.field === "prepareId"
-            ? step.predecessorStepIds.at(-1)
-            : binding.field.split(".")[0];
-          const predecessor = ledgerBeforeBinding.steps.find(({ stepId }) => stepId === predecessorStepId);
-          expect(readPath(resolved.body, binding.target)).toBe(predecessor?.prepareId);
-        }
+        expect(readPath(resolved.body, binding.target), `${step.stepId}.${binding.target}`).toEqual(
+          expectedBindingValue(result.plan, ledgerBeforeBinding, step, binding)
+        );
       }
     }
   });
@@ -85,7 +124,7 @@ describe("fixture prepare resolver", () => {
           body: body as FixturePrepareBody
         }),
         `${capture.step.stepId}.${binding.target}`
-      ).toThrow("Fixture resolved request digest does not bind the route body");
+      ).toThrow("Fixture resolved request hash does not bind the route body");
     }
   });
 
@@ -252,16 +291,19 @@ function resolveGraph(stopAt?: FixtureStepId): {
     ledger = bindFixtureResolvedPrepare(ledger, resolved);
     const workflowId = resolved.expectedWorkflowId ?? `actual-${group}`;
     workflowByGroup.set(group, workflowId);
-    const persistedPayloadHash = fixtureDigest({ path: resolved.preparePath, body: resolved.body });
+    const persistedIntentPayloadHash = fixtureDigest({ path: resolved.preparePath, body: resolved.body });
     const prepareId = `prepare-${step.stepId.toLowerCase()}`;
     const previewDigest = fixtureDigest({ kind: "preview", index });
     const approvalDigest = fixtureDigest({ kind: "approval", index });
-    ledger = bindFixturePersistedIntent(ledger, step.stepId, { resolvedWorkflowId: workflowId, persistedPayloadHash });
+    ledger = bindFixturePersistedIntent(ledger, step.stepId, {
+      resolvedWorkflowId: workflowId,
+      persistedIntentPayloadHash
+    });
     ledger = transitionFixtureStep(ledger, step.stepId, "PREPARED", {
       prepareId,
       previewDigest,
       resolvedWorkflowId: workflowId,
-      persistedPayloadHash
+      persistedIntentPayloadHash
     });
     ledger = transitionFixtureStep(ledger, step.stepId, "APPROVED", {
       prepareId,
@@ -409,6 +451,43 @@ function readPath(value: FixturePrepareBody, path: string): unknown {
     if (current === null || typeof current !== "object" || Array.isArray(current)) return undefined;
     return (current as Record<string, unknown>)[key];
   }, value);
+}
+
+function expectedBindingValue(
+  plan: ReviewedFixturePlan,
+  ledger: PrivateFixtureLedger,
+  step: FixturePlanStep,
+  binding: FixturePrepareFieldBinding
+): unknown {
+  switch (binding.source) {
+    case "PLAN_WALLET_ID":
+      return plan.wallets[step.walletRole].walletId;
+    case "PLAN_WALLET_ADDRESS":
+      return plan.wallets[step.walletRole].address;
+    case "PLAN_SELLER_ADDRESS":
+      return plan.wallets.seller.address;
+    case "PLAN_STEP_EXPIRY":
+      return step.expiresAt;
+    case "PLAN_DESCRIPTOR_HASH":
+      return plan.descriptorHashes[step.domain];
+    case "FRESH_FACT":
+      return (freshPrepareFacts(plan, step) as unknown as Record<string, unknown>)[binding.field];
+    case "PREDECESSOR_PUBLIC_FACT": {
+      const predecessor = bindingPredecessor(ledger, step, binding);
+      return predecessor.publicObservation?.[binding.field as "symbol" | "publicId"];
+    }
+    case "PREDECESSOR_PREPARE_ID":
+      return bindingPredecessor(ledger, step, binding).prepareId;
+  }
+}
+
+function bindingPredecessor(
+  ledger: PrivateFixtureLedger,
+  step: FixturePlanStep,
+  binding: FixturePrepareFieldBinding
+) {
+  const predecessorStepId = binding.ancestorStepId ?? step.predecessorStepIds.at(-1);
+  return ledger.steps.find(({ stepId }) => stepId === predecessorStepId)!;
 }
 
 function deletePath(value: Record<string, unknown>, path: string): void {
