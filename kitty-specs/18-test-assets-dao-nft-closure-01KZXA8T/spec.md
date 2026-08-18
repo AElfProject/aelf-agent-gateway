@@ -13,7 +13,7 @@ operator 已确认创建一组 disposable production fixtures：一个固定供�
 1. 创建 decimals=`8`、展示总供应量为 `1,000,000,000` 的 `NYXGOV` FT，并在 tDVV 向现有 `2i5Sb...` 测试钱包 issue `1,000 NYXGOV`。
 2. 创建一个以 `NYXGOV` 为 governance token 的 REFERENDUM DAO，采用 TOKEN_BALLOT 与 `1 NYXGOV = 1 vote` 的计票语义。
 3. 在该 DAO 中创建一个无资产转移、只影响该 disposable DAO 的测试提案，并以 `1 NYXGOV` 投赞成票。
-4. 创建一个 disposable NFT collection/item，由 seller 上架、独立 `oLbva...` buyer 购买，再转回 seller，覆盖 collection、item、listing、purchase 与 transfer 的真实状态。
+4. 在 tDVV 创建专属 `NYXART-0` NFT collection 与单个 `NYXART-1` item；item 总供应量固定为 `10,000` 份，由 seller 上架 `1` 份、独立 `2reHd...` buyer 购买 `1` 份，再转回 seller，覆盖 collection、item、listing、purchase 与 transfer 的真实状态。
 5. 将上述结果重新输入 canonical exact-14 preflight，公开每笔 confirmed transaction 的唯一 effect、txId 与 AElfScan reference，并在结束时恢复全部 writes disabled。
 
 ## Non-Goals / 非目标
@@ -33,7 +33,7 @@ operator 已确认创建一组 disposable production fixtures：一个固定供�
 
 **Trigger:** operator 确认创建自有 Token、Token-governed DAO 与可交易 NFT，以消除 exact-14 的外部 fixture blockers。
 
-**Happy path:** seller 购买两个当前可用的 SEED，创建 FT 与 NFT collection；FT 在 tDVV 完成同步并 issue；DAO 使用该 FT 完成创建、无害 proposal 与一票赞成；NFT item 完成创建、上架、buyer 购买与回转；每一步均在下一步开始前获得 confirmed public evidence。
+**Happy path:** seller 在 AELF Symbol Market 购买两个当前可用的 SEED，创建 FT，并以 NFT SEED evidence 在 tDVV 创建 NFT collection；FT 在 tDVV 完成同步并 issue；DAO 使用该 FT 完成创建、无害 proposal 与一票赞成；NFT item 以总供应量 `10,000` 创建，其中 `1` 份完成上架、buyer 购买与回转；每一步均在下一步开始前获得 confirmed public evidence。
 
 **Main exception:** symbol/SEED 不可用、fresh quote 超预算、Token/NFT 未同步、authority 不匹配、buyer 资金不足、allowance/market/DAO state 漂移或交易状态不确定时，流程在下一次 prepare 前停止，保留已经 confirmed 的真实状态且不创建替代交易。
 
@@ -47,7 +47,7 @@ operator 已确认创建一组 disposable production fixtures：一个固定供�
 - **One-token-one-vote:** 每个参与投票的完整 `1 NYXGOV` 对应一票权重；本次实际 vote amount 固定为 `1 NYXGOV`。
 - **Harmless proposal:** 只更新或记录新建 disposable DAO 的测试治理意图，不转移资产、不调用其他业务合约、不影响任何现有 DAO。
 - **Seller:** `2i5Sb...` 测试钱包，负责创建资产、DAO 与 listing。
-- **Buyer:** `oLbva...` 独立 disposable EOA，负责真实 NFT buy，并在购买后把 NFT 转回 seller。
+- **Buyer:** `2reHd6xqabA312NEyqWP3JFSrfTVXQYiKbC5NgbKofHMK2NKcG` 独立 same-owner disposable EOA，负责真实 NFT buy，并在购买后把 NFT 转回 seller。
 - **Fixture chain:** FT create/issue → DAO create/proposal/vote 与 NFT collection/item/list/buy/transfer 的有向依赖序列。
 - **Fresh cap:** 与当前 quote、allowance、fee、reserve、buyer funding 和剩余预算绑定的短期最大暴露额。
 
@@ -79,9 +79,10 @@ operator 已确认创建一组 disposable production fixtures：一个固定供�
 ### Scenario 4: Create NFT Collection And Item
 
 1. 系统选择第一个当前可用的 `NYXART-0` 或 `NYXARTA-0` collection symbol，并购买独立 NFT SEED。
-2. seller 在 AELF 创建 supply=`1`、decimals=`0`、issue chain=tDVV 的 disposable collection。
-3. collection 同步并可读取后，在 tDVV 创建同 prefix 的唯一 item，例如 `NYXART-1`，quantity=`1`。
-4. 验收读取必须证明 collection/item ownership、symbol relationship、supply、decimals、metadata 与 exact contract set。
+2. NFT SEED quote、payment allowance 与 purchase 保留在 AELF Symbol Market；该 prerequisite 不改变后续 NFT contract execution chain。
+3. seller 在 tDVV 创建 collection supply=`1`、decimals=`0` 的 disposable collection；不得要求未使用的 AELF eForest NFT contract/descriptor endpoint READY。
+4. collection 可读取后，在 tDVV 创建同 prefix 的唯一 item `NYXART-1`，total supply=`10,000`、decimals=`0`。
+5. 验收读取必须证明 collection/item ownership、symbol relationship、collection supply、item total supply、decimals、metadata 与实际使用的 tDVV contract set。
 
 ### Scenario 5: List, Buy And Return NFT
 
@@ -109,8 +110,8 @@ operator 已确认创建一组 disposable production fixtures：一个固定供�
 | FR-005 | 新 DAO MUST 使用 Scenario 1 的 confirmed FT symbol 作为唯一 governance token，并实现 `1 Token = 1 vote` 的权重语义。 | Confirmed |
 | FR-006 | DAO proposal MUST 绑定新 daoId、active window、scheme identity、title/description、harmless target/method/params 与 payload digest。 | Confirmed |
 | FR-007 | DAO vote MUST 绑定 proposal/voting-item identity、seller voter、`APPROVED`、display amount `1 NYXGOV`、atomic amount、token balance/allowance/lock context 与 expiry。 | Confirmed |
-| FR-008 | Gateway MUST 提供 NFT SEED prerequisite workflow，并在独立 SEED confirmed 后创建 supply=`1`、decimals=`0`、issue chain=tDVV 的 disposable collection。 | Confirmed |
-| FR-009 | NFT item create MUST 使用 confirmed collection、同 prefix item symbol、quantity=`1` 与 seller authority。 | Confirmed |
+| FR-008 | Gateway MUST 提供 AELF NFT SEED prerequisite workflow，并在独立 SEED confirmed 后于 tDVV 创建 supply=`1`、decimals=`0` 的 disposable collection；readiness 只要求计划实际使用的 NFT contract set。 | Confirmed |
+| FR-009 | NFT item create MUST 在 tDVV 使用 confirmed collection、同 prefix item symbol、total supply=`10,000` 与 seller authority；listing/buy/return 的 trade quantity 独立固定为 `1`。 | Confirmed |
 | FR-010 | NFT listing MUST 固定 quantity=`1`、price=`0.001 ELF`、seller、market、start/expiry 与 exact allowance state。 | Confirmed |
 | FR-011 | NFT buy MUST 使用独立 buyer、fresh active listing、exact `0.001 ELF` payment/allowance，并证明 ownership 从 seller 转移到 buyer。 | Confirmed |
 | FR-012 | NFT return transfer MUST 在 buyer ownership confirmed 后把 exact quantity=`1` 转回 seller，并证明最终 ownership。 | Confirmed |
@@ -139,12 +140,12 @@ operator 已确认创建一组 disposable production fixtures：一个固定供�
 | ID | Constraint | Status |
 |---|---|---|
 | C-001 | Mission 使用 software-dev workflow，并按 RED → GREEN → REFACTOR 与独立 review 推进。 | Confirmed |
-| C-002 | 现有 seller 为 `2i5Sb...`，buyer 为 `oLbva...`；两者均为可公开 disposable test wallet，角色不得在 buy 阶段互换或合并。 | Confirmed |
+| C-002 | seller 为 `2i5Sb6qKSVMh86Nj5pTHnmQwj8tJzMTu5Z4MC4uTFkRjXxpvzQ`，buyer 为 `2reHd6xqabA312NEyqWP3JFSrfTVXQYiKbC5NgbKofHMK2NKcG`；两者均为 `local-operator` 所有、可公开且 base address 不同的 disposable test wallet，角色不得在 buy 阶段互换或合并。 | Confirmed |
 | C-003 | FT symbol fallback 仅限 `NYXGOV`、`NYXGOVA`、`NYXGOVB`；NFT collection fallback 仅限 `NYXART-0`、`NYXARTA-0`。超出列表必须重新获得 operator 决策。 | Confirmed |
 | C-004 | AELF exposure hard cap=`4.75 ELF`，tDVV exposure hard cap=`0.25 ELF`；fresh projected exposure 超出任一 cap 时零新增 prepare。 | Confirmed |
 | C-005 | DAO proposal 只能影响新建 disposable DAO 的 metadata/test state；资产转移、第三方 target、upgrade 与生产配置调用均为 FORBIDDEN。 | Confirmed |
 | C-006 | Allowance 只能是本次需要的 exact amount，不允许 unlimited approval；confirmed approval 不得为追求单行 PASS 而重复。 | Confirmed |
-| C-007 | `TOKEN_CREATE` 与 NFT collection create 在 AELF 执行；Token issue、DAO 与 NFT item/market/transfer 在 tDVV 执行。 | Confirmed |
+| C-007 | FT SEED purchase 与 `TOKEN_CREATE` 在 AELF 执行；NFT SEED quote/purchase 仍使用 AELF Symbol Market。Token issue、DAO，以及 NFT collection approval/create、item、market、purchase、transfer 全部在 tDVV 执行。 | Confirmed |
 | C-008 | 不发送 Mobile approval；但 operator 的本次确认不替代每个 immutable intent 的 same-owner durable LOCAL approval record。 | Confirmed |
 | C-009 | Pending/ambiguous transaction 不自动重发；必须先 reconcile 到 confirmed、failed 或 quarantined terminal state。 | Confirmed |
 | C-010 | 不直接推送或合并到 `main`，remote push 与跨 Mission landing 需要独立 operator authorization。 | Confirmed |
@@ -153,7 +154,7 @@ operator 已确认创建一组 disposable production fixtures：一个固定供�
 
 - 两个现有 disposable EOA 均能由本机受控 signer 访问；若 buyer signer/profile 不可用，NFT buy 在 prepare 前停止。
 - AELF seller 已知约有 `5 ELF`，但 fresh public-node balance 与 SEED quotes 才是执行依据；预算不会自动扩张。
-- FT 和 NFT 分别需要独立 SEED；若协议或 quote 证明可安全复用，也只能减少实际支出，不能扩大 scope 或发行量。
+- FT 和 NFT 分别需要独立 AELF Symbol Market SEED；该 prerequisite 的 AELF chain placement 不允许 NFT collection execution 回退到不可用的 AELF eForest endpoint，也不能扩大 scope 或发行量。
 - DAO threshold 的链上单位与约束由 current contract descriptor/view 验证；最终值必须允许 exact `1 NYXGOV` proposal/vote，同时不能放宽为零门槛。
 - NFT market 必须允许 buyer 与 seller 为两个不同 EOA；self-buy 不作为 fallback。
 - Provider 和链上状态会漂移；任何先前 read、测试 fixture 或文档快照都不能替代 execution-time revalidation。
@@ -172,7 +173,7 @@ operator 已确认创建一组 disposable production fixtures：一个固定供�
 1. 链上可读取一个 decimals=`8`、display supply=`1,000,000,000` 的 selected governance Token，seller tDVV balance 精确增加 `1,000 Token`，额外 issue 数量为零。
 2. 链上可读取一个以该 Token 为唯一 governance token 的 REFERENDUM/TOKEN_BALLOT DAO，`1 Token` 的赞成票产生一个且仅一个 confirmed vote effect。
 3. 测试 proposal 不产生资产转移或第三方 contract effect，其 identity、active state 与 vote result 可公开查询。
-4. 一个 quantity=`1` 的 NFT 依次证明 seller ownership、active `0.001 ELF` listing、buyer ownership 与最终 seller ownership；每个阶段至多一个 effect。
+4. tDVV 可读取 collection `NYXART-0` 与唯一 item `NYXART-1`，item total supply 精确为 `10,000`；其中 exact quantity=`1` 依次证明 seller ownership、active `0.001 ELF` listing、buyer ownership与最终 seller ownership，每个阶段至多一个 effect。
 5. 实际 AELF/tDVV ELF 暴露分别不超过 `4.75` 与 `0.25`，exact allowances 不超过对应 transaction 所需数量。
 6. Canonical exact-14 输出 14 个唯一终态，目标 Token/DAO/NFT cases 均由本次 typed facts 与 confirmed evidence 支撑，零 Mobile、零 duplicate broadcast。
 7. 流程结束时全局与所有 domain writes disabled，所有 broadcast 均已 confirmed、failed 或 quarantined，public evidence 中敏感信息计数为零。

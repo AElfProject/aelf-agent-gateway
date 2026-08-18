@@ -11,7 +11,7 @@
 | `priceSymbol` | `ELF` | Other symbols rejected for this run |
 | `priceRaw` | uint/int64 string | Exact 8-decimal ELF atomic amount |
 | `quotedAt`, `expiresAt` | ISO timestamps | `expiresAt > quotedAt`, <= configured TTL |
-| `contractSetHash` | SHA-256 | AELF MultiToken + SymbolRegister + adapter set |
+| `contractSetHash` | SHA-256 | Exact chain-specific MultiToken + SymbolRegister/market adapter set used by this SEED workflow |
 | `providerDigest` | SHA-256 | Canonical safe normalized quote, not raw payload |
 
 Invariant: a quote can authorize a prepare only when symbol, asset type, price, expiry, contract set, and wallet issueTo still match a fresh read.
@@ -23,7 +23,7 @@ Invariant: a quote can authorize a prepare only when symbol, asset type, price, 
 | `assetType` | enum | Must match the originating quote |
 | `tokenSymbol` | string | Exact requested asset symbol |
 | `seedSymbol` | `SEED-<n>` | Extracted from confirmed AELF logs and verified by views |
-| `owner` | address | Resolved seller address on AELF |
+| `owner` | address | Resolved seller address on the AELF Symbol Market prerequisite chain |
 | `purchasePrepareId` | identifier | Private binding only |
 | `purchaseTxId` | hash | Public transaction identity |
 | `purchaseEffectDigest` | SHA-256 | Canonical confirmed Buy effect |
@@ -99,14 +99,17 @@ Postcondition `DaoFixture`:
 |---|---|
 | `collectionSymbol` | `NYXART-0` then `NYXARTA-0` fallback |
 | `itemSymbol` | same prefix with `-1` |
-| `collectionSupply`, `itemQuantity` | `1` |
+| `collectionSupply` | `1` |
+| `itemSupply` | `10000` |
+| `tradeQuantity` | `1` |
 | `decimals` | `0` |
-| `createChain/issueChain` | `AELF` / `tDVV` |
+| `seedPurchaseChain` | `AELF` Symbol Market prerequisite |
+| `collectionChain/itemChain/marketChain` | `tDVV` / `tDVV` / `tDVV` |
 | `seller` | creation and listing owner |
 | `buyer` | distinct base address; purchase and return sender |
 | `priceSymbol/priceRaw` | `ELF` / `100000` (0.001 ELF) |
 | `listingId` | exact active listing identity |
-| `ownershipHistory` | seller -> buyer -> seller, each confirmed |
+| `ownershipHistory` | one traded unit: seller -> buyer -> seller, each confirmed; remaining supply is not transferred by this fixture |
 
 State transitions:
 

@@ -5,7 +5,7 @@
 
 ## Summary
 
-Extend the existing governed Gateway rather than dispatching official write skills directly. Add typed `DAO_CREATE` and NFT-specific SEED quote/purchase operations to the current domain-intent, durable LOCAL approval, prepareId-only dispatch, public-node reconciliation, and approval-projection boundaries. Add a separate bounded fixture runner that owns the FT -> DAO/proposal/vote and NFT collection/item/list/buy/return dependency graph, two public test-wallet roles, per-chain ELF caps, and immutable predecessor evidence. Once fixtures are confirmed, generate a fresh canonical exact-14 plan and reuse the existing live-acceptance runner without changing its 14-row catalog semantics.
+Extend the existing governed Gateway rather than dispatching official write skills directly. Add typed `DAO_CREATE` and NFT-specific SEED quote/purchase operations to the current domain-intent, durable LOCAL approval, prepareId-only dispatch, public-node reconciliation, and approval-projection boundaries. Add a separate bounded fixture runner that owns the FT -> DAO/proposal/vote and NFT collection/item/list/buy/return dependency graph, two public test-wallet roles, per-chain ELF caps, and immutable predecessor evidence. The NFT SEED prerequisite remains on the AELF Symbol Market, while collection approval/create, the single 10,000-supply item, and all trade operations execute on tDVV with trade quantity fixed independently at one. Once fixtures are confirmed, generate a fresh canonical exact-14 plan and reuse the existing live-acceptance runner without changing its 14-row catalog semantics.
 
 ## Technical Context
 
@@ -13,11 +13,11 @@ Extend the existing governed Gateway rather than dispatching official write skil
 **Primary Dependencies**: Fastify 5, Zod 4, aelf-sdk 3.5.1-beta.0, Drizzle ORM 0.45, Vitest 4; exact-pinned `@tomorrowdao/agent-skills` 0.2.0 and `@eforest-finance/agent-skills` 0.4.3 as reviewed contract references
 **Storage**: Existing SQLite/PostgreSQL intent, approval, dispatch, and reconciliation repositories; a private outside-repository `0600` fixture ledger; allowlisted public JSON/Markdown evidence; schema migration required for new operation enums and workflow indexes
 **Testing**: Acceptance-first and RED -> GREEN -> REFACTOR; black-box route tests, domain policy/unit tests, provider/descriptor contract tests, SQLite/PostgreSQL repository tests, failpoint/exactly-once tests, security/secret scans, typecheck/build/docs/evidence parity gates, then controlled read-only and live preflight
-**Target Platform**: Local/private Node.js Gateway and CLI on macOS/Linux using configured production AELF/tDVV public RPC, TomorrowDAO contracts, eForest API/contracts, and two existing disposable EOA signers
+**Target Platform**: Local/private Node.js Gateway and CLI on macOS/Linux using configured production AELF/tDVV public RPC, TomorrowDAO contracts, eForest API/contracts, and the approved same-owner seller/buyer disposable EOA signers
 **Project Type**: Single backend/CLI repository with domain, service, adapter, route, provider-worker, repository, and operator-runner boundaries
 **Performance Goals**: Each external read bounded to <=15 seconds; no unbounded retry; constant-size symbol fallback sets; O(number of fixture steps + 14) orchestration; at most one signing, broadcast, and confirmed effect per immutable intent
 **Constraints**: `LOCAL` approval only; zero Mobile deliveries; AELF exposure <=4.75 ELF and tDVV exposure <=0.25 ELF; exact allowances only; one active domain at a time; pending/ambiguous transactions never auto-replayed; writes disabled before/after execution
-**Scale/Scope**: Two public disposable test wallets, one FT, one DAO, one harmless proposal/vote, one NFT collection/item/listing/purchase/return, two independent SEEDs, one sequential fixture run, and one canonical exact-14 closure
+**Scale/Scope**: Two public disposable test wallets, one FT, one DAO, one harmless proposal/vote, one tDVV NFT collection, one 10,000-supply NFT item, one-unit listing/purchase/return, two independent AELF Symbol Market SEEDs, one sequential fixture run, and one canonical exact-14 closure
 
 ## Engineering Alignment
 
@@ -72,8 +72,9 @@ The fixture graph is deterministic:
 FT quote -> exact ELF allowance? -> FT SEED buy -> SEED allowance? -> FT create
    -> tDVV sync -> issue 1,000 -> DAO create -> harmless proposal -> vote 1 Token
 
-NFT quote -> exact ELF allowance? -> NFT SEED buy -> SEED allowance? -> collection
-   -> tDVV sync -> item -> listing allowance? -> listing
+NFT quote (AELF Symbol Market) -> exact ELF allowance? -> NFT SEED buy
+   -> tDVV SEED/collection allowance? -> tDVV collection -> item supply 10,000
+   -> listing allowance? -> list quantity 1
    -> buyer payment allowance? -> buyer purchase -> buyer return transfer
 ```
 
@@ -83,7 +84,7 @@ No branch may race another branch: both graphs execute serially under one AELF/t
 
 1. **Add narrow DAO creation endpoints.** `POST /dao/organizations/prepare` accepts a typed reviewed DAO input; `POST /dao/organizations/send` accepts only `prepareId`. The service packs `CreateDAOInput`, simulates/decodes it, persists `DAO_CREATE`, and verifies daoId/config through public-node views/logs after confirmation.
 2. **Generalize SEED discovery/purchase by asset type.** Add explicit `assetType: FT | NFT_COLLECTION` to internal quote/purchase policy and persist the exact provider `tokenType`, selected symbol, price, expiry, contract set, and issueTo. Public FT route compatibility is preserved; a new NFT collection SEED route exposes only the NFT-bound form.
-3. **Keep collection creation as TokenAdapter execution.** After NFT SEED purchase and exact SEED allowance confirmation, the existing `NFT_COLLECTION_CREATE` path continues to call configured AELF TokenAdapter `CreateToken`. MultiToken `Create` is not an acceptable collection shortcut.
+3. **Keep collection creation as governed TokenAdapter execution on tDVV.** After the AELF NFT SEED purchase evidence and exact execution-time prerequisite confirmation, `NFT_COLLECTION_CREATE` calls the configured tDVV TokenAdapter path. It must not depend on the unavailable AELF eForest descriptor/contract endpoint, and direct MultiToken `Create` is not an acceptable shortcut.
 4. **Use atomic quantities everywhere.** `TOKEN_CREATE.totalSupply=100000000000000000` and `TOKEN_ISSUE.amount=100000000000`; approval projections also show display supply/amount at 8 decimals. DAO vote amount is `100000000` atomic for display `1 NYXGOV`.
 5. **Derive DAO thresholds from current descriptors and validate post-create.** The approved product rule is non-zero threshold with one-token proposal/vote usability. Exact numeric fields are selected only after descriptor/view validation; they are bound into the immutable plan and cannot be changed after prepare.
 6. **Restrict the proposal target structurally.** Only the new DAO's configured `UpdateMetadata` path is allowed. The target must equal the configured DAO contract; `daoId`, metadata digest, scheme identity, and zero ELF value are bound. Transfer, arbitrary target, upgrade, treasury, and production-config methods fail before persistence.
@@ -98,7 +99,7 @@ No branch may race another branch: both graphs execute serially under one AELF/t
 2. Add DAO create and NFT SEED readers/codecs/routes through TDD; keep all production domain writes disabled.
 3. Add the bounded fixture ledger/runner and public evidence generator; pass failpoint, restart, cap, identity, secret, and parity tests.
 4. Build one isolated candidate runtime using real EOA signers, durable LOCAL approval, and no Mobile transport. Validate final config but do not broadcast.
-5. Run fresh read-only preflight: seller/buyer identities and balances, FT/NFT quotes, descriptor hashes, symbol availability, contract sets, DAO thresholds, market state, and exact projected per-chain exposure.
+5. Run fresh read-only preflight: seller/buyer identities and balances, AELF FT/NFT SEED quotes, descriptor hashes, symbol availability, Token/DAO contract sets, the actually used tDVV NFT contract set, DAO thresholds, market state, item supply/trade quantity separation, and exact projected per-chain exposure.
 6. If and only if every gate is READY and both caps hold, execute serially. Confirm and reread each effect before preparing its successor.
 7. Rebuild and run the exact-14 plan from confirmed fixture identities, publish public evidence, and restore global/domain writes disabled.
 
@@ -169,11 +170,11 @@ No charter violations require justification. The separate fixture runner is an o
 
 ### IC-03 - NFT SEED purchase and collection prerequisite
 
-- **Purpose**: Acquire and prove one NFT collection SEED through a typed, capped workflow before reusing the existing TokenAdapter collection path.
+- **Purpose**: Acquire and prove one NFT collection SEED through the typed AELF Symbol Market workflow, then execute collection/item/market operations through the configured tDVV NFT path.
 - **Relevant requirements**: FR-008, FR-009, FR-010, FR-011, FR-012, FR-013, FR-017; C-003, C-006, C-007
 - **Affected surfaces**: `src/adapters/eforest-*`, `src/domain/nft-operation.ts`, `src/services/nft-write-service.ts`, `src/routes/nft-write.ts`, `src/schemas/nft-write.ts`, provider/contract tests
 - **Sequencing/depends-on**: IC-01
-- **Risks**: official 0.4.3 quote helper defaults to FT, NFT symbol/SEED semantics differ, create/sync race, stale listing/allowance state
+- **Risks**: official 0.4.3 quote helper defaults to FT, NFT symbol/SEED semantics differ, AELF SEED evidence and tDVV execution are conflated, unused AELF NFT endpoints remain hard prerequisites, item total supply leaks into trade quantity, stale listing/allowance state
 
 ### IC-04 - Bounded fixture orchestration and public evidence
 
@@ -190,3 +191,11 @@ No charter violations require justification. The separate fixture runner is an o
 - **Affected surfaces**: private reviewed plan/ledger outside repo, `scripts/live-acceptance.ts`, public evidence artifacts, runtime configuration and operator verification
 - **Sequencing/depends-on**: IC-04
 - **Risks**: live quote/fee drift near the AELF cap, insufficient buyer fee/payment balance, ambiguous transaction, runtime not restored, partially completed fixture graph
+
+### IC-06 - Corrective tDVV limited-edition NFT contract
+
+- **Purpose**: Replace the blocked AELF NFT collection execution assumption without rewriting approved WP history: keep AELF Symbol Market SEED acquisition, move collection approval/create to tDVV, set item total supply to `10000`, and keep listing/buy/return quantity at `1`.
+- **Relevant requirements**: FR-008, FR-009, FR-010, FR-011, FR-012, FR-014, FR-017; NFR-002, NFR-003, NFR-006; C-002, C-003, C-004, C-006, C-007, C-009
+- **Affected surfaces**: `src/domain/fixture-closure.ts`, `src/services/fixture-prepare-resolver.ts`, `src/services/nft-write-service.ts`, `src/adapters/production-fixture-readers.ts`, `scripts/fixture-plan-builder.ts`, focused unit/integration/ops/provider/security tests, and synchronized operator docs
+- **Sequencing/depends-on**: approved IC-01 through IC-04 / WP05; blocks IC-05 / WP06 until independently reviewed
+- **Risks**: stale lane base omits approved WP05, chain-specific contract selection remains over-constrained, collection supply and item supply are swapped, or trade quantity accidentally becomes `10000`

@@ -44,7 +44,7 @@ pnpm fixture:closure -- \
   --preflight-only
 ```
 
-READY requires both public wallet addresses/roles, current AELF/tDVV balances, distinct identities, selected FT/NFT symbols, FT and NFT-type SEED quotes, current contracts/descriptors, DAO threshold encoding, buyer payment readiness, exact allowances, all predecessor states, and projected exposure:
+READY requires both public wallet addresses/roles, current AELF/tDVV balances, distinct same-owner identities, selected FT/NFT symbols, AELF FT/NFT-type SEED quotes, current Token/DAO contracts plus the actually used tDVV NFT contracts/descriptors, DAO threshold encoding, buyer payment readiness, exact allowances, all predecessor states, and projected exposure:
 
 - AELF <= `4.75 ELF`
 - tDVV <= `0.25 ELF`
@@ -59,8 +59,8 @@ Expected fixture order:
 
 1. FT SEED allowance if needed, purchase, SEED allowance if needed, create, sync, issue.
 2. DAO create, harmless metadata proposal, exact one-Token approved vote.
-3. NFT-type SEED allowance if needed, purchase, SEED allowance if needed, collection, sync, item.
-4. Listing allowance if needed, listing, buyer payment allowance if needed, buy, buyer-to-seller return.
+3. AELF NFT-type SEED allowance if needed and purchase; then tDVV collection allowance if needed, collection, and one `10,000`-supply item.
+4. tDVV listing allowance if needed, list quantity `1`, buyer payment allowance if needed, buy quantity `1`, buyer-to-seller return quantity `1`.
 
 An ambiguous/pending transaction stops the sequence in reconciliation-only mode. Do not rerun the command with a new ledger or idempotency keys to bypass it.
 

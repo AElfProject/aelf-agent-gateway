@@ -7,9 +7,9 @@
 
 ## Delivery Strategy
 
-Build the closed persistence/config foundation first. Then implement DAO create, NFT-specific SEED acquisition, and the fixture state machine on independent ownership surfaces. Integrate them only after all three pass review. Real chain execution remains a final serialized WP after automated, security, evidence, and fresh cap gates are green.
+Build the closed persistence/config foundation first. Then implement DAO create, NFT-specific SEED acquisition, and the fixture state machine on independent ownership surfaces. Integrate them only after all three pass review. Before live execution, apply the independently reviewed WP07 correction that keeps NFT SEED acquisition on AELF while moving the NFT collection lifecycle to tDVV and separating item supply from trade quantity. Real chain execution remains a final serialized WP after automated, security, evidence, and fresh cap gates are green.
 
-No WP may push, merge to `main`, expose signer material, call official write skills directly, or broadcast outside WP06. A confirmed live effect is never replayed or rewritten as a different case.
+No WP may push, merge to `main`, expose signer material, call official write skills directly, or broadcast outside WP06. WP07 is code/tests/docs only and must prove zero prepare/sign/send/broadcast. A confirmed live effect is never replayed or rewritten as a different case.
 
 ## Subtask Index
 
@@ -42,6 +42,11 @@ No WP may push, merge to `main`, expose signer material, call official write ski
 | T025 | Synchronize OpenAPI, catalogs, security, and operator docs | WP05 | No |
 | T026 | Bridge confirmed fixtures into a fresh exact-14 plan | WP05 | No |
 | T027 | Run full automated and deletion-sensitive release gates | WP05 | No |
+| T032 | Capture RED chain-placement and supply/quantity separation tests | WP07 | No |
+| T033 | Move NFT collection approval/create execution to tDVV | WP07 | No |
+| T034 | Split item total supply 10,000 from trade quantity 1 | WP07 | No |
+| T035 | Scope production NFT readiness to the actual tDVV contract set | WP07 | No |
+| T036 | Run focused, deletion-sensitive, and full release gates | WP07 | No |
 | T028 | Build isolated runtime and run fresh read-only preflight | WP06 | No |
 | T029 | Execute the confirmed fixture graph serially | WP06 | No |
 | T030 | Rebuild exact-14 and publish public transaction evidence | WP06 | No |
@@ -145,11 +150,29 @@ Implementation sketch: wire reviewed components into runtime config/app, add an 
 
 Risks: current runtime config mutation, route/catalog drift, evidence schema overexposure, live side effect during tests, stale docs.
 
+## WP07: tDVV Limited-Edition NFT Correction
+
+**Priority**: P0 / corrective prerequisite
+**Prompt**: `tasks/WP07-tdvv-limited-edition-nft-correction.md`
+**Dependencies**: WP05
+**Independent test**: An isolated candidate retains AELF NFT SEED acquisition but prepares collection approval/create only on tDVV, creates one `10000`-supply item, lists/buys/returns only quantity `1`, and does not require unused AELF NFT endpoints; all write counters remain zero under tests.
+**Estimated prompt size**: 260-380 lines
+
+- [ ] T032 Capture RED chain-placement and supply/quantity separation tests (WP07)
+- [ ] T033 Move NFT collection approval/create execution to tDVV (WP07)
+- [ ] T034 Split item total supply 10,000 from trade quantity 1 (WP07)
+- [ ] T035 Scope production NFT readiness to the actual tDVV contract set (WP07)
+- [ ] T036 Run focused, deletion-sensitive, and full release gates (WP07)
+
+Implementation sketch: update the closed fixture step catalog and prepare resolver, relax only the mission collection execution policy from AELF to tDVV, introduce separate immutable `itemSupply` and `tradeQuantity` fields, select the tDVV NFT contracts for successor reads, and preserve AELF Symbol Market SEED quote/purchase semantics. Cover each behavior with RED-first and deletion-sensitive tests before release gates.
+
+Risks: basing from stale lane-f instead of approved lane-e, treating AELF SEED purchase as AELF NFT execution, requiring both NFT contract sets when only tDVV is used, sending `10000` as listing/buy/transfer quantity, or weakening collection SEED evidence.
+
 ## WP06: Controlled Live Fixture And Exact-14 Closure
 
 **Priority**: P1 / operator-authorized live stage
 **Prompt**: `tasks/WP06-controlled-live-fixture-exact14-closure.md`
-**Dependencies**: WP05
+**Dependencies**: WP07
 **Independent test**: Fresh preflight proves both caps and every prerequisite, each executed intent has at most one confirmed public effect, exact-14 publishes 14 truthful rows, Mobile count remains zero, and all writes finish disabled.
 **Estimated prompt size**: 240-340 lines
 
@@ -167,13 +190,13 @@ Risks: two SEED quotes exceed 4.75 ELF after fee reserve, buyer balance/allowanc
 ```text
 WP01
  |-- WP02 --\
- |-- WP03 ----> WP05 -> WP06
+ |-- WP03 ----> WP05 -> WP07 -> WP06
  `-- WP04 --/
 ```
 
 ## Acceptance Boundary
 
-- WP01-WP05 are automated/code/documentation work and must not broadcast.
+- WP01-WP05 and WP07 are automated/code/documentation work and must not broadcast.
 - WP06 may broadcast only after its fresh read-only preflight is entirely READY and both chain caps hold.
 - AELF cap: `475000000` raw ELF (`4.75 ELF`).
 - tDVV cap: `25000000` raw ELF (`0.25 ELF`).

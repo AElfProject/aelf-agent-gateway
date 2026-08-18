@@ -114,7 +114,8 @@
     {
       "lane_id": "lane-e",
       "wp_ids": [
-        "WP05"
+        "WP05",
+        "WP07"
       ],
       "write_scope": [
         "README.md",
@@ -128,12 +129,22 @@
         "scripts/generate-api-docs.ts",
         "scripts/publish-fixture-evidence.ts",
         "src/app.ts",
+        "src/adapters/production-fixture-observer.ts",
+        "src/adapters/production-fixture-readers.ts",
         "src/config/fixture-closure.ts",
+        "src/domain/fixture-closure.ts",
+        "src/services/fixture-prepare-resolver.ts",
+        "src/services/nft-write-service.ts",
         "tests/contract/fixture-docs-sync.test.ts",
         "tests/contract/fixture-evidence-contract.test.ts",
+        "tests/failpoint/fixture-runner-crash-matrix.test.ts",
         "tests/integration/fixture-runtime-composition.test.ts",
         "tests/ops/fixture-candidate-preflight.test.ts",
-        "tests/security/fixture-evidence-boundary.test.ts"
+        "tests/ops/fixture-readiness-runner.test.ts",
+        "tests/security/fixture-evidence-boundary.test.ts",
+        "tests/unit/fixture-closure-state.test.ts",
+        "tests/unit/fixture-prepare-resolver.test.ts",
+        "tests/unit/nft-seed-policy.test.ts"
       ],
       "predicted_surfaces": [
         "api",
@@ -170,7 +181,7 @@
       "parallel_group": 3
     }
   ],
-  "computed_at": "2026-08-13T11:03:35.678858+00:00",
-  "computed_from": "dependency_graph+ownership",
+  "computed_at": "2026-08-18T00:00:00+00:00",
+  "computed_from": "dependency_graph+ownership+post-approval-corrective-assignment",
   "planning_artifact_wps": []
 }

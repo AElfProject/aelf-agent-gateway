@@ -100,6 +100,16 @@ Behavior mirrors the governed FT SEED workflow but persists NFT token type. When
 
 After confirmation, public reconciliation extracts the real `SEED-<n>` from allowed Buy logs and verifies owner/balance/views before producing `ConfirmedSeedEvidence`.
 
+The NFT SEED quote/payment/purchase remains an AELF Symbol Market prerequisite. It does not authorize collection execution against an unavailable AELF eForest endpoint.
+
+## tDVV Collection And Limited Item
+
+`POST /nfts/collections/prepare` uses `chainId=tDVV`, `issueChainId=tDVV`, `totalSupply=1`, `decimals=0`, the confirmed collection SEED evidence, and the configured tDVV collection contract set. The corresponding send route accepts only `{ "prepareId": "prep_..." }`.
+
+`POST /nfts/items/prepare` uses the confirmed collection, `symbol=NYXART-1`, `totalSupply=10000`, and `decimals=0`. Listing, purchase, and return routes each use a separate `quantity=1`; they must never derive trade quantity from item total supply.
+
+Production readiness for these routes requires the tDVV NFT contract/descriptor set actually used by the plan. Missing or forbidden AELF NFT endpoints are not a blocker once AELF NFT execution is absent from the reviewed step catalog.
+
 ## Existing Routes Reused
 
 - `/tokens/create/prepare|send`

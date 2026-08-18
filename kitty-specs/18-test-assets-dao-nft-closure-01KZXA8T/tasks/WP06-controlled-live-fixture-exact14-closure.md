@@ -2,7 +2,7 @@
 work_package_id: WP06
 title: Controlled live fixture and exact-14 closure
 dependencies:
-- WP05
+- WP07
 requirement_refs:
 - C-002
 - C-003
@@ -70,7 +70,7 @@ tags:
 
 ## ⚡ Do This First: Load Agent Profile
 
-Use `/ad-hoc-profile-load` to load `node-norris` as the implementer. Confirm WP05 is approved and every automated/release gate is green. Read all implementation/review records and the operator guide before touching a candidate runtime.
+Use `/ad-hoc-profile-load` to load `node-norris` as the implementer. Confirm WP05 and corrective WP07 are approved and every automated/release gate is green. Verify the tested WP07 revision descends from approved lane-e, not stale lane-f. Read all implementation/review records and the operator guide before touching a candidate runtime.
 
 ## Objective
 

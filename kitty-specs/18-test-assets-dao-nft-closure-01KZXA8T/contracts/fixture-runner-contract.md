@@ -10,7 +10,7 @@ The CLI accepts no wallet secrets and no arbitrary operation list. It requires:
 - runtime dependency injection/composition that resolves existing wallet profiles and Gateway routes;
 - mode `--preflight-only` or explicitly authorized live mode.
 
-The reviewed plan has a closed schema with seller/buyer wallet IDs, public expected addresses, ordered symbol fallbacks, exact asset constants, AELF/tDVV caps, contract/descriptor hashes, approval provider `LOCAL`, zero Mobile requirement, per-step routes, effect types, and expiry.
+The reviewed plan has a closed schema with seller/buyer wallet IDs, public expected addresses, ordered symbol fallbacks, exact asset constants (`collectionSupply=1`, `itemSupply=10000`, `tradeQuantity=1`), AELF/tDVV caps, contract/descriptor hashes, approval provider `LOCAL`, zero Mobile requirement, per-step routes, effect types, and expiry.
 
 ## Preconditions
 
@@ -19,7 +19,7 @@ Before any prepare, the runner proves:
 1. global writes and all domains are disabled;
 2. runtime approval provider is durable `LOCAL` and Mobile delivery is unavailable;
 3. seller/buyer are accessible EOA profiles under the same approved owner, have distinct base addresses, and match plan addresses;
-4. AELF/tDVV public nodes, contracts, descriptors, and provider readers match reviewed hashes;
+4. AELF/tDVV public nodes and every contract/descriptor actually referenced by the reviewed steps match reviewed hashes; unused AELF NFT endpoints are not readiness prerequisites for the tDVV NFT lifecycle;
 5. fresh balances, existing allowances, both SEED quotes, symbols, and projected fees fit separate caps;
 6. no existing workflow/idempotency binding is pending, unknown, or identity-conflicting;
 7. public evidence target is allowlisted and private ledger is a user-owned non-symlink regular file with mode `0600` outside the repo.
