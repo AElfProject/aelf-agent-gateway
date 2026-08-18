@@ -270,10 +270,14 @@ describe("fixture candidate production composition", () => {
     delete environment.EFOREST_AELF_MULTITOKEN_CONTRACT;
     delete environment.EFOREST_AELF_MARKET_CONTRACT;
     const runtimeConfig = loadRuntimeConfig(environment);
+    const isolatedRuntimeConfig = composeFixtureCandidateRuntime(
+      runtimeConfig,
+      createDisabledFixtureCandidateConfig()
+    ).runtimeConfig;
     const plan = productionFixturePlan();
     const step = plan.steps.find(({ stepId }) => stepId === "NFT-COLLECTION-CREATE")!;
     const state = validProductionPostconditionState(plan, step.stepId);
-    const sideEffects = { prepare: 0, sign: 0, send: 0, broadcast: 0 };
+    const transactionId = "7".repeat(64);
     const injectGateway = vi.fn(async (
       method: "GET" | "POST",
       url: string,
@@ -284,28 +288,60 @@ describe("fixture candidate production composition", () => {
     expect(runtimeConfig.domainProviders.eforest.chains.tDVV.contracts).toBeDefined();
     const reader = createProductionFixtureReaders({
       plan,
-      runtimeConfig,
+      runtimeConfig: isolatedRuntimeConfig,
       tokenBudgetAuthorizationId: "fixture-ft-budget",
       requiredCapabilities: ["confirmedPublicReadback"],
       injectGateway
     }).confirmedPublicReadbackReader;
-
-    await expect(reader.read({
-      transaction: {
-        chainId: "tDVV",
-        transactionId: "7".repeat(64),
-        details: { logs: [flattenedProductionEvent(step.stepId)] }
-      },
-      coordinates: { stepId: step.stepId, walletAddress: plan.wallets.seller.address },
-      checkedAt: "2026-08-17T00:00:00.000Z",
-      signal: new AbortController().signal
-    })).resolves.toMatchObject({
-      stepId: "NFT-COLLECTION-CREATE",
-      chainId: "tDVV",
-      publicNodeConfirmed: true
+    const bundle = await bootstrapRepositoryBundle({
+      sqlite: { filename: join(root, "fixture.sqlite") }
     });
-    expect(injectGateway.mock.calls.filter(([, url]) => String(url).includes("chainId=AELF"))).toHaveLength(0);
-    expect(sideEffects).toEqual({ prepare: 0, sign: 0, send: 0, broadcast: 0 });
+    let productionGateway: FixtureGatewayBoundary | undefined;
+    const session = await createProductionFixtureRuntimeSession({
+      plan,
+      baseRuntimeConfig: isolatedRuntimeConfig,
+      repositoryBundle: bundle,
+      ledgerRepository: memoryLedgerRepository(),
+      readinessReader: inertReadinessReader(),
+      exposureForecastReader: inertExposureForecastReader(),
+      confirmedPublicReadbackReader: reader,
+      appOptions: {
+        aelfNodeAdapter: {
+          async getTransactionResult(input) {
+            return {
+              chainId: input.chainId,
+              txId: input.txId,
+              status: "CONFIRMED" as const,
+              rawDetails: { logs: [flattenedProductionEvent(step.stepId)] }
+            };
+          }
+        }
+      },
+      buildGatewayApp: async (options) => {
+        if (options?.fixtureGateway === undefined) {
+          throw new Error("Production fixture Gateway boundary is unavailable");
+        }
+        productionGateway = options.fixtureGateway;
+        return await buildApp(options);
+      }
+    });
+    if (productionGateway === undefined) throw new Error("Production fixture Gateway boundary was not captured");
+
+    try {
+      await expect(productionGateway.observeConfirmedEffect({
+        prepareId: "prepare-tdvv-collection-readback",
+        stepId: step.stepId,
+        transactionId
+      })).resolves.toMatchObject({
+        stepId: "NFT-COLLECTION-CREATE",
+        transactionId,
+        publicNodeConfirmed: true
+      });
+      expect(injectGateway.mock.calls.filter(([, url]) => String(url).includes("chainId=AELF"))).toHaveLength(0);
+      expect(session.counters()).toEqual({ prepare: 0, sign: 0, send: 0, broadcast: 0 });
+    } finally {
+      await session.close();
+    }
   });
 
   it.each([
