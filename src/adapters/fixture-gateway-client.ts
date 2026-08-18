@@ -1,7 +1,7 @@
 import type {
   FixtureDomain,
   FixtureExposureInput,
-  FixturePlanStep,
+  FixturePrepareBody,
   FixturePredecessorBinding,
   FixturePublicObservation,
   FixtureWalletRole
@@ -20,9 +20,10 @@ export interface FixtureGatewayCallContext {
 
 interface ExistingFixtureIntent {
   readonly operation: string;
+  readonly preparePath: string;
   readonly prepareId: string;
   readonly previewDigest: string;
-  readonly requestDigest: string;
+  readonly persistedIntentPayloadHash: string;
   readonly workflowId: string;
   readonly idempotencyKey: string;
   readonly approvalDigest?: string;
@@ -38,8 +39,7 @@ export type FixtureIntentRecovery =
     })
   | (ExistingFixtureIntent & {
       readonly status: "CONFIRMED";
-      readonly observation: FixturePublicObservation;
-      readonly confirmedExposure: FixtureExposureInput;
+      readonly transactionId: string;
     });
 
 export interface FixturePrepareRequest {
@@ -49,16 +49,22 @@ export interface FixturePrepareRequest {
   readonly domain: FixtureDomain;
   readonly walletRole: FixtureWalletRole;
   readonly walletId: string;
-  readonly workflowId: string;
+  readonly preparePath: string;
+  readonly logicalWorkflowId: string;
+  readonly expectedWorkflowId?: string;
   readonly idempotencyKey: string;
-  readonly requestDigest: string;
+  readonly reviewedRequestDigest: string;
+  readonly resolvedRequestHash: string;
+  readonly body: FixturePrepareBody;
   readonly predecessorBindings: readonly FixturePredecessorBinding[];
 }
 
 export interface FixturePreparedIntent {
   readonly prepareId: string;
   readonly previewDigest: string;
-  readonly requestDigest: string;
+  readonly operation: string;
+  readonly preparePath: string;
+  readonly persistedIntentPayloadHash: string;
   readonly workflowId: string;
   readonly idempotencyKey: string;
 }
@@ -88,18 +94,33 @@ export type FixtureReconciliation = FixtureReconciliationCounters & (
   | {
       readonly status: "CONFIRMED";
       readonly prepareId: string;
-      readonly publicNodeConfirmed: true;
+      readonly transactionId: string;
       readonly effectCount: 1;
-      readonly confirmedExposure: FixtureExposureInput;
-      readonly observation: FixturePublicObservation;
     }
 );
+
+export interface FixtureConfirmedEffectObservation {
+  readonly prepareId: string;
+  readonly stepId: string;
+  readonly transactionId: string;
+  readonly observedStateDigest: string;
+  readonly publicNodeConfirmed: true;
+  readonly confirmedExposure: FixtureExposureInput;
+  readonly observation: FixturePublicObservation;
+}
 
 export interface FixtureGatewayBoundary {
   readPosture(context?: FixtureGatewayCallContext): Promise<FixtureGatewayPosture>;
   setActiveDomain(domain: FixtureDomain | null, context?: FixtureGatewayCallContext): Promise<void>;
   findIntent(
-    input: Pick<FixturePlanStep, "operation" | "workflowId" | "idempotencyKey" | "requestDigest">,
+    input: {
+      readonly operation: string;
+      readonly preparePath: string;
+      readonly logicalWorkflowId: string;
+      readonly expectedWorkflowId?: string;
+      readonly idempotencyKey: string;
+      readonly resolvedRequestHash?: string;
+    },
     context?: FixtureGatewayCallContext
   ): Promise<FixtureIntentRecovery>;
   prepare(input: FixturePrepareRequest, context?: FixtureGatewayCallContext): Promise<FixturePreparedIntent>;
@@ -113,6 +134,11 @@ export interface FixtureGatewayBoundary {
     readonly prepareId: string;
     readonly stepId: string;
   }, context?: FixtureGatewayCallContext): Promise<FixtureReconciliation>;
+  observeConfirmedEffect(input: {
+    readonly prepareId: string;
+    readonly stepId: string;
+    readonly transactionId: string;
+  }, context?: FixtureGatewayCallContext): Promise<FixtureConfirmedEffectObservation>;
 }
 
 /**
@@ -137,7 +163,8 @@ export function createFixtureGatewayClient(
       }
       return await injected.send({ prepareId: input.prepareId }, context);
     },
-    reconcile: async (input, context) => await injected.reconcile(input, context)
+    reconcile: async (input, context) => await injected.reconcile(input, context),
+    observeConfirmedEffect: async (input, context) => await injected.observeConfirmedEffect(input, context)
   };
   return Object.freeze(client);
 }

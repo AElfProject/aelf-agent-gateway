@@ -123,7 +123,9 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
         prepareId,
         txId: "a".repeat(64),
         status: "SENT" as const,
-        chainId: "AELF" as const
+        chainId: operation === "NFT_SEED_PAYMENT_APPROVE" || operation === "TOKEN_SEED_PURCHASE"
+          ? "AELF" as const
+          : "tDVV" as const
       };
     });
     const sender: NftDomainSender = {
@@ -621,7 +623,7 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
       url: "/nfts/collections/prepare",
       payload: {
         walletId,
-        chainId: "AELF",
+        chainId: "tDVV",
         issueChainId: "tDVV",
         symbol: "NYXART-0",
         seedSymbol: "SEED-321",
@@ -647,7 +649,7 @@ describe("NFT collection SEED purchase HTTP boundary", () => {
         parentSymbol: "NYXART-0",
         symbol: "NYXART-1",
         name: "Nyx Art Test Item",
-        totalSupply: "1",
+        totalSupply: "10000",
         burnable: true,
         metadata: { image: "https://example.invalid/item.png" },
         feeSymbol: "ELF",
@@ -767,11 +769,11 @@ function eforestConfig(): EforestProviderConfig {
     circuitOpenMs: 30_000,
     maxMetadataBytes: 1_024,
     maxRoyaltyBps: 1_000,
-    maxSupply: "1",
+    maxSupply: "10000",
     maxPaymentBySymbol: { ELF: "4.75" },
     allowedSymbolPrefixes: ["NYXART"],
     chains: {
-      AELF: { writeEnabled: true, contracts: { collection: tokenAdapter, multiToken, market: `ELF_${"R".repeat(48)}_AELF` } },
+      AELF: { writeEnabled: false },
       tDVV: { writeEnabled: true, contracts: { collection: `ELF_${"C".repeat(48)}_tDVV`, multiToken: `ELF_${"D".repeat(48)}_tDVV`, market: `ELF_${"E".repeat(48)}_tDVV` } }
     },
     token: {

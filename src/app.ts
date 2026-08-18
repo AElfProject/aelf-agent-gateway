@@ -239,7 +239,12 @@ import {
 import { ApprovalDeliveryService } from "./services/approval-delivery-service.js";
 import type { ApprovalCoordinatorOutcome } from "./services/approval-coordinator.js";
 import type { LiveCaseReadinessService } from "./services/live-case-readiness-service.js";
-import type { FixtureReadinessBoundary } from "./services/fixture-readiness-service.js";
+import type {
+  FixtureExposureForecastBoundary,
+  FixtureExposureForecastResult,
+  FixtureReadinessBoundary,
+  FixtureReadinessResult
+} from "./services/fixture-readiness-service.js";
 import {
   FixtureRunnerService,
   type FixtureLedgerRepository
@@ -255,6 +260,15 @@ export type FixtureCandidateServiceComposition =
         readPosture(): ReturnType<FixtureGatewayBoundary["readPosture"]>;
         readStepReadiness(plan: ReviewedFixturePlan, step: FixturePlanStep): Promise<
           | { readonly status: "READY" }
+          | {
+              readonly status: "DEFERRED";
+              readonly reason: "PREDECESSOR_UNCONFIRMED";
+              readonly predecessorStepIds: readonly string[];
+            }
+          | { readonly status: "BLOCKED"; readonly blockerCode: string }
+        >;
+        readStepExposureForecast(plan: ReviewedFixturePlan, step: FixturePlanStep): Promise<
+          | { readonly status: "FORECAST" }
           | { readonly status: "BLOCKED"; readonly blockerCode: string }
         >;
       };
@@ -357,7 +371,9 @@ export interface BuildAppOptions {
   liveCaseReadinessService?: Pick<LiveCaseReadinessService, "evaluate">;
   fixtureGateway?: FixtureGatewayBoundary;
   fixtureReadiness?: FixtureReadinessBoundary;
+  fixtureExposureForecast?: FixtureExposureForecastBoundary;
   fixtureRunnerTimeoutMs?: number;
+  fixtureNow?: () => Date;
 }
 
 export interface FixtureCandidateRuntimeComposition {
@@ -429,12 +445,20 @@ export function composeFixtureCandidateRuntime(
 export function composeFixtureCandidateServices(input: {
   readonly gateway?: FixtureGatewayBoundary;
   readonly readiness?: FixtureReadinessBoundary;
+  readonly exposureForecast?: FixtureExposureForecastBoundary;
   readonly timeoutMs?: number;
+  readonly now?: () => Date;
 }): FixtureCandidateServiceComposition {
-  if (input.gateway === undefined && input.readiness === undefined) {
+  if (
+    input.gateway === undefined && input.readiness === undefined &&
+    input.exposureForecast === undefined
+  ) {
     return Object.freeze({ status: "DISABLED", blockerCode: "FIXTURE_CANDIDATE_DISABLED" });
   }
-  if (input.gateway === undefined || input.readiness === undefined) {
+  if (
+    input.gateway === undefined || input.readiness === undefined ||
+    input.exposureForecast === undefined
+  ) {
     return Object.freeze({
       status: "DEGRADED",
       blockerCode: "FIXTURE_CANDIDATE_DEPENDENCY_MISSING"
@@ -442,20 +466,45 @@ export function composeFixtureCandidateServices(input: {
   }
   const gateway = input.gateway;
   const readiness = input.readiness;
+  const exposureForecast = input.exposureForecast;
+  const now = input.now ?? (() => new Date());
   return Object.freeze({
     status: "READY",
     createRunner: (repository: FixtureLedgerRepository) => new FixtureRunnerService({
       gateway,
       readiness,
+      exposureForecast,
       repository,
       ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs })
     }),
     preflight: Object.freeze({
       readPosture: async () => await gateway.readPosture(),
       readStepReadiness: async (plan: ReviewedFixturePlan, step: FixturePlanStep) => {
-        const result = await readiness.evaluate({ plan, step, checkedAt: new Date().toISOString() });
-        return result.status === "READY"
-          ? Object.freeze({ status: "READY" as const })
+        const result: FixtureReadinessResult = await readiness.evaluate({
+          plan,
+          step,
+          checkedAt: now().toISOString(),
+          phase: "PREFLIGHT",
+          predecessorProjection: []
+        });
+        if (result.status === "READY") return Object.freeze({ status: "READY" as const });
+        if (result.status === "DEFERRED") {
+          return Object.freeze({
+            status: "DEFERRED" as const,
+            reason: result.reason,
+            predecessorStepIds: Object.freeze([...result.predecessorStepIds])
+          });
+        }
+        return Object.freeze({ status: "BLOCKED" as const, blockerCode: result.blockerCode });
+      },
+      readStepExposureForecast: async (plan: ReviewedFixturePlan, step: FixturePlanStep) => {
+        const result: FixtureExposureForecastResult = await exposureForecast.forecast({
+          plan,
+          step,
+          checkedAt: now().toISOString()
+        });
+        return result.status === "FORECAST"
+          ? Object.freeze({ status: "FORECAST" as const })
           : Object.freeze({ status: "BLOCKED" as const, blockerCode: result.blockerCode });
       }
     })
@@ -599,7 +648,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     fixtureCandidate: composeFixtureCandidateServices({
       ...(options.fixtureGateway === undefined ? {} : { gateway: options.fixtureGateway }),
       ...(options.fixtureReadiness === undefined ? {} : { readiness: options.fixtureReadiness }),
-      ...(options.fixtureRunnerTimeoutMs === undefined ? {} : { timeoutMs: options.fixtureRunnerTimeoutMs })
+      ...(options.fixtureExposureForecast === undefined
+        ? {}
+        : { exposureForecast: options.fixtureExposureForecast }),
+      ...(options.fixtureRunnerTimeoutMs === undefined ? {} : { timeoutMs: options.fixtureRunnerTimeoutMs }),
+      ...(options.fixtureNow === undefined ? {} : { now: options.fixtureNow })
     }),
     ...(options.liveCaseReadinessService === undefined
       ? {}
@@ -1117,15 +1170,21 @@ function requireNftMarketExecutionDetail(
   if (
     value.startTime === undefined ||
     value.nftDecimals === undefined ||
-    value.paymentDecimals === undefined
+    value.paymentDecimals === undefined ||
+    value.price === undefined ||
+    value.status === undefined ||
+    value.expiresAt === undefined
   ) {
-    throw new Error("eForest listing is missing execution-bound decimals or start time");
+    throw new Error("eForest listing is missing execution-bound price, status, decimals, or window");
   }
   return {
     ...value,
     startTime: value.startTime,
     nftDecimals: value.nftDecimals,
-    paymentDecimals: value.paymentDecimals
+    paymentDecimals: value.paymentDecimals,
+    price: value.price,
+    status: value.status,
+    expiresAt: value.expiresAt
   };
 }
 

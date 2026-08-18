@@ -142,12 +142,13 @@ export interface EforestMarketDetail {
   seller: string;
   quantity: string;
   paymentSymbol: string;
-  price: string;
+  priceRaw: string;
+  price?: string;
   startTime?: string;
   nftDecimals?: number;
   paymentDecimals?: number;
   expiresAt?: string;
-  status: string;
+  status?: string;
 }
 
 export interface EforestPriceQuote {
@@ -260,9 +261,10 @@ export class EforestAdapter {
       seller: providerAddress("eforest", record.seller, "seller", input.chainId),
       quantity: requiredDecimal(record.quantity, "quantity"),
       paymentSymbol: requiredProviderText("eforest", record.paymentSymbol, "paymentSymbol", 32),
-      price: requiredDecimal(record.price, "price"),
-      status: requiredProviderText("eforest", record.status, "status", 64)
+      priceRaw: requiredAtomicAmount(record.priceRaw, "priceRaw")
     };
+    assignDefined(result, "price", providerDecimal("eforest", record.price, "price", { optional: true }));
+    assignDefined(result, "status", optionalProviderText("eforest", record.status, "status", 64));
     assignDefined(result, "expiresAt", optionalProviderText("eforest", record.expiresAt, "expiresAt", 64));
     assignDefined(result, "startTime", optionalProviderText("eforest", record.startTime, "startTime", 64));
     assignDefined(result, "nftDecimals", optionalDecimals(record.nftDecimals, "nftDecimals"));

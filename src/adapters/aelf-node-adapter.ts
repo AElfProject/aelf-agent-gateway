@@ -360,7 +360,13 @@ function mapTransactionResult(input: AelfTransactionResultInput, payload: unknow
   assignIfPresent(result, "to", readString(record, "to", "To") ?? readString(transaction, "to", "To"));
   assignIfPresent(result, "errorMessage", readString(record, "error", "Error", "errorMessage", "ErrorMessage"));
   if (status === "CONFIRMED") {
-    assignIfPresent(result, "transactionEffect", projectAelfConfirmedTransactionEffect(txId, payload));
+    const methodName = readString(transaction, "methodName", "MethodName");
+    if (methodName === undefined) {
+      throw new Error("Confirmed transaction method is unavailable");
+    }
+    if (methodName === "Transfer") {
+      assignIfPresent(result, "transactionEffect", projectAelfConfirmedTransactionEffect(txId, payload));
+    }
   }
 
   return result;

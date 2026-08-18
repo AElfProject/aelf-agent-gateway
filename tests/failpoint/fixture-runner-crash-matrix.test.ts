@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { buildReviewedFixturePlan } from "../../scripts/fixture-plan-builder.js";
 import type {
   FixtureGatewayCallContext,
   FixtureGatewayBoundary,
   FixtureGatewayPosture,
   FixtureIntentRecovery,
+  FixturePrepareRequest,
   FixtureReconciliation
 } from "../../src/adapters/fixture-gateway-client.js";
 import {
   FIXTURE_AELF_CAP_RAW,
   FIXTURE_STEP_CATALOG,
   FIXTURE_TDVV_CAP_RAW,
+  fixtureDigest,
   parseReviewedFixturePlan,
   type FixtureDomain,
   type FixturePlanStep,
@@ -32,6 +35,59 @@ type ReconciliationCounter = "signedCount" | "broadcastCount" | "effectCount";
 type ReconciliationStatus = "PENDING" | "UNKNOWN";
 
 describe("fixture runner crash matrix", () => {
+  it("re-observes every CONFIRMED transaction on restart without prepare or send", async () => {
+    const harness = createHarness({});
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "COMPLETE",
+      exitCode: 0
+    });
+    const prepareCounts = [...harness.gateway.prepareCallsByStep.entries()];
+    const sendCounts = [...harness.gateway.sendCallsByStep.entries()];
+    const observationsBeforeRestart = harness.gateway.confirmedObservationCalls;
+
+    await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+      mode: "COMPLETE",
+      exitCode: 0
+    });
+    expect(harness.gateway.confirmedObservationCalls - observationsBeforeRestart).toBe(FIXTURE_STEP_CATALOG.length);
+    expect([...harness.gateway.prepareCallsByStep.entries()]).toEqual(prepareCounts);
+    expect([...harness.gateway.sendCallsByStep.entries()]).toEqual(sendCounts);
+  });
+
+  it.each(["missing", "transaction", "state"] as const)(
+    "fails closed when the confirmed observer reports %s drift",
+    async (confirmedObserverDrift) => {
+      const harness = createHarness({ confirmedObserverDrift });
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED",
+        stopCode: "CONFIRMED_EFFECT_INVALID"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(harness.plan.steps[1]!.stepId)).toBeUndefined();
+    }
+  );
+
+  it.each(["AFTER_PREPARE", "AFTER_APPROVAL"] as const)(
+    "resumes %s recovery without a replacement prepare",
+    async (runnerFailpoint) => {
+      const harness = createHarness({ runnerFailpoint });
+      const firstStepId = harness.plan.steps[0]!.stepId;
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "STOPPED"
+      });
+      expect(harness.gateway.prepareCallsByStep.get(firstStepId)).toBe(1);
+      harness.clearRunnerFailpoint();
+
+      await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
+        mode: "COMPLETE",
+        exitCode: 0
+      });
+      expect(harness.gateway.prepareCallsByStep.get(firstStepId)).toBe(1);
+      expect(harness.gateway.sendCallsByStep.get(firstStepId)).toBe(1);
+    }
+  );
+
   it.each(FIXTURE_RUNNER_FAILPOINTS)(
     "recovers %s without duplicate prepare, sign, broadcast, or effect",
     async (failpoint) => {
@@ -274,6 +330,7 @@ function createHarness(options: {
   readonly mixedPrefixDuplicateField?: "transactionId" | "effectDigest";
   readonly aelfScanMismatch?: "transaction" | "chain";
   readonly wrongEffectKind?: boolean;
+  readonly confirmedObserverDrift?: "missing" | "transaction" | "state";
   readonly reconciliationMutation?: {
     readonly status: ReconciliationStatus;
     readonly counter: ReconciliationCounter;
@@ -310,6 +367,9 @@ function createHarness(options: {
 
 interface FakeIntent {
   readonly step: FixturePlanStep;
+  readonly prepareRequest: FixturePrepareRequest;
+  readonly workflowId: string;
+  readonly persistedIntentPayloadHash: string;
   readonly prepareId: string;
   readonly previewDigest: string;
   approvalDigest?: string;
@@ -325,6 +385,7 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
   readonly intents = new Map<string, FakeIntent>();
   readonly prepareCallsByStep = new Map<string, number>();
   readonly sendCallsByStep = new Map<string, number>();
+  confirmedObservationCalls = 0;
   private armedInternalFailpoint: InternalFailpoint | undefined;
 
   constructor(
@@ -335,6 +396,7 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
       readonly mixedPrefixDuplicateField?: "transactionId" | "effectDigest";
       readonly aelfScanMismatch?: "transaction" | "chain";
       readonly wrongEffectKind?: boolean;
+      readonly confirmedObserverDrift?: "missing" | "transaction" | "state";
       readonly reconciliationMutation?: {
         readonly status: ReconciliationStatus;
         readonly counter: ReconciliationCounter;
@@ -362,18 +424,17 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
   }
 
   async findIntent(input: {
-    readonly workflowId: string;
     readonly idempotencyKey: string;
-    readonly requestDigest: string;
   }): Promise<FixtureIntentRecovery> {
-    const intent = [...this.intents.values()].find(({ step }) => step.workflowId === input.workflowId);
+    const intent = [...this.intents.values()].find(({ step }) => step.idempotencyKey === input.idempotencyKey);
     if (intent === undefined) return { status: "NOT_FOUND" };
     const base = {
       operation: intent.step.operation,
+      preparePath: intent.prepareRequest.preparePath,
       prepareId: intent.prepareId,
       previewDigest: intent.previewDigest,
-      requestDigest: intent.step.requestDigest,
-      workflowId: intent.step.workflowId,
+      persistedIntentPayloadHash: intent.persistedIntentPayloadHash,
+      workflowId: intent.workflowId,
       idempotencyKey: intent.step.idempotencyKey,
       ...(intent.approvalDigest === undefined ? {} : { approvalDigest: intent.approvalDigest }),
       signedCount: intent.signedCount,
@@ -384,24 +445,21 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
       return {
         ...base,
         status: "CONFIRMED",
-        observation: intent.observation!,
-        confirmedExposure: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1" }
+        transactionId: intent.observation!.transactionId
       };
     }
     return { ...base, status: intent.status };
   }
 
-  async prepare(input: {
-    readonly stepId: string;
-    readonly workflowId: string;
-    readonly idempotencyKey: string;
-    readonly requestDigest: string;
-  }) {
+  async prepare(input: FixturePrepareRequest) {
     const step = this.plan.steps.find(({ stepId }) => stepId === input.stepId)!;
     this.prepareCallsByStep.set(step.stepId, (this.prepareCallsByStep.get(step.stepId) ?? 0) + 1);
     if (this.intents.has(step.stepId)) throw new Error("replacement prepare attempted");
     const intent: FakeIntent = {
       step,
+      prepareRequest: structuredClone(input),
+      workflowId: input.expectedWorkflowId ?? `actual-${input.logicalWorkflowId}`,
+      persistedIntentPayloadHash: fixtureDigest({ path: input.preparePath, body: input.body }),
       prepareId: `prepare-${step.stepId.toLowerCase()}`,
       previewDigest: digestFor(this.plan.steps.indexOf(step) + 5),
       status: "PREPARED",
@@ -413,8 +471,10 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
     return {
       prepareId: intent.prepareId,
       previewDigest: intent.previewDigest,
-      requestDigest: step.requestDigest,
-      workflowId: step.workflowId,
+      operation: input.operation,
+      preparePath: input.preparePath,
+      persistedIntentPayloadHash: intent.persistedIntentPayloadHash,
+      workflowId: intent.workflowId,
       idempotencyKey: step.idempotencyKey
     };
   }
@@ -469,15 +529,41 @@ class FakeFixtureGateway implements FixtureGatewayBoundary {
     if (intent.broadcastCount === 0) {
       return { status: "UNKNOWN", ...intentCounters(intent) };
     }
+    intent.status = "CONFIRMED";
     return {
       status: "CONFIRMED",
       prepareId: intent.prepareId,
-      publicNodeConfirmed: true,
+      transactionId: intent.observation!.transactionId,
       signedCount: intent.signedCount,
       broadcastCount: intent.broadcastCount,
-      effectCount: intent.effectCount as 1,
+      effectCount: intent.effectCount as 1
+    };
+  }
+
+  async observeConfirmedEffect(input: {
+    readonly prepareId: string;
+    readonly stepId: string;
+    readonly transactionId: string;
+  }) {
+    const intent = this.intentByPrepare(input.prepareId);
+    if (intent.step.stepId !== input.stepId || intent.observation === undefined) {
+      throw new Error("confirmed fixture effect is unavailable");
+    }
+    this.confirmedObservationCalls += 1;
+    if (this.options.confirmedObserverDrift === "missing") return undefined as never;
+    const observation = structuredClone(intent.observation);
+    return {
+      prepareId: intent.prepareId,
+      stepId: intent.step.stepId,
+      transactionId: this.options.confirmedObserverDrift === "transaction"
+        ? digestFor(999)
+        : input.transactionId,
+      observedStateDigest: this.options.confirmedObserverDrift === "state"
+        ? digestFor(998)
+        : observation.observedStateDigest,
+      publicNodeConfirmed: true as const,
       confirmedExposure: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "1" },
-      observation: intent.observation!
+      observation
     };
   }
 
@@ -525,7 +611,8 @@ function createReadiness(
         contractSetHash: plan.contractSetHashes[step.chainId],
         descriptorHash: plan.descriptorHashes[step.domain],
         predecessorBindings,
-        observedStateDigest: observationFor(plan, step).observedStateDigest
+        observedStateDigest: observationFor(plan, step).observedStateDigest,
+        prepareFacts: fixturePrepareFacts(plan, step)
       };
     }
   };
@@ -552,8 +639,13 @@ function observationFor(
     : step.chainId;
   const urlTransactionId = options.aelfScanMismatch === "transaction" ? digestFor(999) : txId;
   return {
-    symbol: step.domain === "NFT" ? "NYXART-1" : "NYXGOV",
-    publicId: `fixture-${step.stepId.toLowerCase()}`,
+    symbol: step.domain === "NFT" && ![
+      "NFT-SEED-PAYMENT-APPROVE", "NFT-SEED-PURCHASE", "NFT-COLLECTION-APPROVE",
+      "NFT-COLLECTION-CREATE"
+    ].includes(step.stepId) ? "NYXART-1" : step.domain === "NFT" ? "NYXART-0" : "NYXGOV",
+    publicId: step.stepId === "DAO-CREATE"
+      ? "2".repeat(64)
+      : step.stepId === "DAO-PROPOSAL" ? "6".repeat(64) : `fixture-${step.stepId.toLowerCase()}`,
     amountRaw: "0",
     transactionId: options.mixedPrefixDuplicateField === "transactionId" && index === 1 ? txId : `tx:${txId}`,
     aelfScanUrl: `https://testnet.aelfscan.io/${urlChainId}/tx/${urlTransactionId}`,
@@ -563,6 +655,70 @@ function observationFor(
       : effectDigest,
     observedStateDigest: digestFor(index * 3 + 3)
   };
+}
+
+function fixturePrepareFacts(plan: ReviewedFixturePlan, step: FixturePlanStep) {
+  const kind = step.stepId;
+  if (kind === "FT-SEED-PAYMENT-APPROVE" || kind === "FT-SEED-PURCHASE") {
+    return {
+      kind,
+      symbol: "NYXGOV",
+      quoteId: "1".repeat(64),
+      maximumPayment: "2.5",
+      tokenBudget: {
+        authorizationId: `budget-${kind.toLowerCase()}`,
+        approvedCap: "4.75",
+        projectedExposure: "2.5",
+        expectedFee: "0.01",
+        reserve: "0.01",
+        expectedPrerequisiteCount: 1,
+        expiresAt: step.expiresAt
+      }
+    } as const;
+  }
+  if (kind === "DAO-PROPOSAL") {
+    return {
+      kind,
+      daoId: "2".repeat(64),
+      schemeAddress: `ELF_${"C".repeat(48)}_tDVV`,
+      voteSchemeId: "3".repeat(64),
+      activeTimePeriod: "3600",
+      activeStartTime: "0",
+      activeEndTime: "0",
+      daoContract: `ELF_${"D".repeat(48)}_tDVV`,
+      proposalToken: "4".repeat(64)
+    } as const;
+  }
+  if (kind === "DAO-VOTE") {
+    return { kind, daoId: "2".repeat(64), votingItemId: "3".repeat(64), votingToken: "NYXGOV" } as const;
+  }
+  if (kind === "NFT-SEED-PAYMENT-APPROVE" || kind === "NFT-SEED-PURCHASE") {
+    const issuedQuote = {
+      assetType: "NFT_COLLECTION" as const,
+      providerTokenType: "NFT" as const,
+      symbol: "NYXART-0",
+      available: true as const,
+      priceSymbol: "ELF" as const,
+      price: "2",
+      priceRaw: "200000000",
+      quotedAt: "2026-08-14T00:00:00.000Z",
+      expiresAt: step.expiresAt,
+      contractSetHash: plan.contractSetHashes.AELF,
+      quoteDigest: "5".repeat(64)
+    };
+    return { kind, symbol: "NYXART-0", maxPrice: "2.5", quoteDigest: issuedQuote.quoteDigest, issuedQuote } as const;
+  }
+  if (kind === "NFT-COLLECTION-APPROVE" || kind === "NFT-COLLECTION-CREATE") {
+    return { kind, seedSymbol: "SEED-321", maxFee: "0.1" } as const;
+  }
+  if (kind === "NFT-ITEM-CREATE") return { kind, symbol: "NYXART-1", maxFee: "0.1" } as const;
+  if (kind === "NFT-LIST-APPROVE" || kind === "NFT-LIST") {
+    return { kind, paymentAmount: "0.001", listingDurationSeconds: 3600 } as const;
+  }
+  if (kind === "NFT-BUY-APPROVE" || kind === "NFT-BUY") {
+    return { kind, listingId: "provider-listing-18", maxPayment: "0.001" } as const;
+  }
+  return { kind } as const;
 }
 
 function digestFor(seed: number): string {
@@ -602,12 +758,9 @@ function memoryRepository(): FixtureLedgerRepository {
 }
 
 function reviewedPlanSource() {
-  return {
-    schemaVersion: 1,
+  return structuredClone(buildReviewedFixturePlan({
     runId: "fixture-run-18",
     revision: "97eb9a0",
-    approvalProvider: "LOCAL",
-    mobileDeliveryCount: 0,
     wallets: {
       seller: {
         walletId: "fixture-seller-wallet",
@@ -620,36 +773,8 @@ function reviewedPlanSource() {
         address: `o${"B".repeat(49)}`
       }
     },
-    symbolFallbacks: {
-      ft: ["NYXGOV", "NYXGOVA", "NYXGOVB"],
-      nftCollection: ["NYXART-0", "NYXARTA-0"]
-    },
-    assets: {
-      governanceToken: {
-        name: "Nyx Governance Test Token",
-        decimals: 8,
-        displaySupply: "1000000000",
-        atomicSupply: "100000000000000000",
-        issueDisplayAmount: "1000",
-        issueAtomicAmount: "100000000000"
-      },
-      nft: {
-        collectionSupply: "1",
-        itemQuantity: "1",
-        decimals: 0,
-        priceSymbol: "ELF",
-        priceRaw: "100000"
-      }
-    },
-    caps: { AELF: FIXTURE_AELF_CAP_RAW, tDVV: FIXTURE_TDVV_CAP_RAW },
     contractSetHashes: { AELF: "a".repeat(64), tDVV: "b".repeat(64) },
     descriptorHashes: { TOKEN: "c".repeat(64), DAO: "d".repeat(64), NFT: "e".repeat(64) },
-    steps: FIXTURE_STEP_CATALOG.map((descriptor, index) => ({
-      ...descriptor,
-      workflowId: `fixture-workflow-${descriptor.stepId.toLowerCase()}`,
-      idempotencyKey: `fixture-idempotency-${descriptor.stepId.toLowerCase()}`,
-      requestDigest: (index % 16).toString(16).repeat(64),
-      expiresAt: "2030-01-01T00:00:00.000Z"
-    }))
-  } as const;
+    expiresAt: "2030-01-01T00:00:00.000Z"
+  }));
 }
