@@ -48,7 +48,9 @@
 
 **Alternatives considered**: Use the FT quote as NFT price evidence; buy a second FT SEED and feed it to collection create; assume collection symbols need no SEED. Rejected as provider/asset identity drift. If the production API or descriptor does not support an NFT quote for `NYXART-0`, the runner stops before any NFT prepare.
 
-## R7 - Continue collection creation through AELF TokenAdapter
+## R7 - Superseded: continue collection creation through AELF TokenAdapter
+
+**Status**: Superseded on 2026-08-18 by R12 after live T028 proved the configured AELF eForest NFT endpoint unavailable and the operator approved tDVV collection execution.
 
 **Decision**: After NFT SEED ownership and exact allowance are confirmed, use existing `NFT_COLLECTION_CREATE` on AELF TokenAdapter with supply 1, decimals 0 semantics, issue chain tDVV, then require sync/readback before item creation.
 
@@ -87,6 +89,14 @@
 **Rationale**: Current local runtime uses write-disabled posture and may have an unrelated approval provider configuration. Isolation prevents config races and preserves existing operator state.
 
 **Alternatives considered**: Toggle the current process; use NYXID provider without Mobile; use an in-memory database. Rejected because process-wide flags can race and in-memory state cannot provide durable approvals/restarts.
+
+## R12 - Keep AELF NFT SEED acquisition but execute the limited NFT lifecycle on tDVV
+
+**Decision**: Preserve NFT SEED quote/payment/purchase as the AELF Symbol Market prerequisite. Move `NFT_COLLECTION_CREATE_APPROVE` and `NFT_COLLECTION_CREATE` to the configured tDVV NFT path, then create one `NYXART-1` item with total supply `10000`. Model listing, buy, and return as an independent `tradeQuantity=1`; do not derive them from total supply. Production readiness requires only the NFT contract set used by these tDVV steps, while AELF Token lifecycle contracts remain required for SEED acquisition.
+
+**Rationale**: The isolated T028 preflight proved `forestMainAddress`/`marketMainAddress` were empty for AELF and the AELF Forest descriptor request returned `403`, while the tDVV descriptor was readable. Keeping AELF NFT execution would make the mission permanently dependent on an unavailable endpoint. The operator explicitly approved a dedicated collection and one item limited to 10,000 units. Separating supply from trade quantity prevents a 10,000-unit listing or transfer while preserving a single real buy/return acceptance path.
+
+**Alternatives considered**: Wait indefinitely for AELF CMS/descriptor recovery; bypass the governed NFT path with direct MultiToken create; create 10,000 distinct NFT symbols; set trade quantity to 10,000; move the AELF Symbol Market SEED purchase into the 0.25 ELF tDVV budget. Rejected because these options preserve the blocker, bypass SEED/approval controls, change the requested asset model, overexpose inventory, or violate the approved per-chain budget.
 
 ## Sources Reviewed
 

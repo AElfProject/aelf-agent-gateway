@@ -23,7 +23,7 @@ requirement_refs:
 tracker_refs: []
 planning_base_branch: codex/18-test-assets-dao-nft-closure
 merge_target_branch: codex/18-test-assets-dao-nft-closure
-branch_strategy: This corrective WP must continue from the approved WP05 lane-e revision cf6fc7b/cfb7ccd. It must not use stale lane-f 258cc1e as its implementation base. Completed changes remain in Mission 18 and ultimately merge back into codex/18-test-assets-dao-nft-closure only through the Spec Kitty mission workflow.
+branch_strategy: Planning artifacts for this mission were generated on codex/18-test-assets-dao-nft-closure. During /spec-kitty.implement this WP may branch from a dependency-specific base, but completed changes must merge back into codex/18-test-assets-dao-nft-closure unless the human explicitly redirects the landing branch.
 subtasks:
 - T032
 - T033
