@@ -51,6 +51,7 @@ create_intent:
 - tests/unit/fixture-prepare-resolver.test.ts
 - tests/unit/nft-seed-policy.test.ts
 - tests/integration/nft-prepare-send.test.ts
+- tests/integration/nft-seed-purchase.test.ts
 - tests/integration/fixture-runtime-composition.test.ts
 - tests/ops/fixture-readiness-runner.test.ts
 - tests/ops/fixture-candidate-preflight.test.ts
@@ -68,6 +69,7 @@ owned_files:
 - tests/unit/fixture-prepare-resolver.test.ts
 - tests/unit/nft-seed-policy.test.ts
 - tests/integration/nft-prepare-send.test.ts
+- tests/integration/nft-seed-purchase.test.ts
 - tests/integration/fixture-runtime-composition.test.ts
 - tests/ops/fixture-readiness-runner.test.ts
 - tests/ops/fixture-candidate-preflight.test.ts
