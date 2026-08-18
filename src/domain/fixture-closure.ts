@@ -164,7 +164,7 @@ export const FIXTURE_STEP_DEFINITIONS = Object.freeze([
     ]
   ),
   defineFixtureStep(
-    "NFT-COLLECTION-APPROVE", "NFT_COLLECTION_CREATE_APPROVE", "AELF", "NFT", "seller", ["NFT-SEED-PURCHASE"],
+    "NFT-COLLECTION-APPROVE", "NFT_COLLECTION_CREATE_APPROVE", "tDVV", "NFT", "seller", ["NFT-SEED-PURCHASE"],
     "/nfts/collections", "nft-collection",
     [
       planWallet(), predecessorPublic("symbol", "symbol", "NFT-SEED-PURCHASE"), fresh("seedSymbol"),
@@ -172,7 +172,7 @@ export const FIXTURE_STEP_DEFINITIONS = Object.freeze([
     ]
   ),
   defineFixtureStep(
-    "NFT-COLLECTION-CREATE", "NFT_COLLECTION_CREATE", "AELF", "NFT", "seller", ["NFT-COLLECTION-APPROVE"],
+    "NFT-COLLECTION-CREATE", "NFT_COLLECTION_CREATE", "tDVV", "NFT", "seller", ["NFT-COLLECTION-APPROVE"],
     "/nfts/collections", "nft-collection",
     [
       planWallet(), predecessorPublic("symbol", "symbol", "NFT-SEED-PURCHASE"), fresh("seedSymbol"),
@@ -347,7 +347,8 @@ export interface ReviewedFixturePlan {
     };
     readonly nft: {
       readonly collectionSupply: "1";
-      readonly itemQuantity: "1";
+      readonly itemSupply: "10000";
+      readonly tradeQuantity: "1";
       readonly decimals: 0;
       readonly priceSymbol: "ELF";
       readonly priceRaw: "100000";
@@ -537,9 +538,9 @@ function parseAssets(value: unknown): ReviewedFixturePlan["assets"] {
     planError("Governance Token constants are invalid");
   }
   const nft = record(assets.nft, "NFT asset");
-  exactKeys(nft, ["collectionSupply", "itemQuantity", "decimals", "priceSymbol", "priceRaw"]);
+  exactKeys(nft, ["collectionSupply", "itemSupply", "tradeQuantity", "decimals", "priceSymbol", "priceRaw"]);
   if (
-    nft.collectionSupply !== "1" || nft.itemQuantity !== "1" || nft.decimals !== 0 ||
+    nft.collectionSupply !== "1" || nft.itemSupply !== "10000" || nft.tradeQuantity !== "1" || nft.decimals !== 0 ||
     nft.priceSymbol !== "ELF" || nft.priceRaw !== "100000"
   ) {
     planError("NFT constants are invalid");
@@ -555,7 +556,8 @@ function parseAssets(value: unknown): ReviewedFixturePlan["assets"] {
     }),
     nft: Object.freeze({
       collectionSupply: "1",
-      itemQuantity: "1",
+      itemSupply: "10000",
+      tradeQuantity: "1",
       decimals: 0,
       priceSymbol: "ELF",
       priceRaw: "100000"

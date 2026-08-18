@@ -262,6 +262,52 @@ describe("fixture candidate production composition", () => {
     }
   );
 
+  it("reads the tDVV collection without AELF general NFT contracts or write side effects", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-tdvv-nft-contracts-"));
+    temporaryRoots.push(root);
+    const environment: Record<string, string | undefined> = fixtureObserverEnvironment(root);
+    delete environment.EFOREST_AELF_COLLECTION_CONTRACT;
+    delete environment.EFOREST_AELF_MULTITOKEN_CONTRACT;
+    delete environment.EFOREST_AELF_MARKET_CONTRACT;
+    const runtimeConfig = loadRuntimeConfig(environment);
+    const plan = productionFixturePlan();
+    const step = plan.steps.find(({ stepId }) => stepId === "NFT-COLLECTION-CREATE")!;
+    const state = validProductionPostconditionState(plan, step.stepId);
+    const sideEffects = { prepare: 0, sign: 0, send: 0, broadcast: 0 };
+    const injectGateway = vi.fn(async (
+      method: "GET" | "POST",
+      url: string,
+      payload?: Readonly<Record<string, unknown>>
+    ) => productionPostconditionResponse(method, url, payload, state));
+
+    expect(runtimeConfig.domainProviders.eforest.chains.AELF.contracts).toBeUndefined();
+    expect(runtimeConfig.domainProviders.eforest.chains.tDVV.contracts).toBeDefined();
+    const reader = createProductionFixtureReaders({
+      plan,
+      runtimeConfig,
+      tokenBudgetAuthorizationId: "fixture-ft-budget",
+      requiredCapabilities: ["confirmedPublicReadback"],
+      injectGateway
+    }).confirmedPublicReadbackReader;
+
+    await expect(reader.read({
+      transaction: {
+        chainId: "tDVV",
+        transactionId: "7".repeat(64),
+        details: { logs: [flattenedProductionEvent(step.stepId)] }
+      },
+      coordinates: { stepId: step.stepId, walletAddress: plan.wallets.seller.address },
+      checkedAt: "2026-08-17T00:00:00.000Z",
+      signal: new AbortController().signal
+    })).resolves.toMatchObject({
+      stepId: "NFT-COLLECTION-CREATE",
+      chainId: "tDVV",
+      publicNodeConfirmed: true
+    });
+    expect(injectGateway.mock.calls.filter(([, url]) => String(url).includes("chainId=AELF"))).toHaveLength(0);
+    expect(sideEffects).toEqual({ prepare: 0, sign: 0, send: 0, broadcast: 0 });
+  });
+
   it.each([
     ["readiness", "TOKEN"],
     ["exposureForecast", "TOKEN"],
@@ -1486,7 +1532,11 @@ describe("fixture candidate production composition", () => {
         feeRaw: "1"
       };
       if (stepId === "NFT-ITEM-CREATE" || stepId === "NFT-LIST") {
-        Object.assign(event, { quantity: "1" });
+        Object.assign(event, {
+          quantity: stepId === "NFT-ITEM-CREATE"
+            ? plan.assets.nft.itemSupply
+            : plan.assets.nft.tradeQuantity
+        });
       }
       const context = {
         transaction: {
@@ -1521,7 +1571,7 @@ describe("fixture candidate production composition", () => {
   it.each([
     ["FT-SEED-PAYMENT-APPROVE", "seller", "ELF", "symbolRegister", "TOKEN"],
     ["FT-SEED-APPROVE", "seller", "NYXGOV", "tokenAdapter", "TOKEN"],
-    ["NFT-SEED-PAYMENT-APPROVE", "seller", "ELF", "symbolRegister", "NFT"],
+    ["NFT-SEED-PAYMENT-APPROVE", "seller", "ELF", "symbolRegister", "TOKEN"],
     ["NFT-COLLECTION-APPROVE", "seller", "NYXART-0", "collection", "NFT"],
     ["NFT-LIST-APPROVE", "seller", "NYXART-1", "market", "NFT"],
     ["NFT-BUY-APPROVE", "buyer", "ELF", "market", "NFT"]
@@ -2510,7 +2560,7 @@ function observerIdentityResponse(
   if (method === "GET" && url.startsWith("/balances?")) {
     return {
       statusCode: 200,
-      body: { rawAmount: stepId === "NFT-ITEM-CREATE" ? plan.assets.nft.itemQuantity : "1000000000" }
+      body: { rawAmount: stepId === "NFT-ITEM-CREATE" ? plan.assets.nft.itemSupply : "1000000000" }
     };
   }
   if (method === "POST" && url === "/contracts/view") {
@@ -2636,7 +2686,7 @@ async function productionSuccessorReadinessResponse(
         address: query.get("address") ?? "",
         symbol,
         rawAmount: symbol === "NYXART-1"
-          ? "1"
+          ? predecessorStepId === "NFT-ITEM-CREATE" ? "10000" : "1"
           : symbol === "NYXGOV" && query.get("chainId") === "tDVV"
             ? "100000000000"
             : "100000000000000"
@@ -2779,7 +2829,7 @@ async function productionSuccessorReadinessResponse(
           totalSupply: "1",
           decimals: 0,
           issueChainId: "tDVV",
-          contractSetHash: "a".repeat(64),
+          contractSetHash: "b".repeat(64),
           syncConfirmed: true
         }
       }
@@ -2817,8 +2867,8 @@ async function productionSuccessorReadinessResponse(
           owner: predecessorStepId === "NFT-BUY"
             ? `o${"B".repeat(49)}`
             : `2${"A".repeat(49)}`,
-          quantity: "1",
-          supply: "1",
+          quantity: "10000",
+          supply: "10000",
           decimals: 0,
           contractSetHash: "b".repeat(64)
         }
@@ -2867,7 +2917,7 @@ function confirmedPredecessorPublicFacts(
     ...(amountRaw === undefined ? {} : { amountRaw }),
     ...(stepId === "NFT-ITEM-CREATE" || stepId === "NFT-LIST" ||
       stepId === "NFT-BUY" || stepId === "NFT-RETURN"
-      ? { quantity: plan.assets.nft.itemQuantity }
+      ? { quantity: stepId === "NFT-ITEM-CREATE" ? plan.assets.nft.itemSupply : plan.assets.nft.tradeQuantity }
       : {}),
     ...(stepId === "NFT-BUY-APPROVE" ? { listingId: "provider-listing-18" } : {}),
     prepareFacts: fixturePrepareFacts(plan, plan.steps.find((step) => step.stepId === stepId)!)
@@ -2945,7 +2995,7 @@ function validProductionPostconditionState(
     balanceRaw: stepId === "FT-ISSUE"
       ? plan.assets.governanceToken.issueAtomicAmount
       : ["NFT-ITEM-CREATE", "NFT-BUY", "NFT-RETURN"].includes(stepId)
-        ? plan.assets.nft.itemQuantity
+        ? stepId === "NFT-BUY" ? plan.assets.nft.tradeQuantity : plan.assets.nft.itemSupply
         : "100000000000000",
     allowanceRaw: flattenedProductionEvent(stepId).amountRaw ?? "0",
     tokenInfo: {
@@ -2996,7 +3046,7 @@ function validProductionPostconditionState(
       supply: plan.assets.nft.collectionSupply,
       decimals: plan.assets.nft.decimals,
       issueChainId: "tDVV",
-      contractSetHash: plan.contractSetHashes.AELF,
+      contractSetHash: plan.contractSetHashes.tDVV,
       tdvvReadable: true,
       syncConfirmed: true
     },
@@ -3004,8 +3054,8 @@ function validProductionPostconditionState(
       symbol: "NYXART-1",
       parentSymbol: "NYXART-0",
       owner: stepId === "NFT-BUY" ? buyer : seller,
-      quantity: plan.assets.nft.itemQuantity,
-      supply: plan.assets.nft.itemQuantity,
+      quantity: plan.assets.nft.itemSupply,
+      supply: plan.assets.nft.itemSupply,
       decimals: plan.assets.nft.decimals,
       contractSetHash: plan.contractSetHashes.tDVV,
       ownershipHistory: stepId === "NFT-BUY"
@@ -3017,7 +3067,7 @@ function validProductionPostconditionState(
     market: {
       symbol: "NYXART-1",
       owner: seller,
-      quantity: plan.assets.nft.itemQuantity,
+      quantity: plan.assets.nft.tradeQuantity,
       listType: "FIXED_PRICE",
       price: {
         symbol: plan.assets.nft.priceSymbol,
@@ -3058,7 +3108,7 @@ function flattenedProductionEvent(
     case "NFT-COLLECTION-CREATE":
       return { name: "CollectionCreated", symbol: "NYXART-0", feeRaw };
     case "NFT-ITEM-CREATE":
-      return { name: "ItemCreated", symbol: "NYXART-1", quantity: "1", feeRaw };
+      return { name: "ItemCreated", symbol: "NYXART-1", quantity: "10000", feeRaw };
     case "NFT-LIST-APPROVE":
       return { name: "Approved", symbol: "NYXART-1", amountRaw: "1", feeRaw };
     case "NFT-LIST":

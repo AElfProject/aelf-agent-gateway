@@ -74,18 +74,18 @@ export const PRODUCTION_FIXTURE_CONFIRMED_OBSERVER_STRATEGIES = Object.freeze({
   }),
   "DAO-VOTE": strategy({ stateKind: "VOTE_RECORD", stateChainId: "tDVV" }),
   "NFT-SEED-PAYMENT-APPROVE": strategy({
-    stateKind: "ALLOWANCE", stateChainId: "AELF", contractFamily: "NFT",
+    stateKind: "ALLOWANCE", stateChainId: "AELF", contractFamily: "TOKEN",
     allowance: { spender: "SYMBOL_REGISTER", symbol: "ELF" }
   }),
   "NFT-SEED-PURCHASE": strategy({
-    stateKind: "TOKEN_INFO", identityKind: "seedSymbol", stateChainId: "AELF", contractFamily: "NFT"
+    stateKind: "TOKEN_INFO", identityKind: "seedSymbol", stateChainId: "AELF", contractFamily: "TOKEN"
   }),
   "NFT-COLLECTION-APPROVE": strategy({
-    stateKind: "ALLOWANCE", stateChainId: "AELF", contractFamily: "NFT",
+    stateKind: "ALLOWANCE", stateChainId: "tDVV", contractFamily: "NFT",
     allowance: { spender: "COLLECTION", symbol: "EVENT_SYMBOL" }
   }),
   "NFT-COLLECTION-CREATE": strategy({
-    stateKind: "NFT_COLLECTION", identityKind: "tokenSymbol", stateChainId: "AELF"
+    stateKind: "NFT_COLLECTION", identityKind: "tokenSymbol", stateChainId: "tDVV"
   }),
   "NFT-ITEM-CREATE": strategy({ stateKind: "NFT_ITEM", identityKind: "itemSymbol", stateChainId: "tDVV" }),
   "NFT-LIST-APPROVE": strategy({
@@ -586,7 +586,7 @@ function assertProductionFixturePostcondition(
         assertExactPostcondition(collection.issueChainId, "tDVV", "collection issue chain");
       }
       if (collection.contractSetHash !== undefined) {
-        assertExactPostcondition(collection.contractSetHash, plan.contractSetHashes.AELF, "collection contract set");
+        assertExactPostcondition(collection.contractSetHash, plan.contractSetHashes.tDVV, "collection contract set");
       }
       if (collection.syncConfirmed !== undefined) {
         assertExactPostcondition(collection.syncConfirmed, true, "collection sync confirmation");
@@ -609,7 +609,7 @@ function assertProductionFixturePostcondition(
       );
       assertExactPostcondition(
         transactionQuantity,
-        plan.assets.nft.itemQuantity,
+        readInput.stepId === "NFT-ITEM-CREATE" ? plan.assets.nft.itemSupply : plan.assets.nft.tradeQuantity,
         "transaction NFT quantity"
       );
       if (event.name === "Sold") {
@@ -631,7 +631,7 @@ function assertProductionFixturePostcondition(
       );
       assertExactPostcondition(
         firstRawField(item, "quantity", "supply", "totalSupply"),
-        plan.assets.nft.itemQuantity,
+        plan.assets.nft.itemSupply,
         "NFT quantity"
       );
       if (item.decimals !== undefined) {
@@ -640,14 +640,18 @@ function assertProductionFixturePostcondition(
       if (item.contractSetHash !== undefined) {
         assertExactPostcondition(item.contractSetHash, plan.contractSetHashes.tDVV, "NFT contract set");
       }
-      assertExactPostcondition(firstRawField(balance, "rawAmount"), plan.assets.nft.itemQuantity, "NFT owner balance");
+      assertExactPostcondition(
+        firstRawField(balance, "rawAmount"),
+        readInput.stepId === "NFT-BUY" ? plan.assets.nft.tradeQuantity : plan.assets.nft.itemSupply,
+        "NFT owner balance"
+      );
       return;
     }
     case "NFT-LIST": {
       const market = postconditionRecord(state.market, "NFT listing");
       const event = postconditionRecord(readInput.transactionEvent, "NFT listing event");
       const eventQuantity = requiredRawPostcondition(readInput.quantity, "transaction listing quantity");
-      assertExactPostcondition(eventQuantity, plan.assets.nft.itemQuantity, "transaction listing quantity");
+      assertExactPostcondition(eventQuantity, plan.assets.nft.tradeQuantity, "transaction listing quantity");
       assertExactPostcondition(market.symbol, readInput.symbol, "listing symbol");
       assertExactPostcondition(market.owner, seller, "listing seller");
       assertExactPostcondition(firstRawField(market, "quantity"), eventQuantity, "listing quantity");

@@ -850,12 +850,12 @@ describe("fixture read-only preflight", () => {
     const tdvvFeeReservePerStep = 1_000_000n;
     const aelfSteps = plan.steps.filter(({ chainId }) => chainId === "AELF");
     const tdvvSteps = plan.steps.filter(({ chainId }) => chainId === "tDVV");
-    expect(aelfSteps).toHaveLength(8);
-    expect(tdvvSteps).toHaveLength(10);
+    expect(aelfSteps).toHaveLength(6);
+    expect(tdvvSteps).toHaveLength(12);
     expect(
       aelfFeeReservePerStep * BigInt(aelfSteps.length) +
       tdvvFeeReservePerStep * BigInt(tdvvSteps.length)
-    ).toBe(75_000_000n);
+    ).toBe(60_750_000n);
 
     const exposureForStep = (step: FixturePlanStep) => {
         const isSeedPaymentApproval =

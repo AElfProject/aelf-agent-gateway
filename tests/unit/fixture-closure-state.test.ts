@@ -63,6 +63,32 @@ describe("bounded fixture closed plan and exposure state", () => {
     })).toThrow(/fallback|symbol/iu);
   });
 
+  it("requires independent NFT supply and trade quantity fields", () => {
+    const source = reviewedPlanSource();
+    const nft = {
+      collectionSupply: "1",
+      itemSupply: "10000",
+      tradeQuantity: "1",
+      decimals: 0,
+      priceSymbol: "ELF",
+      priceRaw: "100000"
+    };
+
+    expect(() => parseReviewedFixturePlan({
+      ...source,
+      assets: { ...source.assets, nft }
+    })).not.toThrow();
+
+    expect(() => parseReviewedFixturePlan({
+      ...source,
+      assets: { ...source.assets, nft: { ...nft, itemSupply: "1", tradeQuantity: "10000" } }
+    })).toThrow(/NFT constants|supply|quantity/iu);
+    expect(() => parseReviewedFixturePlan({
+      ...source,
+      assets: { ...source.assets, nft: { ...nft, itemQuantity: "1" } }
+    })).toThrow(/unknown|NFT constants|asset/iu);
+  });
+
   it("reserves AELF and tDVV independently and stops before prepare at either hard cap", () => {
     const plan = parseReviewedFixturePlan(reviewedPlanSource());
     const initial = createInitialFixtureLedger(plan, "2026-08-14T00:00:00.000Z");
@@ -230,7 +256,8 @@ function reviewedPlanSource() {
       },
       nft: {
         collectionSupply: "1",
-        itemQuantity: "1",
+        itemSupply: "10000",
+        tradeQuantity: "1",
         decimals: 0,
         priceSymbol: "ELF",
         priceRaw: "100000"

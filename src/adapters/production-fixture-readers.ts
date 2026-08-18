@@ -470,10 +470,10 @@ async function readProductionSuccessorPrepareFacts(
   }
   if (stepId === "NFT-COLLECTION-APPROVE" || stepId === "NFT-COLLECTION-CREATE") {
     const symbol = requiredReaderText(predecessor.symbol, "predecessor collection symbol");
-    const contracts = input.runtimeConfig.domainProviders.eforest.chains.AELF.contracts;
+    const contracts = input.runtimeConfig.domainProviders.eforest.chains.tDVV.contracts;
     if (contracts === undefined) throw new Error("Fixture production NFT contracts are unavailable");
     const response = await input.injectGateway("POST", "/contracts/view", {
-      chainId: "AELF",
+      chainId: "tDVV",
       contractAddress: contracts.multiToken,
       methodName: "GetTokenInfo",
       params: { symbol }
@@ -586,7 +586,7 @@ async function readNftPurchaseListingFacts(
     chainWindowActive = chainWindow.active;
     chainFieldsMatch = chainListing.symbol === symbol &&
       typeof chainListing.owner === "string" && walletIdentityMatches(chainListing.owner, owner, "tDVV") &&
-      requiredReaderRaw(chainListing.quantity, "NFT chain listing quantity") === context.plan.assets.nft.itemQuantity &&
+      requiredReaderRaw(chainListing.quantity, "NFT chain listing quantity") === context.plan.assets.nft.tradeQuantity &&
       chainPrice.symbol === context.plan.assets.nft.priceSymbol &&
       requiredReaderRaw(chainPrice.amount, "NFT chain listing price") === context.plan.assets.nft.priceRaw;
   }
@@ -595,7 +595,7 @@ async function readNftPurchaseListingFacts(
     : undefined;
   const providerMatches = provider.chainId === context.step.chainId &&
     providerSymbol === symbol && walletIdentityMatches(providerSeller, owner, context.step.chainId) &&
-    providerQuantity === context.plan.assets.nft.itemQuantity &&
+    providerQuantity === context.plan.assets.nft.tradeQuantity &&
     providerPaymentSymbol === context.plan.assets.nft.priceSymbol &&
     providerPriceRaw === context.plan.assets.nft.priceRaw &&
     (stepId !== "NFT-BUY" || expectedApprovedListingId === listingId);
@@ -810,7 +810,7 @@ function assertProductionReaderConfiguration(input: ProductionFixtureReadersInpu
   const nft = input.runtimeConfig.domainProviders.eforest;
   const confirmedSourceReady = token?.chains.AELF.contracts !== undefined &&
     token.chains.tDVV.contracts !== undefined && daoContracts !== undefined &&
-    nft.chains.AELF.contracts !== undefined && nft.chains.tDVV.contracts !== undefined &&
+    nft.chains.tDVV.contracts !== undefined &&
     input.runtimeConfig.domainProviders.tomorrowDao.enabled === true && nft.enabled === true;
   if (requiredCapabilities.includes("confirmedPublicReadback") && !confirmedSourceReady) {
     missingCapabilities.push("confirmedPublicReadback");

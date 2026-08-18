@@ -37,10 +37,11 @@ history:
 - timestamp: '2026-08-18T00:00:00Z'
   agent: codex
   action: Corrective prompt added after operator approved a tDVV collection and one 10,000-supply NFT item
-agent_profile: node-norris
+agent_profile: reviewer-renata
 authoritative_surface: src/domain/fixture-closure.ts
 create_intent:
 - src/domain/fixture-closure.ts
+- src/schemas/nft-write.ts
 - src/services/fixture-prepare-resolver.ts
 - src/services/nft-write-service.ts
 - src/adapters/production-fixture-readers.ts
@@ -49,6 +50,8 @@ create_intent:
 - tests/unit/fixture-closure-state.test.ts
 - tests/unit/fixture-prepare-resolver.test.ts
 - tests/unit/nft-seed-policy.test.ts
+- tests/integration/nft-prepare-send.test.ts
+- tests/integration/nft-seed-purchase.test.ts
 - tests/integration/fixture-runtime-composition.test.ts
 - tests/ops/fixture-readiness-runner.test.ts
 - tests/ops/fixture-candidate-preflight.test.ts
@@ -56,6 +59,7 @@ create_intent:
 execution_mode: code_change
 owned_files:
 - src/domain/fixture-closure.ts
+- src/schemas/nft-write.ts
 - src/services/fixture-prepare-resolver.ts
 - src/services/nft-write-service.ts
 - src/adapters/production-fixture-readers.ts
@@ -64,11 +68,13 @@ owned_files:
 - tests/unit/fixture-closure-state.test.ts
 - tests/unit/fixture-prepare-resolver.test.ts
 - tests/unit/nft-seed-policy.test.ts
+- tests/integration/nft-prepare-send.test.ts
+- tests/integration/nft-seed-purchase.test.ts
 - tests/integration/fixture-runtime-composition.test.ts
 - tests/ops/fixture-readiness-runner.test.ts
 - tests/ops/fixture-candidate-preflight.test.ts
 - tests/failpoint/fixture-runner-crash-matrix.test.ts
-role: implementer
+role: reviewer
 tags:
 - nft
 - tdvv

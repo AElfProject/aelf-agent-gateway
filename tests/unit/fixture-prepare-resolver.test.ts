@@ -36,6 +36,31 @@ import type { NftWriteService } from "../../src/services/nft-write-service.js";
 import type { TokenLifecycleService } from "../../src/services/token-lifecycle-service.js";
 
 describe("fixture prepare resolver", () => {
+  it("keeps NFT SEED on AELF and executes collection plus trade lifecycle on tDVV", () => {
+    const plan = fixturePlan();
+    const chainByStep = new Map(plan.steps.map((step) => [step.stepId, step.chainId]));
+    expect(chainByStep.get("NFT-SEED-PAYMENT-APPROVE")).toBe("AELF");
+    expect(chainByStep.get("NFT-SEED-PURCHASE")).toBe("AELF");
+    expect(chainByStep.get("NFT-COLLECTION-APPROVE")).toBe("tDVV");
+    expect(chainByStep.get("NFT-COLLECTION-CREATE")).toBe("tDVV");
+    expect(chainByStep.get("NFT-ITEM-CREATE")).toBe("tDVV");
+    expect(chainByStep.get("NFT-LIST")).toBe("tDVV");
+    expect(chainByStep.get("NFT-BUY")).toBe("tDVV");
+    expect(chainByStep.get("NFT-RETURN")).toBe("tDVV");
+  });
+
+  it("binds item creation to itemSupply=10000 and each trade to tradeQuantity=1", () => {
+    const graph = resolveGraph();
+    const item = graph.captures.find(({ step }) => step.stepId === "NFT-ITEM-CREATE")!;
+    const listing = graph.captures.find(({ step }) => step.stepId === "NFT-LIST")!;
+    const purchase = graph.captures.find(({ step }) => step.stepId === "NFT-BUY")!;
+    const returned = graph.captures.find(({ step }) => step.stepId === "NFT-RETURN")!;
+    expect(item.resolved.body.totalSupply).toBe("10000");
+    expect(listing.resolved.body.quantity).toBe("1");
+    expect(purchase.resolved.body.quantity).toBe("1");
+    expect(returned.resolved.body.quantity).toBe("1");
+  });
+
   it.each([
     ["FT-CREATE", "symbol", "FT-SEED-PURCHASE"],
     ["NFT-COLLECTION-CREATE", "symbol", "NFT-SEED-PURCHASE"],

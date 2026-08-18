@@ -81,7 +81,8 @@ const fixtureAssets = Object.freeze({
   }),
   nft: Object.freeze({
     collectionSupply: "1" as const,
-    itemQuantity: "1" as const,
+    itemSupply: "10000" as const,
+    tradeQuantity: "1" as const,
     decimals: 0 as const,
     priceSymbol: "ELF" as const,
     priceRaw: "100000" as const

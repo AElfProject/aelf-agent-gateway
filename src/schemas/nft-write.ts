@@ -89,7 +89,7 @@ export const nftCollectionPrepareBodySchema = {
   ],
   properties: {
     ...createProperties,
-    chainId: aelfExecutionChainSchema,
+    chainId: chainIdSchema,
     issueChainId: chainIdSchema,
     symbol: collectionSymbolSchema,
     seedSymbol: seedSymbolSchema,

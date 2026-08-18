@@ -317,7 +317,7 @@ function resolveFixturePrepareBody(
     case "NFT-COLLECTION-CREATE": {
       body = {
         ...base,
-        chainId: "AELF",
+        chainId: "tDVV",
         issueChainId: "tDVV",
         symbol: predecessorObservationText(ledger, step, "symbol"),
         seedSymbol: freshFacts.seedSymbol!,
@@ -345,7 +345,7 @@ function resolveFixturePrepareBody(
         parentSymbol,
         symbol: itemSymbol,
         name: "Nyx Art Test Item",
-        totalSupply: plan.assets.nft.itemQuantity,
+        totalSupply: plan.assets.nft.itemSupply,
         burnable: false,
         metadata: { fixture: "mission-18" },
         feeSymbol: "ELF",
@@ -358,7 +358,7 @@ function resolveFixturePrepareBody(
       body = {
         ...base,
         symbol: predecessorObservationText(ledger, step, "symbol"),
-        quantity: plan.assets.nft.itemQuantity,
+        quantity: plan.assets.nft.tradeQuantity,
         paymentSymbol: plan.assets.nft.priceSymbol,
         paymentAmount: freshFacts.paymentAmount!,
         listingDurationSeconds: freshFacts.listingDurationSeconds!,
@@ -373,7 +373,7 @@ function resolveFixturePrepareBody(
         ...base,
         symbol: predecessorObservationText(ledger, step, "symbol"),
         listingId: freshFacts.listingId!,
-        quantity: plan.assets.nft.itemQuantity,
+        quantity: plan.assets.nft.tradeQuantity,
         paymentSymbol: plan.assets.nft.priceSymbol,
         maxPayment: freshFacts.maxPayment!,
         ...(step.stepId === "NFT-BUY"
@@ -385,7 +385,7 @@ function resolveFixturePrepareBody(
       body = {
         ...base,
         symbol: predecessorObservationText(ledger, step, "symbol"),
-        quantity: plan.assets.nft.itemQuantity,
+        quantity: plan.assets.nft.tradeQuantity,
         recipient: plan.wallets.seller.address
       };
       break;
