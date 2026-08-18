@@ -158,11 +158,11 @@ Risks: current runtime config mutation, route/catalog drift, evidence schema ove
 **Independent test**: An isolated candidate retains AELF NFT SEED acquisition but prepares collection approval/create only on tDVV, creates one `10000`-supply item, lists/buys/returns only quantity `1`, and does not require unused AELF NFT endpoints; all write counters remain zero under tests.
 **Estimated prompt size**: 260-380 lines
 
-- [ ] T032 Capture RED chain-placement and supply/quantity separation tests (WP07)
-- [ ] T033 Move NFT collection approval/create execution to tDVV (WP07)
-- [ ] T034 Split item total supply 10,000 from trade quantity 1 (WP07)
-- [ ] T035 Scope production NFT readiness to the actual tDVV contract set (WP07)
-- [ ] T036 Run focused, deletion-sensitive, and full release gates (WP07)
+- [x] T032 Capture RED chain-placement and supply/quantity separation tests (WP07)
+- [x] T033 Move NFT collection approval/create execution to tDVV (WP07)
+- [x] T034 Split item total supply 10,000 from trade quantity 1 (WP07)
+- [x] T035 Scope production NFT readiness to the actual tDVV contract set (WP07)
+- [x] T036 Run focused, deletion-sensitive, and full release gates (WP07)
 
 Implementation sketch: update the closed fixture step catalog and prepare resolver, relax only the mission collection execution policy from AELF to tDVV, introduce separate immutable `itemSupply` and `tradeQuantity` fields, select the tDVV NFT contracts for successor reads, and preserve AELF Symbol Market SEED quote/purchase semantics. Cover each behavior with RED-first and deletion-sensitive tests before release gates.
 
