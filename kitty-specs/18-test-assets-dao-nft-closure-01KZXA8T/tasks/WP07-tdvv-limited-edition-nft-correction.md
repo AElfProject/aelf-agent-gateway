@@ -31,8 +31,8 @@ subtasks:
 - T035
 - T036
 assignee: ''
-agent: ''
-shell_pid: ''
+agent: "codex"
+shell_pid: "92425"
 history:
 - timestamp: '2026-08-18T00:00:00Z'
   agent: codex
@@ -41,6 +41,7 @@ agent_profile: node-norris
 authoritative_surface: src/domain/fixture-closure.ts
 create_intent:
 - src/domain/fixture-closure.ts
+- src/schemas/nft-write.ts
 - src/services/fixture-prepare-resolver.ts
 - src/services/nft-write-service.ts
 - src/adapters/production-fixture-readers.ts
@@ -49,6 +50,7 @@ create_intent:
 - tests/unit/fixture-closure-state.test.ts
 - tests/unit/fixture-prepare-resolver.test.ts
 - tests/unit/nft-seed-policy.test.ts
+- tests/integration/nft-prepare-send.test.ts
 - tests/integration/fixture-runtime-composition.test.ts
 - tests/ops/fixture-readiness-runner.test.ts
 - tests/ops/fixture-candidate-preflight.test.ts
@@ -56,6 +58,7 @@ create_intent:
 execution_mode: code_change
 owned_files:
 - src/domain/fixture-closure.ts
+- src/schemas/nft-write.ts
 - src/services/fixture-prepare-resolver.ts
 - src/services/nft-write-service.ts
 - src/adapters/production-fixture-readers.ts
@@ -64,6 +67,7 @@ owned_files:
 - tests/unit/fixture-closure-state.test.ts
 - tests/unit/fixture-prepare-resolver.test.ts
 - tests/unit/nft-seed-policy.test.ts
+- tests/integration/nft-prepare-send.test.ts
 - tests/integration/fixture-runtime-composition.test.ts
 - tests/ops/fixture-readiness-runner.test.ts
 - tests/ops/fixture-candidate-preflight.test.ts
@@ -153,3 +157,4 @@ Reject any change that moves NFT SEED purchase away from the reviewed AELF Symbo
 ## Activity Log
 
 - 2026-08-18T00:00:00Z - codex - Corrective WP created after the operator confirmed a dedicated tDVV NFT collection and one item limited to 10,000 units.
+- 2026-08-18T03:20:48Z – codex – shell_pid=92425 – Started implementation via action command
