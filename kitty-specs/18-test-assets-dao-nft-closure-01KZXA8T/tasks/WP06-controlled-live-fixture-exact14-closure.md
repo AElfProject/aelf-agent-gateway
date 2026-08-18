@@ -174,3 +174,5 @@ Verify every public tx/effect against public-node truth and AElfScan, cap arithm
 - 2026-08-17T17:02:17Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
 - 2026-08-17T17:56:18Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Blocked T028: ENDPOINT; AELF eForest NFT contract set unavailable (CMS empty; descriptor 403); zero write counters; operator decision required
 - 2026-08-17T17:56:34Z – user – shell_pid=92425 – Moved to planned
+- 2026-08-18T05:07:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Started implementation via action command
+- 2026-08-18T05:22:47Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – T028 safe stop: production quote authorization binding requires owning WP05 fix; zero live side effects
