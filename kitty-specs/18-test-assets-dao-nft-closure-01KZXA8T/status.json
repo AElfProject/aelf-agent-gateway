@@ -1,7 +1,7 @@
 {
-  "event_count": 260,
-  "last_event_id": "01M0FEDD4PSWPTHT07FTXKTTD0",
-  "materialized_at": "2026-08-20T11:20:31.068112+00:00",
+  "event_count": 261,
+  "last_event_id": "01M0FK2EKRR7APG54ZK0Y2H70F",
+  "materialized_at": "2026-08-20T12:41:55.064876+00:00",
   "mission_number": "18",
   "mission_slug": "18-test-assets-dao-nft-closure-01KZXA8T",
   "mission_type": "software-dev",
@@ -12,9 +12,9 @@
     "claimed": 0,
     "done": 0,
     "for_review": 0,
-    "in_progress": 1,
+    "in_progress": 0,
     "in_review": 0,
-    "planned": 0
+    "planned": 1
   },
   "work_packages": {
     "WP01": {
@@ -53,11 +53,11 @@
       "last_transition_at": "2026-08-20T11:18:30.457105+00:00"
     },
     "WP06": {
-      "actor": "codex:gpt-5.6-sol:node-norris:implementer",
-      "force_count": 8,
-      "lane": "in_progress",
-      "last_event_id": "01M0FEDD4PSWPTHT07FTXKTTD0",
-      "last_transition_at": "2026-08-20T11:20:31.068112+00:00"
+      "actor": "codex:gpt-5.6-sol:node-norris:orchestrator",
+      "force_count": 9,
+      "lane": "planned",
+      "last_event_id": "01M0FK2EKRR7APG54ZK0Y2H70F",
+      "last_transition_at": "2026-08-20T12:41:55.064876+00:00"
     },
     "WP07": {
       "actor": "user",
