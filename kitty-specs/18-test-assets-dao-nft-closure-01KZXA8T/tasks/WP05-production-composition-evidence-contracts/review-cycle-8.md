@@ -7,10 +7,10 @@ reviewed_at: '2026-08-17T15:49:14Z'
 reviewer_agent: unknown
 verdict: rejected
 wp_id: WP05
-review_artifact_override_at: "2026-08-20T04:10:53Z"
+review_artifact_override_at: "2026-08-20T11:18:30Z"
 review_artifact_override_actor: "operator"
 review_artifact_override_wp_id: "WP05"
-review_artifact_override_reason: "Arbiter override of rejected review-cycle-8: Review passed independently at 895a4ed1. quoteId is stable across clock-derived quotedAt/expiresAt and still changes on commercial/authority drift; freshness, expiry, symbol/type/status, price, contractSetHash, owner/wallet/budget/fee/reserve/authorization checks remain fail-closed. Production price-drift preflight preserves prepare/sign/send/broadcast=0. Provider+composition 136/136, ops/security/contract 128/128, static typecheck/lint/build/worker, secret/dependency/docs/catalog/completion/approval gates passed; mutation RED/GREEN verified. Shared WP03 eforest-adapter/provider-test changes are coordinated for downstream authorization round-trip; no WP07 or live side effects."
+review_artifact_override_reason: "Review passed: Cycle 20 exact commit 4fdeb133 independently binds fresh NFT SEED issuedQuote priceRaw separately from trade price and owner-only exact-18 fee facts across readiness and exposure before prepare; runId, stepId, chainId, requestDigest, contractSetHash, reserve, validity, proof-kind, ZERO_FEE, int64, live-entry reachability, docs, and zero-side-effect contracts passed. Full 2679 passed and 19 skipped; focused 172 of 172, security 22 of 22, static, provider, docs, catalog, secret, dependency, diff, and three mutation RED-GREEN gates passed. Anti-pattern checklist 1-8 PASS. Historical review-cycle-8 was already superseded by the recorded 895a4ed1 arbiter approval and is not a Cycle 20 rejection. Shared lane and out-of-map adapter, config, and adjacent test surfaces are explicitly coordinated by the implementation rationale and this approval; exact-14, WP06, live scripts, network, wallet, 8787, prepare, sign, send, and broadcast were untouched."
 ---
 
 # WP05 Cycle 18 Review - Changes Requested
