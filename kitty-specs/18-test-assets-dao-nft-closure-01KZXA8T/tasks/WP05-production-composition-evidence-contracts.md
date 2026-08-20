@@ -35,7 +35,7 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:implementer"
+agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
 shell_pid: "4054"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -252,3 +252,5 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-20T04:10:54Z – user – shell_pid=4054 – Arbiter override of rejected review-cycle-8: Review passed independently at 895a4ed1. quoteId is stable across clock-derived quotedAt/expiresAt and still changes on commercial/authority drift; freshness, expiry, symbol/type/status, price, contractSetHash, owner/wallet/budget/fee/reserve/authorization checks remain fail-closed. Production price-drift preflight preserves prepare/sign/send/broadcast=0. Provider+composition 136/136, ops/security/contract 128/128, static typecheck/lint/build/worker, secret/dependency/docs/catalog/completion/approval gates passed; mutation RED/GREEN verified. Shared WP03 eforest-adapter/provider-test changes are coordinated for downstream authorization round-trip; no WP07 or live side effects.
 - 2026-08-20T10:13:58Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=4054 – Post-approval live preflight rejected production NFT SEED exposure forecast; reopen owning WP05 for TDD remediation
 - 2026-08-20T10:15:01Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=4054 – Started implementation via action command
+- 2026-08-20T11:02:24Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=87695 – Cycle 20 ready for review at 4fdeb133: fresh NFT SEED issuedQuote.priceRaw and owner-only 18-step fee facts now bind production readiness/forecast exposure before prepare. Focused runner 47/47, full 2679 passed/19 skipped, and verify:release 22/22 passed with disposable PostgreSQL cleanup listener/process/path=0. typecheck, lint, build, coverage, provider, security, docs/catalog, dependency, secret, and diff gates passed. No Python changes; ruff diff-scoped N/A. No live network, wallet, 8787, prepare, sign, send, submission, or broadcast.
+- 2026-08-20T11:04:18Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=4054 – Started review via action command
