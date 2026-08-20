@@ -7,10 +7,10 @@ reviewed_at: '2026-08-17T15:49:14Z'
 reviewer_agent: unknown
 verdict: rejected
 wp_id: WP05
-review_artifact_override_at: "2026-08-20T11:18:30Z"
+review_artifact_override_at: "2026-08-20T13:16:59Z"
 review_artifact_override_actor: "operator"
 review_artifact_override_wp_id: "WP05"
-review_artifact_override_reason: "Review passed: Cycle 20 exact commit 4fdeb133 independently binds fresh NFT SEED issuedQuote priceRaw separately from trade price and owner-only exact-18 fee facts across readiness and exposure before prepare; runId, stepId, chainId, requestDigest, contractSetHash, reserve, validity, proof-kind, ZERO_FEE, int64, live-entry reachability, docs, and zero-side-effect contracts passed. Full 2679 passed and 19 skipped; focused 172 of 172, security 22 of 22, static, provider, docs, catalog, secret, dependency, diff, and three mutation RED-GREEN gates passed. Anti-pattern checklist 1-8 PASS. Historical review-cycle-8 was already superseded by the recorded 895a4ed1 arbiter approval and is not a Cycle 20 rejection. Shared lane and out-of-map adapter, config, and adjacent test surfaces are explicitly coordinated by the implementation rationale and this approval; exact-14, WP06, live scripts, network, wallet, 8787, prepare, sign, send, and broadcast were untouched."
+review_artifact_override_reason: "Review passed: 4402c358 correctly orders production NFT SEED quote clocks against monotonic response observation, permits only bounded 5000ms provider skew, rejects materially future and expiry-at-observation quotes, and preserves priceRaw, digest, symbol, schema, fee, and exposure bindings. Focused 2/2, fixture-runtime-composition 105/105, adjacent 106/106, typecheck, secret scan, and diff checks passed; exact handoff records full 2679 passed/19 skipped and verify:release 22/22 with isolated PostgreSQL cleanup zero. Historical rejected review-cycle-8 is superseded by the recorded arbiter override and is intentionally skipped. No production Gateway 8787, wallet, network write, prepare, sign, send, submission, or broadcast was touched."
 ---
 
 # WP05 Cycle 18 Review - Changes Requested
