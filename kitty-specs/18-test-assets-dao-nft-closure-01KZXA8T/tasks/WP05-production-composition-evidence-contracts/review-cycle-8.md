@@ -7,10 +7,10 @@ reviewed_at: '2026-08-17T15:49:14Z'
 reviewer_agent: unknown
 verdict: rejected
 wp_id: WP05
-review_artifact_override_at: "2026-08-17T16:58:31Z"
+review_artifact_override_at: "2026-08-20T04:10:53Z"
 review_artifact_override_actor: "operator"
 review_artifact_override_wp_id: "WP05"
-review_artifact_override_reason: "Review passed: Cycle 19 cf6fc7b supersedes the rejected Cycle 18 artifact by closing the atomic-price production-route mismatch and binding readiness to a unique on-chain listing plus independent NFT/payment TokenInfo decimals; write execution remains fail-closed. Reviewer gates passed 243/243 tests, typecheck, lint, secret scan, and diff check; exact-revision evidence records full 2651 passed/19 skipped, coverage 87.15% lines/81.49% branches, release 22/22, cleanup zero, and mutation RED/GREEN. Anti-pattern checklist 1-8 PASS; no 8787, WP06, wallet, prepare, sign, send, or broadcast activity. Non-blocking: section:code-review-checklist is absent, so the prompt-inline checklist was applied."
+review_artifact_override_reason: "Arbiter override of rejected review-cycle-8: Review passed independently at 895a4ed1. quoteId is stable across clock-derived quotedAt/expiresAt and still changes on commercial/authority drift; freshness, expiry, symbol/type/status, price, contractSetHash, owner/wallet/budget/fee/reserve/authorization checks remain fail-closed. Production price-drift preflight preserves prepare/sign/send/broadcast=0. Provider+composition 136/136, ops/security/contract 128/128, static typecheck/lint/build/worker, secret/dependency/docs/catalog/completion/approval gates passed; mutation RED/GREEN verified. Shared WP03 eforest-adapter/provider-test changes are coordinated for downstream authorization round-trip; no WP07 or live side effects."
 ---
 
 # WP05 Cycle 18 Review - Changes Requested
