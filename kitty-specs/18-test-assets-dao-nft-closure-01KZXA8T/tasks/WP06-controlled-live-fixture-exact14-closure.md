@@ -185,3 +185,5 @@ Verify every public tx/effect against public-node truth and AElfScan, cap arithm
 - 2026-08-20T11:20:32Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=4054 – Started implementation via action command
 - 2026-08-20T12:41:55Z – codex:gpt-5.6-sol:node-norris:orchestrator – shell_pid=4054 – T028 safe stop: fresh NFT quote rejected by request-start clock ordering; zero writes; owning WP05 fix required
 - 2026-08-20T13:19:53Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=4054 – Started implementation via action command
+- 2026-08-20T13:52:00Z – codex – shell_pid=9490 – T028 safe-stop: isolated read-only preflight passed with zero writes and deduplicated cap audit, but WP05/T023 CLI preflight does not aggregate cross-step caps. Reopen WP05 before T029.
+- 2026-08-20T14:38:37Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=4054 – Started implementation via action command
