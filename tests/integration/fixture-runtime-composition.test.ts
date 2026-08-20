@@ -531,6 +531,96 @@ describe("fixture candidate production composition", () => {
     });
   });
 
+  it("keeps Token readiness identity stable when a fresh quote clock advances", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-token-readiness-digest-"));
+    temporaryRoots.push(root);
+    const now = "2026-08-17T00:00:00.000Z";
+    const walletAddresses = validProductionWalletAddresses();
+    const plan = productionFixturePlan({}, walletAddresses);
+    const authorizationPath = join(root, "token-budget.json");
+    const authorization = {
+      authorizationId: "fixture-ft-budget",
+      ownerNyxUserId: plan.wallets.seller.ownerNyxUserId,
+      walletId: plan.wallets.seller.walletId,
+      status: "APPROVED",
+      quoteId: "1".repeat(64),
+      contractSetHash: plan.contractSetHashes.AELF,
+      paymentAmount: "2",
+      approvedCap: "4.75",
+      projectedExposure: "2.02",
+      expectedFee: "0.01",
+      reserve: "0.01",
+      expectedPrerequisiteCount: 1,
+      expiresAt: "2030-01-01T00:00:00.000Z"
+    } as const;
+    await writeFile(authorizationPath, `${JSON.stringify({
+      schemaVersion: 1,
+      authorizations: [authorization]
+    })}\n`, { mode: 0o600 });
+    await writeFixtureFeeFacts(root, plan, now, {
+      "FT-SEED-PAYMENT-APPROVE": "2000000"
+    });
+    const runtimeConfig = loadRuntimeConfig({
+      ...fixtureExecutionEnvironment(root),
+      TOKEN_BUDGET_AUTHORIZATION_FILE: authorizationPath
+    });
+    let quotedAt = now;
+    const readers = createProductionFixtureReaders({
+      plan,
+      runtimeConfig,
+      tokenBudgetAuthorizationId: authorization.authorizationId,
+      requiredCapabilities: ["readiness"],
+      injectGateway: async (method, url) => {
+        if (method === "GET" && url === "/admin/operator-readiness") {
+          return {
+            statusCode: 200,
+            body: { writeMode: "disabled", approvalProvider: "LOCAL", mobileDeliveryCount: 0, enabledDomains: [] }
+          };
+        }
+        if (method === "GET" && url.startsWith("/balances?")) {
+          return {
+            statusCode: 200,
+            body: { address: plan.wallets.seller.address, rawAmount: "100000000000" }
+          };
+        }
+        if (method === "GET" && url.startsWith("/tokens/seeds/quote?")) {
+          return {
+            statusCode: 200,
+            body: {
+              symbol: "NYXGOV",
+              tokenType: "FT",
+              status: "AVAILABLE",
+              priceSymbol: "ELF",
+              priceAmount: "2",
+              quoteId: authorization.quoteId,
+              contractSetHash: plan.contractSetHashes.AELF,
+              quotedAt,
+              expiresAt: "2030-01-01T00:05:00.000Z"
+            }
+          };
+        }
+        throw new Error(`Unexpected readiness route ${method} ${url}`);
+      }
+    });
+    const step = plan.steps.find(({ stepId }) => stepId === "FT-SEED-PAYMENT-APPROVE")!;
+    const read = () => readers.readinessReader.read({
+      plan,
+      step,
+      checkedAt: now,
+      phase: "PREFLIGHT",
+      predecessorProjection: [],
+      predecessorPublicFacts: [],
+      timeoutMs: 15_000,
+      signal: new AbortController().signal
+    });
+
+    const first = await read();
+    quotedAt = "2026-08-17T00:00:01.000Z";
+    const second = await read();
+
+    expect(second.observedStateDigest).toBe(first.observedStateDigest);
+  });
+
   it("binds NFT SEED exposure to the fresh quote while preserving the independent trade price", async () => {
     const root = await mkdtemp(join(tmpdir(), "fixture-nft-seed-exposure-"));
     temporaryRoots.push(root);

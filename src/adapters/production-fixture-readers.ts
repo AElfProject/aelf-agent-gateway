@@ -250,7 +250,7 @@ export function createProductionFixtureReaders(
           chainId: context.step.chainId,
           walletAddress: observedAddress,
           balanceRaw,
-          quote: rootFacts.quote,
+          quote: stableTokenQuoteIdentity(rootFacts.quote),
           authorizationId: rootFacts.authorization.authorizationId
         }),
         prepareFacts: rootFacts.prepareFacts
@@ -1042,6 +1042,21 @@ function decimalSumToRaw(values: readonly string[], decimals: number): string {
 
 function routeSucceeded(response: FixtureReaderRouteResponse): boolean {
   return response.statusCode >= 200 && response.statusCode < 300;
+}
+
+// Quote timestamps are freshness evidence, not state identity. The adapter may
+// issue a new valid timestamp on each read while the authorized commercial
+// quote remains unchanged; digest only the stable identity fields here.
+function stableTokenQuoteIdentity(quote: Record<string, unknown>): Readonly<Record<string, unknown>> {
+  return Object.freeze({
+    symbol: quote.symbol,
+    tokenType: quote.tokenType,
+    status: quote.status,
+    priceSymbol: quote.priceSymbol,
+    priceAmount: quote.priceAmount,
+    quoteId: quote.quoteId,
+    contractSetHash: quote.contractSetHash
+  });
 }
 
 function walletIdentityMatches(
