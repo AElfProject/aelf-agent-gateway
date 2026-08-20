@@ -564,24 +564,33 @@ describe("fixture candidate production composition", () => {
       TOKEN_BUDGET_AUTHORIZATION_FILE: authorizationPath,
       FIXTURE_FEE_FACTS_FILE: feeFactsPath
     });
-    const quoteReads = vi.fn(async () => ({
-      statusCode: 200,
-      body: {
-        quote: {
-          assetType: "NFT_COLLECTION",
-          providerTokenType: "NFT",
-          symbol: "NYXART-0",
-          available: true,
-          priceSymbol: "ELF",
-          price: "2",
-          priceRaw: "200000000",
-          quotedAt: now,
-          expiresAt: "2026-08-17T00:05:00.000Z",
-          contractSetHash: plan.contractSetHashes.AELF,
-          quoteDigest: "5".repeat(64)
-        }
+    let quotedAt = now;
+    let expiresAt = "2026-08-17T00:05:00.000Z";
+    let generateFutureQuoteAfterRequest = false;
+    const quoteReads = vi.fn(async () => {
+      if (generateFutureQuoteAfterRequest) {
+        await Promise.resolve();
+        quotedAt = "2026-08-17T00:00:01.000Z";
       }
-    }));
+      return {
+        statusCode: 200,
+        body: {
+          quote: {
+            assetType: "NFT_COLLECTION",
+            providerTokenType: "NFT",
+            symbol: "NYXART-0",
+            available: true,
+            priceSymbol: "ELF",
+            price: "2",
+            priceRaw: "200000000",
+            quotedAt,
+            expiresAt,
+            contractSetHash: plan.contractSetHashes.AELF,
+            quoteDigest: "5".repeat(64)
+          }
+        }
+      };
+    });
     const readers = createProductionFixtureReaders({
       plan,
       runtimeConfig,
@@ -625,7 +634,25 @@ describe("fixture candidate production composition", () => {
       newAllowanceRaw: "0",
       feeReserveRaw: "117"
     });
-    expect(quoteReads).toHaveBeenCalledTimes(2);
+
+    // A fresh quote can be produced after the readiness clock starts but before
+    // the HTTP response is observed; the old checkedAt-only guard rejected it.
+    generateFutureQuoteAfterRequest = true;
+    await expect(forecast("NFT-SEED-PURCHASE")).resolves.toMatchObject({
+      valueRaw: "200000000",
+      newAllowanceRaw: "0",
+      feeReserveRaw: "110"
+    });
+
+    generateFutureQuoteAfterRequest = false;
+    quotedAt = "2026-08-17T00:00:10.000Z";
+    await expect(forecast("NFT-SEED-PURCHASE")).rejects.toThrow(/drifted|expired/iu);
+
+    quotedAt = now;
+    expiresAt = now;
+    await expect(forecast("NFT-SEED-PURCHASE")).rejects.toThrow(/drifted|expired/iu);
+
+    expect(quoteReads).toHaveBeenCalledTimes(5);
   });
 
   it("keeps fresh production quotes authorized and blocks commercial drift before prepare", async () => {

@@ -75,6 +75,10 @@ export const PRODUCTION_FIXTURE_READER_CAPABILITIES = [
 export type ProductionFixtureReaderCapability =
   (typeof PRODUCTION_FIXTURE_READER_CAPABILITIES)[number];
 
+// Provider clocks may lead the request-start clock by a small bounded amount,
+// but a quote materially ahead of the response observation is untrusted.
+export const PRODUCTION_NFT_SEED_QUOTE_MAX_CLOCK_SKEW_MS = 5_000;
+
 export class ProductionFixtureReaderConfigurationError extends Error {
   readonly blockerCode = "ENDPOINT" as const;
 
@@ -600,6 +604,9 @@ async function readProductionNftSeedFacts(
   if (stepId !== "NFT-SEED-PAYMENT-APPROVE" && stepId !== "NFT-SEED-PURCHASE") {
     throw new Error("Fixture production NFT SEED quote requested for an invalid step");
   }
+  const checkedAt = requiredReaderTimestamp(context.checkedAt, "NFT SEED readiness check");
+  const checkedAtMs = Date.parse(checkedAt);
+  const requestStartedAt = performance.now();
   const symbol = context.plan.symbolFallbacks.nftCollection[0];
   const response = await input.injectGateway(
     "GET",
@@ -613,10 +620,17 @@ async function readProductionNftSeedFacts(
   const priceRaw = requiredReaderRaw(quote.priceRaw, "NFT SEED atomic price");
   const quotedAt = requiredReaderTimestamp(quote.quotedAt, "NFT SEED quote time");
   const expiresAt = requiredReaderTimestamp(quote.expiresAt, "NFT SEED quote expiry");
+  const responseObservedAtMs = responseObservationTimestamp(
+    checkedAtMs,
+    requestStartedAt,
+    performance.now()
+  );
+  const quotedAtMs = Date.parse(quotedAt);
+  const expiresAtMs = Date.parse(expiresAt);
   if (
     decimalToRaw(price, 8) !== priceRaw ||
-    Date.parse(quotedAt) > Date.parse(context.checkedAt) ||
-    Date.parse(expiresAt) <= Date.parse(context.checkedAt)
+    quotedAtMs > responseObservedAtMs + PRODUCTION_NFT_SEED_QUOTE_MAX_CLOCK_SKEW_MS ||
+    expiresAtMs <= responseObservedAtMs
   ) {
     throw new Error("Fixture production NFT SEED quote drifted or expired");
   }
@@ -848,6 +862,28 @@ function requiredReaderTimestampFromMilliseconds(value: number, label: string): 
     throw new Error(`Fixture production ${label} is invalid`);
   }
   return timestamp.toISOString();
+}
+
+function responseObservationTimestamp(
+  checkedAtMs: number,
+  requestStartedAt: number,
+  responseObservedAt: number
+): number {
+  const elapsedMs = responseObservedAt - requestStartedAt;
+  if (
+    !Number.isSafeInteger(checkedAtMs) ||
+    !Number.isFinite(requestStartedAt) ||
+    !Number.isFinite(responseObservedAt) ||
+    !Number.isFinite(elapsedMs) ||
+    elapsedMs < 0
+  ) {
+    throw new Error("Fixture production NFT SEED quote clock is invalid");
+  }
+  const observedAtMs = checkedAtMs + Math.ceil(elapsedMs);
+  if (!Number.isSafeInteger(observedAtMs)) {
+    throw new Error("Fixture production NFT SEED quote clock is invalid");
+  }
+  return observedAtMs;
 }
 
 export function productionFixtureReaderHeaders(
