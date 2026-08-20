@@ -458,10 +458,12 @@ describe("fixture candidate production composition", () => {
     });
   });
 
-  it("runs default production readers through inert public providers without fixture-reader injection", async () => {
+  it("keeps fresh production quotes authorized and blocks commercial drift before prepare", async () => {
     const root = await mkdtemp(join(tmpdir(), "fixture-default-production-readers-"));
     temporaryRoots.push(root);
     const now = new Date("2026-08-17T00:00:00.000Z");
+    let quoteNow = now;
+    let priceAmount = "2";
     const databasePath = join(root, "fixture.sqlite");
     const authorizationPath = join(root, "token-budget.json");
     const environment = {
@@ -476,7 +478,7 @@ describe("fixture candidate production composition", () => {
       symbol,
       tokenType: "FT",
       status: 0,
-      tokenPrice: { symbol: "ELF", amount: "2" },
+      tokenPrice: { symbol: "ELF", amount: priceAmount },
       expiresAt: "2030-01-01T00:00:00.000Z"
     }));
     const eforestAdapter = new EforestAdapter({
@@ -489,7 +491,7 @@ describe("fixture candidate production composition", () => {
         getTokenSeedQuote: quoteReads
       },
       tokenLifecycle,
-      now: () => now
+      now: () => quoteNow
     });
     const quote = await eforestAdapter.getTokenSeedQuote({ symbol: "NYXGOV" });
     const plan = productionFixturePlan({ AELF: quote.contractSetHash });
@@ -552,6 +554,7 @@ describe("fixture candidate production composition", () => {
       tokenBudgetAuthorizationId: authorization.authorizationId
     });
 
+    quoteNow = new Date("2026-08-17T00:00:01.000Z");
     const report = await composition.preflight!({
       plan,
       repository: memoryLedgerRepository()
@@ -566,6 +569,18 @@ describe("fixture candidate production composition", () => {
     });
     expect(quoteReads).toHaveBeenCalled();
     expect(balanceReads).toHaveBeenCalled();
+
+    priceAmount = "2.1";
+    const driftedQuote = await eforestAdapter.getTokenSeedQuote({ symbol: "NYXGOV" });
+    expect(driftedQuote.quoteId).not.toBe(quote.quoteId);
+    await expect(composition.preflight!({
+      plan,
+      repository: memoryLedgerRepository()
+    })).resolves.toMatchObject({
+      status: "BLOCKED",
+      blockerCodes: expect.arrayContaining(["ENDPOINT"]),
+      sideEffectCounters: { prepare: 0, sign: 0, send: 0, broadcast: 0 }
+    });
   });
 
   it("closes the production confirmed-observer catalog over all 18 reviewed steps", () => {

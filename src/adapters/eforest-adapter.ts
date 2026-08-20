@@ -365,9 +365,7 @@ export class EforestAdapter {
       status,
       priceSymbol: priceSymbol ?? null,
       priceAmount: priceAmount ?? null,
-      contractSetHash,
-      quotedAt,
-      expiresAt
+      contractSetHash
     });
     const quote: EforestTokenSeedQuote = {
       symbol,

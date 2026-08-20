@@ -162,7 +162,18 @@ describe("eForest FT SEED quote provider contract", () => {
     ).rejects.toMatchObject({ code: "MALFORMED_RESPONSE" });
   });
 
-  it("invalidates quote identity for every immutable execution-relevant fact", async () => {
+  it("keeps authorization identity stable across fresh reads with different clocks", async () => {
+    const first = await quoteFor({ now: "2030-01-01T00:00:00.000Z" });
+    const second = await quoteFor({ now: "2030-01-01T00:00:01.000Z" });
+
+    expect(second.quoteId).toBe(first.quoteId);
+    expect(second.quotedAt).toBe("2030-01-01T00:00:01.000Z");
+    expect(second.expiresAt).toBe("2030-01-01T00:00:46.000Z");
+    expect(second.quotedAt).not.toBe(first.quotedAt);
+    expect(second.expiresAt).not.toBe(first.expiresAt);
+  });
+
+  it("invalidates quote identity for every stable commercial or authority fact", async () => {
     const base = await quoteFor();
     const changes = await Promise.all([
       quoteFor({ requestSymbol: "ZZZZZZ", payload: availablePayload({ symbol: "ZZZZZZ" }) }),
@@ -170,9 +181,7 @@ describe("eForest FT SEED quote provider contract", () => {
       quoteFor({ payload: availablePayload({ status: 1 }) }),
       quoteFor({ env: { EFOREST_API_BASE_URL: "https://other-forest.example/api" } }),
       quoteFor({ env: { AELF_NODE_AELF_RPC_URL: "https://other-aelf-node.example/rpc" } }),
-      quoteFor({ env: { EFOREST_TOKEN_AELF_SYMBOL_REGISTER_CONTRACT: address("Z", "AELF") } }),
-      quoteFor({ now: "2030-01-01T00:00:01.000Z" }),
-      quoteFor({ env: { EFOREST_TOKEN_QUOTE_TTL_MS: "30000" } })
+      quoteFor({ env: { EFOREST_TOKEN_AELF_SYMBOL_REGISTER_CONTRACT: address("Z", "AELF") } })
     ]);
 
     for (const changed of changes) expect(changed.quoteId).not.toBe(base.quoteId);
