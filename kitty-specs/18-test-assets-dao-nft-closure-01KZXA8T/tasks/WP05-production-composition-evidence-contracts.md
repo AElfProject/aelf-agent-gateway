@@ -35,7 +35,7 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:node-norris:orchestrator"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 shell_pid: "4054"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -256,3 +256,5 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-20T11:04:18Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=4054 – Started review via action command
 - 2026-08-20T11:18:31Z – user – shell_pid=4054 – Review passed: Cycle 20 exact commit 4fdeb133 independently binds fresh NFT SEED issuedQuote priceRaw separately from trade price and owner-only exact-18 fee facts across readiness and exposure before prepare; runId, stepId, chainId, requestDigest, contractSetHash, reserve, validity, proof-kind, ZERO_FEE, int64, live-entry reachability, docs, and zero-side-effect contracts passed. Full 2679 passed and 19 skipped; focused 172 of 172, security 22 of 22, static, provider, docs, catalog, secret, dependency, diff, and three mutation RED-GREEN gates passed. Anti-pattern checklist 1-8 PASS. Historical review-cycle-8 was already superseded by the recorded 895a4ed1 arbiter approval and is not a Cycle 20 rejection. Shared lane and out-of-map adapter, config, and adjacent test surfaces are explicitly coordinated by the implementation rationale and this approval; exact-14, WP06, live scripts, network, wallet, 8787, prepare, sign, send, and broadcast were untouched.
 - 2026-08-20T12:42:06Z – codex:gpt-5.6-sol:node-norris:orchestrator – shell_pid=4054 – Reopened from approved after fresh T028 exposed NFT quote request-start clock-order defect
+- 2026-08-20T12:42:56Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=4054 – Started implementation via action command
+- 2026-08-20T13:08:31Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=4054 – Ready for review at 4402c358. Fixes production NFT SEED quote clock ordering: capture monotonic request-start/response-observation elapsed from checkedAt, allow provider quotedAt through response observation plus bounded 5000ms skew, reject materially future and expiry-at-observation, preserve priceRaw/digest/symbol/schema/fee/exposure bindings. TDD RED: old checkedAt-only guard failed fresh +1s quote; GREEN focused 2/2 and fixture-runtime-composition 105/105; mutation deleting future guard RED (future +10s incorrectly resolved), restored GREEN. Full suite 2679 passed/19 skipped; typecheck/lint/build/worker/provider-runtime/security/docs/catalog/completion/dependency/secret/diff passed; isolated LOCAL PostgreSQL verify:release 22/22 passed on 127.0.0.1:19021, cleanup process/listener/path zero. No network, 8787, wallet, prepare, sign, send, submission, or broadcast.
