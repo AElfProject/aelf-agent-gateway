@@ -35,7 +35,7 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
+agent: "codex:gpt-5.6-sol:node-norris:implementer"
 shell_pid: "4054"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
@@ -249,3 +249,6 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-18T05:34:29Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Assigned agent via action command
 - 2026-08-20T03:59:08Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=92425 – Ready for review at 895a4ed1. Stable quoteId now hashes only commercial/authority terms (symbol, FT type/status, price, contractSetHash); quotedAt/expiresAt remain independently fresh/expiry-validated. TDD mutation RED: temporarily hashing clocks produced 1 failed/35 passed with quote IDs 680f...608d vs 318a...31ba; restored GREEN provider+production 136/136. Production authorization round-trip passes on fresh clock and blocks price drift before prepare with prepare/sign/send/broadcast 0. Related ops 70/70, security 31/31, contract/runtime 53/53; full 2656 passed/19 skipped. build/typecheck/lint/worker/provider runtime/docs/catalog/completion/dependency/secret/diff passed. Isolated PostgreSQL 127.0.0.1:59437 with GATEWAY_APPROVAL_PROVIDER=local verify:release 22/22 passed; stopped and cleaned path/listener/process 0. No network, 8787, wallet/keystore/keychain, prepare/approve/sign/send/submission/broadcast, or WP06 changes. Charter section:code-review-checklist unavailable; prompt-inline checklist applied. Ruff diff-scoped not applicable (no Python changes).
 - 2026-08-20T03:59:36Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=4054 – Started review via action command
+- 2026-08-20T04:10:54Z – user – shell_pid=4054 – Arbiter override of rejected review-cycle-8: Review passed independently at 895a4ed1. quoteId is stable across clock-derived quotedAt/expiresAt and still changes on commercial/authority drift; freshness, expiry, symbol/type/status, price, contractSetHash, owner/wallet/budget/fee/reserve/authorization checks remain fail-closed. Production price-drift preflight preserves prepare/sign/send/broadcast=0. Provider+composition 136/136, ops/security/contract 128/128, static typecheck/lint/build/worker, secret/dependency/docs/catalog/completion/approval gates passed; mutation RED/GREEN verified. Shared WP03 eforest-adapter/provider-test changes are coordinated for downstream authorization round-trip; no WP07 or live side effects.
+- 2026-08-20T10:13:58Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=4054 – Post-approval live preflight rejected production NFT SEED exposure forecast; reopen owning WP05 for TDD remediation
+- 2026-08-20T10:15:01Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=4054 – Started implementation via action command
