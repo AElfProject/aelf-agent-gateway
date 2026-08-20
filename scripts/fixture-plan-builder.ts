@@ -12,10 +12,12 @@ import {
   fixtureReviewedRequestDigest,
   fixtureWorkflowGroup,
   parseReviewedFixturePlan,
+  type FixtureExposureInput,
   type FixturePlanStep,
   type FixtureWalletPlan,
   type ReviewedFixturePlan
 } from "../src/domain/fixture-closure.js";
+import { projectFixturePreflightExposure } from "../src/services/fixture-runner-service.js";
 import {
   assertDisabledFixtureCandidateConfig,
   type FixtureCandidateConfig
@@ -140,10 +142,30 @@ export interface FixtureCandidatePreflightBoundary {
     | { readonly status: "BLOCKED"; readonly blockerCode: string }
   >;
   readStepExposureForecast(step: FixturePlanStep): Promise<
-    | { readonly status: "FORECAST" }
+    | ({
+        readonly status: "FORECAST";
+        readonly stepId: string;
+        readonly chainId: "AELF" | "tDVV";
+        readonly checkedAt: string;
+        readonly expiresAt: string;
+      } & FixtureExposureInput)
     | { readonly status: "BLOCKED"; readonly blockerCode: string }
   >;
 }
+
+export interface FixturePreflightChainExposure {
+  readonly valueRaw: string;
+  readonly newAllowanceRaw: string;
+  readonly feeReserveRaw: string;
+  readonly projectedRaw: string;
+  readonly capRaw: string;
+  readonly remainingRaw: string;
+}
+
+export type FixturePreflightExposureReport = Readonly<{
+  readonly AELF: FixturePreflightChainExposure;
+  readonly tDVV: FixturePreflightChainExposure;
+}>;
 
 export interface FixtureCandidatePreflightReport {
   readonly mode: "PREFLIGHT_ONLY";
@@ -153,6 +175,7 @@ export interface FixtureCandidatePreflightReport {
   readonly checkedStepCount: number;
   readonly forecastStepCount: number;
   readonly blockerCodes: readonly string[];
+  readonly projectedExposure: FixturePreflightExposureReport;
   readonly sideEffectCounters: {
     readonly prepare: 0;
     readonly sign: 0;
@@ -184,7 +207,7 @@ export async function runFixtureCandidatePreflight(input: {
       return { step, readiness, exposureForecast };
     })
   );
-  const blockerCodes = Object.freeze(evaluations.flatMap(({ step, readiness, exposureForecast }) => {
+  const blockerCodes = evaluations.flatMap(({ step, readiness, exposureForecast }) => {
     const blockers: string[] = [];
     if (readiness.status === "BLOCKED") {
       blockers.push(readiness.blockerCode);
@@ -193,17 +216,116 @@ export async function runFixtureCandidatePreflight(input: {
     }
     if (exposureForecast.status === "BLOCKED") blockers.push(exposureForecast.blockerCode);
     return blockers;
-  }));
+  });
+  const projectedExposure = aggregateFixturePreflightExposure(plan, evaluations, blockerCodes);
+  for (const chainId of ["AELF", "tDVV"] as const) {
+    if (
+      BigInt(projectedExposure[chainId].projectedRaw) > BigInt(projectedExposure[chainId].capRaw) &&
+      !blockerCodes.includes("CAP_EXCEEDED")
+    ) {
+      blockerCodes.push("CAP_EXCEEDED");
+    }
+  }
+  const frozenBlockerCodes = Object.freeze([...blockerCodes]);
   return Object.freeze({
     mode: "PREFLIGHT_ONLY",
-    status: blockerCodes.length === 0 ? "READY_FOR_OPERATOR_REVIEW" : "BLOCKED",
+    status: frozenBlockerCodes.length === 0 ? "READY_FOR_OPERATOR_REVIEW" : "BLOCKED",
     approvalProvider: "LOCAL",
     mobileDeliveryCount: 0,
     checkedStepCount: evaluations.length,
     forecastStepCount: evaluations.length,
-    blockerCodes,
+    blockerCodes: frozenBlockerCodes,
+    projectedExposure,
     sideEffectCounters: Object.freeze({ prepare: 0, sign: 0, send: 0, broadcast: 0 })
   });
+}
+
+type FixturePreflightReadiness = Awaited<ReturnType<FixtureCandidatePreflightBoundary["readStepReadiness"]>>;
+type FixturePreflightForecast = Awaited<ReturnType<FixtureCandidatePreflightBoundary["readStepExposureForecast"]>>;
+type ReadyFixturePreflightForecast = Extract<FixturePreflightForecast, { readonly status: "FORECAST" }>;
+type FixturePreflightEvaluation = {
+  readonly step: FixturePlanStep;
+  readonly readiness: FixturePreflightReadiness;
+  readonly exposureForecast: FixturePreflightForecast;
+};
+
+function aggregateFixturePreflightExposure(
+  plan: ReviewedFixturePlan,
+  evaluations: readonly FixturePreflightEvaluation[],
+  blockerCodes: string[]
+): FixturePreflightExposureReport {
+  const totals: Record<"AELF" | "tDVV", FixtureExposureInput> = {
+    AELF: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "0" },
+    tDVV: { valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "0" }
+  };
+  const forecastByStep = new Map<string, FixtureExposureInput>();
+  const consumedApprovalStepIds = new Set<string>();
+  for (const [stepIndex, evaluation] of evaluations.entries()) {
+    const { step, exposureForecast } = evaluation;
+    if (exposureForecast.status !== "FORECAST") continue;
+    if (!validPreflightExposureForecast(step, exposureForecast)) {
+      if (!blockerCodes.includes("EXPOSURE_INVALID")) blockerCodes.push("EXPOSURE_INVALID");
+      continue;
+    }
+    const adjacentApprovalStep = plan.steps[stepIndex - 1];
+    const projection = projectFixturePreflightExposure({
+      adjacentApprovalStep,
+      adjacentApprovalReadiness: adjacentApprovalStep === undefined
+        ? undefined
+        : forecastByStep.get(adjacentApprovalStep.stepId),
+      consumerStep: step,
+      consumerReadiness: exposureForecast,
+      approvalAlreadyConsumed: adjacentApprovalStep === undefined
+        ? false
+        : consumedApprovalStepIds.has(adjacentApprovalStep.stepId)
+    });
+    totals[step.chainId] = addFixtureExposure(totals[step.chainId], projection.exposure);
+    if (projection.consumedApprovalStepId !== undefined) {
+      consumedApprovalStepIds.add(projection.consumedApprovalStepId);
+    }
+    forecastByStep.set(step.stepId, exposureForecast);
+  }
+  return Object.freeze({
+    AELF: finalizeFixtureChainExposure(totals.AELF, plan.caps.AELF),
+    tDVV: finalizeFixtureChainExposure(totals.tDVV, plan.caps.tDVV)
+  });
+}
+
+function addFixtureExposure(left: FixtureExposureInput, right: FixtureExposureInput): FixtureExposureInput {
+  return Object.freeze({
+    valueRaw: (BigInt(left.valueRaw) + BigInt(right.valueRaw)).toString(),
+    newAllowanceRaw: (BigInt(left.newAllowanceRaw) + BigInt(right.newAllowanceRaw)).toString(),
+    feeReserveRaw: (BigInt(left.feeReserveRaw) + BigInt(right.feeReserveRaw)).toString()
+  });
+}
+
+function finalizeFixtureChainExposure(
+  exposure: FixtureExposureInput,
+  capRaw: string
+): FixturePreflightChainExposure {
+  const projectedRaw = (BigInt(exposure.valueRaw) + BigInt(exposure.newAllowanceRaw) + BigInt(exposure.feeReserveRaw)).toString();
+  const remaining = BigInt(capRaw) - BigInt(projectedRaw);
+  return Object.freeze({
+    ...exposure,
+    projectedRaw,
+    capRaw,
+    remainingRaw: (remaining > 0n ? remaining : 0n).toString()
+  });
+}
+
+function validPreflightExposureForecast(
+  step: FixturePlanStep,
+  forecast: ReadyFixturePreflightForecast
+): forecast is ReadyFixturePreflightForecast & FixtureExposureInput {
+  return forecast.stepId === step.stepId && forecast.chainId === step.chainId &&
+    validFixtureRaw(forecast.valueRaw) &&
+    validFixtureRaw(forecast.newAllowanceRaw) &&
+    validFixtureRaw(forecast.feeReserveRaw);
+}
+
+function validFixtureRaw(value: unknown): value is string {
+  return typeof value === "string" && /^(?:0|[1-9][0-9]*)$/u.test(value) &&
+    BigInt(value) <= 9_223_372_036_854_775_807n;
 }
 
 function validPredecessorDeferral(

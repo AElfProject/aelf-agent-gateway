@@ -28,7 +28,16 @@ describe("fixture candidate preflight", () => {
       mobileDeliveryCount: 0
     }));
     const readStepReadiness = vi.fn(async () => ({ status: "READY" as const }));
-    const readStepExposureForecast = vi.fn(async () => ({ status: "FORECAST" as const }));
+    const readStepExposureForecast = vi.fn(async (step: (typeof plan.steps)[number]) => ({
+      status: "FORECAST" as const,
+      stepId: step.stepId,
+      chainId: step.chainId,
+      checkedAt: "2026-08-17T00:00:00.000Z",
+      expiresAt: step.expiresAt,
+      valueRaw: "0",
+      newAllowanceRaw: "0",
+      feeReserveRaw: "0"
+    }));
     const report = await runFixtureCandidatePreflight({
       plan,
       config: createDisabledFixtureCandidateConfig(),
@@ -47,6 +56,99 @@ describe("fixture candidate preflight", () => {
     expect(readStepReadiness).toHaveBeenCalledTimes(FIXTURE_STEP_CATALOG.length);
     expect(readStepExposureForecast).toHaveBeenCalledTimes(FIXTURE_STEP_CATALOG.length);
     expect(JSON.stringify({ plan, report })).not.toMatch(/credential|privateKey|mnemonic|keystore|signedBytes/iu);
+  });
+
+  it("aggregates raw exposure independently for AELF and tDVV under both caps", async () => {
+    const plan = buildReviewedFixturePlan(publicPlanInput());
+    const report = await runFixtureCandidatePreflight({
+      plan,
+      config: createDisabledFixtureCandidateConfig(),
+      boundary: candidateBoundary(plan, (step) => ({
+        valueRaw: step.chainId === "AELF" ? "11" : "7",
+        newAllowanceRaw: "0",
+        feeReserveRaw: "1"
+      }))
+    });
+
+    expect(report.status).toBe("READY_FOR_OPERATOR_REVIEW");
+    expect(report.projectedExposure).toEqual({
+      AELF: {
+        valueRaw: "66",
+        newAllowanceRaw: "0",
+        feeReserveRaw: "6",
+        projectedRaw: "72",
+        capRaw: "475000000",
+        remainingRaw: "474999928"
+      },
+      tDVV: {
+        valueRaw: "84",
+        newAllowanceRaw: "0",
+        feeReserveRaw: "12",
+        projectedRaw: "96",
+        capRaw: "25000000",
+        remainingRaw: "24999904"
+      }
+    });
+  });
+
+  it("deduplicates an adjacent exact allowance at the exact cap and remains review-ready", async () => {
+    const plan = buildReviewedFixturePlan(publicPlanInput());
+    const approval = plan.steps[0]!;
+    const consumer = plan.steps[1]!;
+    const report = await runFixtureCandidatePreflight({
+      plan,
+      config: createDisabledFixtureCandidateConfig(),
+      boundary: candidateBoundary(plan, (step) => ({
+        valueRaw: step.stepId === consumer.stepId ? "475000000" : "0",
+        newAllowanceRaw: step.stepId === approval.stepId ? "475000000" : "0",
+        feeReserveRaw: "0"
+      }))
+    });
+
+    expect(report.status).toBe("READY_FOR_OPERATOR_REVIEW");
+    expect(report.blockerCodes).toEqual([]);
+    expect(report.projectedExposure.AELF).toMatchObject({
+      valueRaw: "0",
+      newAllowanceRaw: "475000000",
+      projectedRaw: "475000000",
+      capRaw: "475000000",
+      remainingRaw: "0"
+    });
+  });
+
+  it("blocks an over-cap projection with CAP_EXCEEDED and zero side effects", async () => {
+    const plan = buildReviewedFixturePlan(publicPlanInput());
+    const report = await runFixtureCandidatePreflight({
+      plan,
+      config: createDisabledFixtureCandidateConfig(),
+      boundary: candidateBoundary(plan, (step) => ({
+        valueRaw: step.stepId === plan.steps[1]!.stepId ? "475000001" : "0",
+        newAllowanceRaw: "0",
+        feeReserveRaw: "0"
+      }))
+    });
+
+    expect(report.status).toBe("BLOCKED");
+    expect(report.blockerCodes).toContain("CAP_EXCEEDED");
+    expect(report.sideEffectCounters).toEqual({ prepare: 0, sign: 0, send: 0, broadcast: 0 });
+  });
+
+  it("fails closed with EXPOSURE_INVALID for malformed raw forecast input", async () => {
+    const plan = buildReviewedFixturePlan(publicPlanInput());
+    const report = await runFixtureCandidatePreflight({
+      plan,
+      config: createDisabledFixtureCandidateConfig(),
+      boundary: candidateBoundary(plan, (step) => ({
+        valueRaw: step.stepId === plan.steps[0]!.stepId ? "01" : "0",
+        newAllowanceRaw: "0",
+        feeReserveRaw: "0"
+      }))
+    });
+
+    expect(report.status).toBe("BLOCKED");
+    expect(report.blockerCodes).toEqual(["EXPOSURE_INVALID"]);
+    expect(report.projectedExposure.AELF.projectedRaw).toBe("0");
+    expect(report.sideEffectCounters).toEqual({ prepare: 0, sign: 0, send: 0, broadcast: 0 });
   });
 
   it("preserves valid future-step deferrals while independently forecasting all 18 exposures", async () => {
@@ -186,6 +288,12 @@ describe("fixture candidate preflight", () => {
     expect(preflight.stdout).toContain(`checkedStepCount=${FIXTURE_STEP_CATALOG.length}`);
     expect(preflight.stdout).toContain("status=BLOCKED");
     expect(preflight.stdout).toContain("blockers=ENDPOINT");
+    expect(preflight.stdout).toContain("AELF.projectedRaw=0");
+    expect(preflight.stdout).toContain("AELF.capRaw=475000000");
+    expect(preflight.stdout).toContain("AELF.remainingRaw=475000000");
+    expect(preflight.stdout).toContain("tDVV.projectedRaw=0");
+    expect(preflight.stdout).toContain("tDVV.capRaw=25000000");
+    expect(preflight.stdout).toContain("tDVV.remainingRaw=25000000");
     expect(preflight.stdout).toContain("prepare=0 sign=0 send=0 broadcast=0");
     expect(preflight.stdout).not.toContain("production composition unavailable");
     expect(`${preflight.stdout}${preflight.stderr}`).not.toMatch(/credential|privateKey|mnemonic|signedBytes/iu);
@@ -262,4 +370,31 @@ function publicPlanInput() {
     descriptorHashes: { TOKEN: "c".repeat(64), DAO: "d".repeat(64), NFT: "e".repeat(64) },
     expiresAt: "2030-01-01T00:00:00.000Z"
   } as const;
+}
+
+function candidateBoundary(
+  plan: ReturnType<typeof buildReviewedFixturePlan>,
+  exposure: (step: (typeof plan.steps)[number]) => {
+    readonly valueRaw: string;
+    readonly newAllowanceRaw: string;
+    readonly feeReserveRaw: string;
+  }
+) {
+  return {
+    readPosture: async () => ({
+      writeMode: "disabled" as const,
+      enabledDomains: [] as const,
+      approvalProvider: "LOCAL" as const,
+      mobileDeliveryCount: 0 as const
+    }),
+    readStepReadiness: async () => ({ status: "READY" as const }),
+    readStepExposureForecast: async (step: (typeof plan.steps)[number]) => ({
+      status: "FORECAST" as const,
+      stepId: step.stepId,
+      chainId: step.chainId,
+      checkedAt: "2026-08-17T00:00:00.000Z",
+      expiresAt: step.expiresAt,
+      ...exposure(step)
+    })
+  };
 }

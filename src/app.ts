@@ -268,7 +268,16 @@ export type FixtureCandidateServiceComposition =
           | { readonly status: "BLOCKED"; readonly blockerCode: string }
         >;
         readStepExposureForecast(plan: ReviewedFixturePlan, step: FixturePlanStep): Promise<
-          | { readonly status: "FORECAST" }
+          | ({
+              readonly status: "FORECAST";
+              readonly stepId: string;
+              readonly chainId: "AELF" | "tDVV";
+              readonly checkedAt: string;
+              readonly expiresAt: string;
+              readonly valueRaw: string;
+              readonly newAllowanceRaw: string;
+              readonly feeReserveRaw: string;
+            })
           | { readonly status: "BLOCKED"; readonly blockerCode: string }
         >;
       };
@@ -504,7 +513,16 @@ export function composeFixtureCandidateServices(input: {
           checkedAt: now().toISOString()
         });
         return result.status === "FORECAST"
-          ? Object.freeze({ status: "FORECAST" as const })
+          ? Object.freeze({
+              status: "FORECAST" as const,
+              stepId: result.stepId,
+              chainId: result.chainId,
+              checkedAt: result.checkedAt,
+              expiresAt: result.expiresAt,
+              valueRaw: result.valueRaw,
+              newAllowanceRaw: result.newAllowanceRaw,
+              feeReserveRaw: result.feeReserveRaw
+            })
           : Object.freeze({ status: "BLOCKED" as const, blockerCode: result.blockerCode });
       }
     })

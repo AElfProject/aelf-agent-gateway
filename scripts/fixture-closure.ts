@@ -49,7 +49,8 @@ import {
 } from "../src/services/fixture-readiness-service.js";
 import {
   runFixtureCandidatePreflight,
-  type FixtureCandidatePreflightReport
+  type FixtureCandidatePreflightReport,
+  type FixturePreflightChainExposure
 } from "./fixture-plan-builder.js";
 
 const privateLedgerMode = 0o600;
@@ -453,7 +454,9 @@ export async function runFixtureClosureCli(
       io.stdout(
         `fixture-closure: mode=${report.mode} status=${report.status}` +
         ` checkedStepCount=${report.checkedStepCount}` +
+        ` forecastStepCount=${report.forecastStepCount}` +
         ` blockers=${report.blockerCodes.join(",") || "none"}` +
+        formatPreflightExposure(report.projectedExposure) +
         " prepare=0 sign=0 send=0 broadcast=0"
       );
       return report.status === "READY_FOR_OPERATOR_REVIEW" ? 0 : 1;
@@ -557,6 +560,14 @@ function requiredProductionReaderCapabilities(
 }
 
 function blockedProductionReaderPreflight(plan: ReviewedFixturePlan): FixtureCandidatePreflightReport {
+  const zeroExposure = (capRaw: string): FixturePreflightChainExposure => Object.freeze({
+    valueRaw: "0",
+    newAllowanceRaw: "0",
+    feeReserveRaw: "0",
+    projectedRaw: "0",
+    capRaw,
+    remainingRaw: capRaw
+  });
   return Object.freeze({
     mode: "PREFLIGHT_ONLY",
     status: "BLOCKED",
@@ -565,8 +576,26 @@ function blockedProductionReaderPreflight(plan: ReviewedFixturePlan): FixtureCan
     checkedStepCount: plan.steps.length,
     forecastStepCount: plan.steps.length,
     blockerCodes: Object.freeze(["ENDPOINT"]),
+    projectedExposure: Object.freeze({
+      AELF: zeroExposure(plan.caps.AELF),
+      tDVV: zeroExposure(plan.caps.tDVV)
+    }),
     sideEffectCounters: Object.freeze({ prepare: 0, sign: 0, send: 0, broadcast: 0 })
   });
+}
+
+function formatPreflightExposure(
+  exposure: FixtureCandidatePreflightReport["projectedExposure"]
+): string {
+  return (["AELF", "tDVV"] as const).map((chainId) => {
+    const chain = exposure[chainId];
+    return ` ${chainId}.valueRaw=${chain.valueRaw}` +
+      ` ${chainId}.newAllowanceRaw=${chain.newAllowanceRaw}` +
+      ` ${chainId}.feeReserveRaw=${chain.feeReserveRaw}` +
+      ` ${chainId}.projectedRaw=${chain.projectedRaw}` +
+      ` ${chainId}.capRaw=${chain.capRaw}` +
+      ` ${chainId}.remainingRaw=${chain.remainingRaw}`;
+  }).join("");
 }
 
 function requireProductionReadinessReader(
