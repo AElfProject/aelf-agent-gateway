@@ -61,7 +61,10 @@ import type {
   FixturePredecessorPublicFact,
   FixtureReadinessFacts
 } from "../../src/services/fixture-readiness-service.js";
-import { FixtureReadinessService } from "../../src/services/fixture-readiness-service.js";
+import {
+  FixtureExposureForecastService,
+  FixtureReadinessService
+} from "../../src/services/fixture-readiness-service.js";
 import type { TokenLifecycleChainReader } from "../../src/services/token-lifecycle-service.js";
 import { createProductionFixtureClosureComposition } from "../../scripts/fixture-closure.js";
 import { buildReviewedFixturePlan } from "../../scripts/fixture-plan-builder.js";
@@ -347,14 +350,20 @@ describe("fixture candidate production composition", () => {
   it.each([
     ["readiness", "TOKEN"],
     ["exposureForecast", "TOKEN"],
+    ["readiness", "FEE"],
+    ["exposureForecast", "FEE"],
     ["confirmedPublicReadback", "CONFIRMED_DOMAINS"]
   ] as const)(
     "rejects partial %s source configuration as typed ENDPOINT before any public route",
     (capability, missingSource) => {
       const root = `/tmp/fixture-reader-config-${capability}`;
-      const environment = missingSource === "TOKEN"
+      const environment: Record<string, string | undefined> = missingSource === "TOKEN"
         ? fixtureObserverEnvironment(root)
         : fixtureExecutionEnvironment(root);
+      if (missingSource === "FEE") {
+        environment.TOKEN_BUDGET_AUTHORIZATION_FILE = join(root, "token-budget.json");
+        delete environment.FIXTURE_FEE_FACTS_FILE;
+      }
       const runtimeConfig = loadRuntimeConfig(environment);
       const injectGateway = vi.fn();
       let thrown: unknown;
@@ -378,14 +387,75 @@ describe("fixture candidate production composition", () => {
     }
   );
 
+  it("blocks a missing fee-fact source before ledger, Gateway route, or write-side activity", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-missing-fee-preflight-"));
+    temporaryRoots.push(root);
+    const environment: Record<string, string | undefined> = {
+      ...fixtureObserverEnvironment(root),
+      TOKEN_BUDGET_AUTHORIZATION_FILE: join(root, "token-budget.json")
+    };
+    delete environment.FIXTURE_FEE_FACTS_FILE;
+    const repository = {
+      load: vi.fn(async () => undefined),
+      create: vi.fn(async () => undefined),
+      save: vi.fn(async () => undefined)
+    };
+
+    await expect(createProductionFixtureClosureComposition(environment).preflight!({
+      plan: productionFixturePlan(),
+      repository
+    })).resolves.toMatchObject({
+      status: "BLOCKED",
+      blockerCodes: ["ENDPOINT"],
+      sideEffectCounters: { prepare: 0, sign: 0, send: 0, broadcast: 0 }
+    });
+    expect(repository.load).not.toHaveBeenCalled();
+    expect(repository.create).not.toHaveBeenCalled();
+    expect(repository.save).not.toHaveBeenCalled();
+  });
+
+  it("maps a drifted step fee fact to ENDPOINT before any Gateway route", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-drifted-fee-forecast-"));
+    temporaryRoots.push(root);
+    const plan = productionFixturePlan();
+    const feeDocument = fixtureFeeFactsDocument(plan, "2026-08-17T00:00:00.000Z");
+    feeDocument.facts[5]!.requestDigest = "9".repeat(64);
+    await writeFile(
+      join(root, "fixture-fee-facts.json"),
+      `${JSON.stringify(feeDocument)}\n`,
+      { mode: 0o600 }
+    );
+    const injectGateway = vi.fn();
+    const reader = createProductionFixtureReaders({
+      plan,
+      runtimeConfig: loadRuntimeConfig({
+        ...fixtureExecutionEnvironment(root),
+        TOKEN_BUDGET_AUTHORIZATION_FILE: join(root, "token-budget.json")
+      }),
+      tokenBudgetAuthorizationId: "fixture-ft-budget",
+      requiredCapabilities: ["exposureForecast"],
+      injectGateway
+    }).exposureForecastReader;
+    const step = plan.steps[5]!;
+
+    await expect(new FixtureExposureForecastService(reader).forecast({
+      plan,
+      step,
+      checkedAt: "2026-08-17T00:10:00.000Z"
+    })).resolves.toEqual({ status: "BLOCKED", blockerCode: "ENDPOINT" });
+    expect(injectGateway).not.toHaveBeenCalled();
+  });
+
   it("derives the FT seed purchase forecast from the authorized public quote", async () => {
     const root = await mkdtemp(join(tmpdir(), "fixture-authorized-ft-forecast-"));
     temporaryRoots.push(root);
     const now = new Date("2026-08-17T00:00:00.000Z");
     const authorizationPath = join(root, "token-budget.json");
+    const feeFactsPath = join(root, "fixture-fee-facts.json");
     const environment = {
       ...fixtureExecutionEnvironment(root),
-      TOKEN_BUDGET_AUTHORIZATION_FILE: authorizationPath
+      TOKEN_BUDGET_AUTHORIZATION_FILE: authorizationPath,
+      FIXTURE_FEE_FACTS_FILE: feeFactsPath
     };
     const runtimeConfig = loadRuntimeConfig(environment);
     const tokenLifecycle = runtimeConfig.domainProviders.eforest.token;
@@ -431,6 +501,9 @@ describe("fixture candidate production composition", () => {
       schemaVersion: 1,
       authorizations: [authorization]
     })}\n`, { mode: 0o600 });
+    await writeFixtureFeeFacts(root, plan, now.toISOString(), {
+      "FT-SEED-PURCHASE": "5000000"
+    });
     const readers = createProductionFixtureReaders({
       plan,
       runtimeConfig,
@@ -458,11 +531,109 @@ describe("fixture candidate production composition", () => {
     });
   });
 
+  it("binds NFT SEED exposure to the fresh quote while preserving the independent trade price", async () => {
+    const root = await mkdtemp(join(tmpdir(), "fixture-nft-seed-exposure-"));
+    temporaryRoots.push(root);
+    const now = "2026-08-17T00:00:00.000Z";
+    const plan = productionFixturePlan();
+    const authorizationPath = join(root, "token-budget.json");
+    const feeFactsPath = join(root, "fixture-fee-facts.json");
+    await writeFile(authorizationPath, `${JSON.stringify({
+      schemaVersion: 1,
+      authorizations: [{
+        authorizationId: "fixture-ft-budget",
+        ownerNyxUserId: plan.wallets.seller.ownerNyxUserId,
+        walletId: plan.wallets.seller.walletId,
+        status: "APPROVED",
+        quoteId: "1".repeat(64),
+        contractSetHash: plan.contractSetHashes.AELF,
+        paymentAmount: "2",
+        approvedCap: "4.75",
+        projectedExposure: "2.02",
+        expectedFee: "0.01",
+        reserve: "0.01",
+        expectedPrerequisiteCount: 1,
+        expiresAt: plan.steps[0]!.expiresAt
+      }]
+    })}\n`, { mode: 0o600 });
+    await writeFile(feeFactsPath, `${JSON.stringify(fixtureFeeFactsDocument(plan, now))}\n`, {
+      mode: 0o600
+    });
+    const runtimeConfig = loadRuntimeConfig({
+      ...fixtureExecutionEnvironment(root),
+      TOKEN_BUDGET_AUTHORIZATION_FILE: authorizationPath,
+      FIXTURE_FEE_FACTS_FILE: feeFactsPath
+    });
+    const quoteReads = vi.fn(async () => ({
+      statusCode: 200,
+      body: {
+        quote: {
+          assetType: "NFT_COLLECTION",
+          providerTokenType: "NFT",
+          symbol: "NYXART-0",
+          available: true,
+          priceSymbol: "ELF",
+          price: "2",
+          priceRaw: "200000000",
+          quotedAt: now,
+          expiresAt: "2026-08-17T00:05:00.000Z",
+          contractSetHash: plan.contractSetHashes.AELF,
+          quoteDigest: "5".repeat(64)
+        }
+      }
+    }));
+    const readers = createProductionFixtureReaders({
+      plan,
+      runtimeConfig,
+      tokenBudgetAuthorizationId: "fixture-ft-budget",
+      requiredCapabilities: ["exposureForecast"],
+      injectGateway: async (method, url) => {
+        if (method === "GET" && url.startsWith("/nfts/collections/seed-quotes/")) {
+          return await quoteReads();
+        }
+        throw new Error(`Unexpected NFT forecast route ${method} ${url}`);
+      }
+    });
+    const forecast = async (stepId: FixturePlanStep["stepId"]) => {
+      const step = plan.steps.find((candidate) => candidate.stepId === stepId)!;
+      return await readers.exposureForecastReader.read({
+        plan,
+        step,
+        checkedAt: now,
+        timeoutMs: 15_000,
+        signal: new AbortController().signal
+      });
+    };
+
+    await expect(forecast("NFT-SEED-PAYMENT-APPROVE")).resolves.toMatchObject({
+      valueRaw: "0",
+      newAllowanceRaw: "200000000",
+      feeReserveRaw: "109"
+    });
+    await expect(forecast("NFT-SEED-PURCHASE")).resolves.toMatchObject({
+      valueRaw: "200000000",
+      newAllowanceRaw: "0",
+      feeReserveRaw: "110"
+    });
+    await expect(forecast("NFT-BUY-APPROVE")).resolves.toMatchObject({
+      valueRaw: "0",
+      newAllowanceRaw: "100000",
+      feeReserveRaw: "116"
+    });
+    await expect(forecast("NFT-BUY")).resolves.toMatchObject({
+      valueRaw: "100000",
+      newAllowanceRaw: "0",
+      feeReserveRaw: "117"
+    });
+    expect(quoteReads).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps fresh production quotes authorized and blocks commercial drift before prepare", async () => {
     const root = await mkdtemp(join(tmpdir(), "fixture-default-production-readers-"));
     temporaryRoots.push(root);
     const now = new Date("2026-08-17T00:00:00.000Z");
     let quoteNow = now;
+    let preflightNow = now;
     let priceAmount = "2";
     const databasePath = join(root, "fixture.sqlite");
     const authorizationPath = join(root, "token-budget.json");
@@ -474,13 +645,24 @@ describe("fixture candidate production composition", () => {
     const runtimeConfig = loadRuntimeConfig(environment);
     const tokenLifecycle = runtimeConfig.domainProviders.eforest.token;
     if (tokenLifecycle === undefined) throw new Error("Fixture Token lifecycle config is unavailable");
-    const quoteReads = vi.fn(async (_apiBaseUrl: string, symbol: string) => ({
-      symbol,
-      tokenType: "FT",
-      status: 0,
-      tokenPrice: { symbol: "ELF", amount: priceAmount },
-      expiresAt: "2030-01-01T00:00:00.000Z"
-    }));
+    const quoteReads = vi.fn(async (
+      _apiBaseUrl: string,
+      symbol: string,
+      tokenType: "FT" | "NFT"
+    ) => tokenType === "NFT"
+      ? {
+          symbol: `${symbol}-0`,
+          tokenType: "NFT",
+          status: 0,
+          tokenPrice: { symbol: "ELF", amount: "2" }
+        }
+      : {
+          symbol,
+          tokenType: "FT",
+          status: 0,
+          tokenPrice: { symbol: "ELF", amount: priceAmount },
+          expiresAt: "2030-01-01T00:00:00.000Z"
+        });
     const eforestAdapter = new EforestAdapter({
       apiBaseUrl: runtimeConfig.domainProviders.eforest.apiBaseUrl!,
       sdk: {
@@ -491,9 +673,12 @@ describe("fixture candidate production composition", () => {
         getTokenSeedQuote: quoteReads
       },
       tokenLifecycle,
+      nftSeedQuoteEnabled: true,
       now: () => quoteNow
     });
     const quote = await eforestAdapter.getTokenSeedQuote({ symbol: "NYXGOV" });
+    await expect(eforestAdapter.getNftCollectionSeedQuote({ symbol: "NYXART-0" }))
+      .resolves.toMatchObject({ priceRaw: "200000000", providerTokenType: "NFT" });
     const plan = productionFixturePlan({ AELF: quote.contractSetHash });
     const authorization = {
       authorizationId: "fixture-ft-budget",
@@ -514,6 +699,10 @@ describe("fixture candidate production composition", () => {
       schemaVersion: 1,
       authorizations: [authorization]
     })}\n`, { mode: 0o600 });
+    await writeFixtureFeeFacts(root, plan, now.toISOString(), {
+      "FT-SEED-PAYMENT-APPROVE": "2000000",
+      "FT-SEED-PURCHASE": "2000000"
+    });
     const seedBundle = await bootstrapRepositoryBundle({ sqlite: { filename: databasePath } });
     await seedFixtureWallets(seedBundle, plan);
     await seedBundle.close();
@@ -522,6 +711,27 @@ describe("fixture candidate production composition", () => {
       address: string;
       symbol: string;
     }) => ({ ...input, rawAmount: "1000000000", decimals: 8 }));
+    const quoteRuntime = structuredClone(runtimeConfig);
+    quoteRuntime.fixtureOperations = {
+      ...quoteRuntime.fixtureOperations,
+      nftSeedQuoteEnabled: true
+    };
+    const quoteApp = await buildApp({
+      runtimeConfig: quoteRuntime,
+      eforestAdapter,
+      fixtureNow: () => preflightNow
+    });
+    try {
+      const quoteResponse = await injectFixtureReaderRoute(
+        quoteApp,
+        productionFixtureReaderHeaders(quoteRuntime, plan, environment),
+        "GET",
+        "/nfts/collections/seed-quotes/NYXART-0?chainId=AELF"
+      );
+      expect(quoteResponse.statusCode, JSON.stringify(quoteResponse.body)).toBe(200);
+    } finally {
+      await quoteApp.close();
+    }
     const composition = createProductionFixtureClosureComposition(environment, {
       openRepositoryBundle: async () => await bootstrapRepositoryBundle({ sqlite: { filename: databasePath } }),
       appOptions: {
@@ -550,11 +760,12 @@ describe("fixture candidate production composition", () => {
           }
         }
       },
-      now: () => now,
+      now: () => preflightNow,
       tokenBudgetAuthorizationId: authorization.authorizationId
     });
 
     quoteNow = new Date("2026-08-17T00:00:01.000Z");
+    preflightNow = quoteNow;
     const report = await composition.preflight!({
       plan,
       repository: memoryLedgerRepository()
@@ -1135,6 +1346,25 @@ describe("fixture candidate production composition", () => {
       TOKEN_BUDGET_AUTHORIZATION_FILE: join(root, "token-budget.json")
     });
     const plan = productionFixturePlan();
+    await writeFixtureFeeFacts(root, plan, "2026-08-17T00:00:00.000Z");
+    await writeFile(join(root, "token-budget.json"), `${JSON.stringify({
+      schemaVersion: 1,
+      authorizations: [{
+        authorizationId: "fixture-ft-budget",
+        ownerNyxUserId: plan.wallets.seller.ownerNyxUserId,
+        walletId: plan.wallets.seller.walletId,
+        status: "APPROVED",
+        quoteId: "1".repeat(64),
+        contractSetHash: plan.contractSetHashes.AELF,
+        paymentAmount: "2",
+        approvedCap: "4.75",
+        projectedExposure: "2.00000102",
+        expectedFee: "0.00000051",
+        reserve: "0.00000051",
+        expectedPrerequisiteCount: 1,
+        expiresAt: plan.steps[1]!.expiresAt
+      }]
+    })}\n`, { mode: 0o600 });
     const results = await Promise.allSettled(plan.steps.slice(1).map(async (step, index) => {
       const predecessorStep = plan.steps[index]!;
       const injectGateway = vi.fn(async (
@@ -1233,6 +1463,7 @@ describe("fixture candidate production composition", () => {
       TOKEN_BUDGET_AUTHORIZATION_FILE: join(root, "token-budget.json")
     });
     const plan = productionFixturePlan();
+    await writeFixtureFeeFacts(root, plan, "2026-08-17T00:00:00.000Z");
     const step = plan.steps.find(({ stepId }) => stepId === "NFT-BUY")!;
     const predecessor = plan.steps.find(({ stepId }) => stepId === "NFT-BUY-APPROVE")!;
     const listingStart = "2026-08-17T00:00:00.000Z";
@@ -1390,6 +1621,7 @@ describe("fixture candidate production composition", () => {
         TOKEN_BUDGET_AUTHORIZATION_FILE: join(root, "token-budget.json")
       });
       const plan = productionFixturePlan();
+      await writeFixtureFeeFacts(root, plan, "2026-08-17T00:00:00.000Z");
       const step = plan.steps.find(({ stepId }) => stepId === "NFT-BUY")!;
       const predecessor = plan.steps.find(({ stepId }) => stepId === "NFT-BUY-APPROVE")!;
       const listingStart = "2026-08-17T00:00:00.000Z";
@@ -2309,6 +2541,43 @@ function productionFixturePlan(
   });
 }
 
+function fixtureFeeFactsDocument(
+  plan: ReviewedFixturePlan,
+  observedAt: string,
+  reserves: Partial<Record<FixturePlanStep["stepId"], string>> = {}
+) {
+  const expiresAt = new Date(Date.parse(observedAt) + 3_600_000).toISOString();
+  return {
+    schemaVersion: 1,
+    facts: plan.steps.map((step, index) => ({
+      runId: plan.runId,
+      stepId: step.stepId,
+      chainId: step.chainId,
+      requestDigest: step.requestDigest,
+      contractSetHash: plan.contractSetHashes[step.chainId],
+      feeReserveRaw: reserves[step.stepId] ?? String(101 + index),
+      proofKind: (reserves[step.stepId] ?? String(101 + index)) === "0"
+        ? "ZERO_FEE"
+        : "BOUNDED_RESERVE",
+      observedAt,
+      expiresAt
+    }))
+  };
+}
+
+async function writeFixtureFeeFacts(
+  root: string,
+  plan: ReviewedFixturePlan,
+  observedAt: string,
+  reserves: Partial<Record<FixturePlanStep["stepId"], string>> = {}
+): Promise<void> {
+  await writeFile(
+    join(root, "fixture-fee-facts.json"),
+    `${JSON.stringify(fixtureFeeFactsDocument(plan, observedAt, reserves))}\n`,
+    { mode: 0o600 }
+  );
+}
+
 function validProductionWalletAddresses(): { readonly seller: string; readonly buyer: string } {
   return {
     seller: aelfAddressCodec.encodeAddressRep("11".repeat(32)),
@@ -2577,6 +2846,7 @@ function fixtureExecutionEnvironment(root: string): Record<string, string> {
     EFOREST_TOKEN_AELF_PROXY_CONTRACT: contract("F", "AELF"),
     EFOREST_TOKEN_TDVV_MULTITOKEN_CONTRACT: contract("G", "tDVV"),
     EFOREST_TOKEN_TDVV_PROXY_CONTRACT: contract("H", "tDVV"),
+    FIXTURE_FEE_FACTS_FILE: join(root, "fixture-fee-facts.json"),
     EFOREST_MAX_SUPPLY: "1000000"
   };
 }

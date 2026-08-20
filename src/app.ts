@@ -806,11 +806,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     reader: createNftWriteReader(eforestAdapter),
     seedReader: new NftSeedReader(eforestAdapter, domainChainReadAdapter, {
       quoteTtlMs: domainProviderConfig.eforest.token?.quoteTtlMs ??
-        domainProviderConfig.eforest.quoteTtlMs
+        domainProviderConfig.eforest.quoteTtlMs,
+      ...(options.fixtureNow === undefined ? {} : { now: options.fixtureNow })
     }),
     allowanceReader: domainChainReadAdapter,
     sender: dispatchService
-  });
+  }, options.fixtureNow === undefined ? {} : { now: options.fixtureNow });
   const tokenLifecycleService = new TokenLifecycleService(
     {
       config: domainProviderConfig.eforest,

@@ -2513,6 +2513,10 @@ function productionLikeRuntimeConfig(): RuntimeConfig {
       filePath: undefined,
       maxFileBytes: 65_536
     },
+    fixtureFeeFacts: {
+      filePath: undefined,
+      maxFileBytes: 65_536
+    },
     writeMode: "enabled"
   };
 }

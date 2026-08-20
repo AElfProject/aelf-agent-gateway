@@ -34,7 +34,7 @@ import {
 } from "../src/adapters/production-fixture-gateway.js";
 import { buildApp, composeFixtureCandidateRuntime, type BuildAppOptions } from "../src/app.js";
 import { createDisabledFixtureCandidateConfig } from "../src/config/fixture-closure.js";
-import { loadRuntimeConfig } from "../src/config/env.js";
+import { loadRuntimeConfig, type RuntimeConfig } from "../src/config/env.js";
 import type { RepositoryBundle } from "../src/db/client.js";
 import { bootstrapRepositoryBundle } from "../src/db/migrate.js";
 import type {
@@ -216,7 +216,7 @@ export function createProductionFixtureClosureComposition(
       );
       app = await buildApp({
         ...dependencies.appOptions,
-        runtimeConfig: isolatedRuntime.runtimeConfig,
+        runtimeConfig: readOnlyPreflightRuntime(isolatedRuntime.runtimeConfig),
         fixtureGateway: createIsolatedPreflightGateway(counters),
         fixtureReadiness,
         fixtureExposureForecast,
@@ -322,6 +322,25 @@ export function createProductionFixtureClosureComposition(
       });
     }
   });
+}
+
+function readOnlyPreflightRuntime(runtimeConfig: RuntimeConfig): RuntimeConfig {
+  if (
+    runtimeConfig.writeMode !== "disabled" ||
+    runtimeConfig.fixtureOperations.daoCreateWriteEnabled ||
+    runtimeConfig.fixtureOperations.nftSeedWriteEnabled
+  ) {
+    throw new Error("Fixture read-only preflight runtime must keep every write path disabled");
+  }
+  return {
+    ...runtimeConfig,
+    fixtureOperations: {
+      ...runtimeConfig.fixtureOperations,
+      nftSeedQuoteEnabled: true,
+      nftSeedWriteEnabled: false,
+      daoCreateWriteEnabled: false
+    }
+  };
 }
 
 export interface FixtureClosureCliArguments {

@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildReviewedFixturePlan } from "../../scripts/fixture-plan-builder.js";
 import type { EforestTokenSeedQuote } from "../../src/adapters/eforest-adapter.js";
 import type {
@@ -51,6 +54,14 @@ import {
   type TokenLifecycleChainReader
 } from "../../src/services/token-lifecycle-service.js";
 import type { PrepareTokenSeedPurchaseInput } from "../../src/schemas/token-lifecycle.js";
+
+const temporaryRoots: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(temporaryRoots.splice(0).map(async (root) =>
+    rm(root, { recursive: true, force: true })
+  ));
+});
 
 describe("fixture runner restart boundary", () => {
   it.each(["PENDING", "UNKNOWN"] as const)(
@@ -342,7 +353,7 @@ describe("fixture runner restart boundary", () => {
   ] as const)(
     "NFT-BUY runner listing %s drift stops with zero prepare sign send broadcast",
     async (_drift, stopCode, mutate) => {
-      const harness = nftBuyRunnerHarness({ mutate });
+      const harness = await nftBuyRunnerHarness({ mutate });
 
       await expect(harness.runner.run({ plan: harness.plan, execute: true })).resolves.toMatchObject({
         mode: "STOPPED",
@@ -354,7 +365,7 @@ describe("fixture runner restart boundary", () => {
   );
 
   it("NFT-BUY runner listing final-read ID drift stops with zero prepare sign send broadcast", async () => {
-    const harness = nftBuyRunnerHarness({
+    const harness = await nftBuyRunnerHarness({
       mutateBeforeRead(state, readCount) {
         if (readCount === 2) state.providerMarket.listingId = "provider-listing-replaced";
       }
@@ -1350,11 +1361,30 @@ interface RunnerNftListingState {
   tokenDecimals: { item: number; payment: number };
 }
 
-function nftBuyRunnerHarness(options: {
+async function nftBuyRunnerHarness(options: {
   readonly mutate?: (state: RunnerNftListingState) => void;
   readonly mutateBeforeRead?: (state: RunnerNftListingState, readCount: number) => void;
 }) {
   const plan = parseReviewedFixturePlan(reviewedPlanSource());
+  const root = await mkdtemp(join(tmpdir(), "fixture-nft-buy-runner-"));
+  temporaryRoots.push(root);
+  const feeFactsPath = join(root, "fixture-fee-facts.json");
+  const observedAt = "2026-08-14T00:00:00.000Z";
+  const expiresAt = "2026-08-14T01:00:00.000Z";
+  await writeFile(feeFactsPath, `${JSON.stringify({
+    schemaVersion: 1,
+    facts: plan.steps.map((step, index) => ({
+      runId: plan.runId,
+      stepId: step.stepId,
+      chainId: step.chainId,
+      requestDigest: step.requestDigest,
+      contractSetHash: plan.contractSetHashes[step.chainId],
+      feeReserveRaw: String(101 + index),
+      proofKind: "BOUNDED_RESERVE",
+      observedAt,
+      expiresAt
+    }))
+  })}\n`, { mode: 0o600 });
   const initialLedger = ledgerWithConfirmedStepsBefore(plan, "NFT-BUY");
   const repository = memoryRepository(initialLedger);
   const listingStart = "2026-08-14T00:00:00.000Z";
@@ -1431,12 +1461,13 @@ function nftBuyRunnerHarness(options: {
     `ELF_${marker.repeat(48)}_${chainId}`;
   const runtimeConfig = loadRuntimeConfig({
     NODE_ENV: "test",
-    HOME: "/tmp/fixture-nft-buy-runner",
+    HOME: root,
     GATEWAY_BEARER_TOKEN: "fixture-runner-token",
     EFOREST_PROVIDER_ENABLED: "true",
     EFOREST_API_BASE_URL: "https://eforest.example.invalid/api",
     EFOREST_TOKEN_QUOTE_ENABLED: "true",
-    TOKEN_BUDGET_AUTHORIZATION_FILE: "/tmp/fixture-nft-buy-runner/token-budget.json",
+    TOKEN_BUDGET_AUTHORIZATION_FILE: join(root, "token-budget.json"),
+    FIXTURE_FEE_FACTS_FILE: feeFactsPath,
     AELF_NODE_AELF_RPC_URL: "https://aelf.example.invalid/rpc",
     AELF_NODE_TDVV_RPC_URL: "https://tdvv.example.invalid/rpc",
     EFOREST_TOKEN_AELF_MULTITOKEN_CONTRACT: contract("C", "AELF"),

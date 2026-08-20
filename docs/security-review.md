@@ -24,6 +24,12 @@ No wallet-secret blocker is known in the implemented path. Production release is
 | Local HTML UI | Pass | `src/ui/html.ts`, `src/ui/approval-page.ts`, `src/ui/audit-dashboard.ts`, `tests/integration/approval-ui.test.ts`, `tests/integration/audit-dashboard.test.ts`, and `tests/security/local-ui-boundary.test.ts` prove dynamic values are escaped/redacted, external assets are absent, and UI routes do not sign or broadcast. |
 | Preview evidence | Pass | Transfer, contract write and CA prepare/approval summaries include public `preview` objects with payload hashes and bounded summaries only; send routes still accept only `prepareId`. |
 
+### Fixture fee-fact boundary
+
+Mission 18 production preflight accepts per-step fee reserves only through `FIXTURE_FEE_FACTS_FILE`. The path must be absolute and outside the repository; the target must be owner-owned, non-symlink, single-link, regular, exact `0600`, and at most 65,536 bytes. Inline content aliases are forbidden. Parsing is closed-schema and requires exactly the 18 reviewed steps, with run/step/chain/request/contract bindings, canonical validity timestamps, signed-int64 raw reserves, and mutually exclusive `BOUNDED_RESERVE`/`ZERO_FEE` proof semantics. The file is reopened for every decision, and typed failures expose neither its private path nor file contents. Missing or drifted facts become `ENDPOINT` before prepare; tests keep prepare, sign, send, and broadcast counts at zero.
+
+Mission 18 production preflight 只通过 `FIXTURE_FEE_FACTS_FILE` 接受逐 step fee reserve。Path 必须是 repository 外的 absolute path；目标必须由当前 owner 持有、非 symlink、single-link、regular、权限精确 `0600`，且不超过 65,536 bytes。禁止 inline content alias。Closed-schema parser 要求精确覆盖 18 个 reviewed step，绑定 run/step/chain/request/contract，使用 canonical validity timestamp、signed-int64 raw reserve，并强制 `BOUNDED_RESERVE`/`ZERO_FEE` 互斥语义。每次决策都重新打开文件；typed failure 不暴露 private path 或内容。缺失或漂移 fact 在 prepare 前映射为 `ENDPOINT`，测试中的 prepare、sign、send、broadcast 计数均保持为零。
+
 ## Credential Node Credential Boundary
 
 Credential Node may forward the Gateway HTTP bearer credential plus signed NyxID identity and delegation JWTs. These authenticate the private route and user delegation; none is a wallet signing credential and none may be confused with `PORTKEY_EOA_WALLET_PASSWORD_SOURCE` or worker journal secrets.

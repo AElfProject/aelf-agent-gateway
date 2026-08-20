@@ -1,5 +1,3 @@
-import { constants } from "node:fs";
-import { lstat, open, realpath } from "node:fs/promises";
 import {
   assertTokenBudgetAuthorizationOutsideRepository,
   type TokenBudgetAuthorizationConfig
@@ -8,6 +6,10 @@ import type {
   TokenBudgetAuthorization,
   TokenBudgetAuthorizer
 } from "../services/token-lifecycle-service.js";
+import {
+  readOwnerOnlyExternalFile,
+  type OwnerOnlyExternalFileFailure
+} from "./owner-only-external-file.js";
 
 export type TokenBudgetAuthorizationUnavailableCode =
   | "TOKEN_BUDGET_FILE_UNAVAILABLE"
@@ -28,7 +30,6 @@ interface AuthorizationDocument {
   readonly authorizations: readonly TokenBudgetAuthorization[];
 }
 
-const noFollow = constants.O_NOFOLLOW ?? 0;
 const identifierPattern = /^[A-Za-z0-9._:-]{1,128}$/u;
 const digestPattern = /^[a-f0-9]{64}$/u;
 const positiveDecimalPattern = /^(?:[1-9][0-9]*|0\.[0-9]*[1-9]|[1-9][0-9]*\.[0-9]*[1-9])$/u;
@@ -81,57 +82,13 @@ export class FileTokenBudgetAuthorizationAdapter implements TokenBudgetAuthorize
       return { schemaVersion: 1, authorizations: [] };
     }
 
-    let canonicalPath: string;
-    try {
-      const configuredStat = await lstat(filePath);
-      if (configuredStat.isSymbolicLink()) {
-        throw unavailable("TOKEN_BUDGET_FILE_UNSAFE");
-      }
-      canonicalPath = await realpath(filePath);
-      assertTokenBudgetAuthorizationOutsideRepository(canonicalPath);
-    } catch (error) {
-      if (error instanceof TokenBudgetAuthorizationUnavailableError) throw error;
-      throw mapOpenError(error);
-    }
-
-    let handle;
-    try {
-      handle = await open(canonicalPath, constants.O_RDONLY | noFollow);
-    } catch (error) {
-      throw mapOpenError(error);
-    }
-
-    let operationFailed = false;
-    try {
-      const stat = await handle.stat();
-      const effectiveUid = process.geteuid?.();
-      if (!stat.isFile() || stat.nlink !== 1 || (effectiveUid !== undefined && stat.uid !== effectiveUid)) {
-        throw unavailable("TOKEN_BUDGET_FILE_UNSAFE");
-      }
-      if ((stat.mode & 0o777) !== 0o600) {
-        throw unavailable("TOKEN_BUDGET_FILE_PERMISSIONS");
-      }
-      if (stat.size > this.config.maxFileBytes) {
-        throw unavailable("TOKEN_BUDGET_FILE_TOO_LARGE");
-      }
-      const contents = await handle.readFile();
-      if (contents.byteLength > this.config.maxFileBytes) {
-        throw unavailable("TOKEN_BUDGET_FILE_TOO_LARGE");
-      }
-      return parseDocument(contents.toString("utf8"));
-    } catch (error) {
-      operationFailed = true;
-      if (error instanceof TokenBudgetAuthorizationUnavailableError) throw error;
-      throw unavailable("TOKEN_BUDGET_FILE_UNAVAILABLE");
-    } finally {
-      try {
-        await handle.close();
-      } catch {
-        if (!operationFailed) {
-          throw unavailable("TOKEN_BUDGET_FILE_UNAVAILABLE");
-        }
-      }
-    }
+    return parseDocument(await readOwnerOnlyExternalFile({
+      filePath,
+      maxFileBytes: this.config.maxFileBytes,
+      assertOutsideRepository: assertTokenBudgetAuthorizationOutsideRepository,
+      unavailable: tokenBudgetFileUnavailable,
+      isUnavailable: (error) => error instanceof TokenBudgetAuthorizationUnavailableError
+    }));
   }
 }
 
@@ -208,15 +165,22 @@ function parseAuthorization(value: unknown): TokenBudgetAuthorization {
   });
 }
 
-function mapOpenError(error: unknown): TokenBudgetAuthorizationUnavailableError {
-  const code = (error as NodeJS.ErrnoException | undefined)?.code;
-  return unavailable(code === "ELOOP" ? "TOKEN_BUDGET_FILE_UNSAFE" : "TOKEN_BUDGET_FILE_UNAVAILABLE");
-}
-
 function unavailable(
   code: TokenBudgetAuthorizationUnavailableCode
 ): TokenBudgetAuthorizationUnavailableError {
   return new TokenBudgetAuthorizationUnavailableError(code);
+}
+
+function tokenBudgetFileUnavailable(
+  failure: OwnerOnlyExternalFileFailure
+): TokenBudgetAuthorizationUnavailableError {
+  const codes = {
+    UNAVAILABLE: "TOKEN_BUDGET_FILE_UNAVAILABLE",
+    UNSAFE: "TOKEN_BUDGET_FILE_UNSAFE",
+    PERMISSIONS: "TOKEN_BUDGET_FILE_PERMISSIONS",
+    TOO_LARGE: "TOKEN_BUDGET_FILE_TOO_LARGE"
+  } as const;
+  return unavailable(codes[failure]);
 }
 
 function hasExactFields(value: Record<string, unknown>, expected: ReadonlySet<string>): boolean {

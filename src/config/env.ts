@@ -19,6 +19,10 @@ import {
   loadTokenBudgetAuthorizationConfig,
   type TokenBudgetAuthorizationConfig
 } from "./token-budget-authorization.js";
+import {
+  loadFixtureFeeFactsConfig,
+  type FixtureFeeFactsConfig
+} from "./fixture-fee-facts.js";
 
 export interface RuntimeConfig {
   gateway: GatewayConfig;
@@ -30,6 +34,7 @@ export interface RuntimeConfig {
   fixtureOperations: FixtureOperationFoundationConfig;
   approval: ApprovalProviderConfig;
   tokenBudgetAuthorization: TokenBudgetAuthorizationConfig;
+  fixtureFeeFacts: FixtureFeeFactsConfig;
   writeMode: GatewayWriteMode;
 }
 
@@ -47,6 +52,7 @@ export function loadRuntimeConfig(input: Record<string, string | undefined> = pr
   assertNoApprovalProfileContents(input);
   const approval = loadApprovalProviderConfig(withApprovalProfileDefault(input));
   const tokenBudgetAuthorization = loadTokenBudgetAuthorizationConfig(input);
+  const fixtureFeeFacts = loadFixtureFeeFactsConfig(input);
   const writeMode = loadGatewayWriteMode(input);
 
   return {
@@ -59,6 +65,7 @@ export function loadRuntimeConfig(input: Record<string, string | undefined> = pr
     fixtureOperations,
     approval,
     tokenBudgetAuthorization,
+    fixtureFeeFacts,
     writeMode
   };
 }

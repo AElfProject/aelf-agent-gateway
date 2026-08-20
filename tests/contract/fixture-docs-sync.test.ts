@@ -23,7 +23,8 @@ describe("fixture closure docs and generated catalog", () => {
       "LOCAL", "Mobile", "4.75 ELF", "0.25 ELF", "FIXTURE_DAO_CREATE_WRITE_ENABLED",
       "FIXTURE_NFT_SEED_QUOTE_ENABLED", "/dao/organizations/prepare",
       "/nfts/collections/seeds/purchase/prepare", "public wallet", "signed bytes",
-      "GATEWAY_WRITE_MODE=disabled", "pnpm fixture:closure"
+      "GATEWAY_WRITE_MODE=disabled", "FIXTURE_FEE_FACTS_FILE", "BOUNDED_RESERVE",
+      "ZERO_FEE", "pnpm fixture:closure"
     ]) {
       expect(guide).toContain(required);
     }

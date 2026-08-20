@@ -15,6 +15,7 @@ import type {
   FixtureReadinessFacts,
   FixtureReadinessReader
 } from "../services/fixture-readiness-service.js";
+import type { TokenBudgetAuthorization } from "../services/token-lifecycle-service.js";
 import {
   type FixtureConfirmedPublicReadbackReader
 } from "./fixture-observation-projector.js";
@@ -25,6 +26,10 @@ import {
   type ProductionFixturePredecessorPublicFact
 } from "./production-fixture-observer.js";
 import { FileTokenBudgetAuthorizationAdapter } from "./token-budget-authorization-adapter.js";
+import {
+  FileFixtureFeeFactAdapter,
+  type FixtureFeeFactReader
+} from "./fixture-fee-facts-adapter.js";
 
 export interface FixtureReaderRouteResponse {
   readonly statusCode: number;
@@ -48,6 +53,18 @@ export interface ProductionFixtureReadersInput {
     payload?: Readonly<Record<string, unknown>>,
     signal?: AbortSignal
   ) => Promise<FixtureReaderRouteResponse>;
+}
+
+interface TokenAuthorizationFacts {
+  readonly authorization: TokenBudgetAuthorization;
+  readonly expiresAt: string;
+  readonly exposure: FixtureExposure;
+}
+
+interface FixtureExposure {
+  readonly valueRaw: string;
+  readonly newAllowanceRaw: string;
+  readonly feeReserveRaw: string;
 }
 
 export const PRODUCTION_FIXTURE_READER_CAPABILITIES = [
@@ -74,6 +91,35 @@ export function createProductionFixtureReaders(
   const budgetAuthorizer = new FileTokenBudgetAuthorizationAdapter(
     input.runtimeConfig.tokenBudgetAuthorization
   );
+  const feeFactReader = new FileFixtureFeeFactAdapter(input.runtimeConfig.fixtureFeeFacts);
+
+  const readTokenAuthorizationFacts = async (
+    step: FixturePlanStep,
+    checkedAt: string
+  ): Promise<TokenAuthorizationFacts> => {
+    const wallet = input.plan.wallets[step.walletRole];
+    const authorization = await budgetAuthorizer.getAuthorization({
+      ownerNyxUserId: wallet.ownerNyxUserId,
+      walletId: wallet.walletId,
+      authorizationId: input.tokenBudgetAuthorizationId!
+    });
+    if (
+      authorization === undefined || authorization.status !== "APPROVED" ||
+      authorization.contractSetHash !== input.plan.contractSetHashes.AELF ||
+      Date.parse(authorization.expiresAt) <= Date.parse(checkedAt)
+    ) {
+      throw new Error("Fixture production Token budget authorization drifted or expired");
+    }
+    return Object.freeze({
+      authorization,
+      expiresAt: earliestTimestamp(step.expiresAt, authorization.expiresAt),
+      exposure: Object.freeze({
+        valueRaw: "0",
+        newAllowanceRaw: decimalToRaw(authorization.paymentAmount, 8),
+        feeReserveRaw: decimalSumToRaw([authorization.expectedFee, authorization.reserve], 8)
+      })
+    });
+  };
 
   const readRootFacts = async (
     step: FixturePlanStep,
@@ -81,21 +127,18 @@ export function createProductionFixtureReaders(
     signal: AbortSignal
   ) => {
     requireProductionReaderConfig(input.runtimeConfig, input.tokenBudgetAuthorizationId);
-    const wallet = input.plan.wallets[step.walletRole];
-    const quoteResponse = await input.injectGateway(
-      "GET",
-      `/tokens/seeds/quote?${new URLSearchParams({ symbol: input.plan.symbolFallbacks.ft[0] }).toString()}`,
-      undefined,
-      signal
-    );
+    const [quoteResponse, authorized] = await Promise.all([
+      input.injectGateway(
+        "GET",
+        `/tokens/seeds/quote?${new URLSearchParams({ symbol: input.plan.symbolFallbacks.ft[0] }).toString()}`,
+        undefined,
+        signal
+      ),
+      readTokenAuthorizationFacts(step, checkedAt)
+    ]);
     if (!routeSucceeded(quoteResponse)) throw new Error("Fixture production Token quote is unavailable");
     const quote = quoteResponse.body;
-    const authorizationId = input.tokenBudgetAuthorizationId!;
-    const authorization = await budgetAuthorizer.getAuthorization({
-      ownerNyxUserId: wallet.ownerNyxUserId,
-      walletId: wallet.walletId,
-      authorizationId
-    });
+    const authorization = authorized.authorization;
     if (
       authorization === undefined || authorization.status !== "APPROVED" ||
       quote.symbol !== input.plan.symbolFallbacks.ft[0] || quote.status !== "AVAILABLE" ||
@@ -107,15 +150,11 @@ export function createProductionFixtureReaders(
     ) {
       throw new Error("Fixture production Token quote or budget authorization drifted");
     }
-    const expiresAt = earliestTimestamp(step.expiresAt, quote.expiresAt, authorization.expiresAt);
+    const expiresAt = earliestTimestamp(authorized.expiresAt, quote.expiresAt);
     if (Date.parse(expiresAt) <= Date.parse(checkedAt)) {
       throw new Error("Fixture production Token quote or budget authorization expired");
     }
-    const exposure = Object.freeze({
-      valueRaw: "0",
-      newAllowanceRaw: decimalToRaw(authorization.paymentAmount, 8),
-      feeReserveRaw: decimalSumToRaw([authorization.expectedFee, authorization.reserve], 8)
-    });
+    const exposure = authorized.exposure;
     const kind = step.stepId === "FT-SEED-PURCHASE"
       ? "FT-SEED-PURCHASE" as const
       : "FT-SEED-PAYMENT-APPROVE" as const;
@@ -142,7 +181,13 @@ export function createProductionFixtureReaders(
       context: Parameters<FixtureReadinessReader["read"]>[0]
     ): Promise<FixtureReadinessFacts> {
       if (context.step.stepId !== "FT-SEED-PAYMENT-APPROVE") {
-        return await readProductionSuccessorReadiness(input, context, readRootFacts);
+        return await readProductionSuccessorReadiness(
+          input,
+          context,
+          readRootFacts,
+          readTokenAuthorizationFacts,
+          feeFactReader
+        );
       }
       const wallet = context.plan.wallets[context.step.walletRole];
       const query = new URLSearchParams({
@@ -150,17 +195,26 @@ export function createProductionFixtureReaders(
         symbol: "ELF",
         chainId: context.step.chainId
       });
-      const [posture, balance, rootFacts] = await Promise.all([
+      const [posture, balance, rootFacts, feeFact] = await Promise.all([
         input.injectGateway("GET", "/admin/operator-readiness", undefined, context.signal),
         input.injectGateway("GET", `/balances?${query.toString()}`, undefined, context.signal),
-        readRootFacts(context.step, context.checkedAt, context.signal)
+        readRootFacts(context.step, context.checkedAt, context.signal),
+        feeFactReader.read(context)
       ]);
+      if (feeFact.feeReserveRaw !== rootFacts.exposure.feeReserveRaw) {
+        throw new Error("Fixture production Token fee reserve drifted from the external fee fact");
+      }
+      const exposure = Object.freeze({
+        valueRaw: rootFacts.exposure.valueRaw,
+        newAllowanceRaw: rootFacts.exposure.newAllowanceRaw,
+        feeReserveRaw: feeFact.feeReserveRaw
+      });
       const balanceRaw = typeof balance.body.rawAmount === "string" ? balance.body.rawAmount : "0";
       const observedAddress = typeof balance.body.address === "string" ? balance.body.address : "";
       const identityMatches = walletIdentityMatches(observedAddress, wallet.address, context.step.chainId);
       const endpointReady = routeSucceeded(posture) && routeSucceeded(balance);
-      const totalExposure = BigInt(rootFacts.exposure.valueRaw) +
-        BigInt(rootFacts.exposure.newAllowanceRaw) + BigInt(rootFacts.exposure.feeReserveRaw);
+      const totalExposure = BigInt(exposure.valueRaw) +
+        BigInt(exposure.newAllowanceRaw) + BigInt(exposure.feeReserveRaw);
       return Object.freeze({
         stepId: context.step.stepId,
         chainId: context.step.chainId,
@@ -169,11 +223,11 @@ export function createProductionFixtureReaders(
         walletAddress: wallet.address,
         ownerNyxUserId: wallet.ownerNyxUserId,
         observedAt: context.checkedAt,
-        expiresAt: rootFacts.expiresAt,
+        expiresAt: earliestTimestamp(rootFacts.expiresAt, feeFact.expiresAt),
         contractSetHash: String(rootFacts.quote.contractSetHash),
         descriptorHash: context.plan.descriptorHashes[context.step.domain],
         predecessorBindings: Object.freeze([...context.predecessorProjection]),
-        ...rootFacts.exposure,
+        ...exposure,
         endpointReady,
         walletAccessible: routeSucceeded(balance),
         identityMatches,
@@ -210,6 +264,8 @@ export function createProductionFixtureReaders(
         readonly newAllowanceRaw: string;
         readonly feeReserveRaw: string;
       };
+      let expiresAt = context.step.expiresAt;
+      const feeFact = await feeFactReader.read(context);
       if (
         context.step.stepId === "FT-SEED-PAYMENT-APPROVE" ||
         context.step.stepId === "FT-SEED-PURCHASE"
@@ -226,14 +282,26 @@ export function createProductionFixtureReaders(
               newAllowanceRaw: "0",
               feeReserveRaw: authorized.feeReserveRaw
             });
+        if (feeFact.feeReserveRaw !== exposure.feeReserveRaw) {
+          throw new Error("Fixture production Token fee reserve drifted from the external fee fact");
+        }
+        exposure = Object.freeze({ ...exposure, feeReserveRaw: feeFact.feeReserveRaw });
+      } else if (
+        context.step.stepId === "NFT-SEED-PAYMENT-APPROVE" ||
+        context.step.stepId === "NFT-SEED-PURCHASE"
+      ) {
+        const seed = await readProductionNftSeedFacts(input, context);
+        exposure = Object.freeze({ ...seed.exposure, feeReserveRaw: feeFact.feeReserveRaw });
+        expiresAt = earliestTimestamp(expiresAt, seed.expiresAt);
       } else {
-        exposure = forecastFixtureExposure(context.plan, context.step);
+        exposure = forecastFixtureExposure(context.plan, context.step, feeFact.feeReserveRaw);
       }
+      expiresAt = earliestTimestamp(expiresAt, feeFact.expiresAt);
       return Object.freeze({
         stepId: context.step.stepId,
         chainId: context.step.chainId,
         observedAt: context.checkedAt,
-        expiresAt: context.step.expiresAt,
+        expiresAt,
         ...exposure
       });
     }
@@ -259,7 +327,12 @@ async function readProductionSuccessorReadiness(
       readonly feeReserveRaw: string;
     };
     readonly prepareFacts: FixtureFreshPrepareFacts;
-  }>
+  }>,
+  readTokenAuthorizationFacts: (
+    step: FixturePlanStep,
+    checkedAt: string
+  ) => Promise<TokenAuthorizationFacts>,
+  feeFactReader: FixtureFeeFactReader
 ): Promise<FixtureReadinessFacts> {
   const predecessorFacts = context.predecessorPublicFacts;
   if (
@@ -288,16 +361,35 @@ async function readProductionSuccessorReadiness(
     symbol: "ELF",
     chainId: context.step.chainId
   });
-  const [posture, balance, prepared] = await Promise.all([
+  const [posture, balance, prepared, feeFact, tokenAuthorization] = await Promise.all([
     input.injectGateway("GET", "/admin/operator-readiness", undefined, context.signal),
     input.injectGateway("GET", `/balances?${balanceQuery.toString()}`, undefined, context.signal),
-    readProductionSuccessorPrepareFacts(input, context, readRootFacts)
+    readProductionSuccessorPrepareFacts(input, context, readRootFacts),
+    feeFactReader.read(context),
+    context.step.stepId === "FT-SEED-PURCHASE"
+      ? readTokenAuthorizationFacts(context.step, context.checkedAt)
+      : Promise.resolve(undefined)
   ]);
   const observedAddress = typeof balance.body.address === "string" ? balance.body.address : "";
   const balanceRaw = typeof balance.body.rawAmount === "string" ? balance.body.rawAmount : "0";
-  const exposure = context.step.stepId === "FT-SEED-PURCHASE"
-    ? prepared.exposure
-    : forecastFixtureExposure(context.plan, context.step);
+  let exposure: FixtureExposure;
+  if (tokenAuthorization !== undefined) {
+    if (tokenAuthorization.exposure.feeReserveRaw !== feeFact.feeReserveRaw) {
+      throw new Error("Fixture production Token fee reserve drifted from the external fee fact");
+    }
+    exposure = Object.freeze({
+      valueRaw: tokenAuthorization.exposure.newAllowanceRaw,
+      newAllowanceRaw: "0",
+      feeReserveRaw: feeFact.feeReserveRaw
+    });
+  } else if (
+    context.step.stepId === "NFT-SEED-PAYMENT-APPROVE" ||
+    context.step.stepId === "NFT-SEED-PURCHASE"
+  ) {
+    exposure = Object.freeze({ ...prepared.exposure, feeReserveRaw: feeFact.feeReserveRaw });
+  } else {
+    exposure = forecastFixtureExposure(context.plan, context.step, feeFact.feeReserveRaw);
+  }
   const totalExposure = BigInt(exposure.valueRaw) + BigInt(exposure.newAllowanceRaw) +
     BigInt(exposure.feeReserveRaw);
   const endpointReady = routeSucceeded(posture) && routeSucceeded(balance);
@@ -309,7 +401,11 @@ async function readProductionSuccessorReadiness(
     walletAddress: wallet.address,
     ownerNyxUserId: wallet.ownerNyxUserId,
     observedAt: context.checkedAt,
-    expiresAt: prepared.expiresAt,
+    expiresAt: earliestTimestamp(
+      prepared.expiresAt,
+      feeFact.expiresAt,
+      ...(tokenAuthorization === undefined ? [] : [tokenAuthorization.expiresAt])
+    ),
     contractSetHash: context.plan.contractSetHashes[context.step.chainId],
     descriptorHash: context.plan.descriptorHashes[context.step.domain],
     predecessorBindings: Object.freeze([...context.predecessorProjection]),
@@ -446,27 +542,7 @@ async function readProductionSuccessorPrepareFacts(
     return { expiresAt: context.step.expiresAt, exposure: zeroExposure, prepareFacts };
   }
   if (stepId === "NFT-SEED-PAYMENT-APPROVE" || stepId === "NFT-SEED-PURCHASE") {
-    const symbol = context.plan.symbolFallbacks.nftCollection[0];
-    const response = await input.injectGateway(
-      "GET",
-      `/nfts/collections/seed-quotes/${encodeURIComponent(symbol)}?chainId=AELF`,
-      undefined,
-      context.signal
-    );
-    if (!routeSucceeded(response)) throw new Error("Fixture production NFT SEED quote is unavailable");
-    const quote = fixtureRecord(response.body.quote ?? response.body, "NFT SEED quote");
-    const prepareFacts = parseFixtureFreshPrepareFacts({
-      kind: stepId,
-      symbol,
-      maxPrice: requiredReaderText(quote.price, "NFT SEED price"),
-      quoteDigest: requiredReaderDigest(quote.quoteDigest, "NFT SEED quote digest"),
-      issuedQuote: quote
-    }, stepId);
-    return {
-      expiresAt: requiredReaderText(quote.expiresAt, "NFT SEED quote expiry"),
-      exposure: zeroExposure,
-      prepareFacts
-    };
+    return await readProductionNftSeedFacts(input, context);
   }
   if (stepId === "NFT-COLLECTION-APPROVE" || stepId === "NFT-COLLECTION-CREATE") {
     const symbol = requiredReaderText(predecessor.symbol, "predecessor collection symbol");
@@ -507,6 +583,58 @@ async function readProductionSuccessorPrepareFacts(
     return await readNftPurchaseListingFacts(input, context, stepId, zeroExposure);
   }
   throw new Error("Fixture production successor prepare facts are outside the closed catalog");
+}
+
+async function readProductionNftSeedFacts(
+  input: ProductionFixtureReadersInput,
+  context: Pick<
+    Parameters<FixtureReadinessReader["read"]>[0],
+    "plan" | "step" | "checkedAt" | "signal"
+  >
+): Promise<{
+  readonly expiresAt: string;
+  readonly exposure: FixtureExposure;
+  readonly prepareFacts: FixtureFreshPrepareFacts;
+}> {
+  const stepId = context.step.stepId;
+  if (stepId !== "NFT-SEED-PAYMENT-APPROVE" && stepId !== "NFT-SEED-PURCHASE") {
+    throw new Error("Fixture production NFT SEED quote requested for an invalid step");
+  }
+  const symbol = context.plan.symbolFallbacks.nftCollection[0];
+  const response = await input.injectGateway(
+    "GET",
+    `/nfts/collections/seed-quotes/${encodeURIComponent(symbol)}?chainId=AELF`,
+    undefined,
+    context.signal
+  );
+  if (!routeSucceeded(response)) throw new Error("Fixture production NFT SEED quote is unavailable");
+  const quote = fixtureRecord(response.body.quote ?? response.body, "NFT SEED quote");
+  const price = requiredReaderText(quote.price, "NFT SEED price");
+  const priceRaw = requiredReaderRaw(quote.priceRaw, "NFT SEED atomic price");
+  const quotedAt = requiredReaderTimestamp(quote.quotedAt, "NFT SEED quote time");
+  const expiresAt = requiredReaderTimestamp(quote.expiresAt, "NFT SEED quote expiry");
+  if (
+    decimalToRaw(price, 8) !== priceRaw ||
+    Date.parse(quotedAt) > Date.parse(context.checkedAt) ||
+    Date.parse(expiresAt) <= Date.parse(context.checkedAt)
+  ) {
+    throw new Error("Fixture production NFT SEED quote drifted or expired");
+  }
+  const prepareFacts = parseFixtureFreshPrepareFacts({
+    kind: stepId,
+    symbol,
+    maxPrice: price,
+    quoteDigest: requiredReaderDigest(quote.quoteDigest, "NFT SEED quote digest"),
+    issuedQuote: quote
+  }, stepId);
+  const exposure = stepId === "NFT-SEED-PAYMENT-APPROVE"
+    ? Object.freeze({ valueRaw: "0", newAllowanceRaw: priceRaw, feeReserveRaw: "0" })
+    : Object.freeze({ valueRaw: priceRaw, newAllowanceRaw: "0", feeReserveRaw: "0" });
+  return Object.freeze({
+    expiresAt: earliestTimestamp(context.step.expiresAt, expiresAt),
+    exposure,
+    prepareFacts
+  });
 }
 
 async function readNftPurchaseListingFacts(
@@ -783,6 +911,7 @@ function requireProductionReaderConfig(
   if (
     tokenBudgetAuthorizationId === undefined ||
     !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(tokenBudgetAuthorizationId) ||
+    config.fixtureFeeFacts.filePath === undefined ||
     token?.quoteEnabled !== true || token.contractSet === undefined ||
     token.chains.AELF.contracts === undefined || token.chains.tDVV.contracts === undefined
   ) {
@@ -798,6 +927,7 @@ function assertProductionReaderConfiguration(input: ProductionFixtureReadersInpu
     input.tokenBudgetAuthorizationId !== undefined &&
     /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(input.tokenBudgetAuthorizationId) &&
     input.runtimeConfig.tokenBudgetAuthorization.filePath !== undefined &&
+    input.runtimeConfig.fixtureFeeFacts.filePath !== undefined &&
     token?.quoteEnabled === true && token.contractSet !== undefined &&
     token.chains.AELF.contracts !== undefined && token.chains.tDVV.contracts !== undefined;
   if (requiredCapabilities.includes("readiness") && !tokenSourceReady) {
@@ -822,18 +952,19 @@ function assertProductionReaderConfiguration(input: ProductionFixtureReadersInpu
 
 function forecastFixtureExposure(
   plan: ReviewedFixturePlan,
-  step: FixturePlanStep
-): { readonly valueRaw: string; readonly newAllowanceRaw: string; readonly feeReserveRaw: string } {
+  step: FixturePlanStep,
+  feeReserveRaw: string
+): FixtureExposure {
   switch (step.stepId) {
     case "NFT-SEED-PAYMENT-APPROVE":
-      return Object.freeze({ valueRaw: "0", newAllowanceRaw: plan.assets.nft.priceRaw, feeReserveRaw: "0" });
     case "NFT-SEED-PURCHASE":
+      throw new Error("Fixture production NFT SEED exposure requires a fresh issued quote");
     case "NFT-BUY":
-      return Object.freeze({ valueRaw: plan.assets.nft.priceRaw, newAllowanceRaw: "0", feeReserveRaw: "0" });
+      return Object.freeze({ valueRaw: plan.assets.nft.priceRaw, newAllowanceRaw: "0", feeReserveRaw });
     case "NFT-BUY-APPROVE":
-      return Object.freeze({ valueRaw: "0", newAllowanceRaw: plan.assets.nft.priceRaw, feeReserveRaw: "0" });
+      return Object.freeze({ valueRaw: "0", newAllowanceRaw: plan.assets.nft.priceRaw, feeReserveRaw });
     default:
-      return Object.freeze({ valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw: "0" });
+      return Object.freeze({ valueRaw: "0", newAllowanceRaw: "0", feeReserveRaw });
   }
 }
 

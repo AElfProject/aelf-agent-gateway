@@ -1106,6 +1106,7 @@ function runtimeConfig(): RuntimeConfig {
       circuitOpenMs: 1_000
     },
     tokenBudgetAuthorization: { filePath: undefined, maxFileBytes: 65_536 },
+    fixtureFeeFacts: { filePath: undefined, maxFileBytes: 65_536 },
     writeMode: "disabled"
   };
 }
