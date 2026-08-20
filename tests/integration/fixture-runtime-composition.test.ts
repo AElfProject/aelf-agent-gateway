@@ -619,6 +619,7 @@ describe("fixture candidate production composition", () => {
     const second = await read();
 
     expect(second.observedStateDigest).toBe(first.observedStateDigest);
+    expect(second.expiresAt).toBe(first.expiresAt);
   });
 
   it("binds NFT SEED exposure to the fresh quote while preserving the independent trade price", async () => {

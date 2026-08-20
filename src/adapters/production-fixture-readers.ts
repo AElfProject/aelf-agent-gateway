@@ -154,10 +154,14 @@ export function createProductionFixtureReaders(
     ) {
       throw new Error("Fixture production Token quote or budget authorization drifted");
     }
-    const expiresAt = earliestTimestamp(authorized.expiresAt, quote.expiresAt);
-    if (Date.parse(expiresAt) <= Date.parse(checkedAt)) {
+    const quoteExpiresAt = requiredReaderTimestamp(quote.expiresAt, "Token quote expiry");
+    if (Date.parse(quoteExpiresAt) <= Date.parse(checkedAt)) {
       throw new Error("Fixture production Token quote or budget authorization expired");
     }
+    // The provider quote clock is checked above on every read, but its
+    // generated deadline is not a stable identity for first/final readiness
+    // comparison. Expose only the reviewed step/authorization execution window.
+    const expiresAt = earliestTimestamp(step.expiresAt, authorized.expiresAt);
     const exposure = authorized.exposure;
     const kind = step.stepId === "FT-SEED-PURCHASE"
       ? "FT-SEED-PURCHASE" as const
@@ -644,8 +648,11 @@ async function readProductionNftSeedFacts(
   const exposure = stepId === "NFT-SEED-PAYMENT-APPROVE"
     ? Object.freeze({ valueRaw: "0", newAllowanceRaw: priceRaw, feeReserveRaw: "0" })
     : Object.freeze({ valueRaw: priceRaw, newAllowanceRaw: "0", feeReserveRaw: "0" });
+  // Quote expiry is checked against the response observation above. The
+  // runner compares this field across adjacent reads, so keep the reviewed
+  // plan window stable while retaining the per-read quote freshness guard.
   return Object.freeze({
-    expiresAt: earliestTimestamp(context.step.expiresAt, expiresAt),
+    expiresAt: context.step.expiresAt,
     exposure,
     prepareFacts
   });
