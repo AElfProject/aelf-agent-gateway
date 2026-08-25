@@ -35,8 +35,8 @@ subtasks:
 - T026
 - T027
 assignee: ''
-agent: "codex:gpt-5.6-sol:reviewer-renata:reviewer"
-shell_pid: "4054"
+agent: "codex"
+shell_pid: "9650"
 history:
 - timestamp: '2026-08-13T00:00:00Z'
   agent: codex
@@ -260,3 +260,5 @@ Reject in-place runtime mutation, default-enabled writes, NYXID/Mobile use for t
 - 2026-08-20T13:08:31Z – codex:gpt-5.6-sol:node-norris:implementer – shell_pid=4054 – Ready for review at 4402c358. Fixes production NFT SEED quote clock ordering: capture monotonic request-start/response-observation elapsed from checkedAt, allow provider quotedAt through response observation plus bounded 5000ms skew, reject materially future and expiry-at-observation, preserve priceRaw/digest/symbol/schema/fee/exposure bindings. TDD RED: old checkedAt-only guard failed fresh +1s quote; GREEN focused 2/2 and fixture-runtime-composition 105/105; mutation deleting future guard RED (future +10s incorrectly resolved), restored GREEN. Full suite 2679 passed/19 skipped; typecheck/lint/build/worker/provider-runtime/security/docs/catalog/completion/dependency/secret/diff passed; isolated LOCAL PostgreSQL verify:release 22/22 passed on 127.0.0.1:19021, cleanup process/listener/path zero. No network, 8787, wallet, prepare, sign, send, submission, or broadcast.
 - 2026-08-20T13:10:02Z – codex:gpt-5.6-sol:reviewer-renata:reviewer – shell_pid=4054 – Started review via action command
 - 2026-08-20T13:17:00Z – user – shell_pid=4054 – Review passed: 4402c358 correctly orders production NFT SEED quote clocks against monotonic response observation, permits only bounded 5000ms provider skew, rejects materially future and expiry-at-observation quotes, and preserves priceRaw, digest, symbol, schema, fee, and exposure bindings. Focused 2/2, fixture-runtime-composition 105/105, adjacent 106/106, typecheck, secret scan, and diff checks passed; exact handoff records full 2679 passed/19 skipped and verify:release 22/22 with isolated PostgreSQL cleanup zero. Historical rejected review-cycle-8 is superseded by the recorded arbiter override and is intentionally skipped. No production Gateway 8787, wallet, network write, prepare, sign, send, submission, or broadcast was touched.
+- 2026-08-20T13:52:36Z – codex – shell_pid=9650 – Reopen T023: production candidate CLI preflight lacks cross-step cap aggregation and sanitized projected/cap/remaining report. WP04 runner invariant exists but is not consumed by the CLI. No live writes.
+- 2026-08-20T14:27:27Z – user – shell_pid=9650 – APPROVED: ceb5d648 closes T023 preflight exposure reporting. Production app forwards forecast raw fields; CLI validates canonical int64 raw values, projects AELF/tDVV independently with shared exact allowance/consumer netting, reports projected/cap/remaining, and blocks CAP_EXCEEDED before writes. Focused 10/10, adjacent 152/152, typecheck/secret/diff passed; exact handoff records full 2683 passed/19 skipped and release 22/22 with zero write counters and no live side effects. Corrective review-cycle-9 artifact repaired with parseable approved frontmatter. --force used only because unrelated untracked WP06 review-cycle-4 artifact is present in coordination worktree; no WP06 file was changed or committed.
