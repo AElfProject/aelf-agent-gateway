@@ -7,8 +7,7 @@ The controlled fixture execution advanced exactly one immutable
 stopped before any successor prepare because the submitted transaction did not
 reach a public terminal state.
 
-- Public AELF txId:
-  `8a5c104f891f5d7317f7e19721ffd59eec4e9e4823f93694fe198d17d0f2afec`.
+- Public AELF tx prefix/suffix: `8a5c104f...f2afec`.
 - Public-node result at `2026-08-25T08:08:26Z`: `PENDING`, block `0`, no error.
 - Durable intent and dispatch states: `SENT` and `SUBMITTED`.
 - Exactly-once dispatch attempt count: `1`.
